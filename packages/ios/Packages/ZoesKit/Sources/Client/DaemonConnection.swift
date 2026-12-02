@@ -18,7 +18,6 @@ public actor DaemonConnection {
         public var pingAfter: Duration
         /// How long a ping waits for anything to come back before the link counts as lost.
         public var pongTimeout: Duration
-        /// A cloud machine's TLS port, dialed instead of `host`.
         public var direct: Direct?
 
         public init(
@@ -39,8 +38,6 @@ public actor DaemonConnection {
         }
     }
 
-    /// How to reach a cloud machine: TLS 1.3 only, its certificate pinned to its key, an access token on the upgrade
-    /// (decisions 14 and 15). Never plain text.
     public struct Direct: Sendable {
         public var route: DirectRoute
         /// A token for the machine, reused until its refresh time. `CloudError.signedOut` or `.unknownMachine` ends the link.
@@ -102,9 +99,7 @@ public actor DaemonConnection {
     private var path: NWPathMonitor?
     private var interfaces: Set<String>?
     private var route: DirectRoute?
-    /// The dial whose certificate didn't carry the machine's key.
-    private var wrongKey: Int?
-    /// The token the current direct dial carried, which the refresher replaces before it expires.
+    private var wrongKeyGeneration: Int?
     private var dialedWith: AccessToken?
     private var refresher: Task<Void, Never>?
 
@@ -301,13 +296,12 @@ public actor DaemonConnection {
         open(url, url.scheme == "wss" ? .tls : .tcp, headers: [], generation)
     }
 
-    /// Starts a dial: a new generation, and the hello timer, which also bounds minting a token.
     private func begin() -> Int {
         generation += 1
         let generation = generation
         state = .connecting
         refusal = nil
-        wrongKey = nil
+        wrongKeyGeneration = nil
         dialedWith = nil
         helloTimer = Task { [weak self, limit = config.helloTimeout] in
             try? await Task.sleep(for: limit)
@@ -330,7 +324,6 @@ public actor DaemonConnection {
         connection.start(queue: queue)
     }
 
-    /// Mints a token, then dials the route's current address.
     private func dialDirect(_ direct: Direct) {
         let generation = begin()
         guard let route, let address = route.current, let url = URL(string: "wss://\(address)") else { return lost(closeCode: nil) }
@@ -370,7 +363,7 @@ public actor DaemonConnection {
     }
 
     private func refusedKey(_ generation: Int) {
-        if generation == self.generation { wrongKey = generation }
+        if generation == self.generation { wrongKeyGeneration = generation }
     }
 
     private func endIfCurrent(_ generation: Int) {
@@ -388,17 +381,32 @@ public actor DaemonConnection {
         route?.refetched(addresses: fresh.addresses, pin: fresh.pin)
     }
 
-    /// Sends a fresh token a minute before the one the link dialed with expires, so pocketd keeps it open.
     private func keepFresh(_ token: AccessToken) {
         guard let direct = config.direct else { return }
         refresher = Task { [weak self] in
-            var current = token
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(max(current.refreshAt.timeIntervalSinceNow + 1, 1)))
-                guard !Task.isCancelled, let fresh = try? await direct.token(), !Task.isCancelled,
-                    (try? await self?.request(.cloudToken(.init(token: fresh.value)))) != nil
-                else { return }
-                current = fresh
+            await Self.renew(token, now: { Date() }, sleep: { try await Task.sleep(for: .seconds($0)) }) { [weak self] in
+                let fresh = try await direct.token()
+                guard let self else { throw CancellationError() }
+                _ = try await self.request(.cloudToken(.init(token: fresh.value)))
+                return fresh
+            }
+        }
+    }
+
+    static func renew(
+        _ token: AccessToken, retry: TimeInterval = 5, now: @Sendable () -> Date, sleep: @Sendable (TimeInterval) async throws -> Void,
+        renew: @Sendable () async throws -> AccessToken
+    ) async {
+        var current = token
+        var wait = current.refreshAt.timeIntervalSince(now()) + 1
+        while true {
+            do { try await sleep(max(wait, 1)) } catch { return }
+            do {
+                current = try await renew()
+                wait = current.refreshAt.timeIntervalSince(now()) + 1
+            } catch {
+                guard now().addingTimeInterval(retry) < current.expires else { return }
+                wait = retry
             }
         }
     }
@@ -511,7 +519,7 @@ public actor DaemonConnection {
         case .error(let error):
             if let code = error.code {
                 refusal = code
-                if let end = CloseOutcome.final(closeCode: nil, errorCode: code) { finish(end) }
+                if let end = CloseOutcome.final(closeCode: nil, errorCode: code, direct: config.direct != nil) { finish(end) }
             } else if error.message == malformedMessage {
                 finish(.updateMac)
             }
@@ -527,11 +535,10 @@ public actor DaemonConnection {
 
     private func lost(closeCode: Int?) {
         guard !isStopped else { return }
-        // A cloud machine that signed out closes as unpaired, yet pairing again means nothing to it: it is just down.
-        if let end = CloseOutcome.final(closeCode: closeCode, errorCode: refusal), route == nil || end != .revoked { return finish(end) }
+        if let end = CloseOutcome.final(closeCode: closeCode, errorCode: refusal, direct: config.direct != nil) { return finish(end) }
         var step = DirectRoute.Step.backoff
         if !isOnline, var route {
-            step = route.failed(wrongKey == generation ? .wrongKey : .dropped)
+            step = route.failed(wrongKeyGeneration == generation ? .wrongKey : .dropped)
             self.route = route
         }
         drop(graceful: false)

@@ -30,7 +30,6 @@ public enum CloudProvider: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-/// Where the Zoes Cloud `api` lives, and the links the phone's sign-in follows.
 public struct CloudAPI: Hashable, Sendable {
     public static let production = CloudAPI(base: URL(string: "https://api.zoes.app")!)
     /// The `api` redirects to `zoes://auth?code=…` and nowhere else.
@@ -46,7 +45,6 @@ public struct CloudAPI: Hashable, Sendable {
         base.appending(path: path)
     }
 
-    /// `GET /auth/<provider>?kind=phone&name=…&challenge=…`, which the browser follows through the provider.
     public func signInURL(_ provider: CloudProvider, deviceName: String, challenge: String) -> URL {
         var parts = URLComponents(url: url("auth/\(provider.rawValue)"), resolvingAgainstBaseURL: false)!
         let query = [("kind", "phone"), ("name", Self.deviceName(deviceName)), ("challenge", challenge)]
@@ -54,7 +52,6 @@ public struct CloudAPI: Hashable, Sendable {
         return parts.url!
     }
 
-    /// The one-time code in `zoes://auth?code=…`, or nil for any other link.
     public static func code(fromCallback url: URL) -> String? {
         guard url.scheme == callbackScheme, url.host() == "auth",
             let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value,

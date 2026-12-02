@@ -48,7 +48,6 @@ struct CloudSignInTests {
     }
 }
 
-/// Two self-signed P-256 certificates as pocketd makes them, and their SPKI in base64.
 enum Pin {
     static let cert0 =
         "MIIBOzCB4qADAgECAgEBMAoGCCqGSM49BAMCMBIxEDAOBgNVBAMTB3BvY2tldGQwIBcNNzAwMTAxMDAwMDAwWhgPMjEwMDAxMDEwMDAwMDBaMBIxEDAOBgNVBAMTB3BvY2tldGQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARfMr8QHOnur0QrzA3mjC6Poh81BZ3RGlVxl0EQdYeSY83sewhEiQNYNcFJIx0eRlSE9942qZHEMow2YvXyHrkyoycwJTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwCgYIKoZIzj0EAwIDSAAwRQIhAP+GGpCRnW7QSKPa9B+qk6EqsCh1q4AeQx0hBkIBKHaZAiBSgeeiF3Ce10gNAR/uJe5Bag5MtJBQdgJq8IeqJ/iSqg=="
@@ -175,7 +174,6 @@ struct CloudMachineTests {
     }
 }
 
-/// Answers the `api`'s routes from a script, counting the requests.
 final class StubAPI: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var answer: (@Sendable (URLRequest) -> (Int, String))?
     nonisolated(unsafe) static var requests: [String] = []
@@ -314,4 +312,51 @@ private func readAll(_ stream: InputStream) -> Data {
         data.append(buffer, count: n)
     }
     return data
+}
+
+final class Attempts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var at: [TimeInterval] = []
+    var times: [TimeInterval] { lock.withLock { at } }
+    func add(_ t: TimeInterval) -> Int { lock.withLock { at.append(t); return at.count } }
+}
+
+@Suite("A cloud link's token")
+struct RenewTests {
+    @Test("a renewal that fails is tried again before the token expires, and the next token is renewed on time")
+    func retries() async {
+        let clock = Clock()
+        let start = clock.now
+        let attempts = Attempts()
+        await DaemonConnection.renew(
+            AccessToken(value: "t0", expiresIn: 900, receivedAt: start), now: { clock.now },
+            sleep: {
+                if clock.now.timeIntervalSince(start) > 2000 { throw CancellationError() }
+                clock.advance($0)
+            }
+        ) {
+            let n = attempts.add(clock.now.timeIntervalSince(start))
+            if n == 1 { throw CloudError.unreachable("down") }
+            return AccessToken(value: "t\(n)", expiresIn: 900, receivedAt: clock.now)
+        }
+        #expect(attempts.times == [841, 846, 1687, 2528])
+    }
+
+    @Test("renewals that keep failing stop once the token has expired")
+    func givesUp() async {
+        let clock = Clock()
+        let start = clock.now
+        let attempts = Attempts()
+        await DaemonConnection.renew(
+            AccessToken(value: "t0", expiresIn: 900, receivedAt: start), now: { clock.now },
+            sleep: {
+                if clock.now.timeIntervalSince(start) > 2000 { throw CancellationError() }
+                clock.advance($0)
+            }
+        ) {
+            _ = attempts.add(clock.now.timeIntervalSince(start))
+            throw CloudError.unreachable("down")
+        }
+        #expect(attempts.times == Array(stride(from: 841.0, through: 896, by: 5)))
+    }
 }

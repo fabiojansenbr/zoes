@@ -3,7 +3,6 @@ import FeatureSettings
 import Stores
 import SwiftUI
 
-/// Zoes Cloud from the welcome screen, before any Mac is paired. It closes once the phone is signed in.
 @MainActor
 struct CloudSignInSheet: View {
     let account: CloudAccount

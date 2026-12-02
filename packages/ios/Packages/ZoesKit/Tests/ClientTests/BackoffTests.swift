@@ -35,6 +35,14 @@ struct BackoffTests {
         #expect(CloseOutcome.final(closeCode: 1006, errorCode: nil) == nil)
         #expect(CloseOutcome.final(closeCode: nil, errorCode: .rateLimited) == nil)
     }
+
+    @Test("a cloud machine refused as unpaired, by close or by error, is redialed rather than paired again")
+    func cloudOutcomes() {
+        #expect(CloseOutcome.final(closeCode: 4401, errorCode: nil, direct: true) == nil)
+        #expect(CloseOutcome.final(closeCode: nil, errorCode: .notPaired, direct: true) == nil)
+        #expect(CloseOutcome.final(closeCode: nil, errorCode: .revoked, direct: true) == nil)
+        #expect(CloseOutcome.final(closeCode: 4426, errorCode: .serverTooOld, direct: true) == .updateMac)
+    }
 }
 
 @Suite("Credentials")

@@ -82,3 +82,35 @@ struct AppModelCloudChangeTests {
         #expect(app.hosts.first { $0.id == "cloud:h2" } === mini)
     }
 }
+
+@Suite("Leaving the cloud's machines")
+@MainActor
+struct AppModelCloudLeaveTests {
+    @Test("a cloud machine can't be forgotten: it stays until the account drops it")
+    func forgetKeepsCloudMachines() {
+        let app = AppModel(cloud: .preview(machines: []))
+        app.syncCloud([machine("h1", "Studio")])
+        defer { app.syncCloud([]) }
+        #expect(app.isCloud("cloud:h1"))
+        app.forget("cloud:h1")
+        #expect(app.hosts.map(\.id) == ["cloud:h1"])
+    }
+
+    @Test("signing out stays signed in, with an error, while the Keychain still holds the token")
+    func signOutKeepsWhatCouldNotBeCleared() async {
+        let store = UnclearableSession(CloudSession(refreshToken: "r", deviceId: "d", clientId: "c"))
+        let account = CloudAccount(api: CloudAPI(base: URL(string: "http://127.0.0.1:9")!), store: store)
+        await account.signOut()
+        #expect(account.state == .signedIn)
+        #expect(account.failure != nil)
+        #expect(store.load() != nil)
+    }
+}
+
+private struct UnclearableSession: CloudSessionStore {
+    let session: CloudSession
+    init(_ session: CloudSession) { self.session = session }
+    func load() -> CloudSession? { session }
+    func save(_ session: CloudSession) throws {}
+    func clear() throws { throw CocoaError(.fileWriteNoPermission) }
+}

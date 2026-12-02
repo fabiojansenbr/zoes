@@ -47,7 +47,9 @@ public struct RootView: View {
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
         .task { await Task.detached(priority: .utility) { MaterialIcons.preload() }.value }
-        .sheet(isPresented: $cloudSignIn) { cloudSheet }
+        .sheet(isPresented: $cloudSignIn) {
+            if let cloud = app.cloud { CloudSignInSheet(account: cloud) { cloudSignIn = false } }
+        }
         .sheet(item: pairingSheet) { request in
             PairingView(app: app, link: request.link, knownHost: request.knownHost) { navigator.pairing = nil }
         }
@@ -80,7 +82,6 @@ public struct RootView: View {
         .onChange(of: navigator.saved) { _, _ in savedNavigation = navigator.encoded() }
         .onChange(of: scenePhase) { _, phase in
             for host in app.hosts { host.scene(active: phase == .active) }
-            // A cloud Mac's addresses may have changed while the app was away.
             if phase == .active, let cloud = app.cloud { Task { await cloud.refresh() } }
         }
         // Links a feature opens, such as a new session's chat, push over the current screen; links from outside replace it.
@@ -92,16 +93,12 @@ public struct RootView: View {
     }
 
     private var firstPairing: some View {
-        let showing = $cloudSignIn
-        var signIn: (@MainActor () -> Void)?
-        if app.cloud != nil { signIn = { showing.wrappedValue = true } }
         // Clearing the request on success stops the sheet below from showing it again once a Mac exists.
-        return PairingView(app: app, link: navigator.pairing?.link, intro: true, onPaired: { navigator.pairing = nil }, signIn: signIn)
-            .id(navigator.pairing?.id)
-    }
-
-    @ViewBuilder private var cloudSheet: some View {
-        if let cloud = app.cloud { CloudSignInSheet(account: cloud) { cloudSignIn = false } }
+        PairingView(
+            app: app, link: navigator.pairing?.link, intro: true, onPaired: { navigator.pairing = nil },
+            signIn: app.cloud == nil ? nil : { @MainActor in cloudSignIn = true }
+        )
+        .id(navigator.pairing?.id)
     }
 
     private var selected: HostModel? {

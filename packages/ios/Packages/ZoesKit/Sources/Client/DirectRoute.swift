@@ -1,4 +1,4 @@
-/// Which of a cloud machine's addresses to dial: the `api`'s order, each tried in turn before a backoff (decision 14).
+/// Which of a cloud machine's addresses to dial: the `api`'s order, each tried in turn before a backoff.
 /// A certificate with the wrong key gets the list fetched once more, then that address is skipped.
 public struct DirectRoute: Hashable, Sendable {
     public enum Failure: Sendable {
@@ -50,18 +50,15 @@ public struct DirectRoute: Hashable, Sendable {
         tried += 1
         guard tried >= addresses.count || open.isEmpty else { return .next }
         restart()
-        // A new round may find the machine's key changed again, so it may fetch once more.
         skipped = []
         refetched = false
         return .backoff
     }
 
-    /// The link came up: the next dial starts again from the first address.
     public mutating func connected() {
         restart()
     }
 
-    /// The machine as the `api` lists it now.
     public mutating func refetched(addresses: [String], pin: String) {
         let fresh = DirectRoute(addresses: addresses, pin: pin)
         self.addresses = fresh.addresses

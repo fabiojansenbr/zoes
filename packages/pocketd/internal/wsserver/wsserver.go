@@ -63,7 +63,6 @@ type Server struct {
 	Devices  *devices.Store
 	Pairing  *pairing.Manager
 	Hostname string
-	// HostID goes in hello.ok, so a phone keys this machine as the cloud does.
 	HostID   string
 	Agents   *agent.Registry
 	Broker   *broker.Broker

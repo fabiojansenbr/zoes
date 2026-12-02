@@ -81,7 +81,7 @@ public struct SettingsView: View {
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button("Reconnect", systemImage: "arrow.clockwise") { reconnect(host) }
-                            Button("Forget", systemImage: "trash", role: .destructive) { forgetting = host }
+                            if !app.isCloud(host.id) { Button("Forget", systemImage: "trash", role: .destructive) { forgetting = host } }
                         }
                 case .pair:
                     Button {

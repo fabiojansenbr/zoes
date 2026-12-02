@@ -2,7 +2,6 @@ import Client
 import Foundation
 import Observation
 
-/// This phone's Zoes Cloud account: whether it's signed in, and the account's machines.
 @MainActor
 @Observable
 public final class CloudAccount {
@@ -14,14 +13,12 @@ public final class CloudAccount {
 
     public private(set) var state: State
     public private(set) var machines: [CloudMachine] = []
-    /// Why the last sign-in or refresh failed.
     public private(set) var failure: String?
 
     @ObservationIgnored public let client: CloudClient
     @ObservationIgnored private let store: any CloudSessionStore
     @ObservationIgnored private var tokens: CloudTokens?
     @ObservationIgnored private var pending: PKCE?
-    /// Told the machines whenever they change, signing out included.
     @ObservationIgnored var onMachines: (@MainActor ([CloudMachine]) -> Void)?
 
     public init(api: CloudAPI = .production, store: any CloudSessionStore, session: URLSession = .shared) {
@@ -33,7 +30,6 @@ public final class CloudAccount {
         state = saved == nil ? .signedOut : .signedIn
     }
 
-    /// An account that never calls the `api`, for the gallery.
     public static func preview(machines: [CloudMachine]?) -> CloudAccount {
         let account = CloudAccount(
             api: CloudAPI(base: URL(string: "http://127.0.0.1:9")!),
@@ -42,10 +38,8 @@ public final class CloudAccount {
         return account
     }
 
-    /// The id this phone says hello with on a cloud machine.
     public var clientId: String? { tokens?.session.clientId }
 
-    /// The link to open in a browser session for `provider`; `finish` takes the `zoes://auth` it lands on.
     public func begin(_ provider: CloudProvider, deviceName: String) -> URL {
         let pkce = PKCE.make()
         pending = pkce
@@ -69,7 +63,6 @@ public final class CloudAccount {
         }
     }
 
-    /// The browser session closed without a callback.
     public func cancelled() {
         pending = nil
         if state == .signingIn { state = .signedOut }
@@ -91,7 +84,8 @@ public final class CloudAccount {
         }
     }
 
-    /// Signs this phone out on the `api`, then forgets it here whether or not the `api` answered.
+    /// Signs this phone out on the `api`, then forgets it here whether or not the `api` answered. Until the Keychain
+    /// lets go of the token, it stays signed in with a failure.
     public func signOut() async {
         if let tokens {
             let client = client
@@ -102,14 +96,13 @@ public final class CloudAccount {
     }
 
     private func signedOut() {
-        try? store.clear()
+        do { try store.clear() } catch { return failure = "Couldn't sign out. Try again." }
         tokens = nil
         state = .signedOut
         machines = []
         onMachines?([])
     }
 
-    /// How a connection reaches `machine`: its addresses and key, tokens minted for it, and the list fetched again.
     func direct(_ machine: CloudMachine) -> DaemonConnection.Direct {
         let hostId = machine.hostId
         return DaemonConnection.Direct(

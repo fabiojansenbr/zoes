@@ -75,7 +75,6 @@ struct CloudProveTests {
         print("ok   signing out revokes the refresh token at once")
     }
 
-    /// Follows the api's and the stub's redirects by hand until one leaves http(s), as ASWebAuthenticationSession would.
     static func follow(_ start: URL) async -> String? {
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
         var next = start

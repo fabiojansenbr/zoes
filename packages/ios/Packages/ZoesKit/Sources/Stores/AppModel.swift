@@ -13,10 +13,7 @@ public final class AppModel {
     @ObservationIgnored public let vault: (any CredentialVault)?
     /// What the vault holds, so a host is saved again only when its record changes.
     @ObservationIgnored private var saved: [String: Credentials] = [:]
-    /// This phone's Zoes Cloud account, whose machines join `hosts`; nil where there is none (tests, the gallery).
     @ObservationIgnored public let cloud: CloudAccount?
-    /// Hosts that are cloud machines, and the record each dials: never saved to the vault, and gone when the account no
-    /// longer lists them.
     @ObservationIgnored private var cloudHosts: [String: CloudMachine] = [:]
 
     public init(vault: (any CredentialVault)? = nil, cloud: CloudAccount? = nil) {
@@ -25,8 +22,7 @@ public final class AppModel {
         cloud?.onMachines = { [weak self] in self?.syncCloud($0) }
     }
 
-    /// Every saved Mac, connecting; a Mac that revoked this phone waits for a new code instead. The account's machines
-    /// follow once the cloud lists them.
+    /// Every saved Mac, connecting; a Mac that revoked this phone waits for a new code instead.
     public static func restore(from vault: any CredentialVault, cloud: CloudAccount? = nil) -> AppModel {
         let app = AppModel(vault: vault, cloud: cloud)
         if let cloud { Task { await cloud.refresh() } }
@@ -67,7 +63,7 @@ public final class AppModel {
     /// Stops using a Mac and deletes what this phone kept for it. A connected Mac is asked to stop pushing first; alerts
     /// from one that isn't can no longer be opened, and the app drops them.
     public func forget(_ deviceId: String) {
-        cloudHosts[deviceId] = nil
+        guard !isCloud(deviceId) else { return }
         if let at = hosts.firstIndex(where: { $0.id == deviceId }) {
             let host = hosts.remove(at: at)
             host.push.center.forget(mac: host.mac)
@@ -137,8 +133,6 @@ public final class AppModel {
         if named, let cloud { syncCloud(cloud.machines) }
     }
 
-    /// The cloud machines as hosts, keyed by hostId: one a QR-paired Mac already is stays that Mac, one whose addresses
-    /// or key changed dials afresh, and one the account no longer lists goes.
     func syncCloud(_ machines: [CloudMachine]) {
         let paired = Set(hosts.filter { cloudHosts[$0.id] == nil }.compactMap { $0.hello?.hostId ?? saved[$0.id]?.hostId ?? $0.credentials.hostId })
         let shown = Dictionary(CloudMachine.unpaired(machines, paired: paired).map { (Self.cloudId($0.hostId), $0) }, uniquingKeysWith: { a, _ in a })
@@ -158,8 +152,9 @@ public final class AppModel {
         }
     }
 
-    /// A cloud machine's host id, apart from the device ids QR pairing gives.
     static func cloudId(_ hostId: String) -> String { "cloud:\(hostId)" }
+
+    public func isCloud(_ id: String) -> Bool { cloudHosts[id] != nil }
 
     private func save(_ credentials: Credentials) {
         guard saved[credentials.deviceId] != credentials else { return }

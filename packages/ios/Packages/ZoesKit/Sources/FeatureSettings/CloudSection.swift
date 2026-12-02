@@ -4,7 +4,6 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// Zoes Cloud in Settings: the providers to sign in with, or the account's machines and Sign out.
 @MainActor
 struct CloudSection: View {
     let account: CloudAccount
@@ -59,7 +58,6 @@ struct CloudSection: View {
     }
 }
 
-/// GitHub, Google and Apple, each opening the `api`'s sign-in in a browser session that returns to `zoes://auth`.
 @MainActor
 public struct CloudSignIn: View {
     let account: CloudAccount

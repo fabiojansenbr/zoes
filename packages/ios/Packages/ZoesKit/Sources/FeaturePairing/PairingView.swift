@@ -13,8 +13,7 @@ public struct PairingView: View {
     let signIn: (@MainActor () -> Void)?
 
     /// `link` opens straight at the confirm screen; `knownHost` at the code entry, for a Mac that revoked this phone.
-    /// `intro` opens at the onboarding slides rather than the welcome. `signIn` offers Zoes Cloud instead of a code; the
-    /// shell owns it because features don't import each other.
+    /// `intro` opens at the onboarding slides rather than the welcome. `signIn` offers Zoes Cloud instead of a code.
     public init(
         app: AppModel, link: URL? = nil, knownHost: String? = nil, intro: Bool = false, onPaired: (@MainActor () -> Void)? = nil,
         signIn: (@MainActor () -> Void)? = nil
