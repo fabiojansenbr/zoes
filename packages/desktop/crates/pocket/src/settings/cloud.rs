@@ -108,8 +108,13 @@ impl Desktop {
             cx.notify();
             s.cloud.apply(reply)
         }) {
-            self.outbox.local.cloud(Verb::Machines);
+            self.list_cloud_machines(cx);
         }
+    }
+
+    fn list_cloud_machines(&mut self, cx: &mut Context<Self>) {
+        let id = self.outbox.local.cloud(Verb::Machines);
+        self.settings.update(cx, |s, _| s.cloud.listing(id));
     }
 
     pub(crate) fn cloud_connected(&mut self, cx: &mut Context<Self>) {
@@ -125,9 +130,9 @@ impl Desktop {
     }
 
     /// The account's machines report from wherever they are, so the list is read again each time the page opens.
-    pub(crate) fn refresh_cloud_machines_on_open(&mut self, cx: &App) {
+    pub(crate) fn refresh_cloud_machines_on_open(&mut self, cx: &mut Context<Self>) {
         if self.settings.read(cx).cloud.signed_in() {
-            self.outbox.local.cloud(Verb::Machines);
+            self.list_cloud_machines(cx);
         }
     }
 }

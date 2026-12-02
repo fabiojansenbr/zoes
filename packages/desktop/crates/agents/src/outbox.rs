@@ -347,8 +347,10 @@ impl Outbox {
         id
     }
 
-    pub fn cloud(&self, verb: crate::cloud::Verb) {
-        self.send(json!({"type": verb.wire(), "id": cloud_id(verb)}));
+    pub fn cloud(&self, verb: crate::cloud::Verb) -> String {
+        let id = cloud_id(verb);
+        self.send(json!({"type": verb.wire(), "id": id}));
+        id
     }
 
     fn send(&self, m: Value) {

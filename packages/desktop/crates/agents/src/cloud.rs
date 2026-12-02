@@ -80,7 +80,10 @@ pub enum Reply {
         answers: Option<Verb>,
     },
     Code(Pending),
-    Machines(Vec<Machine>),
+    Machines {
+        id: String,
+        list: Result<Vec<Machine>, String>,
+    },
     Refused {
         verb: Verb,
         message: String,
@@ -102,10 +105,16 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             Reply::Status { status: serde_json::from_str(raw).ok()?, answers: Verb::of_id(&id) }
         }
         "cloud.login" => Reply::Code(serde_json::from_str(raw).ok()?),
-        "cloud.machines" => Reply::Machines(serde_json::from_str::<Frame>(raw).ok()?.machines),
+        "cloud.machines" => {
+            let f: Frame = serde_json::from_str(raw).ok()?;
+            Reply::Machines { id: f.id, list: Ok(f.machines) }
+        }
         "error" => {
             let f: Frame = serde_json::from_str(raw).ok()?;
-            Reply::Refused { verb: Verb::of_id(&f.id)?, message: f.message }
+            match Verb::of_id(&f.id)? {
+                Verb::Machines => Reply::Machines { id: f.id, list: Err(f.message) },
+                verb => Reply::Refused { verb, message: f.message },
+            }
         }
         _ => return None,
     };
@@ -128,6 +137,8 @@ pub enum Stage<'a> {
 pub struct Account {
     status: Option<Status>,
     machines: Option<Result<Vec<Machine>, String>>,
+    /// The machines request sent since the last sign-in; a reply to any other is stale.
+    listing: Option<String>,
     waiting: Option<Verb>,
     /// Why pocketd refused the last sign-in, cancel or sign-out.
     refused: Option<String>,
@@ -164,6 +175,10 @@ impl Account {
         *self = Self::default();
     }
 
+    pub fn listing(&mut self, id: String) {
+        self.listing = Some(id);
+    }
+
     pub fn asked(&mut self, verb: Verb) {
         self.waiting = Some(verb);
         self.refused = None;
@@ -172,9 +187,17 @@ impl Account {
         }
     }
 
-    /// Takes in a reply; true when the account just signed in, so its machines should be listed.
+    fn signed_in_as(&self) -> Option<(String, String)> {
+        match self.stage() {
+            Stage::SignedIn { api, device } => Some((api.to_owned(), device.to_owned())),
+            _ => None,
+        }
+    }
+
+    /// Takes in a reply; true when the account just signed in, as `pocketd login --force` can as another device, so
+    /// its machines should be listed.
     pub fn apply(&mut self, reply: Reply) -> bool {
-        let was_in = self.signed_in();
+        let was = self.signed_in_as();
         match reply {
             Reply::Status { status, answers } => {
                 if answers.is_some() && answers == self.waiting {
@@ -194,8 +217,11 @@ impl Account {
                     (status.pending, status.error) = (Some(pending), String::new());
                 }
             }
-            Reply::Machines(list) => self.machines = Some(Ok(list)),
-            Reply::Refused { verb: Verb::Machines, message } => self.machines = Some(Err(message)),
+            Reply::Machines { id, list } => {
+                if self.listing.as_ref() == Some(&id) {
+                    self.machines = Some(list);
+                }
+            }
             Reply::Refused { verb, message } => {
                 if self.waiting == Some(verb) {
                     self.waiting = None;
@@ -203,10 +229,11 @@ impl Account {
                 self.refused = Some(message);
             }
         }
-        if !self.signed_in() {
-            self.machines = None;
+        let now = self.signed_in_as();
+        if now != was {
+            (self.machines, self.listing) = (None, None);
         }
-        !was_in && self.signed_in()
+        now.is_some() && now != was
     }
 }
 
@@ -245,7 +272,8 @@ mod tests {
         assert_eq!(status.error, "the code expired before it was approved; run login again");
         let Reply::Code(p) = reply(golden_text!("server/cloud_login.json")) else { panic!("no code") };
         assert_eq!((p.user_code.as_str(), p.expires_at), ("ABCD-EFGH", 1_800_000_600_000));
-        let Reply::Machines(list) = reply(golden_text!("server/cloud_machines.json")) else { panic!("no machines") };
+        let Reply::Machines { id, list: Ok(list) } = reply(golden_text!("server/cloud_machines.json")) else { panic!("no machines") };
+        assert_eq!(id, "c3");
         assert_eq!(
             (list[0].name.as_str(), list[0].addresses.as_slice(), list[1].addresses.len()),
             ("Studio", ["100.64.0.5".to_string(), "192.168.1.20".to_string()].as_slice(), 0)
@@ -258,6 +286,8 @@ mod tests {
         assert!(matches!(reply(answered), Reply::Status { answers: Some(Verb::Logout), .. }));
         let refused = r#"{"type":"error","id":"cloud-login-2","message":"can't reach https://api.zoes.app"}"#;
         assert_eq!(reply(refused), Reply::Refused { verb: Verb::Login, message: "can't reach https://api.zoes.app".into() });
+        let failed = r#"{"type":"error","id":"cloud-machines-3","message":"api said 503"}"#;
+        assert_eq!(reply(failed), Reply::Machines { id: "cloud-machines-3".into(), list: Err("api said 503".into()) });
         assert!(decode("error", r#"{"type":"error","id":"host-2","message":"x"}"#).is_none());
         assert!(decode("error", r#"{"type":"error","id":"cloud-nope-2","message":"x"}"#).is_none());
     }
@@ -300,6 +330,7 @@ mod tests {
         assert_eq!(a.stage(), Stage::SignedIn { api: "https://api.zoes.app", device: "dev-1" });
         assert!(!a.apply(reply(golden_text!("server/cloud_status_signed_in.json"))), "a repeated push asks no more");
         assert_eq!(a.machines(), None);
+        a.listing("c3".into());
         a.apply(reply(golden_text!("server/cloud_machines.json")));
         assert_eq!(a.machines().unwrap().unwrap().len(), 2);
     }
@@ -331,6 +362,7 @@ mod tests {
     fn cancel_and_sign_out_wait_for_their_own_reply_not_a_push() {
         let mut a = signed_out();
         a.apply(reply(golden_text!("server/cloud_status_signed_in.json")));
+        a.listing("c3".into());
         a.apply(reply(golden_text!("server/cloud_machines.json")));
         a.asked(Verb::Logout);
         a.apply(status(golden_text!("server/cloud_status_signed_in.json"), None));
@@ -340,10 +372,45 @@ mod tests {
     }
 
     #[test]
+    fn signing_in_again_as_another_device_or_api_drops_the_old_machines_and_lists_again() {
+        let mut a = signed_out();
+        a.apply(reply(golden_text!("server/cloud_status_signed_in.json")));
+        a.listing("c3".into());
+        a.apply(reply(golden_text!("server/cloud_machines.json")));
+        assert!(a.machines().is_some());
+        let device = r#"{"type":"cloud.status","signedIn":true,"apiUrl":"https://api.zoes.app","deviceId":"dev-2"}"#;
+        assert!(a.apply(reply(device)), "`pocketd login --force` signed in afresh");
+        assert_eq!(a.machines(), None);
+        a.listing("c3".into());
+        a.apply(reply(golden_text!("server/cloud_machines.json")));
+        assert!(a.machines().is_some());
+        let api = r#"{"type":"cloud.status","signedIn":true,"apiUrl":"https://staging.zoes.app","deviceId":"dev-2"}"#;
+        assert!(a.apply(reply(api)));
+        assert_eq!(a.machines(), None);
+    }
+
+    #[test]
+    fn a_machines_reply_to_an_earlier_request_is_dropped() {
+        let machine = |name: &str| Machine { host_id: "h".into(), name: name.into(), addresses: Vec::new(), updated_at: 0 };
+        let mut a = signed_out();
+        a.apply(reply(golden_text!("server/cloud_status_signed_in.json")));
+        a.listing("cloud-machines-1".into());
+        a.apply(reply(r#"{"type":"cloud.status","signedIn":true,"apiUrl":"https://api.zoes.app","deviceId":"dev-2"}"#));
+        a.listing("cloud-machines-2".into());
+        a.apply(Reply::Machines { id: "cloud-machines-1".into(), list: Ok(vec![machine("old")]) });
+        assert_eq!(a.machines(), None, "the list of the sign-in before");
+        a.apply(Reply::Machines { id: "cloud-machines-1".into(), list: Err("api said 503".into()) });
+        assert_eq!(a.machines(), None, "nor its failure");
+        a.apply(Reply::Machines { id: "cloud-machines-2".into(), list: Ok(vec![machine("new")]) });
+        assert_eq!(a.machines(), Some(Ok(&[machine("new")][..])));
+    }
+
+    #[test]
     fn a_failed_machines_list_shows_in_place_and_keeps_the_account_signed_in() {
         let mut a = signed_out();
         a.apply(reply(golden_text!("server/cloud_status_signed_in.json")));
-        a.apply(Reply::Refused { verb: Verb::Machines, message: "api said 503".into() });
+        a.listing("cloud-machines-3".into());
+        a.apply(Reply::Machines { id: "cloud-machines-3".into(), list: Err("api said 503".into()) });
         assert_eq!((a.machines(), a.error(), a.signed_in()), (Some(Err("api said 503")), None, true));
     }
 
