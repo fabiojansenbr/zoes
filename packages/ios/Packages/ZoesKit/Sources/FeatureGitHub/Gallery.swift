@@ -9,6 +9,8 @@ public enum GitHubGallery {
         let tree = Sample.tree
         let now = Sample.now / 1000
         let cleanup = WorktreeCleanup(name: "fix-retry-cap", changes: 0, sessions: 0)
+        let wallet = NewPr(branch: "fix/wallet-retry", base: "main", ahead: 8)
+        let wcleanup = WorktreeCleanup(name: "fix/wallet-retry", changes: 0, sessions: 0)
         let newPr = NewPr(branch: "fix-retry-cap", base: "origin/main", ahead: 2, commits: [
             CommitRef(sha: "2222222", subject: "Add a test for the cap"), CommitRef(sha: "1111111", subject: "Cap sync retries at five"),
         ])
@@ -24,6 +26,14 @@ public enum GitHubGallery {
             ("pr-gh-missing", { pr(.init(tree: tree, problem: .missing)) }),
             ("pr-gh-signed-out", { pr(.init(tree: tree, problem: .signedOut)) }),
             ("pr-none-create", { pr(.init(tree: tree), newPr: newPr) }),
+            ("pr-detail", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: wcleanup, fix: wfix) }),
+            ("pr-checks-open", { pr(.init(tree: tree, pr: runningPr), newPr: wallet, cleanup: wcleanup, fix: wfix, checksOpen: true) }),
+            ("pr-checking", { pr(.init(tree: tree, pr: checkingPr), newPr: wallet, cleanup: wcleanup, fix: wfix) }),
+            ("pr-conflicts-card", { pr(.init(tree: tree, pr: conflictsPr), newPr: wallet, cleanup: wcleanup, fix: wfix) }),
+            ("pr-review-required", { pr(.init(tree: tree, pr: reviewPr), newPr: wallet, cleanup: wcleanup, fix: wfix) }),
+            ("pr-merging", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: wcleanup, fix: wfix, merging: true) }),
+            ("pr-merge-failed", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: wcleanup, fix: wfix, mergeError: "main moved while merging") }),
+            ("pr-long-description", { pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: wcleanup, fix: wfix) }),
             ("threads-all", { threads(Sample.pullRequest, now: now, filter: ThreadFilter(resolved: true)) }),
             ("threads-none-open", { threads(Sample.readyPullRequest, now: now, filter: ThreadFilter()) }),
             ("threads-outdated-hidden", {
@@ -31,8 +41,11 @@ public enum GitHubGallery {
             }),
             ("pr-list-signed-out", { list(GhPrs(items: Sample.pullRequests, problem: .signedOut)) }),
         ]
+        let open = ("pr-long-description-open", { @MainActor in pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: wcleanup, fix: wfix, descriptionOpen: true) })
         return screens.flatMap { name, view in
             [GalleryScene("github-\(name)", view: view), GalleryScene("github-\(name)-dark", dark: true, view: view)]
+        } + [false, true].map { dark in
+            GalleryScene("github-\(open.0)\(dark ? "-dark" : "")", size: CGSize(width: 393, height: 1500), dark: dark, view: open.1)
         } + designScenes
     }
 
@@ -44,18 +57,26 @@ public enum GitHubGallery {
         ])
         let cleanup = WorktreeCleanup(name: "fix/wallet-retry", changes: 0, sessions: 0)
         let frames: [(String, @MainActor () -> AnyView)] = [
-            ("11.1", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup) }),
-            ("11.2", { pr(.init(tree: tree, pr: failingPr), newPr: wallet, cleanup: cleanup) }),
+            ("11.1", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
+            ("11.2", { pr(.init(tree: tree, pr: failingPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
+            ("11.11", { pr(.init(tree: tree, pr: runningPr), newPr: wallet, cleanup: cleanup, fix: wfix, checksOpen: true) }),
+            ("11.12", { pr(.init(tree: tree, pr: checkingPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
+            ("11.13", { pr(.init(tree: tree, pr: conflictsPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
+            ("11.15", { pr(.init(tree: tree, pr: reviewPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
+            ("11.16", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, fix: wfix, merging: true) }),
+            ("11.17", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, fix: wfix, mergeError: "main moved while merging") }),
+            ("11.18", { pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
             ("11.3", { threads(commentsPr, now: Sample.now / 1000, filter: ThreadFilter()) }),
             ("11.4", { list(GhPrs(items: walletItems), name: "Ferry") }),
             ("11.5", { createSheet(wallet: NewPr(branch: "feat/apple-pay", base: "main", ahead: 1, commits: [CommitRef(sha: "b17d0aa", subject: "Apple Pay sheet")])) }),
             ("11.6", { pr(.init(tree: tree), newPr: wallet) }),
-            ("11.7", { pr(.init(tree: tree, pr: mergedPr), newPr: wallet, cleanup: cleanup) }),
-            ("11.8", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, methodMenuOpen: true) }),
+            ("11.7", { pr(.init(tree: tree, pr: mergedPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
+            ("11.8", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, fix: wfix, methodMenuOpen: true) }),
             ("11.9", { pr(.init(tree: tree), newPr: NewPr(branch: "chore/notes", base: "main", ahead: 0)) }),
             ("11.10", { list(GhPrs(items: []), name: "Ferry") }),
         ]
         return frames.map { id, view in GalleryScene("d\(id)", view: view) }
+            + [GalleryScene("d11.19", size: CGSize(width: 393, height: 1500), view: { pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: cleanup, fix: wfix, descriptionOpen: true) })]
     }
 
     private static func thread(_ id: String, _ path: String, _ line: Int, _ hunk: String, _ body: String, resolved: Bool = false) -> ReviewThread {
@@ -83,10 +104,45 @@ public enum GitHubGallery {
         $0.runs = [CheckRun(name: "build", outcome: "passed"), CheckRun(name: "test", outcome: "passed"), CheckRun(name: "lint", outcome: "pending")]
         $0.review = nil
         $0.reviews = []
-        $0.requested = []
+        $0.requested = ["dana-w"]
         $0.mergeable = "MERGEABLE"
         $0.gate = .ready
         $0.threads = walletThreads
+        $0.body = "Retries wallet connect 3× with exponential backoff and surfaces `WalletTimeout` instead of looping."
+        $0.author = "mira-t"
+        $0.labels = nil
+        $0.closingIssues = [ClosingIssue(number: 212, title: "Wallet connect loops on timeout")]
+    }
+
+    private static let runningPr = edit(walletPr) {
+        $0.checks = Checks(passed: 1, failed: 0, pending: 2)
+        $0.runs = [CheckRun(name: "build", outcome: "passed"), CheckRun(name: "test", outcome: "pending"), CheckRun(name: "lint", outcome: "pending")]
+        $0.gate = .checksRunning
+    }
+
+    private static let checkingPr = edit(walletPr) {
+        $0.mergeable = "UNKNOWN"
+        $0.gate = .checking
+    }
+
+    private static let conflictsPr = edit(walletPr) {
+        $0.checks = Checks(passed: 3, failed: 0, pending: 0)
+        $0.runs = $0.runs.map { CheckRun(name: $0.name, outcome: "passed") }
+        $0.mergeable = "CONFLICTING"
+        $0.gate = .conflicts
+        $0.threads = []
+    }
+
+    private static let reviewPr = edit(walletPr) {
+        $0.checks = Checks(passed: 3, failed: 0, pending: 0)
+        $0.runs = $0.runs.map { CheckRun(name: $0.name, outcome: "passed") }
+        $0.review = "REVIEW_REQUIRED"
+        $0.gate = .reviewRequired
+    }
+
+    private static let longPr = edit(walletPr) {
+        $0.checks = Checks(passed: 2, failed: 0, pending: 1)
+        $0.body = Sample.pullRequestBody
     }
 
     private static let failingPr = edit(walletPr) {
@@ -121,7 +177,15 @@ public enum GitHubGallery {
 
     /// A worktree with one Claude session, on a phone that may prompt it.
     @MainActor private static var fix: FixContext {
-        FixContext(mac: Sample.mac, target: .one(ChatSession(id: "a-working", title: "Port the commit graph lanes", agent: "Claude")),
+        fixing(thread: "Cap sync retries")
+    }
+
+    @MainActor private static var wfix: FixContext {
+        fixing(thread: "Wallet connect retry loop")
+    }
+
+    @MainActor private static func fixing(thread: String) -> FixContext {
+        FixContext(mac: Sample.mac, target: .one(ChatSession(id: "a-working", title: thread, agent: "Claude")),
                    canDrive: true, send: { _, _ in true })
     }
 
@@ -136,15 +200,15 @@ public enum GitHubGallery {
 
     @MainActor private static func pr(
         _ answer: GhPr, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil, fix: FixContext = fix,
-        methodMenuOpen: Bool = false
+        methodMenuOpen: Bool = false, checksOpen: Bool = false, descriptionOpen: Bool = false, merging: Bool = false, mergeError: String? = nil
     ) -> AnyView {
         let store = GitHubStore()
-        store.show(answer.tree, answer)
+        store.show(answer.tree, answer, merging: merging, mergeError: mergeError)
         let delete: (@MainActor () -> Void)? = cleanup == nil ? nil : { @MainActor in }
         return framed(NavigationStack {
             PullRequestScreen(
                 store: store, tree: answer.tree, mac: mac, newPr: newPr, cleanup: cleanup, deleteTree: delete, fix: fix, every: nil,
-                methodMenuOpen: methodMenuOpen)
+                methodMenuOpen: methodMenuOpen, checksOpen: checksOpen, descriptionOpen: descriptionOpen, now: Sample.now / 1000)
         })
     }
 

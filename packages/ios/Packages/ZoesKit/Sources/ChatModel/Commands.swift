@@ -1,3 +1,4 @@
+import Foundation
 import Wire
 
 /// What the chat does with a slash command.
@@ -31,12 +32,15 @@ public struct Slash: Hashable, Sendable {
     public var hint: String
     public var description: String
     public var kind: Kind
+    /// Listed by the agent's CLI, as against one of the adapter's own commands.
+    public var skill: Bool
 
-    public init(name: String, hint: String, description: String, kind: Kind) {
+    public init(name: String, hint: String, description: String, kind: Kind, skill: Bool = false) {
         self.name = name
         self.hint = hint
         self.description = description
         self.kind = kind
+        self.skill = skill
     }
 }
 
@@ -63,20 +67,28 @@ public func skipsQueue(_ text: String) -> Bool {
     return s.name == "goal" && s.arg == "clear"
 }
 
-/// The commands whose name holds `query`, those it starts first: the adapter's own, then what its CLI `listed`, without
-/// what the chat can't run.
+/// The commands whose name holds `query`, without what the chat can't run: the skills the agent's CLI `listed` first, then
+/// the adapter's own, those each starts with first. One name appears once, as the adapter's own.
 public func menu(_ adapter: Adapter, _ listed: [Command], _ query: String) -> [Slash] {
     let query = query.lowercased()
-    let own = adapter.builtins.map { ($0.name, $0.hint, $0.description) }
-    let theirs = listed.map { ($0.name, $0.argumentHint ?? "", $0.description ?? "") }
+    let own = adapter.builtins.map { ($0.name, $0.hint, $0.description, false) }
+    let theirs = listed.map { ($0.name, $0.argumentHint ?? "", $0.description ?? "", true) }
     var rows: [Slash] = []
-    for (name, hint, description) in own + theirs {
+    for (name, hint, description, skill) in own + theirs {
         if !(query.isEmpty || name.lowercased().contains(query)) || rows.contains(where: { $0.name == name }) { continue }
         let kind = adapter.command(name, "")
-        if kind != .unsupported { rows.append(Slash(name: name, hint: hint, description: description, kind: kind)) }
+        if kind != .unsupported { rows.append(Slash(name: name, hint: hint, description: description, kind: kind, skill: skill)) }
     }
-    let starting = rows.filter { $0.name.lowercased().hasPrefix(query) }
-    return starting + rows.filter { !$0.name.lowercased().hasPrefix(query) }
+    func startingFirst(_ rows: [Slash]) -> [Slash] {
+        rows.filter { $0.name.lowercased().hasPrefix(query) } + rows.filter { !$0.name.lowercased().hasPrefix(query) }
+    }
+    return startingFirst(rows.filter(\.skill)) + startingFirst(rows.filter { !$0.skill })
+}
+
+/// `name` around the first place it holds `query`, whatever the case: what comes before, the match the menu bolds, what follows.
+public func matched(_ name: String, _ query: String) -> (before: String, match: String, after: String) {
+    guard !query.isEmpty, let r = name.range(of: query, options: .caseInsensitive) else { return ("", "", name) }
+    return (String(name[..<r.lowerBound]), String(name[r]), String(name[r.upperBound...]))
 }
 
 extension StringProtocol {

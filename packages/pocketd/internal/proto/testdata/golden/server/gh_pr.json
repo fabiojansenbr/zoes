@@ -54,6 +54,23 @@
           }
         ]
       }
+    ],
+    "body": "Fixes the login loop.\n\n- [x] tests",
+    "author": "ana",
+    "createdAt": 1789990000,
+    "additions": 45,
+    "deletions": 2,
+    "labels": [
+      "bug"
+    ],
+    "closingIssues": [
+      {
+        "number": 212,
+        "title": "Login loops"
+      },
+      {
+        "number": 213
+      }
     ]
   }
 }

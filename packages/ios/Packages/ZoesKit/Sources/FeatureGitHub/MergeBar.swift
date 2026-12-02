@@ -3,12 +3,6 @@ import Stores
 import SwiftUI
 import Wire
 
-struct ResolveAction {
-    let title: String
-    let progress: String?
-    let run: () -> Void
-}
-
 @MainActor
 struct MergeBar: View {
     let store: GitHubStore
@@ -19,7 +13,8 @@ struct MergeBar: View {
     @Binding var deleteAfter: Bool
     @Binding var method: MergeMethod
     @Binding var choosing: Bool
-    let resolve: ResolveAction?
+    /// What the agent says while it resolves a conflict sent to it.
+    let resolving: String?
     let merged: () -> Void
 
     @State private var merging = false
@@ -27,8 +22,8 @@ struct MergeBar: View {
     var body: some View {
         PrBottomBar {
             VStack(alignment: .leading, spacing: 10) {
+                if let status { MergeStatusLine(status: status) }
                 HStack(spacing: Space.s) { action }
-                if let note { Text(note).textStyle(.meta).foregroundStyle(Palette.text2.color).lineLimit(2) }
                 if cleanup != nil, !pr.draft { deleteToggle }
             }
         }
@@ -61,15 +56,16 @@ struct MergeBar: View {
             }
             .buttonStyle(.action(.primary, fullWidth: true))
             .disabled(model.busy != nil || offline)
-        } else if pr.gate == .conflicts, let resolve {
-            Button {
-                Haptics.tap()
-                resolve.run()
-            } label: {
-                Text(resolve.title)
+        } else if model.merging {
+            HStack(spacing: Space.s) {
+                GradientSpinner(size: 14)
+                Text(model.busy ?? "")
             }
-            .buttonStyle(.action(.primary, fullWidth: true))
-            .disabled(resolve.progress != nil || offline)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Palette.textInverse.color)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Palette.text.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .accessibilityElement(children: .combine)
         } else {
             let ready = pr.gate == .ready && model.busy == nil && !offline
             HStack(spacing: 0) {
@@ -81,7 +77,6 @@ struct MergeBar: View {
                     .padding(.horizontal, Space.l)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
-                    .opacity(ready ? 1 : 0.45)
                 }
                 .disabled(!ready)
                 Button { choosing.toggle() } label: {
@@ -100,24 +95,44 @@ struct MergeBar: View {
             .foregroundStyle(Palette.textInverse.color)
             .background(Palette.text.color)
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .opacity(ready ? 1 : 0.45)
         }
     }
 
-    private var note: String? {
-        PullRequestText.mergeNote(pr, busy: model.busy, resolving: resolve?.progress)
+    private var status: PullRequestText.MergeStatus? {
+        model.merging || pr.draft ? nil : PullRequestText.mergeStatus(pr, failure: model.mergeError, resolving: resolving)
     }
 
     private var deleteToggle: some View {
         HStack(spacing: Space.s) {
             Toggle("Delete the worktree after merging", isOn: $deleteAfter)
                 .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(Palette.greenBar.color)
-                .fixedSize()
-                .scaleEffect(0.7, anchor: .leading)
-                .frame(width: 36, height: 22, alignment: .leading)
+                .toggleStyle(SmallSwitch())
             Text("Delete the worktree after merging").textStyle(.meta).foregroundStyle(Palette.text2.color)
         }
         .accessibilityElement(children: .combine)
+        .disabled(model.merging)
+        .opacity(model.merging ? 0.4 : 1)
+    }
+}
+
+/// A switch at the design's 36×22: the system one scaled down leaves its knob hanging off the track.
+private struct SmallSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            Haptics.tap()
+            configuration.isOn.toggle()
+        } label: {
+            Capsule()
+                .fill((configuration.isOn ? Palette.greenBar : Palette.line2).color)
+                .frame(width: 36, height: 22)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(.white).shadow(color: .black.opacity(0.15), radius: 1, y: 1).padding(2)
+                }
+                .animation(.snappy(duration: 0.2), value: configuration.isOn)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }

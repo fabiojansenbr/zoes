@@ -32,15 +32,12 @@ struct Swipe: ViewModifier {
         let rest = settled ?? open.map { $0 == .leading ? leading?.width ?? 0 : -(trailing?.width ?? 0) } ?? 0
         let shown = clamp(rest + drag)
         content
-            // Opaque only while slid: at rest it would cover the card's hairline edge.
-            .background(shown == 0 ? Color.clear : Palette.surface.color)
             .overlay {
                 if shown != 0 { Color.clear.contentShape(Rectangle()).onTapGesture { settle(0) } }
             }
             // The row's link must not open its chat when a swipe's finger lifts.
             .disabled(dragging)
-            .offset(x: shown)
-            .background { band(shown) }
+            .modifier(Slid(x: shown) { band($0) })
             .clipped()
             .contentShape(Rectangle())
             #if os(iOS)
@@ -104,6 +101,26 @@ struct Swipe: ViewModifier {
 
     private func settle(_ x: CGFloat) {
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { settled = x }
+    }
+}
+
+/// Decides the row's fill and the band from the offset on screen, frame by frame: decided from where a settle ends, both
+/// would cross-fade while the row slides, and the band would show through the row.
+private struct Slid<Band: View>: ViewModifier, Animatable {
+    var x: CGFloat
+    let band: (CGFloat) -> Band
+
+    nonisolated var animatableData: CGFloat {
+        get { x }
+        set { x = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            // Opaque only while slid: at rest it would cover the card's hairline edge.
+            .background(x == 0 ? Color.clear : Palette.surface.color)
+            .offset(x: x)
+            .background { band(x) }
     }
 }
 

@@ -1,6 +1,33 @@
 import Wire
 
 extension Sample {
+    /// What a PR's description says in the galleries: headings, lists, code, a link and task checkboxes.
+    public static let pullRequestBody = """
+        ## Summary
+
+        Retries wallet connect 3× with exponential backoff (1s, 2s, 4s) and surfaces `WalletTimeout` instead of looping forever.
+
+        - `connectWithRetry()` replaces the recursive `reconnect()`
+        - The session keeps the last error so the UI can show it
+        - Tracks `wallet_retry` in analytics
+
+        ## Why
+
+        On flaky networks the wallet handshake times out, `reconnect()` calls itself, and the app spins forever. See [#212](https://github.com/acme/ferry/issues/212).
+
+        ```ts
+        const wait = (i: number) => BASE_MS * 2 ** i;
+        ```
+
+        ## Test plan
+
+        - [x] Unit tests for the backoff timing
+        - [x] Gives up after 3 tries
+        - [ ] Manual check on a throttled network
+
+        Closes #212
+        """
+
     /// A tree's open PR held back by a failed check and requested changes, with threads on two files.
     public static let pullRequest = PullRequest(
         number: 118, title: "Cap sync retries at five", url: "https://github.com/mingo023/zoes/pull/118", state: "OPEN", draft: false,
@@ -35,7 +62,9 @@ extension Sample {
                     author: "kai", body: "Should `gh.changed` carry the gate too?\n\n- saves a round trip\n- but grows every push",
                     at: 1_792_810_000, hunk: " ← {type:\"gh.changed\", tree}"),
             ]),
-        ])
+        ],
+        body: pullRequestBody, author: "rina", createdAt: now / 1000 - 43 * 60, additions: 45, deletions: 2, labels: ["bug", "sync"],
+        closingIssues: [ClosingIssue(number: 112, title: "Sync retries forever when the relay is down")])
 
     public static func pullRequest(_ edit: (inout PullRequest) -> Void) -> PullRequest {
         var pr = pullRequest

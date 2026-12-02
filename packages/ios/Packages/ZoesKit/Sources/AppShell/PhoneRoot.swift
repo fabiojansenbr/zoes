@@ -27,12 +27,15 @@ struct PhoneRoot: View {
         #endif
     }
 
-    /// A session takes the screen, as the composer sits where the tab bar would; the keyboard takes the bar's place too.
     private var hidesTabBar: Bool {
-        if typing { return true }
-        switch navigator.path(navigator.tab).last {
-        case .chat, .subAgent: return true
-        default: return false
+        typing || Self.hidesTabBar(navigator.path(navigator.tab).last)
+    }
+
+    /// A session takes the screen, as the composer sits where the tab bar would; a pull request's merge bar sits there too.
+    nonisolated static func hidesTabBar(_ route: Route?) -> Bool {
+        switch route {
+        case .chat, .subAgent, .pullRequest, .reviewThreads: true
+        default: false
         }
     }
 

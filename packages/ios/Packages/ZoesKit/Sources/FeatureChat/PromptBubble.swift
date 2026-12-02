@@ -40,9 +40,17 @@ struct BubbleBody: View {
             if !text.isEmpty {
                 VStack(alignment: .leading, spacing: Space.s) {
                     BubbleText(text: text)
-                        .lineLimit(expanded ? nil : Bubble.collapsedLines)
+                        .frame(maxHeight: collapses && !expanded ? CGFloat(Bubble.collapsedLines) * Self.lineHeight : nil, alignment: .top)
+                        .clipped()
+                        .mask {
+                            if collapses && !expanded {
+                                LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+                            } else {
+                                Color.black
+                            }
+                        }
                         .background(alignment: .topLeading) {
-                            BubbleText(text: text).fixedSize(horizontal: false, vertical: true).hidden()
+                            BubbleText(text: text).hidden()
                                 .onHeight { fullHeight = $0 }
                         }
                     if collapses {
@@ -72,26 +80,74 @@ struct BubbleBody: View {
     }
 }
 
-/// A prompt's text with `/commands` tinted and `@path` mentions as a file icon and the name.
+/// A prompt's paragraphs and quotes, with skills and files as chips, links underlined and code in mono.
 @MainActor
 struct BubbleText: View {
     let text: String
 
     var body: some View {
-        Self.styled(text)
-            .font(ChatFont.bubble)
-            .lineSpacing(BubbleBody.lineHeight - 15 * 1.19)
-            .foregroundStyle(Palette.text.color)
-            .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: Space.s) {
+            ForEach(Array(Bubble.blocks(text).enumerated()), id: \.offset) { _, block in
+                let line = Self.styled(block.segments)
+                    .lineSpacing(BubbleBody.lineHeight - 15 * 1.19)
+                    .foregroundStyle((block.kind == .quote ? Palette.text2 : Palette.text).color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .promptChips(block.segments)
+                if block.kind == .quote {
+                    line
+                        .padding(.leading, PromptStyle.quoteInset)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Palette.text.color.opacity(PromptStyle.barOpacity)).frame(width: PromptStyle.barWidth)
+                        }
+                } else {
+                    line
+                }
+            }
+        }
+        .font(ChatFont.bubble)
+        .textSelection(.enabled)
     }
 
-    static func styled(_ text: String) -> Text {
-        Bubble.segments(text).reduce(Text(verbatim: "")) { acc, s in
+    static func styled(_ segments: [Bubble.Segment]) -> Text {
+        segments.reduce(Text(verbatim: "")) { acc, s in
             switch s.kind {
             case .plain: Text("\(acc)\(Text(verbatim: s.text))")
-            case .command: Text("\(acc)\(Text(verbatim: s.text).foregroundStyle(Palette.accent.color))")
-            case .mention: Text("\(acc)\(Text("\(Image(systemName: "doc")) \(s.text)").foregroundStyle(Palette.accent.color))")
+            case .command: Text("\(acc)\(chip(s.text, .chip))")
+            case .mention: Text("\(acc)\(chip("@" + s.text, .chip))")
+            case .code: Text("\(acc)\(chip(s.text, .code))")
+            case .link(let url): Text("\(acc)\(link(s.text, url))")
             }
+        }
+    }
+
+    private static func chip(_ text: String, _ kind: PromptStyle.Chip) -> Text {
+        // Thin spaces pad the fill; they take the chip's mark so the renderer boxes them with it.
+        let pad = Text(verbatim: "\u{2009}")
+        let body = Text(verbatim: text)
+            .font(.system(size: kind == .chip ? PromptStyle.chipSize : PromptStyle.codeSize, weight: kind == .chip ? .medium : .regular, design: .monospaced))
+            .foregroundStyle((kind == .chip ? Palette.accent : Palette.text).color)
+        let whole = Text("\(pad)\(body)\(pad)")
+        if #available(macOS 15, *) { return whole.customAttribute(BubbleChip(kind: kind)) }
+        return whole
+    }
+
+    private static func link(_ text: String, _ url: String) -> Text {
+        var piece = AttributedString(text)
+        piece.link = URL(string: url)
+        piece.foregroundColor = Palette.accent.color
+        piece.underlineStyle = .single
+        return Text(piece)
+    }
+}
+
+extension View {
+    /// Boxes the chips and code in `segments`; only text holding them takes the renderer.
+    @ViewBuilder
+    func promptChips(_ segments: [Bubble.Segment]) -> some View {
+        if #available(macOS 15, *), segments.contains(where: { $0.kind.isChip || $0.kind == .code }) {
+            textRenderer(BubbleChipRenderer())
+        } else {
+            self
         }
     }
 }
