@@ -251,10 +251,14 @@ func (s *Service) signOutRemote(ctx context.Context, row Row) {
 
 func (s *Service) Logout(ctx context.Context) error {
 	s.Cancel()
-	if row, err := s.Store.Get(); err == nil && row.SignedIn() {
+	row, err := s.Store.Get()
+	if err != nil {
+		return err
+	}
+	if row.SignedIn() {
 		s.signOutRemote(ctx, row)
 	}
-	err := s.Store.Logout()
+	err = s.Store.Logout(row.DeviceID)
 	s.mu.Lock()
 	s.lastErr = ""
 	s.mu.Unlock()

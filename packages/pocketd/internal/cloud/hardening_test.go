@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -296,5 +297,36 @@ func TestA403SaysWhyAccordingToTheApisCode(t *testing.T) {
 		if n := e.api.count("/machines/host-abc"); n != 1 {
 			t.Errorf("%s: %d PUTs", code, n)
 		}
+	}
+}
+
+func TestALoginThatLandsWhileLogoutWaitsOnTheApiIsNotErasedByIt(t *testing.T) {
+	api := newStub(t)
+	gate := make(chan struct{})
+	api.signOut = gate
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	s, store, _ := newService(t, api)
+	if err := store.SaveLogin(api.URL, "dev-old", secret); err != nil {
+		t.Fatal(err)
+	}
+	loggedOut := make(chan error, 1)
+	go func() { loggedOut <- s.Logout(context.Background()) }()
+	for range 200 {
+		if api.count("/devices/dev-old") > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := s.Login(context.Background(), "", true); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, s, func(st Status) bool { return st.SignedIn && st.DeviceID == "dev-1" })
+	release.Do(func() { close(gate) })
+	if err := <-loggedOut; err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.Status(); !st.SignedIn || st.DeviceID != "dev-1" {
+		t.Fatalf("status %+v: the logout erased the newer login", st)
 	}
 }

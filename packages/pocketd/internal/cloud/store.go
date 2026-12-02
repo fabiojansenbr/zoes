@@ -63,9 +63,10 @@ func (s *Store) SaveLogin(api, deviceID, refreshToken string) error {
 	return err
 }
 
-// Logout keeps the machine key: the key and the host id survive or go together.
-func (s *Store) Logout() error {
-	_, err := s.db.Exec(`UPDATE cloud SET api_url = '', device_id = '', refresh_token = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1`)
+// Logout keeps the machine key: the key and the host id survive or go together. It forgets only deviceID, the one
+// the caller read, so a login that stored a newer device meanwhile stays.
+func (s *Store) Logout(deviceID string) error {
+	_, err := s.db.Exec(`UPDATE cloud SET api_url = '', device_id = '', refresh_token = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
 	return err
 }
 

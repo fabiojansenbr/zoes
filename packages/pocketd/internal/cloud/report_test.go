@@ -110,7 +110,7 @@ func TestAReportRepeatsAfterSixHours(t *testing.T) {
 
 func TestAReporterThatIsSignedOutAsksTheApiNothing(t *testing.T) {
 	e := newEnv(t)
-	e.store.Logout()
+	e.store.Logout("dev-1")
 	if err := e.r.Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}

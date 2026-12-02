@@ -33,6 +33,8 @@ type stubAPI struct {
 	gate     chan struct{}
 	// enforce makes the stub keep devices and bind each machine to the device that first reported it, as the api
 	// does: a report from another live device is a 403, and signing a device out frees its machines.
+	// signOut, when set, holds the next DELETE until it is closed.
+	signOut chan struct{}
 	enforce bool
 	issued  int
 	revoked map[string]bool
@@ -60,6 +62,12 @@ func newStub(t *testing.T) *stubAPI {
 		if r.URL.Path == "/device/code" && gate != nil {
 			s.mu.Unlock()
 			<-gate
+			s.mu.Lock()
+		}
+		if held := s.signOut; held != nil && r.Method == "DELETE" {
+			s.signOut = nil
+			s.mu.Unlock()
+			<-held
 			s.mu.Lock()
 		}
 		if s.enforce {
