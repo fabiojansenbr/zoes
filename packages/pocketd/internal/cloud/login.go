@@ -208,9 +208,13 @@ func (s *Service) LoginAfter(ctx context.Context, asked int, api string, force b
 	left := context.AfterFunc(ctx, cancel)
 	c := NewClient(api, s.HTTP)
 	dc, err := c.DeviceCode(pctx, CleanName(s.Name()))
-	left()
+	stayed := left()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The requester's leaving may have begun to cancel pctx and not yet done so.
+	if err == nil && !stayed {
+		err = ctx.Err()
+	}
 	if err == nil {
 		err = pctx.Err()
 	}
