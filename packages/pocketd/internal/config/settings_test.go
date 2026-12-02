@@ -321,3 +321,18 @@ func TestOwnerListenIsSetByConfigSetAndRefusesAPublicAddress(t *testing.T) {
 		t.Fatalf("%q %v", got, err)
 	}
 }
+
+func TestTheCloudPortDefaultsNextToTheOtherPortsAndTakesConfigSet(t *testing.T) {
+	s := newSettings(t, map[string]string{"port": "4517"})
+	if s.CloudPort() != DefaultCloudPort() || DefaultCloudPort() == DefaultPort() || DefaultCloudPort() == DefaultOwnerPort() {
+		t.Fatalf("cloud port %d", s.CloudPort())
+	}
+	for _, bad := range []string{"", "80", "70000", "x", "1023"} {
+		if err := s.Set("cloud.port", bad); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	if err := s.Set("cloud.port", "4600"); err != nil || s.CloudPort() != 4600 || s.Values()["cloud.port"] != 4600 {
+		t.Fatalf("%v, %d, %v", err, s.CloudPort(), s.Values()["cloud.port"])
+	}
+}

@@ -67,6 +67,8 @@ var Needs = map[string]Scope{
 	"ws:cloud.logout":         Own,
 	"ws:cloud.machines":       Own,
 	"ws:cloud.cancel":         Own,
+	"ws:cloud.token":          Own,
+	"ws:cloud.token.refresh":  Observe,
 	"ws:board.save":           Own,
 	"ws:board.delete":         Own,
 	"ws:board.start":          Own,

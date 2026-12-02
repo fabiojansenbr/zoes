@@ -7,10 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	reachpkg "pocketd/internal/reach"
 )
 
 const e2eSecret = "e2e-refresh-secret-123"
@@ -164,4 +167,40 @@ func TestTheDesktopSignsInThroughPocketdAndAPhoneCantTouchIt(t *testing.T) {
 	owner.WaitFor("the signed-out status", func(m Message) bool {
 		return m.Type == "cloud.status" && m.ID == "o1" && strings.Contains(m.Raw, `"signedIn":false`)
 	})
+}
+
+func TestTheFirstReportAfterARestartNamesTheTLSPort(t *testing.T) {
+	if len(reachpkg.SystemReportAddrs()) == 0 {
+		t.Skip("no tailnet or LAN address to report")
+	}
+	api := newZoesAPI(t)
+	h := Start(t, withZoesAPI(api))
+	port := freePort(t)
+	for _, kv := range [][2]string{{"listen", "auto"}, {"cloud.port", strconv.Itoa(port)}} {
+		if out, code := h.Pocketd("config", "set", kv[0], kv[1]); code != 0 {
+			t.Fatalf("config set %s: %s", kv[0], out)
+		}
+	}
+	if out, code := h.Pocketd("login"); code != 0 {
+		t.Fatalf("login exited %d:\n%s", code, out)
+	}
+	h.eventually("the report after login", func() bool { return api.reported() > 0 })
+	before := api.reported()
+	if code := h.Stop(rebootSignal); code != rebootExit {
+		t.Fatalf("pocketd exited %d", code)
+	}
+	h.up()
+	h.eventually("the report after a restart", func() bool { return api.reported() > before })
+	api.mu.Lock()
+	put := api.puts[before]
+	api.mu.Unlock()
+	var body struct{ Addresses []string }
+	if i := strings.Index(put, "{"); i < 0 || json.Unmarshal([]byte(put[i:]), &body) != nil || len(body.Addresses) == 0 {
+		t.Fatalf("the first report after a restart named no address: %s", put)
+	}
+	for _, addr := range body.Addresses {
+		if !strings.HasSuffix(addr, ":"+strconv.Itoa(port)) {
+			t.Fatalf("address %q isn't of the TLS port %d", addr, port)
+		}
+	}
 }

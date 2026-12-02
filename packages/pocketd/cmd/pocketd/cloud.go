@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -33,6 +34,16 @@ func cloudAPI() string {
 		return api
 	}
 	return cloud.DefaultAPI
+}
+
+func systemAddrs() []netip.Addr {
+	var out []netip.Addr
+	for _, s := range reach.SystemReportAddrs() {
+		if a, err := netip.ParseAddr(s); err == nil {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func opsCloud(st cloud.Status) *ops.Cloud {
@@ -190,8 +201,8 @@ func loginCmd(sock, home string, args []string, out io.Writer) error {
 		if err != nil || !row.SignedIn() {
 			return err
 		}
-		r := &cloud.Reporter{Store: store, HostID: hostID, Name: func() string { return name }, Addrs: reach.SystemReportAddrs}
-		switch err := r.Report(context.Background(), row, reach.SystemReportAddrs()); {
+		r := &cloud.Reporter{Store: store, HostID: hostID, Name: func() string { return name }, Addrs: func() []string { return nil }}
+		switch err := r.Report(context.Background(), row, nil); {
 		case errors.Is(err, cloud.ErrForbidden):
 			fmt.Fprintln(out, "Signed in, but another device of your account owns this machine, so it isn't reported. Sign that device out first.")
 		case err != nil:

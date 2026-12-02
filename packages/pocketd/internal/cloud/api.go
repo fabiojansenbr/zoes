@@ -30,6 +30,7 @@ var (
 	ErrForbidden      = errors.New("the api refused this machine")
 	ErrBoundElsewhere = fmt.Errorf("%w: another device owns it", ErrForbidden)
 	ErrDesktopOnly    = fmt.Errorf("%w: only a desktop device may report", ErrForbidden)
+	ErrUnknownMachine = errors.New("this account has no such machine")
 )
 
 var userCode = regexp.MustCompile(`^[A-Z]{4}-[A-Z]{4}$`)
@@ -201,16 +202,22 @@ func (c *Client) DeviceToken(ctx context.Context, deviceCode string) (Grant, err
 	return g, err
 }
 
-// AccessToken reads only the api's own invalid_grant and invalid_token as signed out: any other 401 may come from
-// a proxy, and clearing the token for it would sign the device out for good.
 func (c *Client) AccessToken(ctx context.Context, refreshToken string) (string, error) {
+	return c.AccessFor(ctx, refreshToken, "api")
+}
+
+// AccessFor reads only the api's own invalid_grant and invalid_token as signed out; another 401 may be a proxy's.
+func (c *Client) AccessFor(ctx context.Context, refreshToken, audience string) (string, error) {
 	var out struct {
 		AccessToken string `json:"access_token"`
 	}
-	err := c.do(ctx, "POST", "/token", "", map[string]string{"refresh_token": refreshToken, "audience": "api"}, &out)
+	err := c.do(ctx, "POST", "/token", "", map[string]string{"refresh_token": refreshToken, "audience": audience}, &out)
 	var se *StatusError
 	if errors.As(err, &se) && se.Status == http.StatusUnauthorized && (se.Code == "invalid_grant" || se.Code == "invalid_token") {
 		return "", ErrSignedOut
+	}
+	if errors.As(err, &se) && se.Status == http.StatusForbidden && se.Code == "unknown_audience" {
+		return "", ErrUnknownMachine
 	}
 	if err == nil && out.AccessToken == "" {
 		err = errors.New("POST token: incomplete answer")

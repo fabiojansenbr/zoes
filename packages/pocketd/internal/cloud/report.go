@@ -25,6 +25,8 @@ type Reporter struct {
 	Name        func() string
 	Addrs       func() []string
 	OnSignedOut func()
+	// OnAccount runs when a report learns an account other than the row held.
+	OnAccount func()
 
 	wake chan struct{}
 	// atStart makes the first report of a run go out whatever the row says, until one is answered.
@@ -131,6 +133,13 @@ func (r *Reporter) Report(ctx context.Context, row Row, addrs []string) error {
 	access, err := c.AccessToken(ctx, row.RefreshToken)
 	if err != nil {
 		return err
+	}
+	if sub := unverifiedSub(access); sub != "" {
+		if err := r.Store.SetUser(row.DeviceID, sub); err != nil {
+			log.Printf("cloud: keeping the account: %v", err)
+		} else if sub != row.UserID && r.OnAccount != nil {
+			r.OnAccount()
+		}
 	}
 	if err := c.PutMachine(ctx, access, r.HostID, CleanName(r.Name()), pub, addrs); err != nil {
 		return err

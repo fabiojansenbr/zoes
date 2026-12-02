@@ -7,12 +7,15 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"time"
 )
 
@@ -22,6 +25,7 @@ type Row struct {
 	API          string
 	DeviceID     string
 	RefreshToken string
+	UserID       string
 	// Addresses and Fingerprint are what the api last accepted for this device.
 	Addresses   []string
 	Fingerprint string
@@ -39,8 +43,8 @@ func (s *Store) Get() (Row, error) {
 	var r Row
 	var addrs string
 	var at int64
-	err := s.db.QueryRow(`SELECT api_url, device_id, refresh_token, reported_addresses, reported_fingerprint, reported_at FROM cloud WHERE id = 1`).
-		Scan(&r.API, &r.DeviceID, &r.RefreshToken, &addrs, &r.Fingerprint, &at)
+	err := s.db.QueryRow(`SELECT api_url, device_id, refresh_token, user_id, reported_addresses, reported_fingerprint, reported_at FROM cloud WHERE id = 1`).
+		Scan(&r.API, &r.DeviceID, &r.RefreshToken, &r.UserID, &addrs, &r.Fingerprint, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Row{}, nil
 	}
@@ -58,7 +62,7 @@ func (s *Store) SaveLogin(api, deviceID, refreshToken string) error {
 	if _, _, err := s.Identity(); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`UPDATE cloud SET api_url = ?, device_id = ?, refresh_token = ?, reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1`,
+	_, err := s.db.Exec(`UPDATE cloud SET api_url = ?, device_id = ?, refresh_token = ?, user_id = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1`,
 		api, deviceID, refreshToken)
 	return err
 }
@@ -66,13 +70,19 @@ func (s *Store) SaveLogin(api, deviceID, refreshToken string) error {
 // Logout keeps the machine key: the key and the host id survive or go together. It forgets only deviceID, the one
 // the caller read, so a login that stored a newer device meanwhile stays.
 func (s *Store) Logout(deviceID string) error {
-	_, err := s.db.Exec(`UPDATE cloud SET api_url = '', device_id = '', refresh_token = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
+	_, err := s.db.Exec(`UPDATE cloud SET api_url = '', device_id = '', refresh_token = '', user_id = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
 	return err
 }
 
 // ClearRefresh drops the token of deviceID once the api has signed it out. A newer login's token stays.
 func (s *Store) ClearRefresh(deviceID string) error {
-	_, err := s.db.Exec(`UPDATE cloud SET refresh_token = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
+	_, err := s.db.Exec(`UPDATE cloud SET refresh_token = '', user_id = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
+	return err
+}
+
+// SetUser keeps the account of deviceID, so a newer login's row stays as it is.
+func (s *Store) SetUser(deviceID, userID string) error {
+	_, err := s.db.Exec(`UPDATE cloud SET user_id = ? WHERE id = 1 AND device_id = ?`, userID, deviceID)
 	return err
 }
 
@@ -89,22 +99,9 @@ func (s *Store) SetReported(deviceID string, addrs []string, fingerprint string,
 // Identity is the machine's public key as base64 SPKI DER, and its SHA-256 as hex. It makes the key (ECDSA P-256,
 // PKCS#8, which rustls, Go and iOS all read) on first use.
 func (s *Store) Identity() (publicKey, fingerprint string, err error) {
-	var der []byte
-	if err := s.db.QueryRow(`SELECT machine_key FROM cloud WHERE id = 1`).Scan(&der); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", "", err
-	}
-	if len(der) == 0 {
-		if der, err = s.insertKey(); err != nil {
-			return "", "", err
-		}
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	key, err := s.machineKey()
 	if err != nil {
 		return "", "", err
-	}
-	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
-		return "", "", errors.New("machine key isn't ECDSA")
 	}
 	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	if err != nil {
@@ -112,6 +109,55 @@ func (s *Store) Identity() (publicKey, fingerprint string, err error) {
 	}
 	sum := sha256.Sum256(spki)
 	return base64.StdEncoding.EncodeToString(spki), hex.EncodeToString(sum[:]), nil
+}
+
+func (s *Store) machineKey() (*ecdsa.PrivateKey, error) {
+	var der []byte
+	if err := s.db.QueryRow(`SELECT machine_key FROM cloud WHERE id = 1`).Scan(&der); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if len(der) == 0 {
+		var err error
+		if der, err = s.insertKey(); err != nil {
+			return nil, err
+		}
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("machine key isn't ECDSA")
+	}
+	return key, nil
+}
+
+// Certificate is a self-signed certificate for the machine key, so a client that pins the key Identity reports knows
+// it reached this machine. It carries no name: the key is the identity.
+func (s *Store) Certificate() (tls.Certificate, error) {
+	key, err := s.machineKey()
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	now := time.Now()
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: "pocketd"},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.AddDate(10, 0, 0),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
 }
 
 func (s *Store) insertKey() ([]byte, error) {

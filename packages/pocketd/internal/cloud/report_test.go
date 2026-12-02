@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"pocketd/internal/cloud/cloudtest"
 )
 
 type env struct {
@@ -297,4 +299,58 @@ func mustFingerprint(t *testing.T, s *Store) string {
 		t.Fatal(err)
 	}
 	return fp
+}
+
+func TestAReportLearnsTheAccountFromTheAccessTokensSub(t *testing.T) {
+	e := newEnv(t)
+	sg := cloudtest.NewSigner(t)
+	e.api.token = stubReply{200, `{"access_token":"` + sg.Access("user-7", "dev-1", "desktop", "api", 15*time.Minute) + `","expires_in":900}`}
+	if err := e.r.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if row, _ := e.store.Get(); row.UserID != "user-7" {
+		t.Fatalf("user_id %q", row.UserID)
+	}
+}
+
+func TestAReportTheApiRefusesStillLearnsTheAccount(t *testing.T) {
+	e := newEnv(t)
+	sg := cloudtest.NewSigner(t)
+	e.api.token = stubReply{200, `{"access_token":"` + sg.Access("user-7", "dev-1", "desktop", "api", 15*time.Minute) + `","expires_in":900}`}
+	e.api.put = stubReply{403, `{"error":"bound_to_another_device"}`}
+	e.r.Step(context.Background())
+	if row, _ := e.store.Get(); row.UserID != "user-7" {
+		t.Fatalf("user_id %q", row.UserID)
+	}
+}
+
+func TestATokenThatIsNotAJWTLeavesTheAccountUnknown(t *testing.T) {
+	e := newEnv(t)
+	e.r.Step(context.Background())
+	if row, _ := e.store.Get(); row.UserID != "" {
+		t.Fatalf("user_id %q from an opaque token", row.UserID)
+	}
+}
+
+func TestAReportTellsTheListenerOnlyWhenTheAccountChanges(t *testing.T) {
+	e := newEnv(t)
+	sg := cloudtest.NewSigner(t)
+	var changes int
+	e.r.OnAccount = func() { changes++ }
+	report := func(user string) {
+		e.api.token = stubReply{200, `{"access_token":"` + sg.Access(user, "dev-1", "desktop", "api", 15*time.Minute) + `","expires_in":900}`}
+		e.clk.advance(7 * time.Hour)
+		if err := e.r.Step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report("user-7")
+	report("user-7")
+	if changes != 1 {
+		t.Fatalf("%d changes after the first account, twice", changes)
+	}
+	report("user-8")
+	if changes != 2 {
+		t.Fatalf("%d changes after another account", changes)
+	}
 }

@@ -3,6 +3,7 @@ package proto
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -39,7 +40,9 @@ func TestCloudServerFramesAreExactlyTheJSONTheDesktopReads(t *testing.T) {
 			`{"type":"cloud.login","id":"c4","userCode":"ABCD-EFGH","verificationUri":"https://api.zoes.app/device","expiresAt":1800000600000}`},
 		"machines": {NewCloudMachines("c5", []CloudMachine{{HostID: "7f3a", Name: "Mingo's Mac", PublicKey: "MFkw", Addresses: []string{"100.64.0.5"}, UpdatedAt: 1800000000000}}),
 			`{"type":"cloud.machines","id":"c5","machines":[{"hostId":"7f3a","name":"Mingo's Mac","publicKey":"MFkw","addresses":["100.64.0.5"],"updatedAt":1800000000000}]}`},
-		"no machines": {NewCloudMachines("c6", nil), `{"type":"cloud.machines","id":"c6","machines":[]}`},
+		"minted token":    {NewCloudToken("c7", "a.b.c", 1800000900000), `{"type":"cloud.token","id":"c7","token":"a.b.c","expiresAt":1800000900000}`},
+		"refreshed token": {NewCloudTokenRefreshed("c8", 1800000900000), `{"type":"cloud.token","id":"c8","expiresAt":1800000900000}`},
+		"no machines":     {NewCloudMachines("c6", nil), `{"type":"cloud.machines","id":"c6","machines":[]}`},
 	} {
 		got, err := json.Marshal(c.msg)
 		if err != nil || string(got) != c.want {
@@ -56,6 +59,8 @@ func TestTheDesktopsCloudVerbsDecode(t *testing.T) {
 		`{"type":"cloud.logout","id":"c4"}`,
 		`{"type":"cloud.machines","id":"c5"}`,
 		`{"type":"cloud.cancel","id":"c6"}`,
+		`{"type":"cloud.token","id":"c7","hostId":"7f3a"}`,
+		`{"type":"cloud.token","id":"c8","token":"a.b.c"}`,
 	} {
 		if _, err := DecodeClient([]byte(raw)); err != nil {
 			t.Errorf("%s: %v", raw, err)
@@ -78,6 +83,13 @@ func TestACloudVerbWithAWrongShapeIsMalformed(t *testing.T) {
 		`{"type":"cloud.logout"}`,
 		`{"type":"cloud.machines","id":null}`,
 		`{"type":"cloud.cancel"}`,
+		`{"type":"cloud.token","id":"1"}`,
+		`{"type":"cloud.token","id":"1","hostId":"h","token":"a.b.c"}`,
+		`{"type":"cloud.token","id":"1","hostId":""}`,
+		`{"type":"cloud.token","id":"1","token":""}`,
+		`{"type":"cloud.token","id":"1","hostId":5}`,
+		`{"type":"cloud.token","id":"1","hostId":"` + strings.Repeat("h", 129) + `"}`,
+		`{"type":"cloud.token","id":"1","token":"` + strings.Repeat("t", 4097) + `"}`,
 	} {
 		if _, err := DecodeClient([]byte(raw)); err != ErrMalformed {
 			t.Errorf("%s: got %v, want ErrMalformed", raw, err)
