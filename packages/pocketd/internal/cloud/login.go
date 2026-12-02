@@ -105,6 +105,8 @@ type Service struct {
 	cancel  context.CancelFunc
 	// cancels counts Cancel calls, so a Login queued on loginMu can tell one came while it waited.
 	cancels int
+	// leaving counts logouts still signing a device out of the account, which holds its machines until then.
+	leaving int
 	lastErr string
 	changed chan struct{}
 }
@@ -237,6 +239,19 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The api refuses a report from this login until those logouts free the machines.
+	for s.leaving > 0 && ctx.Err() == nil {
+		if s.changed == nil {
+			s.changed = make(chan struct{})
+		}
+		changed := s.changed
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+		}
+		s.mu.Lock()
+	}
 	// Checked under mu, as Cancel and Logout cancel under it: a grant that lands after them is dropped, not stored.
 	if ctx.Err() != nil {
 		return
@@ -294,13 +309,21 @@ func (s *Service) StartLogout() func(ctx context.Context) error {
 	if err == nil {
 		err = s.Store.Logout(row.DeviceID)
 	}
+	remote := err == nil && row.SignedIn()
 	s.mu.Lock()
 	s.lastErr = ""
+	if remote {
+		s.leaving++
+	}
+	s.notifyLocked()
 	s.mu.Unlock()
-	s.Poke()
 	return func(ctx context.Context) error {
-		if err == nil && row.SignedIn() {
+		if remote {
 			s.signOutRemote(ctx, row)
+			s.mu.Lock()
+			s.leaving--
+			s.notifyLocked()
+			s.mu.Unlock()
 		}
 		return err
 	}

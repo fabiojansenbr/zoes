@@ -321,8 +321,12 @@ func TestALoginThatLandsWhileLogoutWaitsOnTheApiIsNotErasedByIt(t *testing.T) {
 	if _, err := s.Login(context.Background(), "", true); err != nil {
 		t.Fatal(err)
 	}
-	waitStatus(t, s, func(st Status) bool { return st.SignedIn && st.DeviceID == "dev-1" })
+	time.Sleep(100 * time.Millisecond)
+	if st, _ := s.Status(); st.SignedIn {
+		t.Fatalf("status %+v: the login was stored while the api still bound the machine to the old device", st)
+	}
 	release.Do(func() { close(gate) })
+	waitStatus(t, s, func(st Status) bool { return st.SignedIn && st.DeviceID == "dev-1" })
 	if err := <-loggedOut; err != nil {
 		t.Fatal(err)
 	}
