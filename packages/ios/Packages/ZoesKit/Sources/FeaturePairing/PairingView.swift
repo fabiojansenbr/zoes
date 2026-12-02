@@ -35,7 +35,7 @@ public struct PairingView: View {
     public var body: some View {
         NavigationStack(path: $model.path) {
             Group {
-                if intro { OnboardingView(model: model) } else { WelcomeView(model: model, signIn: signIn) }
+                if intro { OnboardingView(model: model, signIn: signIn) } else { WelcomeView(model: model, signIn: signIn) }
             }
             .navigationDestination(for: PairingStep.self) { step in
                 switch step {
