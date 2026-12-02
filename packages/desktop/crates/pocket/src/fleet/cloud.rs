@@ -11,6 +11,7 @@ pub(crate) struct Plan {
     this_mac: Option<String>,
     ssh: Vec<(String, String)>,
     machines: Vec<Machine>,
+    signed_in_as: Option<(String, String)>,
     reach: HashMap<String, Reach>,
     linked: HashMap<String, Machine>,
 }
@@ -48,11 +49,23 @@ impl Plan {
     }
 
     pub(crate) fn account(&mut self, account: &Account) -> bool {
-        match (account.stage(), account.machines()) {
-            (Stage::Unknown, _) => return false,
-            (Stage::SignedIn { .. }, Some(Ok(list))) => self.machines = list.to_vec(),
-            (Stage::SignedIn { .. }, _) => return false,
-            (Stage::SignedOut | Stage::Pending(_), _) => self.machines.clear(),
+        let (api, device) = match account.stage() {
+            Stage::Unknown => return false,
+            Stage::SignedOut | Stage::Pending(_) => {
+                self.signed_in_as = None;
+                self.machines.clear();
+                return true;
+            }
+            Stage::SignedIn { api, device } => (api.to_string(), device.to_string()),
+        };
+        let switched = self.signed_in_as.as_ref() != Some(&(api.clone(), device.clone()));
+        if switched {
+            self.signed_in_as = Some((api, device));
+            self.machines.clear();
+        }
+        match account.machines() {
+            Some(Ok(list)) => self.machines = list.to_vec(),
+            _ => return switched,
         }
         true
     }
@@ -257,6 +270,26 @@ mod tests {
         a.apply(Reply::Status { status: Status::default(), answers: None });
         assert!(p.account(&a));
         assert!(p.machines.is_empty());
+    }
+
+    #[test]
+    fn signing_in_as_another_device_or_api_drops_the_old_accounts_machines_even_before_a_new_list() {
+        let mut p = Plan::default();
+        let mut a = signed_in(&[machine("b", "k")]);
+        p.account(&a);
+        a.reset();
+        a.apply(Reply::Status {
+            status: Status { signed_in: true, api_url: "https://api.zoes.app".into(), device_id: "d".into(), ..Status::default() },
+            answers: None,
+        });
+        assert!(!p.account(&a));
+        assert_eq!(p.machines.len(), 1, "a reconnect to the same account keeps them");
+        a.apply(Reply::Status {
+            status: Status { signed_in: true, api_url: "https://api.zoes.app".into(), device_id: "d2".into(), ..Status::default() },
+            answers: None,
+        });
+        assert!(p.account(&a));
+        assert!(p.machines.is_empty(), "`pocketd login --force` signed in as another device");
     }
 
     #[test]

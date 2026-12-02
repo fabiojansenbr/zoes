@@ -53,6 +53,9 @@ impl Route {
     }
 
     pub(crate) fn wait(&mut self, lasted: Option<Duration>) -> Duration {
+        if self.order().is_empty() {
+            self.connected();
+        }
         if lasted.is_some_and(|l| l >= STAYED_UP) {
             self.failures = 0;
         }
@@ -105,6 +108,17 @@ mod tests {
         r.connected();
         r.refetched(vec!["10.0.0.1:1".into(), "10.0.0.2:1".into()]);
         assert_eq!(r.order().len(), 2, "a reused address or a key fixed since gets its pin checked again");
+    }
+
+    #[test]
+    fn a_round_with_every_address_skipped_lets_the_next_one_dial_and_fetch_again() {
+        let mut r = Route::new(vec!["10.0.0.1:1".into()]);
+        assert_eq!(r.mismatch(addr("10.0.0.1:1")), Mismatch::Refetch);
+        assert_eq!(r.mismatch(addr("10.0.0.1:1")), Mismatch::Skip);
+        assert_eq!(r.order(), []);
+        r.wait(None);
+        assert_eq!(r.order(), [addr("10.0.0.1:1")]);
+        assert_eq!(r.mismatch(addr("10.0.0.1:1")), Mismatch::Refetch);
     }
 
     #[test]

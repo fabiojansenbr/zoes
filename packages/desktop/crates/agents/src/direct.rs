@@ -227,8 +227,11 @@ impl<P: Pocketd> Link<P> {
                     let up = Instant::now();
                     carry.closed = None;
                     let mut retry_at = 0;
-                    serve(ws, &hello, tx, queue, &mut carry, &mut |ws| self.refresh(ws, &mut retry_at));
+                    serve(ws, &hello, tx, queue, &mut carry, &mut |ws| if tx.is_closed() { None } else { self.refresh(ws, &mut retry_at) });
                     carry.dropped(tx);
+                    if tx.unbounded_send(Event::Reach(Reach::Connecting)).is_err() {
+                        return;
+                    }
                     if matches!(carry.closed, Some(SIGNED_OUT | EXPIRED)) {
                         self.token = None;
                     }
@@ -393,8 +396,12 @@ mod tests {
     }
 
     fn reaches(events: &mut UnboundedReceiver<Event>, n: usize) -> Vec<Reach> {
+        reaches_within(events, n, Duration::from_secs(10))
+    }
+
+    fn reaches_within(events: &mut UnboundedReceiver<Event>, n: usize, within: Duration) -> Vec<Reach> {
         let mut out = Vec::new();
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + within;
         while out.len() < n && Instant::now() < until {
             match events.try_recv() {
                 Ok(Event::Reach(r)) => out.push(r),
@@ -456,14 +463,67 @@ mod tests {
         let stale = machine(&b64(&stale.subject_public_key_info()), &[address]);
         let pocketd = FakePocketd { lifetime_ms: 60_000, fetched: Some(stale.clone()), ..Default::default() };
         let (_out, mut events) = connect(stale, pocketd.clone(), None);
-        let got = reaches(&mut events, 4);
+        let got = reaches(&mut events, 2);
         assert!(matches!(&got[1], Reach::Unreachable(why) if why.contains("another machine's key")), "{got:?}");
-        assert!(matches!(&got[3], Reach::Unreachable(_)), "{got:?}");
         assert_eq!(*pocketd.fetches.lock().unwrap(), 1);
         for _ in ["before the fetch", "after it"] {
             assert_eq!(seen.recv_timeout(Duration::from_secs(1)).unwrap(), None);
         }
-        assert!(seen.recv_timeout(Duration::from_millis(1500)).is_err(), "the skipped address isn't dialed again");
+        assert!(seen.recv_timeout(Duration::from_millis(500)).is_err(), "nor again in that round");
+    }
+
+    #[test]
+    fn an_address_skipped_while_the_fetch_failed_is_dialed_again_after_the_backoff() {
+        let (key, stale) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
+        let (address, seen) = machine_port(&key, |_| {});
+        let pocketd = FakePocketd { lifetime_ms: 60_000, fetched: None, ..Default::default() };
+        let (_out, _events) = connect(machine(&b64(&stale.subject_public_key_info()), &[address]), pocketd.clone(), None);
+        for _ in ["before the failed fetch", "after it", "the next round"] {
+            assert_eq!(seen.recv_timeout(Duration::from_secs(3)).unwrap(), None, "pinned, so never upgraded");
+        }
+        assert_eq!(*pocketd.fetches.lock().unwrap(), 2, "the next round may fetch the machine again");
+    }
+
+    #[test]
+    fn a_link_whose_receiver_is_gone_closes_its_socket_on_an_idle_machine() {
+        let key = KeyPair::generate().unwrap();
+        let (closed_tx, closed) = channel();
+        let (address, _seen) = machine_port(&key, move |ws| {
+            welcome(ws);
+            ws.get_ref().sock.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+            let until = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < until {
+                if ws.send(Message::Ping(Vec::new().into())).is_err() {
+                    break;
+                }
+                match ws.read() {
+                    Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                    Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            let _ = closed_tx.send(Instant::now() < until);
+        });
+        let pocketd = FakePocketd { lifetime_ms: 60_000, ..Default::default() };
+        let (out, mut events) = connect(machine(&b64(&key.subject_public_key_info()), &[address]), pocketd.clone(), None);
+        assert_eq!(reaches(&mut events, 2)[1], Reach::Connected { address: address.to_string() });
+        drop((out, events));
+        assert!(closed.recv_timeout(Duration::from_secs(12)).unwrap(), "closed while the machine kept pinging");
+        assert_eq!(*pocketd.mints.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn a_dropped_connection_stops_showing_connected_before_the_backoff() {
+        let key = KeyPair::generate().unwrap();
+        let (address, _seen) = machine_port(&key, |ws| {
+            welcome(ws);
+            let _ = ws.close(None);
+            while ws.read().is_ok() {}
+        });
+        let pocketd = FakePocketd { lifetime_ms: 60_000, ..Default::default() };
+        let (_out, mut events) = connect(machine(&b64(&key.subject_public_key_info()), &[address]), pocketd, None);
+        assert_eq!(reaches(&mut events, 2)[1], Reach::Connected { address: address.to_string() });
+        assert_eq!(reaches_within(&mut events, 1, Duration::from_millis(700)), [Reach::Connecting], "before the 1s wait ends");
     }
 
     #[test]
