@@ -256,6 +256,20 @@ func TestTheTLSPortRefusesATokenThatIsWrongInAnyWay(t *testing.T) {
 	}
 }
 
+func TestTheTLSPortChecksATokenOnlyWithAFreePreauthSlot(t *testing.T) {
+	e := newDirect(t)
+	e.srv.preauth.Store(maxPreauth)
+	_, resp, err := e.dial(e.token(map[string]any{"aud": "another-host"}))
+	if err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("err %v, resp %v", err, resp)
+	}
+	e.srv.preauth.Store(0)
+	helloScopes(e.connect(e.token(nil)))
+	if n := e.srv.preauth.Load(); n != 0 {
+		t.Fatalf("%d preauth slots held after an authed conn", n)
+	}
+}
+
 func TestATokenInTheURLOrASchemeOtherThanBearerIsNotRead(t *testing.T) {
 	e := newDirect(t)
 	tok := e.token(nil)
