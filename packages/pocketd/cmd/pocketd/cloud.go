@@ -101,24 +101,31 @@ func (d viaDaemon) call(req ops.Msg) (*ops.Cloud, error) {
 
 func (d viaDaemon) Status() (*ops.Cloud, error) { return d.call(ops.Msg{Op: "cloud.status"}) }
 
-// Login stops waiting for the daemon on ctx, which is Ctrl-C: the daemon's request to the api can be slow.
+// Login stops waiting for the daemon on ctx, which is Ctrl-C: the daemon's request to the api can be slow. Closing
+// the conn ends a login whose code hasn't come back, even when the cancel reaches the daemon before the login does.
 func (d viaDaemon) Login(ctx context.Context, api string, force bool) (*ops.Cloud, error) {
-	type reply struct {
-		cloud *ops.Cloud
-		err   error
+	c, err := dial(d.sock)
+	if err != nil {
+		return nil, err
 	}
-	done := make(chan reply, 1)
-	go func() {
-		c, err := d.call(ops.Msg{Op: "cloud.login", API: api, Force: force})
-		done <- reply{c, err}
-	}()
-	select {
-	case r := <-done:
-		return r.cloud, r.err
-	case <-ctx.Done():
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	if err := c.Send(ops.Msg{Op: "cloud.login", API: api, Force: force}); err != nil {
+		return nil, err
+	}
+	m, err := c.Recv()
+	if ctx.Err() != nil {
 		d.Cancel()
 		return nil, errLoginCancelled
 	}
+	if err == nil && m.Ev == "error" {
+		err = errors.New(m.Error)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return m.Cloud, nil
 }
 func (d viaDaemon) Cancel() { d.call(ops.Msg{Op: "cloud.cancel"}) }
 

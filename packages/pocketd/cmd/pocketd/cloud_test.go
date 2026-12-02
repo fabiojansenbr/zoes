@@ -345,3 +345,27 @@ func TestCtrlCWhileTheDaemonWaitsOnTheApiCancelsAtOnce(t *testing.T) {
 		t.Fatalf("the daemon went on with the login: %+v", st)
 	}
 }
+
+func TestACLIThatLeavesBeforeTheCodeComesBackEndsTheLogin(t *testing.T) {
+	api := newCLIAPI(t)
+	gate := make(chan struct{})
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	api.codeGate.Store(&gate)
+	sock, svc := aDaemon(t, api)
+	c, err := dial(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Send(ops.Msg{Op: "cloud.login", API: api.URL}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	c.Close()
+	time.Sleep(100 * time.Millisecond)
+	release.Do(func() { close(gate) })
+	time.Sleep(100 * time.Millisecond)
+	if st, _ := svc.Status(); st.Pending != nil || st.SignedIn {
+		t.Fatalf("the daemon went on with a login nobody waits for: %+v", st)
+	}
+}

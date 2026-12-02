@@ -145,9 +145,19 @@ func (s *Service) Status() (Status, error) {
 }
 
 func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, error) {
+	return s.LoginAfter(ctx, s.Ticket(), api, force)
+}
+
+// Ticket marks a login's place among cancels. A caller that runs the login in the background takes it when the
+// request arrives, so a cancel that arrives after it still ends the login.
+func (s *Service) Ticket() int {
 	s.mu.Lock()
-	asked := s.cancels
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	return s.cancels
+}
+
+// LoginAfter is Login for a request that took its Ticket, asked, on arrival. Until the code comes back, ctx ending ends it too.
+func (s *Service) LoginAfter(ctx context.Context, asked int, api string, force bool) (Pending, error) {
 	s.loginMu.Lock()
 	defer s.loginMu.Unlock()
 	s.mu.Lock()
@@ -193,8 +203,10 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 	}
 	s.cancel = cancel
 	s.mu.Unlock()
+	left := context.AfterFunc(ctx, cancel)
 	c := NewClient(api, s.HTTP)
 	dc, err := c.DeviceCode(pctx, CleanName(s.Name()))
+	left()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil {

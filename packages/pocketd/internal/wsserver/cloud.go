@@ -77,9 +77,11 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 	case "cloud.status":
 		reply(nil)
 	case "cloud.login":
-		// The api's answer is a network call; the conn's other messages don't wait.
+		// The api's answer is a network call; the conn's other messages don't wait. The ticket is taken here, in
+		// the order messages arrive, so a cancel sent after the login ends it.
+		ticket := c.s.Cloud.Ticket()
 		go func() {
-			p, err := c.s.Cloud.Login(c.ctx, m.API, false)
+			p, err := c.s.Cloud.LoginAfter(c.ctx, ticket, m.API, false)
 			if err != nil {
 				reply(err)
 				return
