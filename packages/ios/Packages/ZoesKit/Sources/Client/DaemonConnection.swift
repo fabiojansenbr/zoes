@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Security
 import Wire
 
 /// One WebSocket to one Mac's pocketd. It says hello, correlates replies to requests by id, and redials with backoff
@@ -17,11 +18,13 @@ public actor DaemonConnection {
         public var pingAfter: Duration
         /// How long a ping waits for anything to come back before the link counts as lost.
         public var pongTimeout: Duration
+        /// A cloud machine's TLS port, dialed instead of `host`.
+        public var direct: Direct?
 
         public init(
             host: String, token: String?, clientId: String, caps: [String] = Caps.phone, helloTimeout: Duration = .seconds(10),
             requestTimeout: Duration = .seconds(20), backoff: Backoff = Backoff(), pingAfter: Duration = .seconds(25),
-            pongTimeout: Duration = .seconds(10)
+            pongTimeout: Duration = .seconds(10), direct: Direct? = nil
         ) {
             self.host = host
             self.token = token
@@ -32,6 +35,25 @@ public actor DaemonConnection {
             self.backoff = backoff
             self.pingAfter = pingAfter
             self.pongTimeout = pongTimeout
+            self.direct = direct
+        }
+    }
+
+    /// How to reach a cloud machine: TLS 1.3 only, its certificate pinned to its key, an access token on the upgrade
+    /// (decisions 14 and 15). Never plain text.
+    public struct Direct: Sendable {
+        public var route: DirectRoute
+        /// A token for the machine, reused until its refresh time. `CloudError.signedOut` or `.unknownMachine` ends the link.
+        public var token: @Sendable () async throws -> AccessToken
+        /// The machine as the `api` lists it now; nil if it's gone.
+        public var refetch: @Sendable () async -> DirectRoute?
+
+        public init(
+            route: DirectRoute, token: @escaping @Sendable () async throws -> AccessToken, refetch: @escaping @Sendable () async -> DirectRoute?
+        ) {
+            self.route = route
+            self.token = token
+            self.refetch = refetch
         }
     }
 
@@ -79,10 +101,17 @@ public actor DaemonConnection {
     private var arriving: NWConnection.PendingDataTransferReport?
     private var path: NWPathMonitor?
     private var interfaces: Set<String>?
+    private var route: DirectRoute?
+    /// The dial whose certificate didn't carry the machine's key.
+    private var wrongKey: Int?
+    /// The token the current direct dial carried, which the refresher replaces before it expires.
+    private var dialedWith: AccessToken?
+    private var refresher: Task<Void, Never>?
 
     public init(config: Config) {
         self.config = config
         backoff = config.backoff
+        route = config.direct?.route
         (events, continuation) = AsyncStream.makeStream(of: ConnectionEvent.self, bufferingPolicy: .unbounded)
     }
 
@@ -261,21 +290,37 @@ public actor DaemonConnection {
 
     private func dial() {
         drop()
+        if let direct = config.direct { return dialDirect(direct) }
         guard let url = DaemonEndpoint.url(host: config.host) else {
             continuation.yield(.closed(.updatePhone))
             state = .stopped
             continuation.finish()
             return
         }
+        let generation = begin()
+        open(url, url.scheme == "wss" ? .tls : .tcp, headers: [], generation)
+    }
+
+    /// Starts a dial: a new generation, and the hello timer, which also bounds minting a token.
+    private func begin() -> Int {
         generation += 1
         let generation = generation
         state = .connecting
         refusal = nil
+        wrongKey = nil
+        dialedWith = nil
+        helloTimer = Task { [weak self, limit = config.helloTimeout] in
+            try? await Task.sleep(for: limit)
+            await self?.helloTimedOut(generation)
+        }
+        return generation
+    }
 
-        let parameters: NWParameters = url.scheme == "wss" ? .tls : .tcp
+    private func open(_ url: URL, _ parameters: NWParameters, headers: [(name: String, value: String)], _ generation: Int) {
         let ws = NWProtocolWebSocket.Options()
         ws.autoReplyPing = true
         ws.maximumMessageSize = 64 << 20
+        ws.setAdditionalHeaders(headers)
         parameters.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
         let connection = NWConnection(to: .url(url), using: parameters)
         self.connection = connection
@@ -283,9 +328,78 @@ public actor DaemonConnection {
             self?.assumeIsolated { $0.changed(state, generation) }
         }
         connection.start(queue: queue)
-        helloTimer = Task { [weak self, limit = config.helloTimeout] in
-            try? await Task.sleep(for: limit)
-            await self?.helloTimedOut(generation)
+    }
+
+    /// Mints a token, then dials the route's current address.
+    private func dialDirect(_ direct: Direct) {
+        let generation = begin()
+        guard let route, let address = route.current, let url = URL(string: "wss://\(address)") else { return lost(closeCode: nil) }
+        let pin = route.pin
+        Task { [weak self] in
+            do {
+                let token = try await direct.token()
+                await self?.openDirect(url, pin: pin, token: token, generation)
+            } catch CloudError.signedOut, CloudError.unknownMachine {
+                await self?.endIfCurrent(generation)
+            } catch {
+                await self?.lostIfCurrent(generation)
+            }
+        }
+    }
+
+    private func openDirect(_ url: URL, pin: String, token: AccessToken, _ generation: Int) {
+        guard generation == self.generation, case .connecting = state else { return }
+        dialedWith = token
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
+        sec_protocol_options_set_verify_block(
+            tls.securityProtocolOptions,
+            { [weak self] _, trust, complete in
+                let pinned = Self.pinned(trust, pin)
+                if !pinned { self?.assumeIsolated { $0.refusedKey(generation) } }
+                complete(pinned)
+            }, queue)
+        open(url, NWParameters(tls: tls), headers: [(name: "Authorization", value: "Bearer \(token.value)")], generation)
+    }
+
+    /// The leaf certificate's key is the machine's: its self-signed certificate has no chain to check.
+    private nonisolated static func pinned(_ trust: sec_trust_t, _ pin: String) -> Bool {
+        let trust = sec_trust_copy_ref(trust).takeRetainedValue()
+        guard let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first else { return false }
+        return SPKIPin.matches(certificate: SecCertificateCopyData(leaf) as Data, pin: pin)
+    }
+
+    private func refusedKey(_ generation: Int) {
+        if generation == self.generation { wrongKey = generation }
+    }
+
+    private func endIfCurrent(_ generation: Int) {
+        guard generation == self.generation else { return }
+        finish(.stopped)
+    }
+
+    private func lostIfCurrent(_ generation: Int) {
+        guard generation == self.generation, case .connecting = state else { return }
+        lost(closeCode: nil)
+    }
+
+    private func refetchRoute() async {
+        guard let fresh = await config.direct?.refetch() else { return }
+        route?.refetched(addresses: fresh.addresses, pin: fresh.pin)
+    }
+
+    /// Sends a fresh token a minute before the one the link dialed with expires, so pocketd keeps it open.
+    private func keepFresh(_ token: AccessToken) {
+        guard let direct = config.direct else { return }
+        refresher = Task { [weak self] in
+            var current = token
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(max(current.refreshAt.timeIntervalSinceNow + 1, 1)))
+                guard !Task.isCancelled, let fresh = try? await direct.token(), !Task.isCancelled,
+                    (try? await self?.request(.cloudToken(.init(token: fresh.value)))) != nil
+                else { return }
+                current = fresh
+            }
         }
     }
 
@@ -293,7 +407,8 @@ public actor DaemonConnection {
         guard generation == self.generation else { return }
         switch state {
         case .ready:
-            let hello = ClientMessage.Hello(token: config.token, clientId: config.clientId, caps: config.caps)
+            let caps = config.direct == nil ? config.caps : config.caps + [Caps.cloud]
+            let hello = ClientMessage.Hello(token: config.token, clientId: config.clientId, caps: caps)
             try? write(ClientFrame(id: helloId, .hello(hello)))
             receive(generation)
         case .failed, .cancelled:
@@ -390,6 +505,8 @@ public actor DaemonConnection {
             backoff.reset()
             heard = .now
             watch(generation)
+            route?.connected()
+            if let dialedWith { keepFresh(dialedWith) }
             continuation.yield(.connected(ok))
         case .error(let error):
             if let code = error.code {
@@ -410,15 +527,24 @@ public actor DaemonConnection {
 
     private func lost(closeCode: Int?) {
         guard !isStopped else { return }
-        if let end = CloseOutcome.final(closeCode: closeCode, errorCode: refusal) { return finish(end) }
+        // A cloud machine that signed out closes as unpaired, yet pairing again means nothing to it: it is just down.
+        if let end = CloseOutcome.final(closeCode: closeCode, errorCode: refusal), route == nil || end != .revoked { return finish(end) }
+        var step = DirectRoute.Step.backoff
+        if !isOnline, var route {
+            step = route.failed(wrongKey == generation ? .wrongKey : .dropped)
+            self.route = route
+        }
         drop(graceful: false)
         failPending(.closed)
         state = .idle
-        let delay = backoff.next()
+        let delay = step == .backoff ? backoff.next() : 0
+        let refetch = step == .refetch || (step == .backoff && route != nil && route?.current == nil)
         continuation.yield(.closed(.retrying(seconds: delay)))
         state = .connecting
         retry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            if refetch { await self?.refetchRoute() }
             guard !Task.isCancelled else { return }
             await self?.redial()
         }
@@ -449,6 +575,8 @@ public actor DaemonConnection {
         helloTimer = nil
         watchdog?.cancel()
         watchdog = nil
+        refresher?.cancel()
+        refresher = nil
         checking = false
         arriving = nil
         generation += 1

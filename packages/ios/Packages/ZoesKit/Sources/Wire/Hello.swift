@@ -137,3 +137,13 @@ extension ClientMessage {
         }
     }
 }
+
+extension ClientMessage {
+    /// `cloud.token {token}` on a cloud machine's TLS port: a fresh access token, so pocketd keeps the link open past
+    /// the one it dialed with.
+    public struct CloudToken: Codable, Hashable, Sendable, CustomStringConvertible {
+        public var token: String
+        public init(token: String) { self.token = token }
+        public var description: String { "CloudToken" }
+    }
+}
