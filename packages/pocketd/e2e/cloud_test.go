@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -65,6 +67,16 @@ func withZoesAPI(a *zoesAPI) func(*Harness) {
 	return func(h *Harness) { h.Env = append(h.Env, "ZOES_API="+a.URL) }
 }
 
+// pocketdLog is what serve logs to home/logs/pocketd.log: the reporter's lines go there, not to stdout.
+func pocketdLog(t *testing.T, h *Harness) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(h.Home, "logs", "pocketd.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 func TestASignedOutPocketdNeverCallsTheCloud(t *testing.T) {
 	api := newZoesAPI(t)
 	h := Start(t, withZoesAPI(api))
@@ -106,7 +118,7 @@ func TestPocketdLoginSignsInAReportsAndStatusNeverShowsTheToken(t *testing.T) {
 	if code := h.Stop(rebootSignal); code != rebootExit {
 		t.Fatalf("pocketd exited %d", code)
 	}
-	for what, got := range map[string]string{"status": text, "status --json": asJSON, "pocketd log": h.log.String(), "login output": out} {
+	for what, got := range map[string]string{"status": text, "status --json": asJSON, "pocketd log": pocketdLog(t, h), "login output": out} {
 		if strings.Contains(got, e2eSecret) {
 			t.Errorf("%s has the refresh token:\n%s", what, got)
 		}
@@ -127,12 +139,10 @@ func TestTheDesktopSignsInThroughPocketdAndAPhoneCantTouchIt(t *testing.T) {
 	owner := h.Owner("registry.v2", "cloud.v1")
 	owner.WaitFor("the status on hello", func(m Message) bool { return m.Type == "cloud.status" && strings.Contains(m.Raw, `"signedIn":false`) })
 	owner.Send(map[string]any{"type": "cloud.login", "id": "l1"})
-	m := owner.WaitFor("the code", func(m Message) bool { return m.Type == "cloud.status" && m.ID == "l1" })
-	var st struct {
-		Pending struct{ UserCode, VerificationURI string } `json:"pending"`
-	}
-	json.Unmarshal([]byte(m.Raw), &st)
-	if st.Pending.UserCode != "ABCD-EFGH" || st.Pending.VerificationURI != api.URL+"/device" {
+	m := owner.WaitFor("the code", func(m Message) bool { return m.Type == "cloud.login" && m.ID == "l1" })
+	var login struct{ UserCode, VerificationURI string }
+	json.Unmarshal([]byte(m.Raw), &login)
+	if login.UserCode != "ABCD-EFGH" || login.VerificationURI != api.URL+"/device" {
 		t.Fatalf("%s", m.Raw)
 	}
 	owner.WaitFor("the pushed sign-in", func(m Message) bool {

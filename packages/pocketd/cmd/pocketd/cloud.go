@@ -161,9 +161,12 @@ func loginCmd(sock, home string, args []string, out io.Writer) error {
 			return err
 		}
 		r := &cloud.Reporter{Store: store, HostID: hostID, Name: func() string { return name }, Addrs: reach.SystemReportAddrs}
-		if err := r.Report(context.Background(), row, reach.SystemReportAddrs()); err != nil {
+		switch err := r.Report(context.Background(), row, reach.SystemReportAddrs()); {
+		case errors.Is(err, cloud.ErrForbidden):
+			fmt.Fprintln(out, "Signed in, but another device of your account owns this machine, so it isn't reported. Sign that device out first.")
+		case err != nil:
 			fmt.Fprintf(out, "Signed in, but reporting this machine failed (%v). pocketd retries once it runs.\n", err)
-		} else {
+		default:
 			fmt.Fprintln(out, "Reported this machine to Zoes Cloud.")
 		}
 		return nil

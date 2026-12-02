@@ -79,8 +79,14 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 	case "cloud.login":
 		// The api's first answer is a network call; the conn's other messages don't wait.
 		go func() {
-			_, err := c.s.Cloud.Login(c.ctx, m.API, false)
-			reply(err)
+			p, err := c.s.Cloud.Login(c.ctx, m.API, false)
+			if err != nil {
+				reply(err)
+				return
+			}
+			c.cloud.mu.Lock()
+			defer c.cloud.mu.Unlock()
+			c.send(proto.NewCloudLogin(m.ID, proto.CloudPending{UserCode: p.UserCode, VerificationURI: p.VerificationURI, ExpiresAt: p.ExpiresAt}))
 		}()
 	case "cloud.logout":
 		reply(c.s.Cloud.Logout())

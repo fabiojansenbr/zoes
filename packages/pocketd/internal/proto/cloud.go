@@ -28,6 +28,20 @@ func NewCloudStatus(id string, signedIn bool, apiURL, deviceID string, pending *
 	return CloudStatus{"cloud.status", id, signedIn, apiURL, deviceID, pending, errText}
 }
 
+// CloudLogin answers cloud.login with the code to show the user; a login already pending answers with its code.
+// The status pushes that follow say when it is approved, expires or fails.
+type CloudLogin struct {
+	Type            string `json:"type"`
+	ID              string `json:"id"`
+	UserCode        string `json:"userCode"`
+	VerificationURI string `json:"verificationUri"`
+	ExpiresAt       int64  `json:"expiresAt"`
+}
+
+func NewCloudLogin(id string, p CloudPending) CloudLogin {
+	return CloudLogin{"cloud.login", id, p.UserCode, p.VerificationURI, p.ExpiresAt}
+}
+
 type CloudMachine struct {
 	HostID    string   `json:"hostId"`
 	Name      string   `json:"name"`

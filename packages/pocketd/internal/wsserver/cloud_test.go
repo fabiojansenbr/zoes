@@ -124,25 +124,37 @@ func TestCloudLoginRepliesWithTheCodeAndAskingAgainGetsTheSameOne(t *testing.T) 
 	p.send(`{"type":"cloud.login","id":"l1","api":"` + api.URL + `"}`)
 	var first map[string]any
 	for range 5 {
-		if m := p.recvType("cloud.status"); m["id"] == "l1" {
+		if m := p.recvType("cloud.login"); m["id"] == "l1" {
 			first = m
 			break
 		}
 	}
-	pending, _ := first["pending"].(map[string]any)
-	if pending["userCode"] != "ABCD-EFGH" || pending["verificationUri"] != api.URL+"/device" || pending["expiresAt"].(float64) < float64(time.Now().UnixMilli()) {
+	if first["userCode"] != "ABCD-EFGH" || first["verificationUri"] != api.URL+"/device" || first["expiresAt"].(float64) < float64(time.Now().UnixMilli()) {
 		t.Fatalf("%v", first)
 	}
 	p.send(`{"type":"cloud.login","id":"l2"}`)
 	for range 5 {
-		if m := p.recvType("cloud.status"); m["id"] == "l2" {
-			if m["pending"].(map[string]any)["userCode"] != "ABCD-EFGH" || api.codes.Load() != 1 {
+		if m := p.recvType("cloud.login"); m["id"] == "l2" {
+			if m["userCode"] != "ABCD-EFGH" || m["expiresAt"] != first["expiresAt"] || api.codes.Load() != 1 {
 				t.Fatalf("%v, %d codes", m, api.codes.Load())
 			}
 			return
 		}
 	}
 	t.Fatal("no answer to the second login")
+}
+
+func TestCloudLoginPushesAStatusWithTheCodeWhilePending(t *testing.T) {
+	api := newCloudStub(t)
+	p, _ := ownerOnCloud(t, api)
+	p.send(`{"type":"cloud.login","id":"l1","api":"` + api.URL + `"}`)
+	for range 10 {
+		m := p.recvType("cloud.status")
+		if pending, _ := m["pending"].(map[string]any); pending["userCode"] == "ABCD-EFGH" {
+			return
+		}
+	}
+	t.Fatal("no pending status pushed")
 }
 
 func TestCloudLoginPushesTheStatusWhenTheCodeIsApproved(t *testing.T) {

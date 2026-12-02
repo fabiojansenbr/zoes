@@ -21,6 +21,8 @@ func TestCloudServerFramesAreExactlyTheJSONTheDesktopReads(t *testing.T) {
 			`{"type":"cloud.status","signedIn":true,"apiUrl":"https://api.zoes.app","deviceId":"dev-1"}`},
 		"failed": {NewCloudStatus("", false, "", "", nil, "the code expired before it was approved; run login again"),
 			`{"type":"cloud.status","signedIn":false,"apiUrl":"","deviceId":"","error":"the code expired before it was approved; run login again"}`},
+		"login": {NewCloudLogin("c3", CloudPending{UserCode: "ABCD-EFGH", VerificationURI: "https://api.zoes.app/device", ExpiresAt: 1800000600000}),
+			`{"type":"cloud.login","id":"c3","userCode":"ABCD-EFGH","verificationUri":"https://api.zoes.app/device","expiresAt":1800000600000}`},
 		"machines": {NewCloudMachines("c5", []CloudMachine{{HostID: "7f3a", Name: "Mingo's Mac", PublicKey: "MFkw", Addresses: []string{"100.64.0.5"}, UpdatedAt: 1800000000000}}),
 			`{"type":"cloud.machines","id":"c5","machines":[{"hostId":"7f3a","name":"Mingo's Mac","publicKey":"MFkw","addresses":["100.64.0.5"],"updatedAt":1800000000000}]}`},
 		"no machines": {NewCloudMachines("c6", nil), `{"type":"cloud.machines","id":"c6","machines":[]}`},

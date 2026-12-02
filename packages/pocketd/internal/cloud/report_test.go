@@ -33,8 +33,9 @@ func newEnv(t *testing.T) *env {
 func logs(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
+	old := log.Writer()
 	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(log.Writer()) })
+	t.Cleanup(func() { log.SetOutput(old) })
 	return &buf
 }
 

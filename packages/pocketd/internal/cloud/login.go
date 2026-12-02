@@ -145,12 +145,14 @@ func (s *Service) notify() {
 }
 
 func (s *Service) Status() (Status, error) {
+	// The row is read under mu, which finish holds while it stores a login, so a status never shows the pending
+	// code gone and the device not yet there.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	row, err := s.Store.Get()
 	if err != nil {
 		return Status{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	st := Status{SignedIn: row.SignedIn(), API: row.API, DeviceID: row.DeviceID, Error: s.lastErr}
 	if s.pending != nil {
 		p := *s.pending
@@ -205,13 +207,14 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 
 func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode) {
 	g, err := Poll(ctx, c, dc, s.Clock)
-	if err == nil {
-		err = s.Store.SaveLogin(c.Base, g.DeviceID, g.RefreshToken)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Checked under mu, as Cancel and Logout cancel under it: a grant that lands after them is dropped, not stored.
 	if ctx.Err() != nil {
 		return
+	}
+	if err == nil {
+		err = s.Store.SaveLogin(c.Base, g.DeviceID, g.RefreshToken)
 	}
 	s.pending, s.cancel = nil, nil
 	if err != nil {
