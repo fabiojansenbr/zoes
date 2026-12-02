@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +30,13 @@ type stubAPI struct {
 	token  stubReply
 	put    stubReply
 	list   stubReply
+	// enforce makes the stub keep devices and bind each machine to the device that first reported it, as the api
+	// does: a report from another live device is a 403, and signing a device out frees its machines.
+	complete string
+	enforce  bool
+	issued   int
+	revoked  map[string]bool
+	bound    map[string]string
 }
 
 type stubReply struct {
@@ -47,9 +56,16 @@ func newStub(t *testing.T) *stubAPI {
 		s.mu.Lock()
 		s.calls = append(s.calls, call{r.Method, r.URL.Path, r.Header.Get("Authorization"), string(raw)})
 		var reply stubReply
+		if s.enforce {
+			reply = s.enforced(r, raw)
+			s.mu.Unlock()
+			w.WriteHeader(reply.Status)
+			io.WriteString(w, reply.Body)
+			return
+		}
 		switch r.URL.Path {
 		case "/device/code":
-			reply = stubReply{200, `{"device_code":"dc-1","user_code":"ABCD-EFGH","verification_uri":"` + s.URL + `/device","interval":5,"expires_in":600}`}
+			reply = stubReply{200, `{"device_code":"dc-1","user_code":"ABCD-EFGH","verification_uri":"` + s.URL + `/device",` + s.completeField() + `"interval":5,"expires_in":600}`}
 		case "/device/token":
 			reply = s.device[0]
 			if len(s.device) > 1 {
@@ -68,6 +84,55 @@ func newStub(t *testing.T) *stubAPI {
 	}))
 	t.Cleanup(s.Close)
 	return s
+}
+
+func (s *stubAPI) completeField() string {
+	if s.complete == "" {
+		return ""
+	}
+	return `"verification_uri_complete":"` + s.URL + s.complete + `",`
+}
+
+// enforced answers as the real api does; s.mu is held.
+func (s *stubAPI) enforced(r *http.Request, raw []byte) stubReply {
+	if s.revoked == nil {
+		s.revoked, s.bound = map[string]bool{}, map[string]string{}
+	}
+	dev := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer access-")
+	switch {
+	case r.URL.Path == "/device/code":
+		return stubReply{200, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"` + s.URL + `/device","interval":5,"expires_in":600}`}
+	case r.URL.Path == "/device/token":
+		s.issued++
+		return stubReply{200, fmt.Sprintf(`{"refresh_token":"refresh-dev-%d","device_id":"dev-%d"}`, s.issued, s.issued)}
+	case r.URL.Path == "/token":
+		var body struct {
+			RefreshToken string `json:"refresh_token"`
+		}
+		json.Unmarshal(raw, &body)
+		id := strings.TrimPrefix(body.RefreshToken, "refresh-")
+		if s.revoked[id] {
+			return stubReply{401, `{"error":"invalid_grant"}`}
+		}
+		return stubReply{200, `{"access_token":"access-` + id + `","expires_in":900}`}
+	case r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, "/devices/"):
+		id := strings.TrimPrefix(r.URL.Path, "/devices/")
+		s.revoked[id] = true
+		for host, owner := range s.bound {
+			if owner == id {
+				delete(s.bound, host)
+			}
+		}
+		return stubReply{204, ""}
+	case r.Method == "PUT" && strings.HasPrefix(r.URL.Path, "/machines/"):
+		host := strings.TrimPrefix(r.URL.Path, "/machines/")
+		if owner, ok := s.bound[host]; ok && owner != dev && !s.revoked[owner] {
+			return stubReply{403, `{"error":"bound_to_another_device"}`}
+		}
+		s.bound[host] = dev
+		return stubReply{204, ""}
+	}
+	return stubReply{404, `{"error":"not_found"}`}
 }
 
 func (s *stubAPI) set(f func()) {

@@ -9,7 +9,9 @@ const CapCloud = "cloud.v1"
 type CloudPending struct {
 	UserCode        string `json:"userCode"`
 	VerificationURI string `json:"verificationUri"`
-	ExpiresAt       int64  `json:"expiresAt"`
+	// VerificationURIComplete has the code filled in; absent when the api sends none.
+	VerificationURIComplete string `json:"verificationUriComplete,omitempty"`
+	ExpiresAt               int64  `json:"expiresAt"`
 }
 
 // CloudStatus answers cloud.status, cloud.login and cloud.logout, and without an id is pushed to an owner whenever it
@@ -35,11 +37,13 @@ type CloudLogin struct {
 	ID              string `json:"id"`
 	UserCode        string `json:"userCode"`
 	VerificationURI string `json:"verificationUri"`
-	ExpiresAt       int64  `json:"expiresAt"`
+	// VerificationURIComplete has the code filled in; absent when the api sends none.
+	VerificationURIComplete string `json:"verificationUriComplete,omitempty"`
+	ExpiresAt               int64  `json:"expiresAt"`
 }
 
 func NewCloudLogin(id string, p CloudPending) CloudLogin {
-	return CloudLogin{"cloud.login", id, p.UserCode, p.VerificationURI, p.ExpiresAt}
+	return CloudLogin{"cloud.login", id, p.UserCode, p.VerificationURI, p.VerificationURIComplete, p.ExpiresAt}
 }
 
 type CloudMachine struct {

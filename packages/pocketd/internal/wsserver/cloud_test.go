@@ -31,13 +31,13 @@ type cloudStub struct {
 
 func newCloudStub(t *testing.T) *cloudStub {
 	t.Helper()
-	s := &cloudStub{list: `{"machines":[{"host_id":"h1","name":"Mac","public_key":"k1","addresses":["100.64.0.5"],"updated_at":1800000000000}]}`}
+	s := &cloudStub{list: `{"machines":[{"host_id":"h1","name":"Mac","public_key":"k1","addresses":["100.64.0.5"],"updated_at":"2027-01-15T08:00:00.000Z"}]}`}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
 		switch r.URL.Path {
 		case "/device/code":
 			s.codes.Add(1)
-			fmt.Fprintf(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"%s/device","interval":1,"expires_in":600}`, s.URL)
+			fmt.Fprintf(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"%[1]s/device","verification_uri_complete":"%[1]s/device?code=ABCD-EFGH","interval":1,"expires_in":600}`, s.URL)
 		case "/device/token":
 			if !s.approved.Load() {
 				w.WriteHeader(400)
@@ -129,7 +129,7 @@ func TestCloudLoginRepliesWithTheCodeAndAskingAgainGetsTheSameOne(t *testing.T) 
 			break
 		}
 	}
-	if first["userCode"] != "ABCD-EFGH" || first["verificationUri"] != api.URL+"/device" || first["expiresAt"].(float64) < float64(time.Now().UnixMilli()) {
+	if first["userCode"] != "ABCD-EFGH" || first["verificationUri"] != api.URL+"/device" || first["verificationUriComplete"] != api.URL+"/device?code=ABCD-EFGH" || first["expiresAt"].(float64) < float64(time.Now().UnixMilli()) {
 		t.Fatalf("%v", first)
 	}
 	p.send(`{"type":"cloud.login","id":"l2"}`)

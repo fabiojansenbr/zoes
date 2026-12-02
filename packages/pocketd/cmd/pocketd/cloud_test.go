@@ -26,6 +26,7 @@ type cliAPI struct {
 	*httptest.Server
 	pending atomic.Int32
 	expired atomic.Bool
+	noLink  atomic.Bool
 	mu      sync.Mutex
 	puts    []string
 }
@@ -37,7 +38,7 @@ func newCLIAPI(t *testing.T) *cliAPI {
 		body, _ := io.ReadAll(r.Body)
 		switch {
 		case r.URL.Path == "/device/code":
-			io.WriteString(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"`+a.URL+`/device","interval":1,"expires_in":600}`)
+			io.WriteString(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"`+a.URL+`/device",`+a.complete()+`"interval":1,"expires_in":600}`)
 		case r.URL.Path == "/device/token" && a.expired.Load():
 			w.WriteHeader(400)
 			io.WriteString(w, `{"error":"expired_token"}`)
@@ -56,6 +57,13 @@ func newCLIAPI(t *testing.T) *cliAPI {
 	}))
 	t.Cleanup(a.Close)
 	return a
+}
+
+func (a *cliAPI) complete() string {
+	if a.noLink.Load() {
+		return ""
+	}
+	return `"verification_uri_complete":"` + a.URL + `/device?code=ABCD-EFGH",`
 }
 
 func (a *cliAPI) reports() []string {
@@ -95,7 +103,7 @@ func TestLoginPrintsTheLinkAndCodeStoresTheDeviceAndReportsOnce(t *testing.T) {
 	if err := loginCmd(noDaemon(t), home, []string{"--api", api.URL}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{api.URL + "/device", "ABCD-EFGH", api.URL + "/device?user_code=ABCD-EFGH", "Signed in to " + api.URL + " as device dev-1", "Reported this machine"} {
+	for _, want := range []string{api.URL + "/device", "ABCD-EFGH", api.URL + "/device?code=ABCD-EFGH", "Signed in to " + api.URL + " as device dev-1", "Reported this machine"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}
@@ -282,5 +290,18 @@ func TestCloudOpsSecondLoginGetsTheSameCodeAndCancelEndsIt(t *testing.T) {
 	svc.Store.SaveLogin(api.URL, "dev-9", cliSecret)
 	if m := do(context.Background(), ops.Msg{Op: "cloud.login"}); m.Ev != "error" || !strings.Contains(m.Error, "already signed in") {
 		t.Fatalf("%+v", m)
+	}
+}
+
+func TestLoginWithoutACompleteLinkPrintsTheLinkAndTheCode(t *testing.T) {
+	fast(t)
+	api := newCLIAPI(t)
+	api.noLink.Store(true)
+	var out bytes.Buffer
+	if err := loginCmd(noDaemon(t), t.TempDir(), []string{"--api", api.URL}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), api.URL+"/device\n") || !strings.Contains(out.String(), "enter the code ABCD-EFGH") || strings.Contains(out.String(), "?code=") {
+		t.Fatalf("output:\n%s", out.String())
 	}
 }

@@ -54,7 +54,9 @@ type Cloud struct {
 type CloudPending struct {
 	UserCode        string `json:"userCode"`
 	VerificationURI string `json:"verificationUri"`
-	ExpiresAt       int64  `json:"expiresAt"`
+	// VerificationURIComplete has the code filled in; absent when the api sends none.
+	VerificationURIComplete string `json:"verificationUriComplete,omitempty"`
+	ExpiresAt               int64  `json:"expiresAt"`
 }
 
 // HostCaps are the ops a desktop may use on a project that lives on this host.

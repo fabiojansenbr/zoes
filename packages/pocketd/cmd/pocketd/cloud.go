@@ -36,7 +36,7 @@ func cloudAPI() string {
 func opsCloud(st cloud.Status) *ops.Cloud {
 	out := &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID, Error: st.Error}
 	if st.Pending != nil {
-		out.Pending = &ops.CloudPending{UserCode: st.Pending.UserCode, VerificationURI: st.Pending.VerificationURI, ExpiresAt: st.Pending.ExpiresAt}
+		out.Pending = &ops.CloudPending{UserCode: st.Pending.UserCode, VerificationURI: st.Pending.VerificationURI, VerificationURIComplete: st.Pending.VerificationURIComplete, ExpiresAt: st.Pending.ExpiresAt}
 	}
 	return out
 }
@@ -49,7 +49,7 @@ func cloudOps(svc *cloud.Service) func(ctx context.Context, m ops.Msg) ops.Msg {
 		case "cloud.login":
 			_, err = svc.Login(ctx, m.Text, m.Force)
 		case "cloud.logout":
-			err = svc.Logout()
+			err = svc.Logout(ctx)
 		case "cloud.cancel":
 			svc.Cancel()
 		}
@@ -191,8 +191,12 @@ func login(ctx context.Context, side loginSide, api string, force bool, out io.W
 		return errors.New("the api gave no code")
 	}
 	p := st.Pending
-	fmt.Fprintf(out, "To sign in, open\n\n  %s\n\nand enter the code %s\n\nOr open this link, which has the code filled in:\n\n  %s\n\nWaiting for you to approve it (Ctrl-C to cancel)...\n",
-		p.VerificationURI, p.UserCode, cloud.LinkWithCode(p.VerificationURI, p.UserCode))
+	if p.VerificationURIComplete != "" {
+		fmt.Fprintf(out, "To sign in, open\n\n  %s\n\nIf it asks for a code, enter %s.\n", p.VerificationURIComplete, p.UserCode)
+	} else {
+		fmt.Fprintf(out, "To sign in, open\n\n  %s\n\nand enter the code %s\n", p.VerificationURI, p.UserCode)
+	}
+	fmt.Fprintln(out, "\nWaiting for you to approve it (Ctrl-C to cancel)...")
 	for {
 		select {
 		case <-ctx.Done():
@@ -229,9 +233,11 @@ func logoutCmd(sock, home string, args []string, out io.Writer) error {
 		if _, err := (viaDaemon{sock}).call(ops.Msg{Op: "cloud.logout"}); err != nil {
 			return err
 		}
-	} else if err := withCloudStore(home, func(store *cloud.Store, _ string) error { return store.Logout() }); err != nil {
+	} else if err := withCloudStore(home, func(store *cloud.Store, _ string) error {
+		return (&cloud.Service{Store: store, HTTP: &http.Client{Timeout: 20 * time.Second}}).Logout(context.Background())
+	}); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Signed out of Zoes Cloud on this machine. Its key is kept. The device stays in your account's list until another device signs it out.")
+	fmt.Fprintln(out, "Signed out of Zoes Cloud on this machine, and its device removed from your account when the api could be reached. Its key is kept.")
 	return nil
 }

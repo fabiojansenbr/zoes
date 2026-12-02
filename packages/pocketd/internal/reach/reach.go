@@ -61,6 +61,8 @@ func ReportAddrs(ifaces []Iface) []string {
 		}
 	}
 	slices.SortFunc(out, netip.Addr.Compare)
+	// The api refuses a report of more than 32.
+	out = out[:min(len(out), 32)]
 	strs := make([]string, len(out))
 	for i, a := range out {
 		strs[i] = a.String()

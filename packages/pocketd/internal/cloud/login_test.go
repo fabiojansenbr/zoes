@@ -75,18 +75,6 @@ func TestALoginWaitsThroughPendingAtTheIntervalTheApiGave(t *testing.T) {
 	}
 }
 
-func TestALoginSlowedDownByTheApiPollsLessOften(t *testing.T) {
-	api := newStub(t)
-	api.device = []stubReply{{400, `{"error":"slow_down"}`}, {200, `{"refresh_token":"r","device_id":"d"}`}}
-	clk := newClock()
-	if _, err := Poll(context.Background(), NewClient(api.URL, nil), DeviceCode{DeviceCode: "dc", Interval: 5, ExpiresIn: 600}, clk.Clock()); err != nil {
-		t.Fatal(err)
-	}
-	if want := []time.Duration{5 * time.Second, 10 * time.Second}; !slices.Equal(clk.durations(), want) {
-		t.Fatalf("waits %v, want %v", clk.durations(), want)
-	}
-}
-
 func TestALoginWhoseCodeExpiredFailsAndStoresNothing(t *testing.T) {
 	api := newStub(t)
 	api.device = []stubReply{{400, `{"error":"expired_token"}`}}
@@ -209,7 +197,7 @@ func TestLogoutForgetsTheDeviceButKeepsTheMachineKey(t *testing.T) {
 	s, store, _ := newService(t, api)
 	store.SaveLogin(api.URL, "dev-1", secret)
 	pubBefore, _, _ := store.Identity()
-	if err := s.Logout(); err != nil {
+	if err := s.Logout(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	row, _ := store.Get()
@@ -226,7 +214,7 @@ func TestLogoutEndsAPendingLogin(t *testing.T) {
 	api.device = []stubReply{{400, `{"error":"authorization_pending"}`}}
 	s, _, _ := newService(t, api)
 	s.Login(context.Background(), "", false)
-	s.Logout()
+	s.Logout(context.Background())
 	st, _ := s.Status()
 	if st.Pending != nil {
 		t.Fatalf("status %+v", st)
@@ -251,16 +239,16 @@ func TestARedirectIsNotFollowedSoARefreshTokenStaysWithTheApi(t *testing.T) {
 	}
 }
 
-func TestMachinesReadBothCasesAndAnyTimeForm(t *testing.T) {
+func TestMachinesReadTheApisList(t *testing.T) {
 	api := newStub(t)
-	api.list = stubReply{200, `{"machines":[{"host_id":"h1","name":"A","public_key":"k1","addresses":["100.1.1.1"],"updated_at":"2026-12-02T10:00:00Z"},{"hostId":"h2","name":"B","publicKey":"k2","addresses":[],"updatedAt":1800000000}]}`}
+	api.list = stubReply{200, `{"machines":[{"host_id":"h1","device_id":"d1","name":"A","public_key":"k1","addresses":["100.1.1.1"],"updated_at":"2026-12-02T10:00:00.000Z"},{"host_id":"h2","device_id":"d1","name":"B","public_key":"k2","addresses":[],"updated_at":"2026-12-02T10:00:01.500Z"}]}`}
 	s, store, _ := newService(t, api)
 	store.SaveLogin(api.URL, "dev-1", secret)
 	ms, err := s.Machines(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ms) != 2 || ms[0].HostID != "h1" || ms[0].PublicKey != "k1" || ms[0].UpdatedAt != 1796205600000 || ms[1].HostID != "h2" || ms[1].UpdatedAt != 1800000000000 {
+	if len(ms) != 2 || ms[0].HostID != "h1" || ms[0].PublicKey != "k1" || ms[0].UpdatedAt != 1796205600000 || ms[1].HostID != "h2" || ms[1].UpdatedAt != 1796205601500 {
 		t.Fatalf("machines %+v", ms)
 	}
 	if got := api.last("/machines").Auth; got != "Bearer access-1" {
@@ -295,8 +283,28 @@ func TestMachinesFromADeviceTheApiSignedOutClearTheToken(t *testing.T) {
 	}
 }
 
-func TestTheLinkCarriesTheCode(t *testing.T) {
-	if got := LinkWithCode("https://api.zoes.app/device", "ABCD-EFGH"); got != "https://api.zoes.app/device?user_code=ABCD-EFGH" {
-		t.Fatal(got)
+func TestAPendingLoginCarriesTheLinkWithTheCodeWhenTheApiSendsOne(t *testing.T) {
+	api := newStub(t)
+	api.complete = "/device?code=ABCD-EFGH"
+	api.device = []stubReply{{400, `{"error":"authorization_pending"}`}}
+	s, _, _ := newService(t, api)
+	p, err := s.Login(context.Background(), "", false)
+	if err != nil || p.VerificationURIComplete != api.URL+"/device?code=ABCD-EFGH" || p.VerificationURI != api.URL+"/device" {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	s.Cancel()
+	api.complete = ""
+	if p, err = s.Login(context.Background(), "", false); err != nil || p.VerificationURIComplete != "" || p.VerificationURI == "" {
+		t.Fatalf("without the field: %+v, %v", p, err)
+	}
+}
+
+func TestAnUnknownDeviceCodeEndsTheLoginAtOnce(t *testing.T) {
+	api := newStub(t)
+	api.device = []stubReply{{400, `{"error":"invalid_grant"}`}}
+	_, err := Poll(context.Background(), NewClient(api.URL, nil), DeviceCode{DeviceCode: "dc", Interval: 1, ExpiresIn: 600}, newClock().Clock())
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != "invalid_grant" || api.count("/device/token") != 1 {
+		t.Fatalf("err %v after %d polls", err, api.count("/device/token"))
 	}
 }

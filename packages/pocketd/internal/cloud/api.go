@@ -17,9 +17,8 @@ import (
 const DefaultAPI = "https://api.zoes.app"
 
 var (
-	ErrPending  = errors.New("authorization pending")
-	ErrSlowDown = errors.New("polling too fast")
-	ErrExpired  = errors.New("the code expired")
+	ErrPending = errors.New("authorization pending")
+	ErrExpired = errors.New("the code expired")
 	// ErrSignedOut is a 401 from /token: the device was signed out.
 	ErrSignedOut = errors.New("signed out of Zoes Cloud")
 	// ErrForbidden is a 403 from PUT /machines: another device owns this machine.
@@ -74,8 +73,10 @@ type DeviceCode struct {
 	DeviceCode      string `json:"device_code"`
 	UserCode        string `json:"user_code"`
 	VerificationURI string `json:"verification_uri"`
-	Interval        int    `json:"interval"`
-	ExpiresIn       int    `json:"expires_in"`
+	// VerificationURIComplete has the code filled in; an api that doesn't send it leaves the user to type the code.
+	VerificationURIComplete string `json:"verification_uri_complete"`
+	Interval                int    `json:"interval"`
+	ExpiresIn               int    `json:"expires_in"`
 }
 
 type Grant struct {
@@ -151,8 +152,6 @@ func (c *Client) DeviceToken(ctx context.Context, deviceCode string) (Grant, err
 		switch se.Code {
 		case "authorization_pending":
 			return g, ErrPending
-		case "slow_down":
-			return g, ErrSlowDown
 		case "expired_token":
 			return g, ErrExpired
 		}
@@ -198,60 +197,32 @@ func (c *Client) PutMachine(ctx context.Context, access, hostID, name, publicKey
 	return err
 }
 
-// Machines lists the account's machines. The api's field names aren't pinned yet, so both snake and camel case read.
+// Machines lists the account's machines.
 func (c *Client) Machines(ctx context.Context, access string) ([]Machine, error) {
-	var raw json.RawMessage
-	if err := c.do(ctx, "GET", "/machines", access, nil, &raw); err != nil {
+	var out struct {
+		Machines []struct {
+			HostID    string    `json:"host_id"`
+			Name      string    `json:"name"`
+			PublicKey string    `json:"public_key"`
+			Addresses []string  `json:"addresses"`
+			UpdatedAt time.Time `json:"updated_at"`
+		} `json:"machines"`
+	}
+	if err := c.do(ctx, "GET", "/machines", access, nil, &out); err != nil {
 		return nil, err
 	}
-	var wrapped struct {
-		Machines json.RawMessage `json:"machines"`
-	}
-	if json.Unmarshal(raw, &wrapped) == nil && wrapped.Machines != nil {
-		raw = wrapped.Machines
-	}
-	var list []map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, err
-	}
-	out := make([]Machine, 0, len(list))
-	for _, f := range list {
-		m := Machine{Addresses: []string{}}
-		field := func(dst any, keys ...string) {
-			for _, k := range keys {
-				if v, ok := f[k]; ok {
-					json.Unmarshal(v, dst)
-					return
-				}
-			}
+	list := make([]Machine, len(out.Machines))
+	for i, m := range out.Machines {
+		list[i] = Machine{HostID: m.HostID, Name: m.Name, PublicKey: m.PublicKey, Addresses: m.Addresses, UpdatedAt: m.UpdatedAt.UnixMilli()}
+		if list[i].Addresses == nil {
+			list[i].Addresses = []string{}
 		}
-		field(&m.HostID, "hostId", "host_id")
-		field(&m.Name, "name")
-		field(&m.PublicKey, "publicKey", "public_key")
-		field(&m.Addresses, "addresses")
-		var at json.RawMessage
-		field(&at, "updatedAt", "updated_at")
-		m.UpdatedAt = unixMilli(at)
-		out = append(out, m)
 	}
-	return out, nil
+	return list, nil
 }
 
-// unixMilli reads an RFC 3339 string or a Unix time in seconds or milliseconds; anything else is 0.
-func unixMilli(raw json.RawMessage) int64 {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			return t.UnixMilli()
-		}
-		return 0
-	}
-	var n float64
-	if json.Unmarshal(raw, &n) != nil {
-		return 0
-	}
-	if n < 1e11 {
-		n *= 1000
-	}
-	return int64(n)
+// DeleteDevice signs a device of the account out. The api drops the machines that device reported, so the next
+// login can bind them again.
+func (c *Client) DeleteDevice(ctx context.Context, access, deviceID string) error {
+	return c.do(ctx, "DELETE", "/devices/"+url.PathEscape(deviceID), access, nil, nil)
 }

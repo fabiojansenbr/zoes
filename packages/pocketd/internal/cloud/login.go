@@ -3,8 +3,8 @@ package cloud
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 )
@@ -52,8 +52,6 @@ func Poll(ctx context.Context, c *Client, dc DeviceCode, clock Clock) (Grant, er
 		case err == nil:
 			return g, nil
 		case errors.Is(err, ErrPending):
-		case errors.Is(err, ErrSlowDown):
-			interval += 5 * time.Second
 		case errors.Is(err, ErrExpired):
 			return Grant{}, ErrCodeExpired
 		case ctx.Err() != nil:
@@ -67,21 +65,11 @@ func Poll(ctx context.Context, c *Client, dc DeviceCode, clock Clock) (Grant, er
 	}
 }
 
-// LinkWithCode is the verification link with the code filled in.
-func LinkWithCode(uri, code string) string {
-	u, err := url.Parse(uri)
-	if err != nil {
-		return uri
-	}
-	q := u.Query()
-	q.Set("user_code", code)
-	u.RawQuery = q.Encode()
-	return u.String()
-}
-
 type Pending struct {
 	UserCode        string
 	VerificationURI string
+	// VerificationURIComplete has the code filled in; empty when the api sends none.
+	VerificationURIComplete string
 	// ExpiresAt is Unix milliseconds.
 	ExpiresAt int64
 }
@@ -180,6 +168,9 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 	if row.SignedIn() && !force {
 		return Pending{}, ErrAlreadySignedIn
 	}
+	if row.SignedIn() {
+		s.signOutRemote(ctx, row)
+	}
 	if api == "" {
 		api = s.API
 	}
@@ -191,7 +182,7 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 	if err != nil {
 		return Pending{}, err
 	}
-	p := Pending{UserCode: dc.UserCode, VerificationURI: dc.VerificationURI, ExpiresAt: s.Clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second).UnixMilli()}
+	p := Pending{UserCode: dc.UserCode, VerificationURI: dc.VerificationURI, VerificationURIComplete: dc.VerificationURIComplete, ExpiresAt: s.Clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second).UnixMilli()}
 	base := s.Ctx
 	if base == nil {
 		base = context.Background()
@@ -238,10 +229,28 @@ func (s *Service) Cancel() {
 	s.notify()
 }
 
-// Logout ends a pending login and forgets the device. The api isn't told: the device stays in the account's list
-// until another device signs it out.
-func (s *Service) Logout() error {
+// signOutRemote deletes row's device from the account, which also frees the machines it reported for the next
+// login to bind. It is best effort: a network failure or a 401 (already signed out) only gets logged.
+func (s *Service) signOutRemote(ctx context.Context, row Row) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	c := NewClient(row.API, s.HTTP)
+	access, err := c.AccessToken(ctx, row.RefreshToken)
+	if err == nil {
+		err = c.DeleteDevice(ctx, access, row.DeviceID)
+	}
+	if err != nil {
+		log.Printf("cloud: signing this device out of the account: %v", err)
+	}
+}
+
+// Logout ends a pending login, signs the device out of the account as far as it can reach the api, and forgets
+// it locally whatever the api said.
+func (s *Service) Logout(ctx context.Context) error {
 	s.Cancel()
+	if row, err := s.Store.Get(); err == nil && row.SignedIn() {
+		s.signOutRemote(ctx, row)
+	}
 	err := s.Store.Logout()
 	s.mu.Lock()
 	s.lastErr = ""

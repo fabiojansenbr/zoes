@@ -36,14 +36,14 @@ func newZoesAPI(t *testing.T) *zoesAPI {
 		a.mu.Unlock()
 		switch r.URL.Path {
 		case "/device/code":
-			io.WriteString(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"`+a.URL+`/device","interval":1,"expires_in":600}`)
+			io.WriteString(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"`+a.URL+`/device","verification_uri_complete":"`+a.URL+`/device?code=ABCD-EFGH","interval":1,"expires_in":600}`)
 		case "/device/token":
 			io.WriteString(w, `{"refresh_token":"`+e2eSecret+`","device_id":"dev-1"}`)
 		case "/token":
 			io.WriteString(w, `{"access_token":"access-1","expires_in":900}`)
 		case "/machines":
 			if r.Method == "GET" {
-				io.WriteString(w, `{"machines":[{"host_id":"h1","name":"Mac","public_key":"k","addresses":["100.64.0.5"],"updated_at":1800000000000}]}`)
+				io.WriteString(w, `{"machines":[{"host_id":"h1","name":"Mac","public_key":"k","addresses":["100.64.0.5"],"updated_at":"2027-01-15T08:00:00.000Z"}]}`)
 			}
 		}
 	}))

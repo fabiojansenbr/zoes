@@ -55,7 +55,7 @@ func (c *conn) cloudStatus(id string) any {
 func wireCloudStatus(id string, st cloud.Status) proto.CloudStatus {
 	var pending *proto.CloudPending
 	if st.Pending != nil {
-		pending = &proto.CloudPending{UserCode: st.Pending.UserCode, VerificationURI: st.Pending.VerificationURI, ExpiresAt: st.Pending.ExpiresAt}
+		pending = &proto.CloudPending{UserCode: st.Pending.UserCode, VerificationURI: st.Pending.VerificationURI, VerificationURIComplete: st.Pending.VerificationURIComplete, ExpiresAt: st.Pending.ExpiresAt}
 	}
 	return proto.NewCloudStatus(id, st.SignedIn, st.API, st.DeviceID, pending, st.Error)
 }
@@ -86,10 +86,10 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 			}
 			c.cloud.mu.Lock()
 			defer c.cloud.mu.Unlock()
-			c.send(proto.NewCloudLogin(m.ID, proto.CloudPending{UserCode: p.UserCode, VerificationURI: p.VerificationURI, ExpiresAt: p.ExpiresAt}))
+			c.send(proto.NewCloudLogin(m.ID, proto.CloudPending{UserCode: p.UserCode, VerificationURI: p.VerificationURI, VerificationURIComplete: p.VerificationURIComplete, ExpiresAt: p.ExpiresAt}))
 		}()
 	case "cloud.logout":
-		reply(c.s.Cloud.Logout())
+		reply(c.s.Cloud.Logout(c.ctx))
 	case "cloud.machines":
 		go func() {
 			ms, err := c.s.Cloud.Machines(c.ctx)
