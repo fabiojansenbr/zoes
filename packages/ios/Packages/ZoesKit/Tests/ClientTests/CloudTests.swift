@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Wire
 @testable import Client
 
 @Suite("Cloud sign-in")
@@ -358,5 +359,30 @@ struct RenewTests {
             throw CloudError.unreachable("down")
         }
         #expect(attempts.times == Array(stride(from: 841.0, through: 896, by: 5)))
+    }
+}
+
+@Suite("A cloud link's addresses and caps")
+struct CloudLinkTests {
+    @Test("a round that fails without a key mismatch fetches the machine again, at most once every 30 seconds")
+    func staleAddresses() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        var route = DirectRoute(addresses: ["a:1", "b:1"], pin: "k", fetchedAt: t0)
+        #expect(route.failed(.dropped, at: t0 + 1) == .next)
+        #expect(route.failed(.dropped, at: t0 + 2) == .backoff)
+        #expect(route.failed(.dropped, at: t0 + 31) == .next)
+        #expect(route.failed(.dropped, at: t0 + 32) == .backoffAndRefetch)
+        #expect(route.failed(.dropped, at: t0 + 40) == .next)
+        #expect(route.failed(.dropped, at: t0 + 41) == .backoff)
+        #expect(route.failed(.dropped, at: t0 + 62) == .next)
+        #expect(route.failed(.dropped, at: t0 + 63) == .backoffAndRefetch)
+    }
+
+    @Test("a cloud link's hello leaves out push, which pocketd's TLS port refuses, and asks for cloud.v1")
+    func cloudHelloCaps() {
+        let direct = DaemonConnection.helloCaps(Caps.phone, direct: true)
+        #expect(!direct.contains(Caps.push))
+        #expect(direct.contains(Caps.cloud))
+        #expect(DaemonConnection.helloCaps(Caps.phone, direct: false) == Caps.phone)
     }
 }

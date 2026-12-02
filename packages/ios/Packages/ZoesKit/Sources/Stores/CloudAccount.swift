@@ -20,6 +20,7 @@ public final class CloudAccount {
     @ObservationIgnored private let store: any CloudSessionStore
     @ObservationIgnored private var tokens: CloudTokens?
     @ObservationIgnored private var pending: PKCE?
+    @ObservationIgnored private var refreshes = 0
     @ObservationIgnored var onMachines: (@MainActor ([CloudMachine]) -> Void)?
 
     public init(api: CloudAPI = .production, store: any CloudSessionStore, session: URLSession = .shared) {
@@ -73,11 +74,14 @@ public final class CloudAccount {
 
     public func refresh() async {
         guard let tokens else { return }
-        defer { if tokens === self.tokens { awaitingList = false } }
+        refreshes += 1
+        let generation = refreshes
+        var newest: Bool { tokens === self.tokens && generation == refreshes }
+        defer { if newest { awaitingList = false } }
         let client = client
         do {
             let listed = try await tokens.withAPI { try await client.machines(access: $0) }
-            guard tokens === self.tokens else { return }
+            guard newest else { return }
             failure = nil
             guard listed != machines else { return }
             machines = listed
@@ -85,7 +89,7 @@ public final class CloudAccount {
         } catch CloudError.signedOut {
             if tokens === self.tokens { signedOut() }
         } catch {
-            if tokens === self.tokens { failure = "Couldn't reach Zoes Cloud." }
+            if newest { failure = "Couldn't reach Zoes Cloud." }
         }
     }
 

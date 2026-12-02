@@ -209,6 +209,19 @@ final class SlowMachines: URLProtocol, @unchecked Sendable {
 @Suite("Cloud accounts that change underneath", .serialized)
 @MainActor
 struct AppModelCloudSwitchTests {
+    @Test("of two machine lists fetched at once, the one asked for last wins, whichever lands last")
+    func newestListWins() async throws {
+        TwoLists.reset()
+        let account = CloudAccount(
+            api: CloudAPI(base: URL(string: "https://api.example.test")!),
+            store: MemoryCloudSession(CloudSession(refreshToken: "r", deviceId: "d", clientId: "c")), session: TwoLists.session())
+        let older = Task { await account.refresh() }
+        try await Task.sleep(for: .milliseconds(100))
+        await account.refresh()
+        await older.value
+        #expect(account.machines.first?.addresses == ["127.0.0.2:9"])
+    }
+
     @Test("a machine token refused after switching accounts leaves the new account signed in")
     func lateRefusalAfterSwitch() async throws {
         let store = MemoryCloudSession(CloudSession(refreshToken: "r1", deviceId: "d1", clientId: "c"))
@@ -289,4 +302,45 @@ final class AccountSwitch: URLProtocol, @unchecked Sendable {
         }
         return data
     }
+}
+
+/// The first `/machines` answers late with the old address, every later one at once with the new.
+final class TwoLists: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var listed = 0
+
+    static func reset() { lock.withLock { listed = 0 } }
+
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [TwoLists.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let (json, wait): (String, Double)
+        if request.url?.path == "/machines" {
+            let first = Self.lock.withLock {
+                Self.listed += 1
+                return Self.listed == 1
+            }
+            let address = first ? "127.0.0.1:9" : "127.0.0.2:9"
+            json = #"{"machines":[{"host_id":"h1","device_id":"m1","name":"Studio","public_key":"pk","addresses":["\#(address)"]}]}"#
+            wait = first ? 0.4 : 0
+        } else {
+            (json, wait) = (#"{"access_token":"a.b.c","token_type":"Bearer","expires_in":900}"#, 0)
+        }
+        let respond: @Sendable () -> Void = { [self] in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(json.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + wait, execute: respond)
+    }
+
+    override func stopLoading() {}
 }

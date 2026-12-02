@@ -415,7 +415,7 @@ public actor DaemonConnection {
         guard generation == self.generation else { return }
         switch state {
         case .ready:
-            let caps = config.direct == nil ? config.caps : config.caps + [Caps.cloud]
+            let caps = Self.helloCaps(config.caps, direct: config.direct != nil)
             let hello = ClientMessage.Hello(token: config.token, clientId: config.clientId, caps: caps)
             try? write(ClientFrame(id: helloId, .hello(hello)))
             receive(generation)
@@ -533,6 +533,10 @@ public actor DaemonConnection {
         lost(closeCode: nil)
     }
 
+    static func helloCaps(_ caps: [String], direct: Bool) -> [String] {
+        direct ? caps.filter { $0 != Caps.push } + [Caps.cloud] : caps
+    }
+
     private func lost(closeCode: Int?) {
         guard !isStopped else { return }
         if let end = CloseOutcome.final(closeCode: closeCode, errorCode: refusal, direct: config.direct != nil) { return finish(end) }
@@ -544,8 +548,8 @@ public actor DaemonConnection {
         drop(graceful: false)
         failPending(.closed)
         state = .idle
-        let delay = step == .backoff ? backoff.next() : 0
-        let refetch = step == .refetch || (step == .backoff && route != nil && route?.current == nil)
+        let delay = step == .backoff || step == .backoffAndRefetch ? backoff.next() : 0
+        let refetch = step == .refetch || step == .backoffAndRefetch
         continuation.yield(.closed(.retrying(seconds: delay)))
         state = .connecting
         retry = Task { [weak self] in
