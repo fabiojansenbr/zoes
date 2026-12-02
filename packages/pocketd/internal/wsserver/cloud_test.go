@@ -326,6 +326,29 @@ func TestALoginSentRightAfterALogoutIsNotCancelledByIt(t *testing.T) {
 	}
 }
 
+func TestALoginSentAfterALogoutDoesNotWaitForTheApiToSignTheOldDeviceOut(t *testing.T) {
+	api := newCloudStub(t)
+	gate := make(chan struct{})
+	api.mu.Lock()
+	api.signOut = gate
+	api.mu.Unlock()
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	p, svc := ownerOnCloud(t, api)
+	svc.Store.SaveLogin(api.URL, "dev-9", cloudSecret)
+	p.send(`{"type":"cloud.logout","id":"o1"}`)
+	p.send(`{"type":"cloud.login","id":"l1"}`)
+	for {
+		if m := p.recv(); m["id"] == "l1" {
+			if m["type"] != "cloud.login" {
+				t.Fatalf("the login waited on the old device's sign-out: %v", m)
+			}
+			break
+		}
+	}
+	release.Do(func() { close(gate) })
+}
+
 func TestASlowLogoutDoesNotHoldUpTheConnsOtherMessages(t *testing.T) {
 	api := newCloudStub(t)
 	gate := make(chan struct{})

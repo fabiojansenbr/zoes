@@ -282,25 +282,28 @@ func (s *Service) signOutRemote(ctx context.Context, row Row) {
 }
 
 func (s *Service) Logout(ctx context.Context) error {
-	s.Cancel()
-	return s.SignOut(ctx)
+	return s.StartLogout()(ctx)
 }
 
-// SignOut is Logout for a caller that called Cancel when the request arrived, so a login sent after it survives.
-func (s *Service) SignOut(ctx context.Context) error {
+// StartLogout ends a pending login and drops this device's sign-in at once, and returns the call that signs the device
+// out of the account, which waits on the api. A caller that gets requests in order starts it on arrival, so a login
+// sent after it starts from signed out.
+func (s *Service) StartLogout() func(ctx context.Context) error {
+	s.Cancel()
 	row, err := s.Store.Get()
-	if err != nil {
-		return err
+	if err == nil {
+		err = s.Store.Logout(row.DeviceID)
 	}
-	if row.SignedIn() {
-		s.signOutRemote(ctx, row)
-	}
-	err = s.Store.Logout(row.DeviceID)
 	s.mu.Lock()
 	s.lastErr = ""
 	s.mu.Unlock()
 	s.Poke()
-	return err
+	return func(ctx context.Context) error {
+		if err == nil && row.SignedIn() {
+			s.signOutRemote(ctx, row)
+		}
+		return err
+	}
 }
 
 // access is an access token for audience, from this device's refresh token. A device the api signed out loses its

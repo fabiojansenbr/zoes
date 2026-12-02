@@ -74,16 +74,20 @@ func statusCloud(st cloud.Status) *ops.Cloud {
 func cloudOps(svc *cloud.Service) func(m ops.Msg) func(ctx context.Context) ops.Msg {
 	return func(m ops.Msg) func(ctx context.Context) ops.Msg {
 		ticket := svc.Ticket()
-		if m.Op == "cloud.cancel" || m.Op == "cloud.logout" {
+		var logout func(context.Context) error
+		switch m.Op {
+		case "cloud.cancel":
 			svc.Cancel()
+		case "cloud.logout":
+			logout = svc.StartLogout()
 		}
 		return func(ctx context.Context) ops.Msg {
-			return cloudOp(ctx, svc, m, ticket)
+			return cloudOp(ctx, svc, m, ticket, logout)
 		}
 	}
 }
 
-func cloudOp(ctx context.Context, svc *cloud.Service, m ops.Msg, ticket int) ops.Msg {
+func cloudOp(ctx context.Context, svc *cloud.Service, m ops.Msg, ticket int, logout func(context.Context) error) ops.Msg {
 	var err error
 	var started *cloud.Pending
 	switch m.Op {
@@ -93,7 +97,7 @@ func cloudOp(ctx context.Context, svc *cloud.Service, m ops.Msg, ticket int) ops
 			started = &p
 		}
 	case "cloud.logout":
-		err = svc.SignOut(ctx)
+		err = logout(ctx)
 	}
 	st, serr := svc.Status()
 	if err == nil {
