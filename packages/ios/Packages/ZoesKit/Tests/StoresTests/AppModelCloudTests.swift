@@ -114,3 +114,72 @@ private struct UnclearableSession: CloudSessionStore {
     func save(_ session: CloudSession) throws {}
     func clear() throws { throw CocoaError(.fileWriteNoPermission) }
 }
+
+@Suite("Cloud account races and empty states", .serialized)
+@MainActor
+struct AppModelCloudStateTests {
+    @Test("forgetting the QR pairing of a cloud machine brings back its cloud entry")
+    func forgetRestoresCloudEntry() {
+        let vault = MemoryVault([Credentials(host: "100.64.0.1:4517", deviceToken: "t", deviceId: "qr1", macName: "Studio", clientId: "c", hostId: "h1")])
+        let app = AppModel(vault: vault, cloud: .preview(machines: [machine("h1", "Studio")]))
+        app.add(try! vault.all()[0], start: false)
+        app.syncCloud([machine("h1", "Studio")])
+        defer { app.syncCloud([]) }
+        #expect(app.hosts.map(\.id) == ["qr1"])
+        app.forget("qr1")
+        #expect(app.hosts.map(\.id) == ["cloud:h1"])
+    }
+
+    @Test("signed in to an account with no machine, the app leaves onboarding for its shell, where Settings can sign out")
+    func signedInSkipsOnboarding() {
+        #expect(AppModel().needsPairing)
+        #expect(AppModel(cloud: .preview(machines: nil)).needsPairing)
+        #expect(!AppModel(cloud: .preview(machines: [])).needsPairing)
+    }
+
+    @Test("a machine list that arrives after signing out is dropped")
+    func lateRefreshAfterSignOut() async throws {
+        SlowMachines.delay = .milliseconds(400)
+        let account = CloudAccount(
+            api: CloudAPI(base: URL(string: "https://api.example.test")!),
+            store: MemoryCloudSession(CloudSession(refreshToken: "r", deviceId: "d", clientId: "c")), session: SlowMachines.session())
+        let refreshing = Task { await account.refresh() }
+        try await Task.sleep(for: .milliseconds(100))
+        await account.signOut()
+        await refreshing.value
+        #expect(account.state == .signedOut)
+        #expect(account.machines.isEmpty)
+    }
+}
+
+final class SlowMachines: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var delay: Duration = .zero
+
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SlowMachines.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let (status, body, wait): (Int, String, Duration) =
+            switch (request.httpMethod ?? "", request.url?.path ?? "") {
+            case ("POST", "/token"): (200, #"{"access_token":"a.b.c","token_type":"Bearer","expires_in":900}"#, .zero)
+            case ("GET", "/machines"):
+                (200, #"{"machines":[{"host_id":"h1","device_id":"m1","name":"Studio","public_key":"pk","addresses":["127.0.0.1:9"]}]}"#, Self.delay)
+            default: (204, "", .zero)
+            }
+        let respond = { [self] in
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Double(wait.components.attoseconds) / 1e18 + Double(wait.components.seconds), execute: respond)
+    }
+
+    override func stopLoading() {}
+}

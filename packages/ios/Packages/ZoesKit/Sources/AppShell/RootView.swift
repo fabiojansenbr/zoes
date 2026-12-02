@@ -36,7 +36,7 @@ public struct RootView: View {
 
     public var body: some View {
         Group {
-            if app.hosts.isEmpty {
+            if app.needsPairing {
                 firstPairing
             } else if resolvedLayout == .pad {
                 PadRoot(app: app, navigator: navigator)
@@ -125,6 +125,6 @@ public struct RootView: View {
 
     /// With no Mac yet, the root itself is the pairing flow, so no sheet.
     private var pairingSheet: Binding<PairingRequest?> {
-        Binding(get: { app.hosts.isEmpty ? nil : navigator.pairing }, set: { navigator.pairing = $0 })
+        Binding(get: { app.needsPairing ? nil : navigator.pairing }, set: { navigator.pairing = $0 })
     }
 }

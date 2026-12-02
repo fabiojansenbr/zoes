@@ -64,6 +64,12 @@ public final class AppModel {
     /// from one that isn't can no longer be opened, and the app drops them.
     public func forget(_ deviceId: String) {
         guard !isCloud(deviceId) else { return }
+        remove(deviceId)
+        if let cloud { syncCloud(cloud.machines) }
+    }
+
+    private func remove(_ deviceId: String) {
+        guard !isCloud(deviceId) else { return }
         if let at = hosts.firstIndex(where: { $0.id == deviceId }) {
             let host = hosts.remove(at: at)
             host.push.center.forget(mac: host.mac)
@@ -103,7 +109,7 @@ public final class AppModel {
         let credentials = Credentials(
             host: link.host, deviceToken: ok.token, deviceId: ok.deviceId, macName: link.name,
             clientId: earlier?.credentials.clientId ?? Credentials.newClientId(), serverId: earlier.flatMap { saved[$0.id]?.serverId })
-        if let earlier { forget(earlier.id) }
+        if let earlier { remove(earlier.id) }
         save(credentials)
         lastPaired = credentials.deviceId
         return add(HostModel(credentials: credentials), at: place ?? hosts.count, start: true)
@@ -155,6 +161,8 @@ public final class AppModel {
     static func cloudId(_ hostId: String) -> String { "cloud:\(hostId)" }
 
     public func isCloud(_ id: String) -> Bool { cloudHosts[id] != nil }
+
+    public var needsPairing: Bool { hosts.isEmpty && cloud?.state != .signedIn }
 
     private func save(_ credentials: Credentials) {
         guard saved[credentials.deviceId] != credentials else { return }

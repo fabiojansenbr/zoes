@@ -73,14 +73,15 @@ public final class CloudAccount {
         let client = client
         do {
             let listed = try await tokens.withAPI { try await client.machines(access: $0) }
+            guard tokens === self.tokens else { return }
             failure = nil
             guard listed != machines else { return }
             machines = listed
             onMachines?(listed)
         } catch CloudError.signedOut {
-            signedOut()
+            if tokens === self.tokens { signedOut() }
         } catch {
-            failure = "Couldn't reach Zoes Cloud."
+            if tokens === self.tokens { failure = "Couldn't reach Zoes Cloud." }
         }
     }
 
