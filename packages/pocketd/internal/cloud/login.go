@@ -268,6 +268,10 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row
 func (s *Service) Cancel() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.cancelLocked()
+}
+
+func (s *Service) cancelLocked() {
 	s.cancels++
 	if s.cancel == nil {
 		return
@@ -300,13 +304,14 @@ func (s *Service) Logout(ctx context.Context) error {
 // out of the account, which waits on the api. A caller that gets requests in order starts it on arrival, so a login
 // sent after it starts from signed out.
 func (s *Service) StartLogout() func(ctx context.Context) error {
-	s.Cancel()
+	// One step under mu, so no login can start or land between the cancel and the row going.
+	s.mu.Lock()
+	s.cancelLocked()
 	row, err := s.Store.Get()
 	if err == nil {
 		err = s.Store.Logout(row.DeviceID)
 	}
 	remote := err == nil && row.SignedIn()
-	s.mu.Lock()
 	s.lastErr = ""
 	if remote {
 		s.leaving++
@@ -315,7 +320,8 @@ func (s *Service) StartLogout() func(ctx context.Context) error {
 	s.mu.Unlock()
 	return func(ctx context.Context) error {
 		if remote {
-			s.signOutRemote(ctx, row)
+			// Not cut off when the requester leaves: its token is gone here, so nothing would sign it out later.
+			s.signOutRemote(context.WithoutCancel(ctx), row)
 			s.mu.Lock()
 			s.leaving--
 			s.notifyLocked()
