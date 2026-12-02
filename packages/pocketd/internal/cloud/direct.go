@@ -22,13 +22,15 @@ type Direct struct {
 	Port    func() int
 	Enabled func() bool
 
-	mu     sync.Mutex
-	listen func(network, addr string) (net.Listener, error)
-	port   int
-	lns    map[netip.Addr]*trackedListener
-	conf   *tls.Config
-	cert   func() (tls.Certificate, error)
-	closed bool
+	// refresh runs one Refresh at a time, so one that read the settings earlier can't reopen what a later one closed.
+	refresh sync.Mutex
+	mu      sync.Mutex
+	listen  func(network, addr string) (net.Listener, error)
+	port    int
+	lns     map[netip.Addr]*trackedListener
+	conf    *tls.Config
+	cert    func() (tls.Certificate, error)
+	closed  bool
 }
 
 func (d *Direct) config() *tls.Config {
@@ -78,6 +80,8 @@ func (d *Direct) Run(stop <-chan struct{}) {
 // Refresh binds the addresses that appeared and closes the listeners that no longer apply. Connections already
 // accepted live until they drop.
 func (d *Direct) Refresh() {
+	d.refresh.Lock()
+	defer d.refresh.Unlock()
 	var want []netip.Addr
 	port := d.Port()
 	row, err := d.Store.Get()
