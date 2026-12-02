@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/github/ghtest"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/statedb"
@@ -60,7 +61,7 @@ func (f *fake) called(prefix string) bool {
 // env hands each run a new token, as daemon.GhEnv asks gh for one each time.
 func (f *fake) env(withGh bool) Env {
 	bin, _ := filepath.Abs(filepath.Join("testdata", "fakegh"))
-	path := "/usr/bin:/bin"
+	path := ghtest.SystemPath(f.t)
 	if withGh {
 		path = bin + ":" + path
 	}

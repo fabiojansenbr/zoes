@@ -15,6 +15,7 @@ import (
 	"pocketd/internal/broker"
 	"pocketd/internal/config/configtest"
 	"pocketd/internal/daemon"
+	"pocketd/internal/github/ghtest"
 	"pocketd/internal/hub"
 	"pocketd/internal/locals"
 	"pocketd/internal/proto"
@@ -93,7 +94,7 @@ func onPath(t *testing.T, names ...string) {
 	for _, n := range names {
 		program(t, filepath.Join(dir, n), "echo 'Usage: acp, --mode rpc'", "@echo Usage: acp, --mode rpc")
 	}
-	path := dir + ":/usr/bin:/bin"
+	path := dir + ":" + ghtest.SystemPath(t)
 	if runtime.GOOS == "windows" {
 		// git for the repos tests make, and nothing that may hold a real agent.
 		git, _ := exec.LookPath("git")

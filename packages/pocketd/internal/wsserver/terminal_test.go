@@ -296,7 +296,9 @@ func TestAStalledPhoneStallsNoOneAndCatchesUpWithASnapshot(t *testing.T) {
 	const size = 32 << 20
 	terms := terminal.NewManager()
 	_, _, p := local(t, peer.OwnerOf(1), withTerminals(t, terms, "/p"))
-	s := run(t, terms, `read x; head -c `+strconv.Itoa(size)+` /dev/zero | tr '\000' x; echo; echo END; sleep 30`)
+	// Paced, as one unbroken burst outruns even the reading phone: attachQueue holds 2.5ms of it at 200 MiB/s.
+	const chunk = 128 << 10
+	s := run(t, terms, `read x; i=0; while [ $i -lt `+strconv.Itoa(size/chunk)+` ]; do head -c `+strconv.Itoa(chunk)+` /dev/zero | tr '\000' x; sleep 0.01; i=$((i+1)); done; echo; echo END; sleep 30`)
 	id := s.Info().ID
 	stalled := &phone{t: t, url: p.url}
 	ws, _, err := p.dial(nil)
