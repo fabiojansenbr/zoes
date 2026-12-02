@@ -38,7 +38,6 @@ export class StubIdp {
 	readonly kid = "idp-key-1";
 	/** The last client secret the token endpoint saw. */
 	clientSecret: string | undefined;
-	jwksStatus = 200;
 
 	constructor(
 		readonly kind: "google" | "apple",
@@ -79,7 +78,6 @@ export class StubIdp {
 	fetch: Fetch = async (input, init) => {
 		const url = String(input instanceof Request ? input.url : input);
 		if (url === this.jwksUrl) {
-			if (this.jwksStatus !== 200) return new Response("down", { status: this.jwksStatus });
 			const jwk = await crypto.subtle.exportKey("jwk", (await sharedKeys()).idp.publicKey);
 			return Response.json({ keys: [{ ...jwk, kid: this.kid, alg: "RS256", use: "sig" }] });
 		}
