@@ -80,6 +80,8 @@ public struct RootView: View {
         .onChange(of: navigator.saved) { _, _ in savedNavigation = navigator.encoded() }
         .onChange(of: scenePhase) { _, phase in
             for host in app.hosts { host.scene(active: phase == .active) }
+            // A cloud Mac's addresses may have changed while the app was away.
+            if phase == .active, let cloud = app.cloud { Task { await cloud.refresh() } }
         }
         // Links a feature opens, such as a new session's chat, push over the current screen; links from outside replace it.
         .environment(\.openURL, OpenURLAction { url in

@@ -15,8 +15,9 @@ public final class AppModel {
     @ObservationIgnored private var saved: [String: Credentials] = [:]
     /// This phone's Zoes Cloud account, whose machines join `hosts`; nil where there is none (tests, the gallery).
     @ObservationIgnored public let cloud: CloudAccount?
-    /// Hosts that are cloud machines: never saved to the vault, and gone when the account no longer lists them.
-    @ObservationIgnored private var cloudHosts: Set<String> = []
+    /// Hosts that are cloud machines, and the record each dials: never saved to the vault, and gone when the account no
+    /// longer lists them.
+    @ObservationIgnored private var cloudHosts: [String: CloudMachine] = [:]
 
     public init(vault: (any CredentialVault)? = nil, cloud: CloudAccount? = nil) {
         self.vault = vault
@@ -66,7 +67,7 @@ public final class AppModel {
     /// Stops using a Mac and deletes what this phone kept for it. A connected Mac is asked to stop pushing first; alerts
     /// from one that isn't can no longer be opened, and the app drops them.
     public func forget(_ deviceId: String) {
-        cloudHosts.remove(deviceId)
+        cloudHosts[deviceId] = nil
         if let at = hosts.firstIndex(where: { $0.id == deviceId }) {
             let host = hosts.remove(at: at)
             host.push.center.forget(mac: host.mac)
@@ -83,10 +84,9 @@ public final class AppModel {
     /// Dials a Mac whose link ended (after an update) with a fresh connection.
     public func restart(_ deviceId: String) {
         guard let at = hosts.firstIndex(where: { $0.id == deviceId }) else { return }
-        if cloudHosts.contains(deviceId) {
-            hosts[at].stop()
-            hosts.remove(at: at)
-            cloudHosts.remove(deviceId)
+        if cloudHosts[deviceId] != nil {
+            hosts.remove(at: at).stop()
+            cloudHosts[deviceId] = nil
             return syncCloud(cloud?.machines ?? [])
         }
         let credentials = saved[deviceId] ?? hosts[at].credentials
@@ -123,7 +123,7 @@ public final class AppModel {
     /// Keeps the record in step with what the Mac said: its serverId and name once it says hello, and no token once it
     /// revokes this phone (the host stays, so pairing again needs only a new code).
     func noticed(_ host: HostModel) {
-        guard !cloudHosts.contains(host.id) else { return }
+        guard cloudHosts[host.id] == nil else { return }
         var record = saved[host.id] ?? host.credentials
         let named = host.hello?.hostId.map { $0 != record.hostId } ?? false
         if host.link == .ended(.revoked) {
@@ -137,24 +137,23 @@ public final class AppModel {
         if named, let cloud { syncCloud(cloud.machines) }
     }
 
-    /// The cloud machines as hosts, keyed by hostId: one a QR-paired Mac already is stays that Mac, and one the account
-    /// no longer lists goes.
+    /// The cloud machines as hosts, keyed by hostId: one a QR-paired Mac already is stays that Mac, one whose addresses
+    /// or key changed dials afresh, and one the account no longer lists goes.
     func syncCloud(_ machines: [CloudMachine]) {
-        let paired = Set(hosts.filter { !cloudHosts.contains($0.id) }.compactMap { $0.hello?.hostId ?? saved[$0.id]?.hostId ?? $0.credentials.hostId })
-        let shown = CloudMachine.unpaired(machines, paired: paired)
-        let wanted = Set(shown.map { Self.cloudId($0.hostId) })
-        for id in cloudHosts where !wanted.contains(id) {
-            cloudHosts.remove(id)
+        let paired = Set(hosts.filter { cloudHosts[$0.id] == nil }.compactMap { $0.hello?.hostId ?? saved[$0.id]?.hostId ?? $0.credentials.hostId })
+        let shown = Dictionary(CloudMachine.unpaired(machines, paired: paired).map { (Self.cloudId($0.hostId), $0) }, uniquingKeysWith: { a, _ in a })
+        for (id, dialing) in cloudHosts where shown[id] != dialing {
+            cloudHosts[id] = nil
             guard let at = hosts.firstIndex(where: { $0.id == id }) else { continue }
             hosts.remove(at: at).stop()
         }
         guard let cloud, let clientId = cloud.clientId else { return }
-        for machine in shown where !cloudHosts.contains(Self.cloudId(machine.hostId)) {
+        for machine in CloudMachine.unpaired(machines, paired: paired) where cloudHosts[Self.cloudId(machine.hostId)] == nil {
             let id = Self.cloudId(machine.hostId)
             let credentials = Credentials(
                 host: machine.addresses.first ?? "", deviceToken: "", deviceId: id, macName: machine.name, clientId: clientId, hostId: machine.hostId)
             let config = DaemonConnection.Config(host: credentials.host, token: nil, clientId: clientId, direct: cloud.direct(machine))
-            cloudHosts.insert(id)
+            cloudHosts[id] = machine
             add(HostModel(credentials: credentials, connection: DaemonConnection(config: config)))
         }
     }

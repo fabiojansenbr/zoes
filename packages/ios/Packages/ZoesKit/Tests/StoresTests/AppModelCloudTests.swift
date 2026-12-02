@@ -63,3 +63,22 @@ struct AppModelCloudTests {
         #expect(app.hosts.isEmpty)
     }
 }
+
+@Suite("Cloud machines that change")
+@MainActor
+struct AppModelCloudChangeTests {
+    @Test("a machine whose addresses changed is dialed afresh, and one that didn't keeps its host")
+    func redials() {
+        let app = AppModel(cloud: .preview(machines: []))
+        app.syncCloud([machine("h1", "Studio"), machine("h2", "Mini")])
+        defer { app.syncCloud([]) }
+        let (studio, mini) = (app.hosts[0], app.hosts[1])
+        var moved = machine("h1", "Studio")
+        moved.addresses = ["127.0.0.1:10"]
+        app.syncCloud([moved, machine("h2", "Mini")])
+        #expect(app.hosts.map(\.id).sorted() == ["cloud:h1", "cloud:h2"])
+        #expect(app.hosts.first { $0.id == "cloud:h1" } !== studio)
+        #expect(app.hosts.first { $0.id == "cloud:h1" }?.credentials.host == "127.0.0.1:10")
+        #expect(app.hosts.first { $0.id == "cloud:h2" } === mini)
+    }
+}
