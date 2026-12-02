@@ -24,6 +24,7 @@ jobs:
       protocol: ${{ steps.files.outputs.protocol }}
       ios: ${{ steps.files.outputs.ios }}
       desktop: ${{ steps.files.outputs.desktop }}
+      cloud: ${{ steps.files.outputs.cloud }}
     steps:
       - id: files
         env:
@@ -39,6 +40,7 @@ jobs:
           echo "ios=$(touched '^(packages/ios/Packages|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           # Desktop tests read pocketd's golden frames and the chat fixture.
           echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture)/')" >> "$GITHUB_OUTPUT"
+          echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
   go:
     needs: changes
@@ -127,6 +129,31 @@ jobs:
       - name: Test
         working-directory: packages/protocol
         run: node_modules/.bin/tsc -b && node --test test/*.test.mjs
+
+  cloud:
+    needs: changes
+    if: needs.changes.outputs.cloud == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/cloud
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install
+        working-directory: .
+        run: npx --yes pnpm@11.9.0 install --frozen-lockfile --filter zoes-api
+
+      - name: Typecheck
+        run: node_modules/.bin/tsc --noEmit
+
+      - name: Test
+        run: node_modules/.bin/vitest run
 
   ios:
     needs: changes
