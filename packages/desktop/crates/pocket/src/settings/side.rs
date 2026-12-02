@@ -240,7 +240,6 @@ impl Desktop {
 
     /// This Mac, then each host pocketd links, then any host a project names that pocketd no longer lists.
     fn machines(&self, projects: &[String]) -> Vec<Machine> {
-        let order = self.space_order();
         let here = Machine { host: None, name: "This Mac".into(), glyph: crate::util::LOCAL_ICON, colour: None, state: MachineState::Local };
         let linked = self.fleet.hosts.list.iter().map(|h| {
             let space = crate::spaces::Space::Host(h.id.clone());
@@ -248,7 +247,7 @@ impl Desktop {
                 host: Some(h.id.clone()),
                 name: self.host_name(&h.id),
                 glyph: self.space_glyph(&space),
-                colour: self.space_colour(&space, &order),
+                colour: self.space_colour(&space),
                 state: machine_state(self.fleet.hosts.links.get(&h.id)),
             }
         });
@@ -285,7 +284,6 @@ impl Desktop {
     }
 
     fn hosts_side(&self) -> HostsSide {
-        let order = self.space_order();
         let rows = self
             .fleet
             .hosts
@@ -297,7 +295,7 @@ impl Desktop {
                     link: self.fleet.hosts.links.get(&h.id).cloned(),
                     shown: self.host_name(&h.id),
                     glyph: self.space_glyph(&space),
-                    colour: self.space_colour(&space, &order),
+                    colour: self.space_colour(&space),
                     install: self.fleet.installs.get(&h.id).cloned(),
                     notice: self.fleet.notices.get(&h.id).cloned(),
                     stuck: self.fleet.stuck.contains(&h.id),

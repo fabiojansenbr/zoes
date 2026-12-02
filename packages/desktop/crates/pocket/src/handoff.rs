@@ -471,17 +471,9 @@ impl Desktop {
     }
 
     pub(crate) fn handoff_view(&mut self, cx: &mut Context<Self>) -> Div {
-        let order = self.space_order();
         let row = |id: &str, address: String, online: bool| {
             let space = Space::on(host_of(id));
-            HostRow {
-                id: id.to_string(),
-                name: self.machine_label(id),
-                address,
-                glyph: self.space_glyph(&space),
-                colour: self.space_colour(&space, &order),
-                online,
-            }
+            HostRow { id: id.to_string(), name: self.machine_label(id), address, glyph: self.space_glyph(&space), colour: self.space_colour(&space), online }
         };
         let mut hosts = vec![row(THIS_MAC, String::new(), true)];
         hosts.extend(self.fleet.hosts.list.iter().map(|h| row(&h.id, h.address(), self.fleet.hosts.links.online(&h.id))));

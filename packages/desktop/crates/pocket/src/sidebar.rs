@@ -509,8 +509,8 @@ impl Desktop {
     }
 
     pub(crate) fn sync_aside(&self, cx: &mut Context<Self>) {
-        let (order, space) = (self.space_order(), self.space());
-        self.space_header_set(&space, &order, cx);
+        let space = self.space();
+        self.space_header_set(&space, cx);
         self.projects_header(cx);
         let frame = self.placed(cx, |cx| self.aside_frame(&space, cx));
         self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
