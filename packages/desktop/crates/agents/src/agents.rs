@@ -425,12 +425,11 @@ impl Agents {
         self.caps.iter().any(|c| c == HOSTS_CAP)
     }
 
-    /// pocketd runs automations and takes their messages.
-    /// This Mac's pocketd keeps a Zoes Cloud account.
     pub fn cloud_offered(&self) -> bool {
         self.caps.iter().any(|c| c == CLOUD_CAP)
     }
 
+    /// pocketd runs automations and takes their messages.
     pub fn automations_offered(&self) -> bool {
         self.caps.iter().any(|c| c == AUTOMATIONS_CAP)
     }

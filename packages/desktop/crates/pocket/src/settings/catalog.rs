@@ -1,6 +1,7 @@
 use super::Section;
 use super::Settings;
 use crate::desktop::Desktop;
+use agents::cloud::Account;
 use gpui_kit::{Context, Div};
 use store::Store;
 
@@ -94,8 +95,7 @@ pub(crate) struct Setting {
     pub off: Option<fn(&Store) -> Option<Off>>,
     /// Draws its own cards, so its group isn't wrapped in one.
     pub bare: bool,
-    /// Shown only while this holds of what Settings holds outside the store.
-    pub shown_while: Option<fn(&Settings) -> bool>,
+    pub shown_while: Option<fn(&Account) -> bool>,
 }
 
 impl Setting {
@@ -186,7 +186,11 @@ impl Setting {
         self
     }
 
-    pub const fn shown_while(mut self, holds: fn(&Settings) -> bool) -> Self {
+    pub(crate) fn shown(&self, cloud: &Account) -> bool {
+        self.shown_while.is_none_or(|holds| holds(cloud))
+    }
+
+    pub const fn shown_while(mut self, holds: fn(&Account) -> bool) -> Self {
         self.shown_while = Some(holds);
         self
     }
@@ -384,19 +388,21 @@ pub(crate) fn words(query: &str) -> Vec<String> {
 }
 
 /// Every row whose label, group, hint or listed options hold each word, by section.
-pub(crate) fn search(words: &[String], store: &Store, live: &agents::Agents) -> Vec<(Section, Vec<&'static Setting>)> {
+pub(crate) fn search(words: &[String], store: &Store, live: &agents::Agents, cloud: &Account) -> Vec<(Section, Vec<&'static Setting>)> {
     if words.is_empty() {
         return Vec::new();
     }
     Section::ALL
         .into_iter()
-        .map(|s| (s, s.rows().iter().filter(|r| crate::palette::matches(words, &r.fields(store, live).collect::<Vec<_>>())).collect::<Vec<_>>()))
+        .map(|s| {
+            (s, s.rows().iter().filter(|r| r.shown(cloud) && crate::palette::matches(words, &r.fields(store, live).collect::<Vec<_>>())).collect::<Vec<_>>())
+        })
         .filter(|(_, hits)| !hits.is_empty())
         .collect()
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use gpui_kit::div;
 
@@ -546,14 +552,35 @@ mod tests {
 
     #[test]
     fn an_empty_query_finds_nothing() {
-        assert!(search(&words(" "), &Store::default(), &agents::Agents::default()).is_empty());
+        assert!(search(&words(" "), &Store::default(), &agents::Agents::default(), &Account::default()).is_empty());
+    }
+
+    pub(in crate::settings) fn signed_in() -> Account {
+        let mut a = Account::default();
+        let status = agents::cloud::Status { signed_in: true, ..Default::default() };
+        a.apply(agents::cloud::Reply::Status { status, answers: None });
+        a
+    }
+
+    #[test]
+    fn a_search_skips_rows_their_page_hides() {
+        let ids = |cloud: &Account| {
+            search(&words("your machines"), &Store::default(), &agents::Agents::default(), cloud)
+                .into_iter()
+                .flat_map(|(_, rows)| rows)
+                .map(|r| r.id)
+                .collect::<Vec<_>>()
+        };
+        assert!(!ids(&Account::default()).contains(&"cloud-machines"), "signed out, the page has no machines");
+        assert!(ids(&signed_in()).contains(&"cloud-machines"));
     }
 
     #[test]
     fn a_search_finds_an_agent_only_in_the_menus_that_list_it() {
         let store = Store::default();
-        let found =
-            |query: &str, live: &agents::Agents| search(&words(query), &store, live).into_iter().flat_map(|(_, rows)| rows).map(|r| r.id).collect::<Vec<_>>();
+        let found = |query: &str, live: &agents::Agents| {
+            search(&words(query), &store, live, &Account::default()).into_iter().flat_map(|(_, rows)| rows).map(|r| r.id).collect::<Vec<_>>()
+        };
         let two = agents::Agents::default();
         assert!(found("hermes", &two).is_empty(), "pocketd named only Claude Code and Codex");
         assert_eq!(found("codex", &two), ["default-agent", "automation-agent", "ai-agent"]);

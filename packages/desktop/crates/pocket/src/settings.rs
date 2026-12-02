@@ -316,7 +316,6 @@ pub(crate) enum SettingsEvent {
     ChooseBackground(&'static Setting),
     Hosts(HostsAct),
     Accounts(AccountsAct),
-    /// A sign-in, cancel or sign-out for this Mac's Zoes Cloud account.
     Cloud(::agents::cloud::Verb),
     /// Retry after `desktop.json` couldn't be written.
     SaveAgain,
@@ -375,7 +374,6 @@ pub struct Settings {
     /// The project whose GitHub account menu is open, while `menu` is `git::ACCOUNT_MENU`.
     pub(crate) account_menu: Option<String>,
     pub(crate) host: host::Host,
-    /// This Mac's Zoes Cloud account, as its own pocketd reports it; a host's pocketd is never asked.
     pub(crate) cloud: ::agents::cloud::Account,
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
@@ -1208,11 +1206,8 @@ impl Settings {
     /// A group's card: its rows the parent allows, Advanced ones only while the page shows them.
     fn setting_group(&mut self, section: Section, title: &'static str, cx: &mut Context<Self>) -> Option<Div> {
         let open = self.advanced_open(section);
-        let shown: Vec<&'static Setting> = section
-            .rows()
-            .iter()
-            .filter(|r| r.group == title && r.allowed(&self.store) && r.shown_while.is_none_or(|holds| holds(self)) && (open || !r.advanced))
-            .collect();
+        let shown: Vec<&'static Setting> =
+            section.rows().iter().filter(|r| r.group == title && r.allowed(&self.store) && r.shown(&self.cloud) && (open || !r.advanced)).collect();
         let bare = shown.iter().all(|r| r.bare);
         let rows: Vec<Div> = shown.into_iter().map(|r| self.setting_row(r, cx)).collect();
         let related = related::of(section, title);
@@ -1446,7 +1441,7 @@ impl Desktop {
             self.refresh_accounts(cx);
         }
         if section == Section::Cloud {
-            self.cloud_shown(cx);
+            self.refresh_cloud_machines_on_open(cx);
         }
     }
 

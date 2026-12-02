@@ -8,10 +8,9 @@ use theme::*;
 
 pub(super) const ROWS: &[Setting] = &[
     Setting::custom("cloud-account", "This Mac", "Zoes Cloud", |s, setting, cx| s.cloud_row(setting, cx)),
-    Setting::custom("cloud-machines", "Your machines", "Your machines", |s, _, _| s.cloud_machines_rows()).shown_while(|s| s.cloud.signed_in()),
+    Setting::custom("cloud-machines", "Your machines", "Your machines", |s, _, _| s.cloud_machines_rows()).shown_while(cloud::Account::signed_in),
 ];
 
-/// "100.64.0.5 · 192.168.1.20", or why there are none.
 fn addresses(m: &Machine) -> String {
     if m.addresses.is_empty() { "No addresses reported yet".into() } else { m.addresses.join(" \u{b7} ") }
 }
@@ -56,7 +55,6 @@ impl Settings {
         div().flex().flex_col().child(row(title, hint.as_deref(), control)).children(error.map(|e| e.px(px(14.)).pb(px(10.))))
     }
 
-    /// The code to confirm, large, the page that confirms it, and Cancel.
     fn cloud_code_row(&mut self, setting: &'static Setting, p: cloud::Pending, waiting: Option<Verb>, error: Option<Div>, cx: &mut Context<Self>) -> Div {
         let link = p.link().to_string();
         let open = ui::button("cloud-open", ui::Variant::Primary, Some("external"), "Open sign-in page")
@@ -105,7 +103,6 @@ impl Settings {
 }
 
 impl Desktop {
-    /// A reply or push from this Mac's pocketd; a host's never reaches here (`hosts::session::tag_event`).
     pub(crate) fn on_cloud(&mut self, reply: Reply, cx: &mut Context<Self>) {
         if self.settings.update(cx, |s, cx| {
             cx.notify();
@@ -115,9 +112,8 @@ impl Desktop {
         }
     }
 
-    /// This Mac's pocketd said hello: it pushes the account next, if it keeps one.
     pub(crate) fn cloud_connected(&mut self, cx: &mut Context<Self>) {
-        self.settings.update(cx, |s, _| s.cloud.connected());
+        self.settings.update(cx, |s, _| s.cloud.reset());
     }
 
     pub(crate) fn cloud_ask(&mut self, verb: Verb, cx: &mut Context<Self>) {
@@ -129,7 +125,7 @@ impl Desktop {
     }
 
     /// The account's machines report from wherever they are, so the list is read again each time the page opens.
-    pub(crate) fn cloud_shown(&mut self, cx: &App) {
+    pub(crate) fn refresh_cloud_machines_on_open(&mut self, cx: &App) {
         if self.settings.read(cx).cloud.signed_in() {
             self.outbox.local.cloud(Verb::Machines);
         }

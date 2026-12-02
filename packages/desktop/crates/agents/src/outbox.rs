@@ -347,7 +347,6 @@ impl Outbox {
         id
     }
 
-    /// Only this Mac's pocketd answers these.
     pub fn cloud(&self, verb: crate::cloud::Verb) {
         self.send(json!({"type": verb.wire(), "id": cloud_id(verb)}));
     }

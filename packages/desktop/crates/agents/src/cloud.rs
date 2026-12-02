@@ -1,10 +1,6 @@
-//! This Mac's Zoes Cloud account, as its own pocketd's `cloud.*` messages carry it. pocketd holds the refresh token; no
-//! message here carries one.
-
 use crate::Event;
 use serde::Deserialize;
 
-/// What pocketd says of the account, pushed on hello and whenever it changes.
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Status {
@@ -16,7 +12,6 @@ pub struct Status {
     pub error: String,
 }
 
-/// A sign-in waiting for the user to approve its code.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Pending {
@@ -29,7 +24,6 @@ pub struct Pending {
 }
 
 impl Pending {
-    /// The page that approves the code, with the code filled in when the api gave such a link.
     pub fn link(&self) -> &str {
         if self.verification_uri_complete.is_empty() { &self.verification_uri } else { &self.verification_uri_complete }
     }
@@ -66,7 +60,6 @@ impl Verb {
         }
     }
 
-    /// The verb a request id of ours names: `cloud-<verb>-<n>`.
     fn of_id(id: &str) -> Option<Verb> {
         let (tag, _) = id.strip_prefix(CLOUD)?.split_once('-')?;
         Verb::ALL.into_iter().find(|v| v.tag() == tag)
@@ -79,7 +72,6 @@ impl Verb {
 
 pub(crate) const CLOUD: &str = "cloud-";
 
-/// One `cloud.*` frame, or a refusal of one of our verbs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
     /// `answers` is the verb whose reply it is; none for a push.
@@ -87,7 +79,6 @@ pub enum Reply {
         status: Status,
         answers: Option<Verb>,
     },
-    /// `cloud.login`'s code.
     Code(Pending),
     Machines(Vec<Machine>),
     Refused {
@@ -121,7 +112,6 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
     Some(Event::Cloud(reply))
 }
 
-/// Where the account stands, as Settings shows it.
 #[derive(Debug, PartialEq)]
 pub enum Stage<'a> {
     /// This Mac's pocketd hasn't said, or doesn't speak `cloud.v1`.
@@ -134,11 +124,9 @@ pub enum Stage<'a> {
     },
 }
 
-/// The account of this Mac's pocketd: what it last said, the account's machines and the verb the user waits on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Account {
     status: Option<Status>,
-    /// None until listed.
     machines: Option<Result<Vec<Machine>, String>>,
     waiting: Option<Verb>,
     /// Why pocketd refused the last sign-in, cancel or sign-out.
@@ -159,7 +147,6 @@ impl Account {
         self.refused.as_deref().or(self.status.as_ref().map(|s| s.error.as_str()).filter(|e| !e.is_empty()))
     }
 
-    /// The sign-in, cancel or sign-out sent and not yet answered.
     pub fn waiting(&self) -> Option<Verb> {
         self.waiting
     }
@@ -173,11 +160,10 @@ impl Account {
     }
 
     /// The link to this Mac's pocketd came up again: what it says next is all that holds.
-    pub fn connected(&mut self) {
+    pub fn reset(&mut self) {
         *self = Self::default();
     }
 
-    /// The user sent `verb`.
     pub fn asked(&mut self, verb: Verb) {
         self.waiting = Some(verb);
         self.refused = None;
@@ -365,7 +351,7 @@ mod tests {
     fn a_new_link_forgets_the_account_and_the_wait() {
         let mut a = signed_out();
         a.asked(Verb::Login);
-        a.connected();
+        a.reset();
         assert_eq!((a.stage(), a.waiting()), (Stage::Unknown, None));
     }
 
