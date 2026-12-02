@@ -95,26 +95,18 @@ func (s *Store) Identity() (publicKey, fingerprint string, err error) {
 	if err := s.db.QueryRow(`SELECT machine_key FROM cloud WHERE id = 1`).Scan(&der); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", "", err
 	}
-	var key *ecdsa.PrivateKey
-	if len(der) > 0 {
-		parsed, err := x509.ParsePKCS8PrivateKey(der)
-		if err != nil {
+	if len(der) == 0 {
+		if der, err = s.insertKey(); err != nil {
 			return "", "", err
 		}
-		var ok bool
-		if key, ok = parsed.(*ecdsa.PrivateKey); !ok {
-			return "", "", errors.New("machine key isn't ECDSA")
-		}
-	} else {
-		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
-			return "", "", err
-		}
-		if der, err = x509.MarshalPKCS8PrivateKey(key); err != nil {
-			return "", "", err
-		}
-		if _, err := s.db.Exec(`INSERT INTO cloud (id, machine_key) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET machine_key = excluded.machine_key`, der); err != nil {
-			return "", "", err
-		}
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return "", "", err
+	}
+	key, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return "", "", errors.New("machine key isn't ECDSA")
 	}
 	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	if err != nil {
@@ -122,4 +114,22 @@ func (s *Store) Identity() (publicKey, fingerprint string, err error) {
 	}
 	sum := sha256.Sum256(spki)
 	return base64.StdEncoding.EncodeToString(spki), hex.EncodeToString(sum[:]), nil
+}
+
+func (s *Store) insertKey() ([]byte, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, err
+	}
+	// Two processes can race to the first key; the loser keeps the winner's, which the api may already know.
+	if _, err := s.db.Exec(`INSERT INTO cloud (id, machine_key) VALUES (1, ?) ON CONFLICT (id) DO NOTHING`, der); err != nil {
+		return nil, err
+	}
+	var kept []byte
+	err = s.db.QueryRow(`SELECT machine_key FROM cloud WHERE id = 1`).Scan(&kept)
+	return kept, err
 }

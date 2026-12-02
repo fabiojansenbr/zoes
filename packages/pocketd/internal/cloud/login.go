@@ -39,7 +39,7 @@ func (c Clock) after(d time.Duration) <-chan time.Time {
 // it; a code the api refuses, the expiry and ctx do.
 func Poll(ctx context.Context, c *Client, dc DeviceCode, clock Clock) (Grant, error) {
 	deadline := clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second)
-	interval := time.Duration(max(dc.Interval, 1)) * time.Second
+	interval := time.Duration(dc.Interval) * time.Second
 	for {
 		select {
 		case <-ctx.Done():
@@ -59,7 +59,7 @@ func Poll(ctx context.Context, c *Client, dc DeviceCode, clock Clock) (Grant, er
 		case errors.As(err, &se) && se.Status/100 == 4 && se.Status != http.StatusTooManyRequests:
 			return Grant{}, err
 		}
-		if dc.ExpiresIn > 0 && !clock.now().Before(deadline) {
+		if !clock.now().Before(deadline) {
 			return Grant{}, ErrCodeExpired
 		}
 	}
@@ -121,11 +121,10 @@ func (s *Service) Changed() <-chan struct{} {
 func (s *Service) Poke() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.notify()
+	s.notifyLocked()
 }
 
-// s.mu held.
-func (s *Service) notify() {
+func (s *Service) notifyLocked() {
 	if s.changed != nil {
 		close(s.changed)
 		s.changed = nil
@@ -179,21 +178,30 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 	if err := ValidBase(api); err != nil {
 		return Pending{}, err
 	}
-	c := NewClient(api, s.HTTP)
-	dc, err := c.DeviceCode(ctx, s.Name())
-	if err != nil {
-		return Pending{}, err
-	}
-	p := Pending{UserCode: dc.UserCode, VerificationURI: dc.VerificationURI, VerificationURIComplete: dc.VerificationURIComplete, ExpiresAt: s.Clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second).UnixMilli()}
 	base := s.Ctx
 	if base == nil {
 		base = context.Background()
 	}
 	pctx, cancel := context.WithCancel(base)
+	// Registered before the request so a Cancel or Logout during it ends this login too.
 	s.mu.Lock()
-	s.pending, s.cancel, s.lastErr = &p, cancel, ""
-	s.notify()
+	s.cancel = cancel
 	s.mu.Unlock()
+	c := NewClient(api, s.HTTP)
+	dc, err := c.DeviceCode(pctx, CleanName(s.Name()))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		err = pctx.Err()
+	}
+	if err != nil {
+		cancel()
+		s.cancel = nil
+		return Pending{}, err
+	}
+	p := Pending{UserCode: dc.UserCode, VerificationURI: dc.VerificationURI, VerificationURIComplete: dc.VerificationURIComplete, ExpiresAt: s.Clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second).UnixMilli()}
+	s.pending, s.lastErr = &p, ""
+	s.notifyLocked()
 	go s.finish(pctx, c, dc, old)
 	return p, nil
 }
@@ -218,7 +226,7 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row
 	if err != nil {
 		s.lastErr = err.Error()
 	}
-	s.notify()
+	s.notifyLocked()
 	if err == nil && s.OnSignIn != nil {
 		go s.OnSignIn()
 	}
@@ -233,7 +241,7 @@ func (s *Service) Cancel() {
 	}
 	s.cancel()
 	s.pending, s.cancel, s.lastErr = nil, nil, ""
-	s.notify()
+	s.notifyLocked()
 }
 
 // signOutRemote deletes row's device from the account, which also frees the machines it reported for the next
@@ -278,9 +286,11 @@ func (s *Service) Machines(ctx context.Context) ([]Machine, error) {
 	c := NewClient(row.API, s.HTTP)
 	access, err := c.AccessToken(ctx, row.RefreshToken)
 	if errors.Is(err, ErrSignedOut) {
-		s.Store.ClearRefresh(row.DeviceID)
+		if err := s.Store.ClearRefresh(row.DeviceID); err != nil {
+			log.Printf("cloud: clearing the token: %v", err)
+		}
 		s.Poke()
-		return nil, err
+		return nil, ErrSignedOut
 	}
 	if err != nil {
 		return nil, err

@@ -117,7 +117,7 @@ func (r *Reporter) Step(ctx context.Context) error {
 		}
 		return nil
 	case errors.Is(err, ErrForbidden):
-		log.Printf("cloud: the api refused this machine: another device owns it; not reporting until the next login")
+		log.Printf("cloud: %v; not reporting until the next login", err)
 		r.blocked = row.DeviceID
 		return nil
 	}
@@ -136,7 +136,7 @@ func (r *Reporter) Report(ctx context.Context, row Row, addrs []string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.PutMachine(ctx, access, r.HostID, r.Name(), pub, addrs); err != nil {
+	if err := c.PutMachine(ctx, access, r.HostID, CleanName(r.Name()), pub, addrs); err != nil {
 		return err
 	}
 	return r.Store.SetReported(row.DeviceID, addrs, fp, r.Clock.now())

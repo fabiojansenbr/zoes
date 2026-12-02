@@ -33,10 +33,13 @@ type stubAPI struct {
 	// enforce makes the stub keep devices and bind each machine to the device that first reported it, as the api
 	// does: a report from another live device is a 403, and signing a device out frees its machines.
 	complete string
-	enforce  bool
-	issued   int
-	revoked  map[string]bool
-	bound    map[string]string
+	// code replaces the answer of POST /device/code; gate, when set, holds that answer until it is closed.
+	code    *stubReply
+	gate    chan struct{}
+	enforce bool
+	issued  int
+	revoked map[string]bool
+	bound   map[string]string
 }
 
 type stubReply struct {
@@ -56,6 +59,12 @@ func newStub(t *testing.T) *stubAPI {
 		s.mu.Lock()
 		s.calls = append(s.calls, call{r.Method, r.URL.Path, r.Header.Get("Authorization"), string(raw)})
 		var reply stubReply
+		gate := s.gate
+		if r.URL.Path == "/device/code" && gate != nil {
+			s.mu.Unlock()
+			<-gate
+			s.mu.Lock()
+		}
 		if s.enforce {
 			reply = s.enforced(r, raw)
 			s.mu.Unlock()
@@ -65,6 +74,10 @@ func newStub(t *testing.T) *stubAPI {
 		}
 		switch r.URL.Path {
 		case "/device/code":
+			if s.code != nil {
+				reply = *s.code
+				break
+			}
 			reply = stubReply{200, `{"device_code":"dc-1","user_code":"ABCD-EFGH","verification_uri":"` + s.URL + `/device",` + s.completeField() + `"interval":5,"expires_in":600}`}
 		case "/device/token":
 			reply = s.device[0]

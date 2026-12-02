@@ -157,7 +157,7 @@ func TestASignedOutClearLeavesALaterLoginAlone(t *testing.T) {
 func TestA403FromTheMachineStopsUntilTheNextLogin(t *testing.T) {
 	e := newEnv(t)
 	buf := logs(t)
-	e.api.put = stubReply{403, `{"error":"forbidden"}`}
+	e.api.put = stubReply{403, `{"error":"bound_to_another_device"}`}
 	ctx := context.Background()
 	if err := e.r.Step(ctx); err != nil {
 		t.Fatal(err)

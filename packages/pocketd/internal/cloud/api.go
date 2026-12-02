@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -16,14 +17,25 @@ import (
 
 const DefaultAPI = "https://api.zoes.app"
 
+// The api's polling interval and the code's lifetime are taken as given only within these bounds.
+const (
+	minInterval  = 1
+	maxInterval  = 60
+	maxExpiresIn = 3600
+)
+
 var (
 	ErrPending = errors.New("authorization pending")
 	ErrExpired = errors.New("the code expired")
 	// ErrSignedOut is a 401 from /token: the device was signed out.
 	ErrSignedOut = errors.New("signed out of Zoes Cloud")
-	// ErrForbidden is a 403 from PUT /machines: another device owns this machine.
-	ErrForbidden = errors.New("another device owns this machine")
+	// ErrForbidden is a 403 from PUT /machines; the two codes the api gives have their own errors that wrap it.
+	ErrForbidden      = errors.New("the api refused this machine")
+	ErrBoundElsewhere = fmt.Errorf("%w: another device owns it", ErrForbidden)
+	ErrDesktopOnly    = fmt.Errorf("%w: only a desktop device may report", ErrForbidden)
 )
+
+var userCode = regexp.MustCompile(`^[A-Z]{4}-[A-Z]{4}$`)
 
 // errorCode is the shape of an OAuth error code. Anything else is dropped, so an api that echoes a token in its
 // error can't put one in a log line.
@@ -60,13 +72,27 @@ func NewClient(base string, hc *http.Client) *Client {
 	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &cp}
 }
 
-// ValidBase accepts an http(s) URL with a host.
+// ValidBase accepts an https URL, or an http one for a loopback host, with no credentials, query or fragment.
 func ValidBase(base string) error {
 	u, err := url.Parse(base)
-	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
-		return fmt.Errorf("%q isn't an http(s) URL", base)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(base, "?#") {
+		return fmt.Errorf("%q isn't a plain https URL", base)
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && isLoopback(u.Hostname()):
+	default:
+		return fmt.Errorf("%q isn't https, nor http on this computer", base)
 	}
 	return nil
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.IsLoopback()
 }
 
 type DeviceCode struct {
@@ -137,10 +163,29 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, in, out an
 func (c *Client) DeviceCode(ctx context.Context, name string) (DeviceCode, error) {
 	var dc DeviceCode
 	err := c.do(ctx, "POST", "/device/code", "", map[string]string{"kind": "desktop", "name": name}, &dc)
-	if err == nil && (dc.DeviceCode == "" || dc.UserCode == "" || dc.VerificationURI == "") {
-		err = errors.New("POST device: incomplete answer")
+	if err != nil {
+		return dc, err
 	}
-	return dc, err
+	if dc.DeviceCode == "" || dc.UserCode == "" || dc.VerificationURI == "" {
+		return dc, errors.New("POST device: incomplete answer")
+	}
+	if !userCode.MatchString(dc.UserCode) {
+		return dc, errors.New("POST device: the api gave a code that isn't of the form ABCD-EFGH")
+	}
+	for _, link := range []string{dc.VerificationURI, dc.VerificationURIComplete} {
+		if link != "" && !c.sameSite(link) {
+			return dc, errors.New("POST device: the api gave a sign-in link that isn't on its own host")
+		}
+	}
+	dc.Interval = min(max(dc.Interval, minInterval), maxInterval)
+	dc.ExpiresIn = min(max(dc.ExpiresIn, 1), maxExpiresIn)
+	return dc, nil
+}
+
+func (c *Client) sameSite(link string) bool {
+	l, err := url.Parse(link)
+	b, berr := url.Parse(c.Base)
+	return err == nil && berr == nil && l.User == nil && l.Scheme == b.Scheme && l.Host != "" && strings.EqualFold(l.Host, b.Host)
 }
 
 // DeviceToken is ErrPending until the user approves, ErrExpired once the code is gone.
@@ -162,14 +207,15 @@ func (c *Client) DeviceToken(ctx context.Context, deviceCode string) (Grant, err
 	return g, err
 }
 
-// AccessToken trades a refresh token for an access token for the api. 401 is ErrSignedOut.
+// AccessToken trades a refresh token for an access token for the api. A 401 with the api's invalid_grant or
+// invalid_token is ErrSignedOut; any other 401 may come from a proxy and is an ordinary failure.
 func (c *Client) AccessToken(ctx context.Context, refreshToken string) (string, error) {
 	var out struct {
 		AccessToken string `json:"access_token"`
 	}
 	err := c.do(ctx, "POST", "/token", "", map[string]string{"refresh_token": refreshToken, "audience": "api"}, &out)
 	var se *StatusError
-	if errors.As(err, &se) && se.Status == http.StatusUnauthorized {
+	if errors.As(err, &se) && se.Status == http.StatusUnauthorized && (se.Code == "invalid_grant" || se.Code == "invalid_token") {
 		return "", ErrSignedOut
 	}
 	if err == nil && out.AccessToken == "" {
@@ -184,7 +230,7 @@ type machineBody struct {
 	Addresses []string `json:"addresses"`
 }
 
-// PutMachine reports this machine. 403 is ErrForbidden.
+// PutMachine reports this machine. A 403 is ErrBoundElsewhere, ErrDesktopOnly or, for any other code, ErrForbidden.
 func (c *Client) PutMachine(ctx context.Context, access, hostID, name, publicKey string, addrs []string) error {
 	if addrs == nil {
 		addrs = []string{}
@@ -192,6 +238,12 @@ func (c *Client) PutMachine(ctx context.Context, access, hostID, name, publicKey
 	err := c.do(ctx, "PUT", "/machines/"+url.PathEscape(hostID), access, machineBody{name, publicKey, addrs}, nil)
 	var se *StatusError
 	if errors.As(err, &se) && se.Status == http.StatusForbidden {
+		switch se.Code {
+		case "bound_to_another_device":
+			return ErrBoundElsewhere
+		case "desktop_only":
+			return ErrDesktopOnly
+		}
 		return ErrForbidden
 	}
 	return err
