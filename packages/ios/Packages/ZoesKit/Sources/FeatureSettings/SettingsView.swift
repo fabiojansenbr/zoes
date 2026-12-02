@@ -47,6 +47,7 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     LargeTitle("Settings").padding(.top, 18).padding(.bottom, -Space.s)
                     macs
+                    if let cloud = app.cloud { CloudSection(account: cloud) }
                     if let alerts { NotificationsSection(center: center, rows: alerts) } else { NotificationsSection(hosts: app.hosts) }
                     appearanceGroup
                     about

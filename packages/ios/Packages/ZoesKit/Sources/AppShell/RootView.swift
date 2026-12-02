@@ -19,6 +19,7 @@ public struct RootView: View {
     let layout: Layout?
     @State private var navigator: Navigator
     @State private var restored = false
+    @State private var cloudSignIn = false
     @SceneStorage("navigation") private var savedNavigation: Data?
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.scenePhase) private var scenePhase
@@ -36,9 +37,7 @@ public struct RootView: View {
     public var body: some View {
         Group {
             if app.hosts.isEmpty {
-                // Clearing the request on success stops the sheet below from showing it again once a Mac exists.
-                PairingView(app: app, link: navigator.pairing?.link, intro: true) { navigator.pairing = nil }
-                    .id(navigator.pairing?.id)
+                firstPairing
             } else if resolvedLayout == .pad {
                 PadRoot(app: app, navigator: navigator)
             } else {
@@ -48,6 +47,7 @@ public struct RootView: View {
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
         .task { await Task.detached(priority: .utility) { MaterialIcons.preload() }.value }
+        .sheet(isPresented: $cloudSignIn) { cloudSheet }
         .sheet(item: pairingSheet) { request in
             PairingView(app: app, link: request.link, knownHost: request.knownHost) { navigator.pairing = nil }
         }
@@ -87,6 +87,19 @@ public struct RootView: View {
             navigator.show(link, macs: macs)
             return .handled
         })
+    }
+
+    private var firstPairing: some View {
+        let showing = $cloudSignIn
+        var signIn: (@MainActor () -> Void)?
+        if app.cloud != nil { signIn = { showing.wrappedValue = true } }
+        // Clearing the request on success stops the sheet below from showing it again once a Mac exists.
+        return PairingView(app: app, link: navigator.pairing?.link, intro: true, onPaired: { navigator.pairing = nil }, signIn: signIn)
+            .id(navigator.pairing?.id)
+    }
+
+    @ViewBuilder private var cloudSheet: some View {
+        if let cloud = app.cloud { CloudSignInSheet(account: cloud) { cloudSignIn = false } }
     }
 
     private var selected: HostModel? {

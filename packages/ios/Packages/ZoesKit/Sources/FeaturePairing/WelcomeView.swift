@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct WelcomeView: View {
     let model: PairingModel
+    var signIn: (@MainActor () -> Void)?
 
     private struct Point: Identifiable {
         let icon: Icon
@@ -53,6 +54,10 @@ struct WelcomeView: View {
                 Label { Text("Enter code instead") } icon: { Icon.keyboard.image(size: 18) }
             }
             .buttonStyle(.action(.secondary, fullWidth: true))
+            if let signIn {
+                Button("Sign in to Zoes Cloud") { signIn() }
+                    .font(Typography.meta).foregroundStyle(Palette.accent.color).padding(.top, 6)
+            }
             GetTailscale()
                 .padding(.top, 6)
         }
