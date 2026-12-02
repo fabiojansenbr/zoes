@@ -35,6 +35,8 @@ pub(crate) struct Side {
     pub(crate) can_open_automations: bool,
     pub(crate) can_pair: bool,
     pub(crate) cloud_offered: bool,
+    /// The account's machines, each with its row's second line.
+    pub(crate) cloud_hosts: Vec<(CloudRow, String)>,
     pub(crate) tailnet: Option<bool>,
     pub(crate) gh: GhSide,
     pub(crate) washed: bool,
@@ -60,6 +62,7 @@ impl Default for Side {
             can_open_automations: false,
             can_pair: false,
             cloud_offered: false,
+            cloud_hosts: Vec::new(),
             tailnet: None,
             gh: GhSide::default(),
             washed: false,
@@ -155,8 +158,6 @@ pub(crate) struct HostsSide {
     pub(crate) agents: HashMap<String, usize>,
     pub(crate) saved: Vec<String>,
     pub(crate) rows: Vec<HostRow>,
-    /// The account's machines, each with its row's second line.
-    pub(crate) cloud: Vec<(CloudRow, String)>,
     pub(crate) form: Option<AddFormSide>,
     pub(crate) password: Option<PasswordSide>,
     pub(crate) edit: Option<EditSide>,
@@ -214,6 +215,7 @@ impl Desktop {
             machines: if on(Section::Projects) || on(Section::Git) { self.machines(&projects) } else { Vec::new() },
             models: self.models.clone(),
             hosts: if on(Section::Hosts) { self.hosts_side() } else { HostsSide::default() },
+            cloud_hosts: if on(Section::Hosts) || on(Section::Cloud) { self.cloud_hosts() } else { Vec::new() },
             accounts: if on(Section::Accounts) { self.accounts_side(cx) } else { AccountsSide::default() },
             automations: self.agents.automations.clone(),
             can_open_automations: self.agents.automations_offered(),
@@ -290,6 +292,20 @@ impl Desktop {
         GhSide { status: self.prs.gh.clone(), terminal: self.cwd(cx).is_some(), rows, remotes: self.repo(cx).map(|r| r.remotes.clone()).unwrap_or_default() }
     }
 
+    fn cloud_hosts(&self) -> Vec<(CloudRow, String)> {
+        let line = |r: &CloudRow| reach_line(r, |id| self.host_name(id));
+        self.fleet
+            .cloud
+            .plan
+            .rows()
+            .into_iter()
+            .map(|r| {
+                let l = line(&r);
+                (r, l)
+            })
+            .collect()
+    }
+
     fn hosts_side(&self) -> HostsSide {
         let order = self.space_order();
         let rows = self
@@ -323,17 +339,6 @@ impl Desktop {
             agents,
             saved: self.store.hosts.iter().map(|h| h["name"].as_str().unwrap_or_default().to_string()).collect(),
             rows,
-            cloud: self
-                .fleet
-                .cloud
-                .plan
-                .rows()
-                .into_iter()
-                .map(|r| {
-                    let line = reach_line(&r, |id| self.host_name(id));
-                    (r, line)
-                })
-                .collect(),
             form: Some(AddFormSide {
                 open: form.open,
                 address: form.address.clone(),
