@@ -36,7 +36,7 @@ export default {
 			const app = createApp({
 				db,
 				now,
-				providers: providersFromEnv(env),
+				providers: providersFromEnv(env, now),
 				keys: s.keys,
 				sealer: await s.sealer,
 			});
