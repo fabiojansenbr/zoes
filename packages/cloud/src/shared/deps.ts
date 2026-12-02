@@ -6,7 +6,6 @@ import type { Sealer } from "./secrets.ts";
 export interface Deps {
 	db: Db;
 	now: () => Date;
-	/** A provider without secrets is absent, and its routes answer 404. */
 	providers: Partial<Record<ProviderName, IdentityProvider>>;
 	keys: SigningKeys;
 	sealer: Sealer;

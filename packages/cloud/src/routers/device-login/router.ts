@@ -38,7 +38,7 @@ export function deviceLoginRouter(d: Deps) {
 		if (!signedIn) {
 			const started = await new StartWebSignInUseCase(d).execute({ provider: c.req.valid("query").provider, origin: origin(c.req.url), code: raw });
 			if ("choose" in started) return html(c, page(null, providerChoice(started.choose, raw)));
-			setCookie(c, NONCE_COOKIE, started.nonce, nonceCookieOptions(started.provider, CODE_TTL_SECONDS));
+			setCookie(c, NONCE_COOKIE, started.nonce, nonceCookieOptions(d, started.provider, CODE_TTL_SECONDS));
 			return c.redirect(started.url, 302);
 		}
 		const who = signedIn.session;

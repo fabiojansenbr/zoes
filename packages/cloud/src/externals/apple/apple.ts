@@ -9,9 +9,7 @@ interface AppleConfig {
 	clientId: string;
 	teamId: string;
 	keyId: string;
-	/** The `.p8` file's PEM. Newlines may be written as `\n`. */
 	privateKey: string;
-	/** Replaces appleid.apple.com, so a proof can run against a stub. */
 	base?: string;
 	now?: () => Date;
 	fetch?: Fetch;
@@ -39,9 +37,18 @@ function nameFrom(profile: string | undefined): string | null {
 	}
 }
 
+function pemToDer(pem: string): Uint8Array<ArrayBuffer> {
+	const body = unescapeNewlines(pem).replace(/-+(BEGIN|END)[^-]*-+/g, "").replace(/\s/g, "");
+	return Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+}
+
+function unescapeNewlines(s: string): string {
+	return s.replace(/\\n/g, "\n");
+}
+
 export function apple({ clientId, teamId, keyId, privateKey, base = ISSUER, now = () => new Date(), fetch: doFetch = globalFetch }: AppleConfig): IdentityProvider {
 	async function clientSecret(): Promise<string> {
-		const der = Uint8Array.from(atob(privateKey.replace(/\\n/g, "\n").replace(/-+(BEGIN|END)[^-]*-+/g, "").replace(/\s/g, "")), (c) => c.charCodeAt(0));
+		const der = pemToDer(privateKey);
 		const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
 		const iat = seconds(now());
 		// hono/jwt takes the header's `kid` from a JWK that names its algorithm.
@@ -50,6 +57,7 @@ export function apple({ clientId, teamId, keyId, privateKey, base = ISSUER, now 
 	}
 
 	return {
+		callbackMethod: "POST",
 		authorizeUrl({ redirectUri, state, nonce }) {
 			const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: "code", response_mode: "form_post", scope: "name email", state, nonce });
 			// Apple wants a space in the scope written %20, not the + that URLSearchParams writes.
@@ -65,7 +73,7 @@ export function apple({ clientId, teamId, keyId, privateKey, base = ISSUER, now 
 			});
 			if (!idToken) return null;
 			const claims = await verifyIdToken(doFetch, idToken, { jwksUri: `${base}/auth/keys`, issuers: [ISSUER], audience: clientId, nonce, now: now() });
-			return claims && { subject: claims.sub, login: nameFrom(profile), email: claims.email };
+			return claims && { subject: claims.sub, login: nameFrom(profile), email: claims.verifiedEmail };
 		},
 	};
 }

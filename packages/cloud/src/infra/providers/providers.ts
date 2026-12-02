@@ -18,7 +18,6 @@ export interface ProviderEnv {
 	APPLE_BASE?: string;
 }
 
-/** A provider with any of its secrets missing is left out, and its routes answer 404. */
 export function providersFromEnv(env: ProviderEnv, now: () => Date): Deps["providers"] {
 	const { GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY } = env;
 	return {

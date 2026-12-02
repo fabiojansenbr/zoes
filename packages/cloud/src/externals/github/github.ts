@@ -49,6 +49,7 @@ export function gitHub({ clientId, clientSecret, oauthBase = "https://github.com
 
 export function gitHubProvider(github: GitHub): IdentityProvider {
 	return {
+		callbackMethod: "GET",
 		authorizeUrl: ({ redirectUri, state }) => github.authorizeUrl(redirectUri, state),
 		async identify({ code, redirectUri }) {
 			const token = await github.exchange(code, redirectUri);

@@ -15,13 +15,11 @@ async function start(w: World, p: string, query = `kind=desktop&name=Mac&challen
 	return { res, to, state: to.searchParams.get("state")!, nonce: to.searchParams.get("nonce")! };
 }
 
-/** Apple posts a form; Google redirects with a query. */
 function callback(w: World, p: P, fields: { code: string; state: string; user?: string }, cookie?: string) {
 	if (p === "apple") return w.call("POST", "/auth/apple/callback", { form: fields as Record<string, string>, cookie });
 	return w.call("GET", `/auth/google/callback?${new URLSearchParams(fields as Record<string, string>)}`, { cookie });
 }
 
-/** Runs the app flow to the callback with an ID token made from `o`. */
 async function appSignIn(w: World, p: P, sub: string, o?: IdTokenOptions & { user?: string }) {
 	const s = await start(w, p);
 	const code = await w.idp[p].grant(sub, s.nonce, o);
@@ -230,7 +228,7 @@ describe("apple sign-in", () => {
 	it("proves itself to the token endpoint with an ES256 client secret from the team, key and services ids", async () => {
 		const w = await world({ providers: ["apple"] });
 		await appSignIn(w, "apple", "sub-1");
-		const [header, claims] = w.idp.apple.clientSecret!.split(".").slice(0, 2).map((part) => JSON.parse(Buffer.from(part, "base64url").toString()));
+		const [header, claims] = w.idp.apple.lastClientSecret!.split(".").slice(0, 2).map((part) => JSON.parse(Buffer.from(part, "base64url").toString()));
 		expect(header).toMatchObject({ alg: "ES256", kid: "KEY1234567" });
 		expect(claims).toMatchObject({ iss: "TEAM123456", sub: "app.zoes.web", aud: "https://appleid.apple.com" });
 	});
@@ -343,6 +341,13 @@ describe("several providers", () => {
 		expect(res.headers.get("Set-Cookie")).toBeNull();
 		const html = await res.text();
 		for (const p of ["github", "google", "apple"]) expect(html).toContain(`href="/device?provider=${p}&code=BCDF-GHJK"`);
+	});
+
+	it("answers 404 on /device when no provider is on", async () => {
+		const w = await world({ github: false });
+		const res = await w.call("GET", "/device");
+		expect(res.status).toBe(404);
+		expect(await res.json()).toEqual({ error: "not_found" });
 	});
 
 	it("goes straight to GitHub on /device when GitHub is the only provider", async () => {

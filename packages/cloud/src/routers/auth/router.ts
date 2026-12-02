@@ -30,7 +30,7 @@ export function authRouter(d: Deps) {
 		});
 		if (landing.flow === "app") return c.redirect(landing.location, redirect);
 		setCookie(c, SESSION_COOKIE, landing.session, cookieOptions("/device", SESSION_TTL_SECONDS));
-		setCookie(c, NONCE_COOKIE, "", nonceCookieOptions(provider, 0));
+		setCookie(c, NONCE_COOKIE, "", nonceCookieOptions(d, provider, 0));
 		return c.redirect(landing.code ? `/device?code=${landing.code}` : "/device", redirect);
 	}
 

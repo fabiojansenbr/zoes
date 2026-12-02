@@ -1,4 +1,4 @@
-// Drives a running zoes-api (under `wrangler dev`, see prove.sh) through every flow PR 1 and PR 5's api half promise.
+// Drives a running zoes-api (under `wrangler dev`, see prove.sh) through every flow PR 1 promises.
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { pkceChallenge, randomSecret } from "../src/shared/secrets.ts";
 
@@ -151,7 +151,6 @@ check("the signed-out device's refresh is refused", (await access(pocketd.refres
 check("the signed-out device's live access token is refused by the api", (await call("GET", "/devices", { token: pocketdToken.token })).status === 401);
 check("the app still refreshes", (await access(app.refresh_token, "api")).status === 200);
 
-/** What an auto-submitting page (Apple's form_post) would make the browser send. */
 function readForm(html: string): { action: string; fields: Record<string, string> } | null {
 	const action = /<form method="post" action="([^"]+)"/.exec(html)?.[1];
 	if (!action) return null;
@@ -160,7 +159,6 @@ function readForm(html: string): { action: string; fields: Record<string, string
 	return { action: unescape(action), fields };
 }
 
-/** Follows a sign-in through the stub provider, posting the form when the provider answers with one. */
 async function through(path: string, cookie?: string) {
 	const reached = await follow(path, cookie);
 	const form = reached.location ? null : readForm(await reached.res.text());

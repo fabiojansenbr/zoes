@@ -8,17 +8,16 @@ export function isProviderName(v: unknown): v is ProviderName {
 export interface Identity {
 	/** The provider's stable id for the person, never a login or an email, which can change hands. */
 	subject: string;
-	/** Null when the provider gave no display name this time. */
 	login: string | null;
 	email: string | null;
 }
 
 export interface IdentityProvider {
-	/** `nonce` ties an OpenID Connect ID token to this sign-in; providers without ID tokens ignore it. */
+	/** Apple answers with a form post, which a browser sends as a cross-site request; the others redirect with a query. */
+	readonly callbackMethod: "GET" | "POST";
 	authorizeUrl(a: { redirectUri: string; state: string; nonce: string }): string;
 	/**
 	 * Returns null when the provider refuses the code or its ID token fails a check.
-	 * `profile` is the extra field some providers post to the callback beside the code.
 	 */
 	identify(a: { code: string; redirectUri: string; nonce: string; profile?: string }): Promise<Identity | null>;
 }
