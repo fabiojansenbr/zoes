@@ -91,6 +91,7 @@ func TestEveryVerbAndPrincipalMatchesTheMatrix(t *testing.T) {
 		"ws:cloud.logout":       {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:cloud.machines":     {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ws:cloud.cancel":       {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:cloud.token":        {"", "", "", ""},
 		"ops:cloud.status":      {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ops:cloud.login":       {"", "scope_denied", "scope_denied", "scope_denied"},
 		"ops:cloud.logout":      {"", "scope_denied", "scope_denied", "scope_denied"},

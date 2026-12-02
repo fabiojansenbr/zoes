@@ -62,6 +62,11 @@ func Delegated(terminal string) Principal {
 	return Principal{Kind: MCP, Terminal: terminal, Scopes: MCPScopes}
 }
 
+// CloudDesktop is a desktop device of the account on the TLS port: the owner's verbs, whatever else the client says.
+func CloudDesktop(device string) Principal {
+	return Principal{Kind: Owner, Device: device, Scopes: OwnerScopes}
+}
+
 func FromDevice(d devices.Device) Principal {
 	return Principal{Kind: Device, Device: d.ID, Scopes: d.Scopes}
 }

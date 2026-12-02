@@ -114,6 +114,10 @@ type Server struct {
 	Hosts *Hosts
 	// Cloud serves the owner's cloud verbs and feed; nil serves none.
 	Cloud *cloud.Service
+	// Tokens checks the access tokens on the TLS port, which DirectHandler serves; nil refuses every one. Clock is
+	// the time a token's expiry is held to; its zero value is the wall clock.
+	Tokens *cloud.Verifier
+	Clock  cloud.Clock
 	// OpenSessions is what the store keeps of every open session, up to the
 	// last summary the registry gave; nil lists the registry alone.
 	OpenSessions func() ([]orch.Session, error)
@@ -169,6 +173,8 @@ type conn struct {
 	push      pushConn
 	hosts     hostsConn
 	cloud     cloudConn
+	// direct is set for a cloud device on the TLS port, whose principal its token fixed.
+	direct *directConn
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -200,6 +206,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c := &conn{s: s, key: strconv.FormatInt(s.conns.Add(1), 10), ws: ws, ip: ip, ctx: ctx, cancel: cancel, onAuth: authed}
 	defer s.Agents.DropView(c.key)
 	defer s.forget(c)
+	if d, ok := r.Context().Value(directKey{}).(*directConn); ok {
+		c.direct = d
+		go c.watchDirect()
+	}
 	defer func() {
 		if c.stop != nil {
 			c.stop()
@@ -301,7 +311,9 @@ func (c *conn) handle(raw []byte) {
 			}
 			who = peer.OwnerByToken(o.ID)
 		}
-		if !local {
+		if c.direct != nil {
+			who = c.direct.who
+		} else if !local {
 			d, ok := c.s.Devices.Lookup(m.Token)
 			if !ok {
 				c.reject(proto.NewErrorCode(m.ID, proto.CodeNotPaired, "Not paired"), statusUnpaired, proto.CodeNotPaired)
@@ -637,7 +649,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	case "host.list", "host.add", "host.edit", "host.remove", "host.retry", "host.install", "host.sign_in":
 		return c.host(m)
-	case "cloud.status", "cloud.login", "cloud.cancel", "cloud.logout", "cloud.machines":
+	case "cloud.status", "cloud.login", "cloud.cancel", "cloud.logout", "cloud.machines", "cloud.token":
 		return c.cloudVerb(m)
 	case "automation.save", "automation.enable", "automation.delete", "automation.run":
 		return c.automation(m)

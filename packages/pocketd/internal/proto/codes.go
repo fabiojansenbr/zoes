@@ -8,6 +8,7 @@ const (
 	CodeNotOwnTerminal = "not_own_terminal"
 	CodeHookForged     = "hook_forged"
 	CodeNotPaired      = "not_paired"
+	CodeTokenRefused   = "token_refused"
 	CodeRateLimited    = "rate_limited"
 	CodeTailnetOff     = "tailnet_off"
 	CodeClientTooOld   = "client_too_old"

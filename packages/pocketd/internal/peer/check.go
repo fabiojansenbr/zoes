@@ -67,6 +67,8 @@ var Needs = map[string]Scope{
 	"ws:cloud.logout":         Own,
 	"ws:cloud.machines":       Own,
 	"ws:cloud.cancel":         Own,
+	// A phone on the TLS port refreshes its token with it too; the handler asks for owner to mint one.
+	"ws:cloud.token":          Observe,
 	"ws:board.save":           Own,
 	"ws:board.delete":         Own,
 	"ws:board.start":          Own,
