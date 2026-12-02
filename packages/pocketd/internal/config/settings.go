@@ -178,6 +178,7 @@ func (s *Settings) Values() map[string]any {
 		"orchestrator.perMac":     s.number("orchestrator", "perMac", 12, 1, 50),
 		"listen":                  s.Listen(),
 		"port":                    s.Port(),
+		"cloud.port":              s.CloudPort(),
 	}
 	for _, p := range providers.All {
 		v[p.ID+".command"] = s.command(p.ID)
@@ -207,6 +208,9 @@ func (s *Settings) Limits() (depth, perSession, perMac int) {
 func (s *Settings) MCPPort() int { return s.number("mcp", "port", 0, 1024, 65535) }
 
 func (s *Settings) SetMCPPort(n int) error { return s.set("mcp", "port", n) }
+
+// CloudPort is the TLS port of Zoes Cloud devices.
+func (s *Settings) CloudPort() int { return s.number("cloud", "port", DefaultCloudPort(), 1024, 65535) }
 
 func (s *Settings) Port() int { return s.number("", "port", DefaultPort(), 1024, 65535) }
 
@@ -268,6 +272,8 @@ func (s *Settings) parseAndSet(key, value string) error {
 			return err
 		}
 		return s.set("push", "relay", value)
+	case "cloud.port":
+		return s.setNumber(key, value, 1024, 65535)
 	case "awake.lingerMinutes":
 		return s.setNumber(key, value, 0, 60)
 	case "automations.graceHours":

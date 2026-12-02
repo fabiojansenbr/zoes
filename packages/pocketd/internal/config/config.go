@@ -72,6 +72,14 @@ func DefaultOwnerPort() int {
 	return 4520
 }
 
+// DefaultCloudPort is the TLS port Zoes Cloud devices dial, beside the phone and owner ports.
+func DefaultCloudPort() int {
+	if Release() {
+		return 4521
+	}
+	return 4522
+}
+
 // Home is POCKET_HOME, else DefaultHome. POCKET_HOME naming a legacy home counts as unset: host services set it.
 func Home() string {
 	if h := os.Getenv("POCKET_HOME"); h != "" && !slices.Contains(under(LegacyHomeNames()), filepath.Clean(h)) {
