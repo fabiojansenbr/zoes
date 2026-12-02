@@ -304,3 +304,12 @@ func TestLoginWithoutACompleteLinkPrintsTheLinkAndTheCode(t *testing.T) {
 		t.Fatalf("output:\n%s", out.String())
 	}
 }
+
+func TestALoginReplyKeepsTheCodeTheLoginReturnedWhenTheStatusHasMovedOn(t *testing.T) {
+	signedIn := cloud.Status{SignedIn: true, API: "https://api.zoes.app", DeviceID: "dev-1"}
+	code := cloud.Pending{UserCode: "ABCD-EFGH", VerificationURI: "https://api.zoes.app/device", ExpiresAt: 1800000600000}
+	got := loginReply(signedIn, code)
+	if got.Pending == nil || got.Pending.UserCode != "ABCD-EFGH" || got.Pending.ExpiresAt != code.ExpiresAt || !got.SignedIn || got.DeviceID != "dev-1" {
+		t.Fatalf("%+v %+v", got, got.Pending)
+	}
+}

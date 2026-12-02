@@ -42,12 +42,24 @@ func opsCloud(st cloud.Status) *ops.Cloud {
 	return out
 }
 
+// loginReply is the status with the code Login returned: by now the approval may have cleared the status's own.
+func loginReply(st cloud.Status, p cloud.Pending) *ops.Cloud {
+	out := opsCloud(st)
+	pending := proto.CloudPendingOf(p)
+	out.Pending = &pending
+	return out
+}
+
 func cloudOps(svc *cloud.Service) func(ctx context.Context, m ops.Msg) ops.Msg {
 	return func(ctx context.Context, m ops.Msg) ops.Msg {
 		var err error
+		var started *cloud.Pending
 		switch m.Op {
 		case "cloud.login":
-			_, err = svc.Login(ctx, m.API, m.Force)
+			var p cloud.Pending
+			if p, err = svc.Login(ctx, m.API, m.Force); err == nil {
+				started = &p
+			}
 		case "cloud.logout":
 			err = svc.Logout(ctx)
 		case "cloud.cancel":
@@ -59,6 +71,9 @@ func cloudOps(svc *cloud.Service) func(ctx context.Context, m ops.Msg) ops.Msg {
 		}
 		if err != nil {
 			return ops.Msg{Ev: "error", ID: m.ID, Error: err.Error()}
+		}
+		if started != nil {
+			return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: loginReply(st, *started)}
 		}
 		return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: opsCloud(st)}
 	}
@@ -96,10 +111,12 @@ func (p inProcess) Status() (*ops.Cloud, error) {
 }
 
 func (p inProcess) Login(api string, force bool) (*ops.Cloud, error) {
-	if _, err := p.svc.Login(context.Background(), api, force); err != nil {
+	started, err := p.svc.Login(context.Background(), api, force)
+	if err != nil {
 		return nil, err
 	}
-	return p.Status()
+	st, err := p.svc.Status()
+	return loginReply(st, started), err
 }
 
 func (p inProcess) Cancel() { p.svc.Cancel() }
