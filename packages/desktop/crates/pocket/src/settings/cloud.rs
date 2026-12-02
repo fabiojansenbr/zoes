@@ -88,6 +88,18 @@ impl Settings {
         };
         let rows = list.iter().enumerate().map(|(i, m)| {
             let tile = div().size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).bg(FILL_2).child(icon("server", 14., TEXT_2));
+            let reached = self.side.hosts.cloud.iter().find(|(r, _)| r.host_id == m.host_id);
+            let second = match reached {
+                Some((r, line)) => div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(TEXT_3)
+                    .child(ui::dot(7., super::ssh_hosts::reach_color(r.reach.as_ref())))
+                    .child(div().truncate().child(line.clone())),
+                None => div().truncate().font_family(MONO).text_size(px(11.5)).text_color(TEXT_3).child(addresses(m)),
+            };
             let text = div()
                 .flex_1()
                 .min_w_0()
@@ -95,7 +107,7 @@ impl Settings {
                 .flex_col()
                 .gap(px(1.))
                 .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(m.name.clone()))
-                .child(div().truncate().font_family(MONO).text_size(px(11.5)).text_color(TEXT_3).child(addresses(m)));
+                .child(second);
             div().px(px(14.)).py(px(9.)).flex().items_center().gap(px(12.)).when(i > 0, |r| r.border_t(px(0.5)).border_color(SEPARATOR)).child(tile).child(text)
         });
         div().flex().flex_col().children(rows)
@@ -110,6 +122,7 @@ impl Desktop {
         }) {
             self.list_cloud_machines(cx);
         }
+        self.cloud_machines_changed(cx);
     }
 
     fn list_cloud_machines(&mut self, cx: &mut Context<Self>) {
@@ -147,6 +160,7 @@ mod tests {
         let m = |addresses: &[&str]| Machine {
             host_id: "h".into(),
             name: "Studio".into(),
+            public_key: String::new(),
             addresses: addresses.iter().map(|a| a.to_string()).collect(),
             updated_at: 0,
         };

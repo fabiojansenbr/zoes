@@ -12,6 +12,7 @@ use crate::handoff::THIS_MAC;
 use crate::spaces::Space;
 use crate::spaces::header::tile;
 use crate::util::LOCAL_ICON;
+use agents::direct::{Reach, Via};
 use agents::hosts::{Failure, Link};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -129,6 +130,15 @@ pub(crate) fn link_color(link: Option<&Link>) -> Token {
         Some(Link::Failed(_)) => FAILED,
         Some(Link::Connecting | Link::Retrying(_)) => WAITING_DOT,
         Some(Link::Unknown) | None => TEXT_4,
+    }
+}
+
+/// A cloud machine's dot: green once its direct link is up.
+pub(super) fn reach_color(reach: Option<&Reach>) -> Token {
+    match reach {
+        Some(Reach::Connected { .. }) => SUCCESS,
+        Some(Reach::Unreachable(_)) => FAILED,
+        Some(Reach::Connecting) | None => WAITING_DOT,
     }
 }
 
@@ -252,9 +262,14 @@ impl Settings {
                     self.pickable(&h.id, block, cx)
                 },
             );
+        // This Mac and a machine also added over SSH already have their row (decision 16).
+        let cloud = self.side.hosts.cloud.iter().filter(|(r, _)| r.via == Via::Direct && filter_matches(&query, &[r.name.as_str()])).map(|(r, line)| {
+            host_row(1, tile("cloud", None, 28.), r.name.clone(), line.clone(), reach_color(r.reach.as_ref()))
+                .child(actions_column().text_size(px(12.5)).text_color(TEXT_3).child("Zoes Cloud"))
+        });
         let filter = filtering.then(|| filter_field(&self.projects.hosts_filter));
         let here = show_here.then_some(here);
-        div().flex().flex_col().children(filter).children(here).children(remotes.collect::<Vec<_>>())
+        div().flex().flex_col().children(filter).children(here).children(remotes.collect::<Vec<_>>()).children(cloud.collect::<Vec<_>>())
     }
 
     fn run_host_action(&mut self, action: HostAction, t: &Target, cx: &mut Context<Self>) {

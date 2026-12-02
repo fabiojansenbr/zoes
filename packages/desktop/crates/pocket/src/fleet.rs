@@ -14,6 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub(crate) mod cloud;
+
 const STATUS_RETRY: Duration = Duration::from_secs(2);
 
 /// Each host's link as last reported; a host is listed only while it's in Settings.
@@ -311,6 +313,8 @@ pub(crate) struct Fleet {
     asked: HashMap<String, Asked>,
     /// Each host's next `status` ask after one failed; a newer one replaces it, so one runs per host.
     status_retries: HashMap<String, Task<()>>,
+    /// The account's machines this Mac reaches on their TLS port.
+    pub cloud: cloud::CloudHosts,
 }
 
 impl Fleet {
@@ -358,6 +362,7 @@ impl Fleet {
             pending: Pending::default(),
             asked: HashMap::new(),
             status_retries: HashMap::new(),
+            cloud: cloud::CloudHosts::default(),
         };
         (fleet, subs)
     }
@@ -525,6 +530,8 @@ impl Desktop {
                     d.close_host_agents(&id);
                 }
                 d.fleet.tokens.insert(id.clone(), endpoint.token.clone());
+                d.fleet.cloud.plan.ssh_host(&id, info.host_id.clone());
+                d.relink_cloud(cx);
                 hosts::remote::register(client);
                 d.git_refresh.cadence.wake();
                 d.host_finder.update(cx, |f, cx| f.host_back(&id, window, cx));
@@ -812,6 +819,8 @@ impl Desktop {
 
     fn forget_host(&mut self, id: &str, cx: &mut Context<Self>) {
         self.fleet.remove(id);
+        self.fleet.cloud.plan.forget_ssh(id);
+        self.relink_cloud(cx);
         self.daemon.remove(id);
         self.close_host_agents(id);
         self.registry.forget(id);

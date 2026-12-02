@@ -3,6 +3,7 @@ use super::projects::{MachineState, machine_state};
 use crate::accounts::Key;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
+use crate::fleet::cloud::{CloudRow, reach_line};
 use crate::models::Models;
 use crate::themes::Custom;
 use crate::updates::Update;
@@ -154,6 +155,8 @@ pub(crate) struct HostsSide {
     pub(crate) agents: HashMap<String, usize>,
     pub(crate) saved: Vec<String>,
     pub(crate) rows: Vec<HostRow>,
+    /// The account's machines, each with its row's second line.
+    pub(crate) cloud: Vec<(CloudRow, String)>,
     pub(crate) form: Option<AddFormSide>,
     pub(crate) password: Option<PasswordSide>,
     pub(crate) edit: Option<EditSide>,
@@ -320,6 +323,17 @@ impl Desktop {
             agents,
             saved: self.store.hosts.iter().map(|h| h["name"].as_str().unwrap_or_default().to_string()).collect(),
             rows,
+            cloud: self
+                .fleet
+                .cloud
+                .plan
+                .rows()
+                .into_iter()
+                .map(|r| {
+                    let line = reach_line(&r, |id| self.host_name(id));
+                    (r, line)
+                })
+                .collect(),
             form: Some(AddFormSide {
                 open: form.open,
                 address: form.address.clone(),
