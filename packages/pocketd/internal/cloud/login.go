@@ -223,17 +223,26 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode) {
 	}
 }
 
+// Cancel ends a pending login and leaves the sign-in as it is.
+func (s *Service) Cancel() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancel == nil {
+		return
+	}
+	s.cancel()
+	s.pending, s.cancel, s.lastErr = nil, nil, ""
+	s.notify()
+}
+
 // Logout ends a pending login and forgets the device. The api isn't told: the device stays in the account's list
 // until another device signs it out.
 func (s *Service) Logout() error {
+	s.Cancel()
+	err := s.Store.Logout()
 	s.mu.Lock()
-	if s.cancel != nil {
-		s.cancel()
-		s.pending, s.cancel = nil, nil
-	}
 	s.lastErr = ""
 	s.mu.Unlock()
-	err := s.Store.Logout()
 	s.Poke()
 	return err
 }

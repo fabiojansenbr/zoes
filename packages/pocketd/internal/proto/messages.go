@@ -119,6 +119,9 @@ type ClientMessage struct {
 	Uninstall  bool
 	ArchiveDir string
 
+	// cloud.login's optional api base URL.
+	API string
+
 	// worktree.delete with worktrees.v1: move folders to the Trash, bound each teardown script, or skip it.
 	Trash        bool
 	TeardownSecs int
@@ -272,6 +275,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 		}
 		if handled, good := hostVerb(f, &m); handled {
 			ok = good
+			break
+		}
+		if decode := cloudVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
 			break
 		}
 		decode := phoneVerb(m.Type)

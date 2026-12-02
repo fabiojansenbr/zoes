@@ -20,6 +20,7 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
+	"pocketd/internal/cloud"
 	"pocketd/internal/config"
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
@@ -111,6 +112,8 @@ type Server struct {
 	Orch *orch.Engine
 	// Hosts serves the owner's host verbs and feed; nil serves none.
 	Hosts *Hosts
+	// Cloud serves the owner's cloud verbs and feed; nil serves none.
+	Cloud *cloud.Service
 	// OpenSessions is what the store keeps of every open session, up to the
 	// last summary the registry gave; nil lists the registry alone.
 	OpenSessions func() ([]orch.Session, error)
@@ -165,6 +168,7 @@ type conn struct {
 	files     filesConn
 	push      pushConn
 	hosts     hostsConn
+	cloud     cloudConn
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -347,6 +351,7 @@ func (c *conn) handle(raw []byte) {
 		c.automations(caps)
 		c.boardFeed(caps)
 		c.hostsFeed(caps)
+		c.cloudFeed(caps)
 		for _, req := range c.s.Broker.Open() {
 			c.send(proto.NewPermissionRequest(req))
 		}
@@ -434,6 +439,7 @@ func (c *conn) closeAreas() {
 	c.closeFiles()
 	c.closePush()
 	c.closeHosts()
+	c.closeCloud()
 }
 
 // notImplemented answers a phone verb whose handler hasn't landed.
@@ -631,6 +637,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	case "host.list", "host.add", "host.edit", "host.remove", "host.retry", "host.install", "host.sign_in":
 		return c.host(m)
+	case "cloud.status", "cloud.login", "cloud.logout", "cloud.machines":
+		return c.cloudVerb(m)
 	case "automation.save", "automation.enable", "automation.delete", "automation.run":
 		return c.automation(m)
 	case "board.save", "board.delete", "board.start", "board.move", "board.close", "board.reopen", "board.limit":
