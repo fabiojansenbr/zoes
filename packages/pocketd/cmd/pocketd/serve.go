@@ -513,8 +513,8 @@ func serve(sock, handed string) error {
 		}
 		h := mon.State()
 		var cloudInfo *ops.Cloud
-		if st, err := cloudSvc.Status(); err == nil && (st.SignedIn || st.DeviceID != "") {
-			cloudInfo = opsCloud(st)
+		if st, err := cloudSvc.Status(); err == nil {
+			cloudInfo = statusCloud(st)
 		}
 		return ops.Status{Cloud: cloudInfo, PID: os.Getpid(), Version: versionString(), Home: home, Sock: sock, Log: logPath,
 			Uptime: int64(time.Since(started).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),

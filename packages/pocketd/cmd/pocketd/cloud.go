@@ -63,33 +63,49 @@ func loginReply(st cloud.Status, p cloud.Pending) *ops.Cloud {
 	return out
 }
 
-func cloudOps(svc *cloud.Service) func(ctx context.Context, m ops.Msg) ops.Msg {
-	return func(ctx context.Context, m ops.Msg) ops.Msg {
-		var err error
-		var started *cloud.Pending
-		switch m.Op {
-		case "cloud.login":
-			var p cloud.Pending
-			if p, err = svc.Login(ctx, m.API, m.Force); err == nil {
-				started = &p
-			}
-		case "cloud.logout":
-			err = svc.Logout(ctx)
-		case "cloud.cancel":
+// statusCloud is the cloud line of ops:status, which any process in a Terminal may read: never a pending code.
+func statusCloud(st cloud.Status) *ops.Cloud {
+	if !st.SignedIn && st.DeviceID == "" {
+		return nil
+	}
+	return &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID}
+}
+
+func cloudOps(svc *cloud.Service) func(m ops.Msg) func(ctx context.Context) ops.Msg {
+	return func(m ops.Msg) func(ctx context.Context) ops.Msg {
+		ticket := svc.Ticket()
+		if m.Op == "cloud.cancel" || m.Op == "cloud.logout" {
 			svc.Cancel()
 		}
-		st, serr := svc.Status()
-		if err == nil {
-			err = serr
+		return func(ctx context.Context) ops.Msg {
+			return cloudOp(ctx, svc, m, ticket)
 		}
-		if err != nil {
-			return ops.Msg{Ev: "error", ID: m.ID, Error: err.Error()}
-		}
-		if started != nil {
-			return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: loginReply(st, *started)}
-		}
-		return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: opsCloud(st)}
 	}
+}
+
+func cloudOp(ctx context.Context, svc *cloud.Service, m ops.Msg, ticket int) ops.Msg {
+	var err error
+	var started *cloud.Pending
+	switch m.Op {
+	case "cloud.login":
+		var p cloud.Pending
+		if p, err = svc.LoginAfter(ctx, ticket, m.API, m.Force); err == nil {
+			started = &p
+		}
+	case "cloud.logout":
+		err = svc.SignOut(ctx)
+	}
+	st, serr := svc.Status()
+	if err == nil {
+		err = serr
+	}
+	if err != nil {
+		return ops.Msg{Ev: "error", ID: m.ID, Error: err.Error()}
+	}
+	if started != nil {
+		return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: loginReply(st, *started)}
+	}
+	return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: opsCloud(st)}
 }
 
 // loginSide is where a login runs: the daemon that owns pocketd.db when one is up, else this process, holding the
@@ -112,24 +128,31 @@ func (d viaDaemon) call(req ops.Msg) (*ops.Cloud, error) {
 
 func (d viaDaemon) Status() (*ops.Cloud, error) { return d.call(ops.Msg{Op: "cloud.status"}) }
 
-// Login stops waiting for the daemon on ctx, which is Ctrl-C: the daemon's request to the api can be slow.
+// Login stops waiting for the daemon on ctx, which is Ctrl-C: the daemon's request to the api can be slow. Closing
+// the conn ends a login whose code hasn't come back, even when the cancel reaches the daemon before the login does.
 func (d viaDaemon) Login(ctx context.Context, api string, force bool) (*ops.Cloud, error) {
-	type reply struct {
-		cloud *ops.Cloud
-		err   error
+	c, err := dial(d.sock)
+	if err != nil {
+		return nil, err
 	}
-	done := make(chan reply, 1)
-	go func() {
-		c, err := d.call(ops.Msg{Op: "cloud.login", API: api, Force: force})
-		done <- reply{c, err}
-	}()
-	select {
-	case r := <-done:
-		return r.cloud, r.err
-	case <-ctx.Done():
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	if err := c.Send(ops.Msg{Op: "cloud.login", API: api, Force: force}); err != nil {
+		return nil, err
+	}
+	m, err := c.Recv()
+	if ctx.Err() != nil {
 		d.Cancel()
 		return nil, errLoginCancelled
 	}
+	if err == nil && m.Ev == "error" {
+		err = errors.New(m.Error)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return m.Cloud, nil
 }
 func (d viaDaemon) Cancel() { d.call(ops.Msg{Op: "cloud.cancel"}) }
 

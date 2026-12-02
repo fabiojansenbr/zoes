@@ -289,6 +289,43 @@ func TestCloudCancelEndsAPendingLoginAndAnswersWithTheStatus(t *testing.T) {
 	t.Fatal("no answer to cancel")
 }
 
+func TestACancelSentRightAfterALoginEndsIt(t *testing.T) {
+	for i := range 30 {
+		api := newCloudStub(t)
+		p, svc := ownerOnCloud(t, api)
+		p.send(`{"type":"cloud.login","id":"l1"}`)
+		p.send(`{"type":"cloud.cancel","id":"c1"}`)
+		var login map[string]any
+		for login == nil {
+			if m := p.recv(); m["id"] == "l1" {
+				login = m
+			}
+		}
+		if login["type"] != "error" {
+			t.Fatalf("run %d: the login outlived the cancel sent after it: %v", i, login)
+		}
+		if st, _ := svc.Status(); st.Pending != nil || api.codes.Load() != 0 {
+			t.Fatalf("run %d: pending %+v, %d codes asked", i, st.Pending, api.codes.Load())
+		}
+	}
+}
+
+func TestALoginSentRightAfterALogoutIsNotCancelledByIt(t *testing.T) {
+	for i := range 30 {
+		p, _ := ownerOnCloud(t, newCloudStub(t))
+		p.send(`{"type":"cloud.logout","id":"o1"}`)
+		p.send(`{"type":"cloud.login","id":"l1"}`)
+		for {
+			if m := p.recv(); m["id"] == "l1" {
+				if m["type"] != "cloud.login" {
+					t.Fatalf("run %d: the logout before it cancelled the login: %v", i, m)
+				}
+				break
+			}
+		}
+	}
+}
+
 func TestASlowLogoutDoesNotHoldUpTheConnsOtherMessages(t *testing.T) {
 	api := newCloudStub(t)
 	gate := make(chan struct{})
