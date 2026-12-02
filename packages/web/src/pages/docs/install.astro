@@ -1,7 +1,7 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Install Zoes – Zoes, coding agent workspace" description="Install Zoes on macOS or Linux, and install the zoes command line tool." path="/docs/install">
+<Docs title="Install Zoes – Zoes, coding agent workspace" description="Install Zoes on macOS, Linux, or Windows, and install the zoes command line tool." path="/docs/install">
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -10,7 +10,7 @@ import Docs from "../../layouts/Docs.astro";
 			"@type": "TechArticle",
 			"@id": "https://zoes.dev/docs/install#article",
 			"headline": "Install Zoes",
-			"description": "Install Zoes on macOS or Linux, and install the zoes command line tool.",
+			"description": "Install Zoes on macOS, Linux, or Windows, and install the zoes command line tool.",
 			"inLanguage": "en",
 			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
 			"image": "https://zoes.dev/assets/og.png",
@@ -45,12 +45,12 @@ import Docs from "../../layouts/Docs.astro";
 				<p>Updates install through Sparkle. To check for one, open Settings with <kbd>⌘,</kbd>, select <strong>General</strong>, and click <strong>Check now</strong> under <strong>Software update</strong>. When an update is ready, click <strong>Restart to update</strong>. Agents and terminals keep running through an update.</p>
 
 				<h2 id="install-on-linux-or-windows">Install on Linux or Windows</h2>
-				<p>Zoes publishes a build for Linux on x86_64. It is unsigned and has no updater. To update, download the new archive.</p>
-				<p>The latest release doesn't include a Windows desktop archive. Check the <a href="https://github.com/mingo023/anywhere/releases">releases page</a> for a newer one. Windows machines can still be <a href="/docs/hosts">hosts</a>.</p>
+				<p>Zoes publishes builds for Linux and Windows on x86_64. It is unsigned and has no updater. To update, download the new archive.</p>
 				<ol>
 					<li>Download the archive for your system:
 						<ul>
 							<li>Linux: <a href="/download/linux">Zoes-linux-amd64.tar.gz</a></li>
+							<li>Windows: <a href="/download/windows">Zoes-windows-amd64.zip</a></li>
 						</ul>
 					</li>
 					<li>Unpack it. You get a <code>Zoes</code> folder that holds <code>pocket-desktop</code> and <code>pocketd</code>.</li>
