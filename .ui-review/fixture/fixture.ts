@@ -65,6 +65,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
+// FIXTURE_CLOUD=in starts this Mac signed in to Zoes Cloud, =failed signed out after a code expired; otherwise it is signed out, and a sign-in waits on code WDJB-MJHT for good.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -380,6 +381,15 @@ const sessions = [
   ...(process.env.FIXTURE_LOOSE ? [{ id: "loose-shell", cmd: "/bin/zsh", args: ["-l"], cwd: join(home, "notes") }] : []),
 ];
 
+let cloud: { signedIn: boolean; apiUrl: string; deviceId: string; pending?: typeof CLOUD_CODE; error?: string } = process.env.FIXTURE_CLOUD === "in"
+  ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m" }
+  : { signedIn: false, apiUrl: "", deviceId: "", ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the code expired before it was approved; run login again" }) };
+const CLOUD_CODE = { userCode: "WDJB-MJHT", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJB-MJHT", expiresAt: Date.now() + 600_000 };
+const CLOUD_MACHINES = [
+  { hostId: "fixture", name: "Fixture's MacBook Pro", publicKey: "MFkw", addresses: ["100.64.0.5", "192.168.1.20"], updatedAt: Date.now() },
+  { hostId: "studio", name: "Studio", publicKey: "MFkx", addresses: ["100.64.0.9"], updatedAt: Date.now() - 3_600_000 },
+  { hostId: "devbox", name: "devbox", publicKey: "MFky", addresses: [], updatedAt: Date.now() - 86_400_000 },
+];
 const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
 const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
@@ -1360,7 +1370,8 @@ Bun.serve({
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
@@ -1402,6 +1413,16 @@ Bun.serve({
           ws.send(JSON.stringify({ type: "error", id: f.id, code: "git_failed", message: String(e) }));
         }
       }
+      if (f.type === "cloud.login") {
+        cloud = { signedIn: false, apiUrl: "", deviceId: "", pending: CLOUD_CODE };
+        ws.send(JSON.stringify({ type: "cloud.login", id: f.id, ...CLOUD_CODE }));
+        ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
+      }
+      if (f.type === "cloud.cancel" || f.type === "cloud.logout") {
+        cloud = { signedIn: false, apiUrl: "", deviceId: "" };
+        ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
+      }
+      if (f.type === "cloud.machines") ws.send(JSON.stringify({ type: "cloud.machines", id: f.id, machines: CLOUD_MACHINES }));
       if (f.type === "pair.begin") {
         const code = "abcdefghijklmnopqrstuv";
         ws.send(JSON.stringify({ type: "pair.offer", id: f.id, url: `anywhere://pair?v=1&h=100.64.0.1:4517&c=${code}`, code, expiresAt: Date.now() + 300_000 }));
