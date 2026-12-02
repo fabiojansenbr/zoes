@@ -1,3 +1,4 @@
+mod account;
 pub(crate) mod accounts;
 mod agents;
 mod appearance;
@@ -65,6 +66,7 @@ pub enum Section {
     Agents,
     Accounts,
     Automations,
+    Account,
     Phone,
     Hosts,
     Projects,
@@ -79,7 +81,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 17] = [
+    pub const ALL: [Section; 18] = [
         Section::General,
         Section::Appearance,
         Section::Notifications,
@@ -88,6 +90,7 @@ impl Section {
         Section::Agents,
         Section::Accounts,
         Section::Automations,
+        Section::Account,
         Section::Hosts,
         Section::Phone,
         Section::Projects,
@@ -109,6 +112,7 @@ impl Section {
             Section::Agents => "Agents",
             Section::Accounts => "Accounts",
             Section::Automations => "Automations",
+            Section::Account => "Account",
             Section::Phone => "Phone & Remote",
             Section::Hosts => "Hosts",
             Section::Projects => "Projects",
@@ -133,6 +137,7 @@ impl Section {
             Section::Agents => "agents",
             Section::Accounts => "accounts",
             Section::Automations => "automations",
+            Section::Account => "account",
             Section::Phone => "phone",
             Section::Hosts => "hosts",
             Section::Projects => "projects",
@@ -150,7 +155,7 @@ impl Section {
         match self {
             Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy => "App",
             Section::Agents | Section::Accounts | Section::Automations | Section::Provider(_) => "Agents",
-            Section::Hosts | Section::Phone => "Machines",
+            Section::Account | Section::Hosts | Section::Phone => "Machines",
             Section::Projects | Section::Terminal | Section::Files | Section::Browser | Section::Sidebar => "Projects",
             Section::Git | Section::Diff => "Git",
         }
@@ -168,6 +173,7 @@ impl Section {
             Section::Agents => "The agent providers you use, and what a new session starts with.",
             Section::Accounts => "Agent sign-ins on each machine, and the one new agents start on.",
             Section::Automations => "Defaults for new automations, and what happens to runs the Mac missed.",
+            Section::Account => "Your Zoes Cloud account: sign this Mac in, and see the machines your account can reach.",
             Section::Phone => "Pair the iPhone app and decide how much it can approve, and from where.",
             Section::Hosts => "Machines your agents run on: this Mac, and any machine you can sign in to over SSH. Each one is a space in the sidebar.",
             Section::Projects => "Where code lives on disk, per-project setup, and what happens when a worktree is deleted.",
@@ -191,6 +197,7 @@ impl Section {
             Section::Agents | Section::Provider(_) => "bot",
             Section::Accounts => "shield",
             Section::Automations => "clock",
+            Section::Account => "cloud",
             Section::Phone => "phone",
             Section::Hosts => "server",
             Section::Projects => "folder",
@@ -213,6 +220,7 @@ impl Section {
             Section::Agents => agents::ROWS,
             Section::Accounts => accounts::ROWS,
             Section::Automations => automations::ROWS,
+            Section::Account => account::ROWS,
             Section::Phone => phone::ROWS,
             Section::Hosts => ssh_hosts::ROWS,
             Section::Projects => projects::ROWS,
@@ -308,6 +316,8 @@ pub(crate) enum SettingsEvent {
     ChooseBackground(&'static Setting),
     Hosts(HostsAct),
     Accounts(AccountsAct),
+    /// A sign-in, cancel or sign-out for this Mac's Zoes Cloud account.
+    Cloud(::agents::cloud::Verb),
     /// Retry after `desktop.json` couldn't be written.
     SaveAgain,
     Undo(Undo),
@@ -365,6 +375,8 @@ pub struct Settings {
     /// The project whose GitHub account menu is open, while `menu` is `git::ACCOUNT_MENU`.
     pub(crate) account_menu: Option<String>,
     pub(crate) host: host::Host,
+    /// This Mac's Zoes Cloud account, as its own pocketd reports it; a host's pocketd is never asked.
+    pub(crate) cloud: ::agents::cloud::Account,
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
     pub(crate) banners_denied: bool,
@@ -459,6 +471,7 @@ impl Settings {
             menu: None,
             account_menu: None,
             host,
+            cloud: Default::default(),
             monitor,
             projects,
             banners_denied: false,
@@ -1428,6 +1441,9 @@ impl Desktop {
         if section == Section::Accounts {
             self.refresh_accounts(cx);
         }
+        if section == Section::Account {
+            self.cloud_shown(cx);
+        }
     }
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
@@ -1529,6 +1545,7 @@ impl Desktop {
             }
             SettingsEvent::Hosts(act) => self.on_hosts_act(act, window, cx),
             SettingsEvent::Accounts(act) => self.on_accounts_act(act, window, cx),
+            SettingsEvent::Cloud(verb) => self.cloud_ask(*verb, cx),
         }
     }
 
@@ -1637,13 +1654,13 @@ mod tests {
     #[test]
     fn sections_follow_the_spec_order() {
         assert_eq!(Section::ALL.map(Section::label)[..6], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Privacy", "Agents"]);
-        assert_eq!(Section::ALL.len(), 17);
+        assert_eq!(Section::ALL.len(), 18);
     }
 
     #[test]
     fn the_nav_groups_sections_by_what_they_set() {
         let groups: Vec<_> = nav_groups().into_iter().map(|(g, s)| (g, s.len())).collect();
-        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 2), ("Projects", 5), ("Git", 2)]);
+        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 3), ("Projects", 5), ("Git", 2)]);
         let workspace = nav_groups().into_iter().find(|(g, _)| *g == "Projects").map(|(_, s)| s.into_iter().map(Section::label).collect::<Vec<_>>());
         assert_eq!(workspace.unwrap(), ["Projects", "Terminal", "Files & Editor", "Browser", "Sidebar & Inbox"]);
     }

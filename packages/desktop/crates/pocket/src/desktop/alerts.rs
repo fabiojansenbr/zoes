@@ -153,6 +153,7 @@ impl Desktop {
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
         if let (Event::Connected { version, .. }, None) = (&ev, host) {
+            self.cloud_connected(cx);
             self.terminals.update(cx, |t, _| t.link.connected(channel::version(), version, channel::is_release(), Instant::now()));
             if self.terminals.read(cx).link.stale().is_some() {
                 self.relaunch_if_replaced(cx);
@@ -252,6 +253,7 @@ impl Desktop {
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
+            Event::Cloud(reply) => self.on_cloud(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }
