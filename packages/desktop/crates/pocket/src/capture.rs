@@ -675,8 +675,8 @@ const STEPS: [(&str, Step); 359] = [
     ("settings-agents", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Agents, cx))),
     ("settings-automations", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Automations, cx))),
     ("settings-phone", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Phone, cx))),
-    ("settings-account", |d, _, cx| {
-        d.settings.update(cx, |s, cx| s.set_section(Section::Account, cx));
+    ("settings-cloud", |d, _, cx| {
+        d.settings.update(cx, |s, cx| s.set_section(Section::Cloud, cx));
         d.cloud_shown(cx);
     }),
     ("cloud-sign-in", |d, _, cx| d.cloud_ask(agents::cloud::Verb::Login, cx)),

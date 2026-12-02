@@ -7,8 +7,8 @@ use gpui_kit::*;
 use theme::*;
 
 pub(super) const ROWS: &[Setting] = &[
-    Setting::custom("cloud-account", "Zoes Cloud", "Zoes Cloud", |s, setting, cx| s.cloud_row(setting, cx)),
-    Setting::custom("cloud-machines", "Your machines", "Your machines", |s, _, _| s.cloud_machines_rows()),
+    Setting::custom("cloud-account", "This Mac", "Zoes Cloud", |s, setting, cx| s.cloud_row(setting, cx)),
+    Setting::custom("cloud-machines", "Your machines", "Your machines", |s, _, _| s.cloud_machines_rows()).shown_while(|s| s.cloud.signed_in()),
 ];
 
 /// "100.64.0.5 · 192.168.1.20", or why there are none.
@@ -81,12 +81,8 @@ impl Settings {
     }
 
     fn cloud_machines_rows(&mut self) -> Div {
-        let account = &self.cloud;
         let empty = |text: &str| div().px(px(14.)).py(px(12.)).child(note(text.to_string()));
-        if !account.signed_in() {
-            return empty("Machines signed in to your account show here.");
-        }
-        let list = match account.machines() {
+        let list = match self.cloud.machines() {
             None => return empty("Loading\u{2026}"),
             Some(Err(e)) => return div().px(px(14.)).py(px(12.)).child(error_line(e)),
             Some(Ok([])) => return empty("No machines yet."),

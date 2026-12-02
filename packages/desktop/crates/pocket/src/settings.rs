@@ -1,10 +1,10 @@
-mod account;
 pub(crate) mod accounts;
 mod agents;
 mod appearance;
 mod automations;
 mod browser;
 pub(crate) mod catalog;
+mod cloud;
 mod deferred;
 mod diff;
 pub(crate) mod dropdown;
@@ -66,7 +66,7 @@ pub enum Section {
     Agents,
     Accounts,
     Automations,
-    Account,
+    Cloud,
     Phone,
     Hosts,
     Projects,
@@ -90,7 +90,7 @@ impl Section {
         Section::Agents,
         Section::Accounts,
         Section::Automations,
-        Section::Account,
+        Section::Cloud,
         Section::Hosts,
         Section::Phone,
         Section::Projects,
@@ -112,7 +112,7 @@ impl Section {
             Section::Agents => "Agents",
             Section::Accounts => "Accounts",
             Section::Automations => "Automations",
-            Section::Account => "Account",
+            Section::Cloud => "Zoes Cloud",
             Section::Phone => "Phone & Remote",
             Section::Hosts => "Hosts",
             Section::Projects => "Projects",
@@ -137,7 +137,7 @@ impl Section {
             Section::Agents => "agents",
             Section::Accounts => "accounts",
             Section::Automations => "automations",
-            Section::Account => "account",
+            Section::Cloud => "cloud",
             Section::Phone => "phone",
             Section::Hosts => "hosts",
             Section::Projects => "projects",
@@ -155,7 +155,7 @@ impl Section {
         match self {
             Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy => "App",
             Section::Agents | Section::Accounts | Section::Automations | Section::Provider(_) => "Agents",
-            Section::Account | Section::Hosts | Section::Phone => "Machines",
+            Section::Cloud | Section::Hosts | Section::Phone => "Machines",
             Section::Projects | Section::Terminal | Section::Files | Section::Browser | Section::Sidebar => "Projects",
             Section::Git | Section::Diff => "Git",
         }
@@ -173,7 +173,7 @@ impl Section {
             Section::Agents => "The agent providers you use, and what a new session starts with.",
             Section::Accounts => "Agent sign-ins on each machine, and the one new agents start on.",
             Section::Automations => "Defaults for new automations, and what happens to runs the Mac missed.",
-            Section::Account => "Your Zoes Cloud account: sign this Mac in, and see the machines your account can reach.",
+            Section::Cloud => "Your Zoes Cloud account: sign this Mac in, and see the machines your account can reach.",
             Section::Phone => "Pair the iPhone app and decide how much it can approve, and from where.",
             Section::Hosts => "Machines your agents run on: this Mac, and any machine you can sign in to over SSH. Each one is a space in the sidebar.",
             Section::Projects => "Where code lives on disk, per-project setup, and what happens when a worktree is deleted.",
@@ -197,7 +197,7 @@ impl Section {
             Section::Agents | Section::Provider(_) => "bot",
             Section::Accounts => "shield",
             Section::Automations => "clock",
-            Section::Account => "cloud",
+            Section::Cloud => "cloud",
             Section::Phone => "phone",
             Section::Hosts => "server",
             Section::Projects => "folder",
@@ -220,7 +220,7 @@ impl Section {
             Section::Agents => agents::ROWS,
             Section::Accounts => accounts::ROWS,
             Section::Automations => automations::ROWS,
-            Section::Account => account::ROWS,
+            Section::Cloud => cloud::ROWS,
             Section::Phone => phone::ROWS,
             Section::Hosts => ssh_hosts::ROWS,
             Section::Projects => projects::ROWS,
@@ -1208,7 +1208,11 @@ impl Settings {
     /// A group's card: its rows the parent allows, Advanced ones only while the page shows them.
     fn setting_group(&mut self, section: Section, title: &'static str, cx: &mut Context<Self>) -> Option<Div> {
         let open = self.advanced_open(section);
-        let shown: Vec<&'static Setting> = section.rows().iter().filter(|r| r.group == title && r.allowed(&self.store) && (open || !r.advanced)).collect();
+        let shown: Vec<&'static Setting> = section
+            .rows()
+            .iter()
+            .filter(|r| r.group == title && r.allowed(&self.store) && r.shown_while.is_none_or(|holds| holds(self)) && (open || !r.advanced))
+            .collect();
         let bare = shown.iter().all(|r| r.bare);
         let rows: Vec<Div> = shown.into_iter().map(|r| self.setting_row(r, cx)).collect();
         let related = related::of(section, title);
@@ -1441,7 +1445,7 @@ impl Desktop {
         if section == Section::Accounts {
             self.refresh_accounts(cx);
         }
-        if section == Section::Account {
+        if section == Section::Cloud {
             self.cloud_shown(cx);
         }
     }

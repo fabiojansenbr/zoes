@@ -94,6 +94,8 @@ pub(crate) struct Setting {
     pub off: Option<fn(&Store) -> Option<Off>>,
     /// Draws its own cards, so its group isn't wrapped in one.
     pub bare: bool,
+    /// Shown only while this holds of what Settings holds outside the store.
+    pub shown_while: Option<fn(&Settings) -> bool>,
 }
 
 impl Setting {
@@ -113,6 +115,7 @@ impl Setting {
             resets: None,
             off: None,
             bare: false,
+            shown_while: None,
         }
     }
 
@@ -180,6 +183,11 @@ impl Setting {
 
     pub const fn bare(mut self) -> Self {
         self.bare = true;
+        self
+    }
+
+    pub const fn shown_while(mut self, holds: fn(&Settings) -> bool) -> Self {
+        self.shown_while = Some(holds);
         self
     }
 
