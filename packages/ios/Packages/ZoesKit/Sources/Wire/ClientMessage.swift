@@ -98,6 +98,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case hostRetry(ClientMessage.HostRef)
     case hostInstall(ClientMessage.HostInstall)
     case hostSignIn(ClientMessage.HostSignIn)
+    case cloudStatus
+    case cloudLogin(ClientMessage.CloudLogin)
+    case cloudCancel
+    case cloudLogout
+    case cloudMachines
 
     public init(from decoder: any Decoder) throws {
         switch try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type) {
@@ -199,6 +204,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "host.retry": self = .hostRetry(try ClientMessage.HostRef(from: decoder))
         case "host.install": self = .hostInstall(try ClientMessage.HostInstall(from: decoder))
         case "host.sign_in": self = .hostSignIn(try ClientMessage.HostSignIn(from: decoder))
+        case "cloud.status": self = .cloudStatus
+        case "cloud.login": self = .cloudLogin(try ClientMessage.CloudLogin(from: decoder))
+        case "cloud.cancel": self = .cloudCancel
+        case "cloud.logout": self = .cloudLogout
+        case "cloud.machines": self = .cloudMachines
         case let type: throw malformed(decoder, "unknown message type \(type)")
         }
     }
@@ -303,6 +313,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry(let m): try m.encode(to: encoder)
         case .hostInstall(let m): try m.encode(to: encoder)
         case .hostSignIn(let m): try m.encode(to: encoder)
+        case .cloudLogin(let m): try m.encode(to: encoder)
+        case .cloudStatus, .cloudCancel, .cloudLogout, .cloudMachines: break
         }
     }
 
@@ -406,6 +418,11 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry: "host.retry"
         case .hostInstall: "host.install"
         case .hostSignIn: "host.sign_in"
+        case .cloudStatus: "cloud.status"
+        case .cloudLogin: "cloud.login"
+        case .cloudCancel: "cloud.cancel"
+        case .cloudLogout: "cloud.logout"
+        case .cloudMachines: "cloud.machines"
         }
     }
 }

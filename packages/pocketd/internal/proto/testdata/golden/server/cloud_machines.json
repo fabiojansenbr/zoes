@@ -1,0 +1,23 @@
+{
+  "type": "cloud.machines",
+  "id": "c3",
+  "machines": [
+    {
+      "hostId": "7f3a",
+      "name": "Studio",
+      "publicKey": "MFkw",
+      "addresses": [
+        "100.64.0.5",
+        "192.168.1.20"
+      ],
+      "updatedAt": 1800000000000
+    },
+    {
+      "hostId": "9b1c",
+      "name": "devbox",
+      "publicKey": "MFkx",
+      "addresses": [],
+      "updatedAt": 1800000000000
+    }
+  ]
+}

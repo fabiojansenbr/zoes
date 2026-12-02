@@ -1,0 +1,7 @@
+{
+  "type": "cloud.status",
+  "id": "c1",
+  "signedIn": true,
+  "apiUrl": "https://api.zoes.app",
+  "deviceId": "dev-1"
+}

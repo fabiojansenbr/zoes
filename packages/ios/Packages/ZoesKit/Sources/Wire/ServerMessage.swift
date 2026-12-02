@@ -64,6 +64,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case hostList(HostList)
     case hostUpdate(HostUpdate)
     case hostProgress(HostProgress)
+    case cloudStatus(CloudStatus)
+    case cloudLogin(CloudPending)
+    case cloudMachines(CloudMachines)
     /// A message this build doesn't know, from a newer pocketd; ignored.
     case unknown(String)
 
@@ -132,6 +135,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "host.list": self = .hostList(try HostList(from: decoder))
         case "host.update": self = .hostUpdate(try HostUpdate(from: decoder))
         case "host.progress": self = .hostProgress(try HostProgress(from: decoder))
+        case "cloud.status": self = .cloudStatus(try CloudStatus(from: decoder))
+        case "cloud.login": self = .cloudLogin(try CloudPending(from: decoder))
+        case "cloud.machines": self = .cloudMachines(try CloudMachines(from: decoder))
         case let type: self = .unknown(type)
         }
     }
@@ -202,6 +208,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .hostList(let m): try m.encode(to: encoder)
         case .hostUpdate(let m): try m.encode(to: encoder)
         case .hostProgress(let m): try m.encode(to: encoder)
+        case .cloudStatus(let m): try m.encode(to: encoder)
+        case .cloudLogin(let m): try m.encode(to: encoder)
+        case .cloudMachines(let m): try m.encode(to: encoder)
         case .unknown: break
         }
     }
@@ -271,6 +280,9 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .hostList: "host.list"
         case .hostUpdate: "host.update"
         case .hostProgress: "host.progress"
+        case .cloudStatus: "cloud.status"
+        case .cloudLogin: "cloud.login"
+        case .cloudMachines: "cloud.machines"
         case .unknown(let type): type
         }
     }

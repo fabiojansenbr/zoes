@@ -6,6 +6,20 @@ import (
 	"testing"
 )
 
+var cloudServerGolden = map[string]any{
+	"cloud_status_signed_out": NewCloudStatus("", false, "", "", nil, ""),
+	"cloud_status_pending": NewCloudStatus("", false, "", "", &CloudPending{UserCode: "ABCD-EFGH", VerificationURI: "https://api.zoes.app/device",
+		VerificationURIComplete: "https://api.zoes.app/device?code=ABCD-EFGH", ExpiresAt: 1800000600000}, ""),
+	"cloud_status_signed_in": NewCloudStatus("c1", true, "https://api.zoes.app", "dev-1", nil, ""),
+	"cloud_status_failed":    NewCloudStatus("", false, "", "", nil, "the code expired before it was approved; run login again"),
+	"cloud_login": NewCloudLogin("c2", CloudPending{UserCode: "ABCD-EFGH", VerificationURI: "https://api.zoes.app/device",
+		VerificationURIComplete: "https://api.zoes.app/device?code=ABCD-EFGH", ExpiresAt: 1800000600000}),
+	"cloud_machines": NewCloudMachines("c3", []CloudMachine{
+		{HostID: "7f3a", Name: "Studio", PublicKey: "MFkw", Addresses: []string{"100.64.0.5", "192.168.1.20"}, UpdatedAt: 1800000000000},
+		{HostID: "9b1c", Name: "devbox", PublicKey: "MFkx", Addresses: []string{}, UpdatedAt: 1800000000000},
+	}),
+}
+
 func TestCloudServerFramesAreExactlyTheJSONTheDesktopReads(t *testing.T) {
 	for name, c := range map[string]struct {
 		msg  any

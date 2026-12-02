@@ -1,0 +1,6 @@
+{
+  "type": "cloud.status",
+  "signedIn": false,
+  "apiUrl": "",
+  "deviceId": ""
+}
