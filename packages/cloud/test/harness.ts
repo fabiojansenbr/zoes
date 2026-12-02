@@ -2,9 +2,9 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { createApp } from "../src/app.ts";
-import type { GitHub, GitHubUser } from "../src/github.ts";
-import { loadSigningKeys } from "../src/jwt.ts";
-import { b64url, pkceChallenge, randomSecret, sealer } from "../src/secrets.ts";
+import type { GitHub, GitHubUser } from "../src/externals/github/github.ts";
+import { loadSigningKeys } from "../src/shared/jwt.ts";
+import { b64url, pkceChallenge, randomSecret, sealer } from "../src/shared/secrets.ts";
 import { migrationsFolder } from "../scripts/migrate.ts";
 
 export const BASE = "https://api.test";

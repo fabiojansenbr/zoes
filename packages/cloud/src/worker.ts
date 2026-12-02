@@ -1,8 +1,8 @@
 import { createApp } from "./app.ts";
-import { connect } from "./db.ts";
-import { gitHub } from "./github.ts";
-import { loadSigningKeys, type SigningKeys } from "./jwt.ts";
-import { type Sealer, sealer } from "./secrets.ts";
+import { connect } from "./infra/database/db.ts";
+import { gitHub } from "./externals/github/github.ts";
+import { loadSigningKeys, type SigningKeys } from "./shared/jwt.ts";
+import { type Sealer, sealer } from "./shared/secrets.ts";
 
 interface Env {
 	HYPERDRIVE: { connectionString: string };

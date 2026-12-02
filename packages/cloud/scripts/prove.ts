@@ -1,6 +1,6 @@
 // Drives a running zoes-api (under `wrangler dev`, see prove.sh) through every flow PR 1 promises.
 import { createLocalJWKSet, jwtVerify } from "jose";
-import { pkceChallenge, randomSecret } from "../src/secrets.ts";
+import { pkceChallenge, randomSecret } from "../src/shared/secrets.ts";
 
 const api = process.argv[2]!;
 let failed = 0;

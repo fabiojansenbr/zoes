@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sealer } from "../src/secrets.ts";
+import { sealer } from "../src/shared/secrets.ts";
 import { STATE_KEY, world } from "./harness.ts";
 
 describe("app sign-in", () => {
