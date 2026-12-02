@@ -263,6 +263,14 @@ func TestHelloOkNamesThePocketdVersion(t *testing.T) {
 	}
 }
 
+func TestHelloOkNamesTheHostID(t *testing.T) {
+	_, _, p := setup(t, func(s *Server) { s.HostID = "9f86d081884c7d659a2feaa0c55ad015" })
+	p.send(`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":3}`)
+	if m := p.recv(); m["type"] != "hello.ok" || m["hostId"] != "9f86d081884c7d659a2feaa0c55ad015" {
+		t.Fatalf("%v", m)
+	}
+}
+
 func TestSecondHelloResendsSnapshot(t *testing.T) {
 	_, _, p := setup(t)
 	p.hello()

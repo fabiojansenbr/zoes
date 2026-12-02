@@ -63,6 +63,8 @@ type Server struct {
 	Devices  *devices.Store
 	Pairing  *pairing.Manager
 	Hostname string
+	// HostID goes in hello.ok, so a phone keys this machine as the cloud does.
+	HostID   string
 	Agents   *agent.Registry
 	Broker   *broker.Broker
 	Hub      *hub.Hub
@@ -348,6 +350,7 @@ func (c *conn) handle(raw []byte) {
 		}
 		ok := proto.NewHelloOK(m.ID, c.s.Hostname, version, caps)
 		ok.Version = c.s.Version
+		ok.HostID = c.s.HostID
 		if slices.Contains(caps, proto.CapScopes) {
 			ok.Scopes = c.who.Names()
 		}
