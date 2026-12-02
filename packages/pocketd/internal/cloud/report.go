@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -28,7 +29,8 @@ type Reporter struct {
 	// OnAccount runs when a report learns an account other than the row held.
 	OnAccount func()
 
-	wake chan struct{}
+	wakeOnce sync.Once
+	wake     chan struct{}
 	// atStart makes the first report of a run go out whatever the row says, until one is answered.
 	atStart bool
 	// blocked is the device the api refused with 403. A new login is a new device, so it reports again.
@@ -36,9 +38,7 @@ type Reporter struct {
 }
 
 func (r *Reporter) init() {
-	if r.wake == nil {
-		r.wake = make(chan struct{}, 1)
-	}
+	r.wakeOnce.Do(func() { r.wake = make(chan struct{}, 1) })
 }
 
 func (r *Reporter) Wake() {
