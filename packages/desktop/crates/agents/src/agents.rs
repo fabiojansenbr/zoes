@@ -4,6 +4,7 @@ mod golden;
 
 pub mod automations;
 pub mod catalogs;
+pub mod cloud;
 pub mod delegations;
 pub mod hosts;
 pub mod locals;
@@ -39,8 +40,8 @@ pub use summary::{Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, m
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP, REGISTRY_CAP, SETTINGS_CAP,
-    WORKTREES_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP, REGISTRY_CAP,
+    SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -241,6 +242,7 @@ impl Agents {
             | Event::Mcp { .. }
             | Event::McpActFailed { .. } => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
+            Event::Cloud(_) => {}
         }
         if lineage {
             self.adopt_children();
@@ -424,6 +426,11 @@ impl Agents {
     }
 
     /// pocketd runs automations and takes their messages.
+    /// This Mac's pocketd keeps a Zoes Cloud account.
+    pub fn cloud_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == CLOUD_CAP)
+    }
+
     pub fn automations_offered(&self) -> bool {
         self.caps.iter().any(|c| c == AUTOMATIONS_CAP)
     }

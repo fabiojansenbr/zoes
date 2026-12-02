@@ -40,6 +40,10 @@ pub(super) fn prompt_id() -> String {
     prompt_id_in(&PROMPT_PREFIX, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+pub(super) fn cloud_id(verb: crate::cloud::Verb) -> String {
+    format!("{}{}-{}", crate::cloud::CLOUD, verb.tag(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 pub(super) fn auto_id() -> String {
     format!("{AUTO}{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }

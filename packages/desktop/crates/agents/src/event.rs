@@ -258,6 +258,8 @@ pub enum Event {
         message: String,
     },
     HostDone(String),
+    /// This Mac's cloud account, or a reply to a `cloud.*` verb.
+    Cloud(crate::cloud::Reply),
 }
 
 pub(super) fn launch_event(f: &Frame) -> Option<Event> {

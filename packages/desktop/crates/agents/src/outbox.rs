@@ -2,7 +2,7 @@ use crate::McpAction;
 use crate::automations::AutomationDraft;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, SETTINGS, auto_id, board_id, delete_id, host_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, SETTINGS, auto_id, board_id, cloud_id, delete_id, host_id,
     inspect_id, prompt_id, queue_id, registry_id, request_id,
 };
 use crate::locals::Local;
@@ -345,6 +345,11 @@ impl Outbox {
         let id = self::host_id();
         self.send(json!({"type": "host.sign_in", "id": id, "hostId": host_id, "password": password}));
         id
+    }
+
+    /// Only this Mac's pocketd answers these.
+    pub fn cloud(&self, verb: crate::cloud::Verb) {
+        self.send(json!({"type": verb.wire(), "id": cloud_id(verb)}));
     }
 
     fn send(&self, m: Value) {
