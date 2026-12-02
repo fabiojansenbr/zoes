@@ -16,16 +16,48 @@ import (
 // Trash moves path where the OS's file manager would put it, or into
 // fallback where there is no such place, and returns where it went.
 func Trash(path, fallback string) (string, error) {
-	home, err := os.UserHomeDir()
+	dir, xdg, err := trashFor(fallback)
 	switch {
 	case err != nil:
 		return "", err
-	case runtime.GOOS == "darwin":
-		return trashInto(path, filepath.Join(home, ".Trash"))
-	case runtime.GOOS == "linux":
-		return trashXDG(path, cmp.Or(os.Getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")))
+	case xdg:
+		return trashXDG(path, dir)
 	}
-	return trashInto(path, fallback)
+	return trashInto(path, dir)
+}
+
+// CanTrash makes the folder Trash would move path into, so a delete can be
+// refused before it changes anything.
+func CanTrash(path, fallback string) error {
+	dir, xdg, err := trashFor(fallback)
+	switch {
+	case err != nil:
+		return err
+	case xdg:
+		_, _, err = xdgTrash(path, dir)
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if same, err := sameDevice(path, dir); !same || err != nil {
+		return cmp.Or(err, fmt.Errorf("%s is on another filesystem than %s", path, dir))
+	}
+	return nil
+}
+
+// trashFor is the trash folder, or with xdg the freedesktop.org data home.
+func trashFor(fallback string) (dir string, xdg bool, err error) {
+	home, err := os.UserHomeDir()
+	switch {
+	case err != nil:
+		return "", false, err
+	case runtime.GOOS == "darwin":
+		return filepath.Join(home, ".Trash"), false, nil
+	case runtime.GOOS == "linux":
+		return cmp.Or(os.Getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), true, nil
+	}
+	return fallback, false, nil
 }
 
 func trashInto(path, dir string) (string, error) {
@@ -43,7 +75,10 @@ func trashInto(path, dir string) (string, error) {
 // trashXDG follows the freedesktop.org Trash spec: the .trashinfo, made
 // exclusively, claims the name before the file moves.
 func trashXDG(path, dataHome string) (string, error) {
-	trash := filepath.Join(dataHome, "Trash")
+	trash, original, err := xdgTrash(path, dataHome)
+	if err != nil {
+		return "", err
+	}
 	for _, d := range []string{"files", "info"} {
 		if err := os.MkdirAll(filepath.Join(trash, d), 0o700); err != nil {
 			return "", err
@@ -64,7 +99,7 @@ func trashXDG(path, dataHome string) (string, error) {
 			f.Close()
 			continue
 		}
-		_, err = fmt.Fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", (&url.URL{Path: path}).EscapedPath(), time.Now().Format("2006-01-02T15:04:05"))
+		_, err = fmt.Fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", (&url.URL{Path: original}).EscapedPath(), time.Now().Format("2006-01-02T15:04:05"))
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
