@@ -461,59 +461,72 @@ struct PlaceChatsTests {
 struct SwipeRestingTests {
     @Test("a row dragged past half of the band stays open")
     func opens() {
-        #expect(Swipe.resting(rest: 0, translation: 70, leading: 116, trailing: 104) == 116)
-        #expect(Swipe.resting(rest: 0, translation: -60, leading: 116, trailing: 104) == -104)
+        #expect(Swipe.resting(rest: 0, translation: -60, width: 104) == -104)
     }
 
     @Test("a row dragged less than half of the band shuts")
     func shuts() {
-        #expect(Swipe.resting(rest: 0, translation: 40, leading: 116, trailing: 104) == 0)
+        #expect(Swipe.resting(rest: 0, translation: -40, width: 104) == 0)
     }
 
     @Test("dragging an open row back past half shuts it")
     func dragsBack() {
-        #expect(Swipe.resting(rest: 116, translation: -70, leading: 116, trailing: 104) == 0)
-        #expect(Swipe.resting(rest: 116, translation: -20, leading: 116, trailing: 104) == 116)
+        #expect(Swipe.resting(rest: -104, translation: 60, width: 104) == 0)
+        #expect(Swipe.resting(rest: -104, translation: 20, width: 104) == -104)
     }
 
-    @Test("a row with no band on a side doesn't open that way")
+    @Test("a row dragged from the leading edge doesn't open")
     func oneSided() {
-        #expect(Swipe.resting(rest: 0, translation: 200, leading: 0, trailing: 104) == 0)
-        #expect(Swipe.stretch(200, leading: 0, trailing: 104) == 0)
+        #expect(Swipe.resting(rest: 0, translation: 200, width: 104) == 0)
+        #expect(Swipe.resting(rest: 0, translation: 20, velocity: 3000, width: 104) == 0)
+        #expect(Swipe.stretch(200, width: 104) == 0)
     }
 
-    @Test("a short flick opens the band it heads for")
+    @Test("a short flick opens the band")
     func flicks() {
-        #expect(Swipe.resting(rest: 0, translation: 20, velocity: 800, leading: 116, trailing: 104) == 116)
-        #expect(Swipe.resting(rest: 0, translation: 20, velocity: 0, leading: 116, trailing: 104) == 0)
+        #expect(Swipe.resting(rest: 0, translation: -20, velocity: -800, width: 104) == -104)
+        #expect(Swipe.resting(rest: 0, translation: -20, velocity: 0, width: 104) == 0)
     }
 
-    @Test("flicking an open row back shuts it rather than opening the other band")
+    @Test("flicking an open row back shuts it")
     func flickShuts() {
-        #expect(Swipe.resting(rest: 116, translation: -20, velocity: -3000, leading: 116, trailing: 104) == 0)
+        #expect(Swipe.resting(rest: -104, translation: 20, velocity: 3000, width: 104) == 0)
     }
 
-    @Test("a row flicked shut stops at shut, so the far band never flashes")
+    @Test("a row flicked shut stops at shut, without overshooting")
     func shutsWithoutOvershoot() {
         let spring = Spring(duration: Swipe.settleDuration, bounce: Swipe.bounce(to: 0))
-        let pace = Swipe.pace(from: 20, to: 0, velocity: -1500)
+        let pace = Swipe.pace(from: -20, to: 0, velocity: 1500)
         #expect((0...300).allSatisfy { spring.value(target: 1.0, initialVelocity: pace, time: Double($0) / 1000) <= 1 })
     }
 
     @Test("let go past the band, the row springs back at its own speed, not the finger's")
     func stretchedSpeed() {
-        #expect(Swipe.give(80, leading: 116, trailing: 104) == 1)
-        #expect(Swipe.give(300, leading: 116, trailing: 104) < 0.2)
-        #expect(Swipe.give(200, leading: 0, trailing: 104) == 0)
+        #expect(Swipe.give(-80, width: 104) == 1)
+        #expect(Swipe.give(-300, width: 104) < 0.2)
+        #expect(Swipe.give(200, width: 104) == 0)
     }
 
     @Test("past the band the row follows the finger less and less")
     func stretches() {
-        #expect(Swipe.stretch(80, leading: 116, trailing: 104) == 80)
-        let past = Swipe.stretch(216, leading: 116, trailing: 104)
-        #expect(past > 116 && past < 216)
-        #expect(Swipe.stretch(316, leading: 116, trailing: 104) - past < past - 116)
-        #expect(Swipe.stretch(-204, leading: 116, trailing: 104) == -Swipe.stretch(204, leading: 104, trailing: 116))
+        #expect(Swipe.stretch(-80, width: 104) == -80)
+        let past = Swipe.stretch(-204, width: 104)
+        #expect(past < -104 && past > -204)
+        #expect(past - Swipe.stretch(-304, width: 104) < -104 - past)
+    }
+}
+
+@MainActor
+@Suite("A session row's More menu")
+struct SessionMoreTests {
+    @Test("copies the path, and offers Stop only while an agent that can stop works")
+    func stopWhileWorking() throws {
+        let host = HomeSample.host()
+        let working = try #require(host.sessions.session("pay"))
+        let idle = try #require(host.sessions.session("backoff"))
+        #expect(SessionActions.more(working, canStop: true, action: .constant(nil)).map(\.title) == ["Copy Path", "Stop Agent"])
+        #expect(SessionActions.more(working, canStop: false, action: .constant(nil)).map(\.title) == ["Copy Path"])
+        #expect(SessionActions.more(idle, canStop: true, action: .constant(nil)).map(\.title) == ["Copy Path"])
     }
 }
 

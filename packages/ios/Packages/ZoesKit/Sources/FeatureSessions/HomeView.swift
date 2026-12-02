@@ -22,7 +22,7 @@ struct HomeView: View {
     /// Pushes a route from where a link can't, as a menu.
     var open: ((Route) -> Void)?
     var projects = true
-    var swiped: [String: HorizontalEdge] = [:]
+    var swiped: Set<String> = []
     @State private var scope: Scope
     @State private var query = ""
     @AppStorage("sessions.sort") private var sort = Sidebar.SessionSort.newest
@@ -33,7 +33,7 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     init(host: HostModel, mac: String, only: String? = nil, open: ((Route) -> Void)? = nil, projects: Bool = true, scope: Scope = .all,
-         swiped: [String: HorizontalEdge] = [:]) {
+         swiped: Set<String> = []) {
         self.host = host
         self.mac = mac
         self.only = only

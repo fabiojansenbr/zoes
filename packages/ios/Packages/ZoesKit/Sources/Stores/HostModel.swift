@@ -95,6 +95,11 @@ public final class HostModel: Identifiable {
 
     /// In the background the phone stops being Seen at once, so pocketd pushes what ends meanwhile; in front it redials
     /// now, or checks a link that looks up is still there; after a long background it dials afresh.
+    /// Whether a turn of `provider`'s agent can be stopped, as its chat's Stop button decides.
+    public func canInterrupt(_ provider: String) -> Bool {
+        Adapter.for(provider, workspace.providers?.info(provider)?.chat).capabilities.interrupt
+    }
+
     public func scene(active: Bool) {
         self.active = active
         let connection = connection
