@@ -6,6 +6,7 @@ pub mod automations;
 pub mod catalogs;
 pub mod cloud;
 pub mod delegations;
+pub mod direct;
 pub mod hosts;
 pub mod locals;
 pub mod providers;
@@ -242,7 +243,7 @@ impl Agents {
             | Event::Mcp { .. }
             | Event::McpActFailed { .. } => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
-            Event::Cloud(_) => {}
+            Event::Cloud(_) | Event::Reach(_) => {}
         }
         if lineage {
             self.adopt_children();

@@ -96,6 +96,8 @@ pub enum Event {
         version: String,
     },
     Host(Host),
+    /// How a cloud machine's direct link is doing; only its link sends it.
+    Reach(crate::direct::Reach),
     /// A pairing code from `Outbox::pair_begin`; `expires_at` is Unix ms.
     PairCode {
         url: String,

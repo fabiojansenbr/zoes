@@ -193,6 +193,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         Event::Connected { .. } | Event::SettingsFailed(_) | Event::Btw { .. } | Event::RegistryFailed(_) => {}
         Event::Host(_)
         | Event::Cloud(_)
+        | Event::Reach(_)
         | Event::PairCode { .. }
         | Event::Paired(_)
         | Event::PairFailed(_)

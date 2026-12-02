@@ -34,6 +34,10 @@ impl Pending {
 pub struct Machine {
     pub host_id: String,
     pub name: String,
+    /// Its TLS port's key, base64 SPKI DER.
+    #[serde(default)]
+    pub public_key: String,
+    /// `ip:port` of its TLS port.
     #[serde(default)]
     pub addresses: Vec<String>,
     /// Unix ms.
@@ -274,6 +278,7 @@ mod tests {
         assert_eq!((p.user_code.as_str(), p.expires_at), ("ABCD-EFGH", 1_800_000_600_000));
         let Reply::Machines { id, list: Ok(list) } = reply(golden_text!("server/cloud_machines.json")) else { panic!("no machines") };
         assert_eq!(id, "c3");
+        assert_eq!((list[0].public_key.as_str(), list[1].public_key.as_str()), ("MFkw", "MFkx"));
         assert_eq!(
             (list[0].name.as_str(), list[0].addresses.as_slice(), list[1].addresses.len()),
             ("Studio", ["100.64.0.5".to_string(), "192.168.1.20".to_string()].as_slice(), 0)
@@ -391,7 +396,7 @@ mod tests {
 
     #[test]
     fn a_machines_reply_to_an_earlier_request_is_dropped() {
-        let machine = |name: &str| Machine { host_id: "h".into(), name: name.into(), addresses: Vec::new(), updated_at: 0 };
+        let machine = |name: &str| Machine { host_id: "h".into(), name: name.into(), public_key: String::new(), addresses: Vec::new(), updated_at: 0 };
         let mut a = signed_out();
         a.apply(reply(golden_text!("server/cloud_status_signed_in.json")));
         a.listing("cloud-machines-1".into());
