@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.76
+
+- feat(desktop): host metric cards with GPU, battery, and memory and power by app (#539): (413f91b9)
+- fix(pocketd): trash files on another filesystem, and keep a worktree that can't be trashed (#540): (2715ba78)
+- iOS session rows swipe with springs; a chat's composer no longer clips (#537): (98cdad3c)
+
 ## 0.1.75
 
 - feat(ios): chat and pull request design polish (#531): (982b6f9c)
