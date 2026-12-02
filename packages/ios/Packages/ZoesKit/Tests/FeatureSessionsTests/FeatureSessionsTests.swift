@@ -2,6 +2,7 @@ import Client
 import Domain
 import Fixtures
 import Foundation
+import SwiftUI
 @testable import Stores
 import Testing
 import Wire
@@ -478,6 +479,41 @@ struct SwipeRestingTests {
     @Test("a row with no band on a side doesn't open that way")
     func oneSided() {
         #expect(Swipe.resting(rest: 0, translation: 200, leading: 0, trailing: 104) == 0)
+        #expect(Swipe.stretch(200, leading: 0, trailing: 104) == 0)
+    }
+
+    @Test("a short flick opens the band it heads for")
+    func flicks() {
+        #expect(Swipe.resting(rest: 0, translation: 20, velocity: 800, leading: 116, trailing: 104) == 116)
+        #expect(Swipe.resting(rest: 0, translation: 20, velocity: 0, leading: 116, trailing: 104) == 0)
+    }
+
+    @Test("flicking an open row back shuts it rather than opening the other band")
+    func flickShuts() {
+        #expect(Swipe.resting(rest: 116, translation: -20, velocity: -3000, leading: 116, trailing: 104) == 0)
+    }
+
+    @Test("a row flicked shut stops at shut, so the far band never flashes")
+    func shutsWithoutOvershoot() {
+        let spring = Spring(duration: Swipe.settleDuration, bounce: Swipe.bounce(to: 0))
+        let pace = Swipe.pace(from: 20, to: 0, velocity: -1500)
+        #expect((0...300).allSatisfy { spring.value(target: 1.0, initialVelocity: pace, time: Double($0) / 1000) <= 1 })
+    }
+
+    @Test("let go past the band, the row springs back at its own speed, not the finger's")
+    func stretchedSpeed() {
+        #expect(Swipe.give(80, leading: 116, trailing: 104) == 1)
+        #expect(Swipe.give(300, leading: 116, trailing: 104) < 0.2)
+        #expect(Swipe.give(200, leading: 0, trailing: 104) == 0)
+    }
+
+    @Test("past the band the row follows the finger less and less")
+    func stretches() {
+        #expect(Swipe.stretch(80, leading: 116, trailing: 104) == 80)
+        let past = Swipe.stretch(216, leading: 116, trailing: 104)
+        #expect(past > 116 && past < 216)
+        #expect(Swipe.stretch(316, leading: 116, trailing: 104) - past < past - 116)
+        #expect(Swipe.stretch(-204, leading: 116, trailing: 104) == -Swipe.stretch(204, leading: 104, trailing: 116))
     }
 }
 

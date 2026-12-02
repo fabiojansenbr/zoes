@@ -11,16 +11,17 @@ struct PhoneRoot: View {
     @State private var typing = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Only the shown tab is built, so a hidden one's screens get onDisappear and stop streaming; its path stays in `navigator`.
-            section(navigator.tab).id(navigator.tab)
-            if !hidesTabBar {
-                TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
-                    Haptics.tap()
-                    navigator.tab = Self.tab(id)
+        // Only the shown tab is built, so a hidden one's screens get onDisappear and stop streaming; its path stays in `navigator`.
+        section(navigator.tab).id(navigator.tab)
+            // An inset, not a sibling: hiding the bar then leaves the stack's frame alone, which UIKit grows only after a push ends.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !hidesTabBar {
+                    TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
+                        Haptics.tap()
+                        navigator.tab = Self.tab(id)
+                    }
                 }
             }
-        }
         #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
