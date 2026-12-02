@@ -1,14 +1,7 @@
-//! The minute charts: one painted canvas each, newest reading at the right edge.
+//! The cards' charts, each one painted canvas: a minute of bars, newest at the right edge, and a donut of shares.
 
 use gpui_kit::*;
 use hosts::stats::WINDOW;
-use theme::*;
-
-pub(super) struct Trace {
-    pub values: Vec<f32>,
-    pub color: Hsla,
-    pub fill: bool,
-}
 
 /// Where each value lands in a `w`×`h` box scaled to `max`: `ages` says how many seconds before the newest reading
 /// each was taken, so a slow host's sparse readings keep their place in the minute.
@@ -23,44 +16,61 @@ pub(super) fn top(traces: &[&[f32]], floor: f32) -> f32 {
     traces.iter().flat_map(|t| t.iter().copied()).fold(floor, f32::max)
 }
 
-/// A chart filling its box: the traces, and with `bands`, the 80–95% and 95–100% zones faintly tinted.
-pub(super) fn chart(traces: Vec<Trace>, ages: Vec<f32>, max: f32, bands: bool) -> impl IntoElement {
+/// A zero reading still shows a sliver, so the minute reads as a row of bars.
+pub(super) fn bars(values: Vec<f32>, ages: Vec<f32>, max: f32, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |b, _, window, _| {
             let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+            let width = (w / (WINDOW - 1) as f32 * 0.55).max(1.);
+            // A bar starts at its point, so the points span a bar less than the box and the newest stays inside it.
+            for (x, y) in points(&values, &ages, max, w - width, h) {
+                let top = y.min(h - 2.);
+                let bar = Bounds::new(point(b.origin.x + px(x), b.origin.y + px(top)), size(px(width), px(h - top)));
+                window.paint_quad(fill(bar, color).corner_radii(px((width / 2.).min(1.5))));
+            }
+        },
+    )
+    .size_full()
+}
+
+/// The point at `turn` of the way round a circle from twelve o'clock, clockwise.
+fn on_circle(cx: f32, cy: f32, r: f32, turn: f32) -> (f32, f32) {
+    let a = turn * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+    (cx + r * a.cos(), cy + r * a.sin())
+}
+
+/// A ring split into `slices` by their share of the whole, from twelve o'clock clockwise, over `track`.
+pub(super) fn donut(slices: Vec<(f32, Hsla)>, track: Hsla, thickness: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            let d = f32::from(b.size.width).min(f32::from(b.size.height));
+            let (cx, cy, r) = (d / 2., d / 2., (d - thickness) / 2.);
             let at = |(x, y): (f32, f32)| point(b.origin.x + px(x), b.origin.y + px(y));
-            if bands {
-                let zone = |from: f32, to: f32| Bounds::new(at((0., h * (1. - to))), size(px(w), px(h * (to - from))));
-                window.paint_quad(fill(zone(0.8, 0.95), Hsla::from(WAITING_DOT).opacity(0.05)));
-                window.paint_quad(fill(zone(0.95, 1.), Hsla::from(FAILED).opacity(0.07)));
-            }
-            for y in [0., h / 2.] {
-                window.paint_quad(fill(Bounds::new(at((0., y)), size(px(w), px(0.5))), Hsla::from(HAIRLINE)));
-            }
-            window.paint_quad(fill(Bounds::new(at((0., h - 0.5)), size(px(w), px(0.5))), Hsla::from(SEPARATOR)));
-            for t in &traces {
-                let pts = points(&t.values, &ages, max, w, h);
-                if pts.len() < 2 {
-                    continue;
-                }
-                if t.fill {
-                    let mut area = PathBuilder::fill();
-                    area.move_to(at((pts[0].0, h)));
-                    pts.iter().for_each(|&p| area.line_to(at(p)));
-                    area.line_to(at((pts[pts.len() - 1].0, h)));
-                    area.close();
-                    if let Ok(path) = area.build() {
-                        window
-                            .paint_path(path, linear_gradient(180., linear_color_stop(t.color.opacity(0.22), 0.), linear_color_stop(t.color.opacity(0.), 1.)));
-                    }
-                }
-                let mut line = PathBuilder::stroke(px(1.5));
-                line.move_to(at(pts[0]));
-                pts[1..].iter().for_each(|&p| line.line_to(at(p)));
+            let arc = |from: f32, to: f32, color: Hsla, window: &mut Window| {
+                let steps = ((to - from) * 120.).ceil().max(1.) as usize;
+                let mut line = PathBuilder::stroke(px(thickness));
+                line.move_to(at(on_circle(cx, cy, r, from)));
+                (1..=steps).for_each(|i| line.line_to(at(on_circle(cx, cy, r, from + (to - from) * i as f32 / steps as f32))));
                 if let Ok(path) = line.build() {
-                    window.paint_path(path, t.color);
+                    window.paint_path(path, color);
                 }
+            };
+            arc(0., 1., track, window);
+            let total: f32 = slices.iter().map(|s| s.0.max(0.)).sum();
+            if total <= 0. {
+                return;
+            }
+            let shown = slices.iter().filter(|s| s.0 / total > 0.004).count();
+            let gap = if shown > 1 { 0.006 } else { 0. };
+            let mut from = 0.;
+            for (value, color) in &slices {
+                let share = value.max(0.) / total;
+                if share > 0.004 {
+                    arc(from + gap / 2., (from + share - gap / 2.).max(from + gap / 2. + 0.001), *color, window);
+                }
+                from += share;
             }
         },
     )
@@ -69,7 +79,7 @@ pub(super) fn chart(traces: Vec<Trace>, ages: Vec<f32>, max: f32, bands: bool) -
 
 #[cfg(test)]
 mod tests {
-    use super::{points, top};
+    use super::{on_circle, points, top};
 
     #[test]
     fn a_short_series_sits_at_the_right_edge_with_the_newest_value_last() {
@@ -93,5 +103,13 @@ mod tests {
     fn a_rate_chart_scales_to_its_peak_but_never_below_its_floor() {
         assert_eq!(top(&[&[1., 9.], &[4.]], 2.), 9.);
         assert_eq!(top(&[&[0.5]], 2.), 2.);
+    }
+
+    #[test]
+    fn the_circle_starts_at_twelve_and_turns_clockwise() {
+        let round = |(x, y): (f32, f32)| (x.round(), y.round());
+        assert_eq!(round(on_circle(10., 10., 5., 0.)), (10., 5.));
+        assert_eq!(round(on_circle(10., 10., 5., 0.25)), (15., 10.));
+        assert_eq!(round(on_circle(10., 10., 5., 0.5)), (10., 15.));
     }
 }

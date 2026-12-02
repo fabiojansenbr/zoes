@@ -2,7 +2,10 @@
 // counters. Everything is cumulative or instantaneous; rates are the caller's.
 package sysstat
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Stats is the ops `stats` reply (cap stats.v1).
 type Stats struct {
@@ -18,13 +21,42 @@ type Stats struct {
 	Mem     Mem        `json:"mem"`
 	Disk    Disk       `json:"disk"`
 	Net     Net        `json:"net"`
-	Procs   []Proc     `json:"procs,omitempty"`
+	// GPU and Battery are macOS only; each is nil when the machine has none or
+	// does not say.
+	GPU     *GPU     `json:"gpu,omitempty"`
+	Battery *Battery `json:"battery,omitempty"`
+	Procs   []Proc   `json:"procs,omitempty"`
 }
 
-// CPU counts ticks over all cores since boot.
+// CPU counts ticks over all cores since boot. User and System split Busy
+// (User counts nice time, System counts interrupt time on Linux) and are 0,
+// so omitted, when the OS does not say.
 type CPU struct {
-	Busy  uint64 `json:"busy"`
-	Total uint64 `json:"total"`
+	Busy   uint64 `json:"busy"`
+	Total  uint64 `json:"total"`
+	User   uint64 `json:"user,omitempty"`
+	System uint64 `json:"system,omitempty"`
+}
+
+// GPU is the first accelerator that reports statistics. Util is a percentage
+// and Mem the system memory it holds, in bytes.
+type GPU struct {
+	Name string `json:"name"`
+	Util int    `json:"util"`
+	Mem  uint64 `json:"mem"`
+}
+
+// Battery is the internal battery. Minutes is the time to empty or to full and
+// is omitted while the OS is still working it out. PowerMw is the whole
+// system's draw in milliwatts and Health the percentage of design capacity the
+// cell still holds.
+type Battery struct {
+	Pct      int  `json:"pct"`
+	External bool `json:"external"`
+	Charging bool `json:"charging"`
+	Minutes  int  `json:"minutes,omitempty"`
+	PowerMw  int  `json:"powerMw,omitempty"`
+	Health   int  `json:"health,omitempty"`
 }
 
 type Mem struct {
@@ -75,11 +107,29 @@ type Proc struct {
 	CPUMs uint64 `json:"cpuMs"`
 	RSS   uint64 `json:"rss"`
 	Start int64  `json:"start"`
+	// EnergyNj is cumulative energy in nanojoules, macOS only; 0, so omitted,
+	// when the OS denies it.
+	EnergyNj uint64 `json:"energyNj,omitempty"`
+	// Footprint is the memory Activity Monitor charges the process, which,
+	// unlike RSS, leaves out pages it shares; macOS only, omitted when denied.
+	Footprint uint64 `json:"footprint,omitempty"`
+	// App is the .app bundle the executable runs from, macOS only.
+	App string `json:"app,omitempty"`
 	// Restricted is set when the OS denied the CPU and memory counters.
 	Restricted bool `json:"restricted,omitempty"`
 }
 
 const maxCmd = 200
+
+// bundle names the outermost .app bundle an executable path runs from, as
+// Activity Monitor groups a browser's helpers under the browser; "" outside one.
+func bundle(exe string) string {
+	end := strings.Index(exe, ".app/Contents/")
+	if !strings.HasPrefix(exe, "/") || end < 0 {
+		return ""
+	}
+	return exe[strings.LastIndexByte(exe[:end], '/')+1 : end]
+}
 
 // capCmd cuts a command line to maxCmd bytes without splitting a UTF-8 character.
 func capCmd(s string) string {

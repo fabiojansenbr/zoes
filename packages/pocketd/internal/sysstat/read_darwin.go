@@ -15,6 +15,7 @@ package sysstat
 #include <net/if_mib.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
+#include <sys/resource.h>
 #include <libproc.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOBlockStorageDriver.h>
@@ -26,11 +27,13 @@ static mach_port_t host(void) {
 	return h;
 }
 
-static int cpu_ticks(uint64_t *busy, uint64_t *total) {
+static int cpu_ticks(uint64_t *busy, uint64_t *total, uint64_t *user, uint64_t *system) {
 	host_cpu_load_info_data_t l;
 	mach_msg_type_number_t n = HOST_CPU_LOAD_INFO_COUNT;
 	if (host_statistics(host(), HOST_CPU_LOAD_INFO, (host_info_t)&l, &n) != KERN_SUCCESS) return -1;
-	*busy = (uint64_t)l.cpu_ticks[CPU_STATE_USER] + l.cpu_ticks[CPU_STATE_SYSTEM] + l.cpu_ticks[CPU_STATE_NICE];
+	*user = (uint64_t)l.cpu_ticks[CPU_STATE_USER] + l.cpu_ticks[CPU_STATE_NICE];
+	*system = l.cpu_ticks[CPU_STATE_SYSTEM];
+	*busy = *user + *system;
 	*total = *busy + l.cpu_ticks[CPU_STATE_IDLE];
 	return 0;
 }
@@ -69,6 +72,112 @@ static int disk_bytes(uint64_t *rd, uint64_t *wr) {
 	}
 	IOObjectRelease(it);
 	return 0;
+}
+
+static int cf_int(CFDictionaryRef d, const char *key, int64_t *out) {
+	CFStringRef k = CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
+	CFTypeRef v = CFDictionaryGetValue(d, k);
+	CFRelease(k);
+	if (!v || CFGetTypeID(v) != CFNumberGetTypeID()) return 0;
+	// A negative amperage is stored as its unsigned wrap, which CFNumber
+	// reports as lossy but still converts.
+	CFNumberGetValue(v, kCFNumberSInt64Type, out);
+	return 1;
+}
+
+static int cf_bool(CFDictionaryRef d, const char *key) {
+	CFStringRef k = CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
+	CFTypeRef v = CFDictionaryGetValue(d, k);
+	CFRelease(k);
+	return v && CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue(v);
+}
+
+static CFDictionaryRef cf_dict(CFDictionaryRef d, const char *key) {
+	CFStringRef k = CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
+	CFTypeRef v = CFDictionaryGetValue(d, k);
+	CFRelease(k);
+	return v && CFGetTypeID(v) == CFDictionaryGetTypeID() ? v : NULL;
+}
+
+typedef struct { char name[64]; int util; uint64_t mem; } gpuinfo;
+
+// gpu_stats takes the first accelerator whose PerformanceStatistics give both
+// utilization and memory, so one without them can't pass for idle. Its
+// model is a CFString, or CFData holding a C string on some machines.
+static int gpu_stats(gpuinfo *o) {
+	io_iterator_t it;
+	if (IOServiceGetMatchingServices(0, IOServiceMatching("IOAccelerator"), &it) != KERN_SUCCESS) return -1;
+	int found = -1;
+	io_registry_entry_t e;
+	while (found < 0 && (e = IOIteratorNext(it))) {
+		CFDictionaryRef s = IORegistryEntryCreateCFProperty(e, CFSTR("PerformanceStatistics"), kCFAllocatorDefault, 0);
+		int64_t util = 0, mem = 0;
+		if (s && CFGetTypeID(s) == CFDictionaryGetTypeID() && cf_int(s, "Device Utilization %", &util) && cf_int(s, "In use system memory", &mem)) {
+			o->util = (int)util;
+			o->mem = (uint64_t)mem;
+			o->name[0] = 0;
+			CFTypeRef m = IORegistryEntryCreateCFProperty(e, CFSTR("model"), kCFAllocatorDefault, 0);
+			if (m) {
+				if (CFGetTypeID(m) == CFStringGetTypeID()) {
+					CFStringGetCString(m, o->name, sizeof o->name, kCFStringEncodingUTF8);
+				} else if (CFGetTypeID(m) == CFDataGetTypeID()) {
+					CFIndex n = CFDataGetLength(m);
+					if (n >= (CFIndex)sizeof o->name) n = sizeof o->name - 1;
+					memcpy(o->name, CFDataGetBytePtr(m), n);
+					o->name[n] = 0;
+				}
+				CFRelease(m);
+			}
+			found = 0;
+		}
+		if (s) CFRelease(s);
+		IOObjectRelease(e);
+	}
+	IOObjectRelease(it);
+	return found;
+}
+
+typedef struct { int pct, external, charging, minutes, power_mw, health; } batinfo;
+
+// battery_stats is -1 on a Mac without a battery. Apple Silicon reports
+// CurrentCapacity and MaxCapacity as percentages, Intel in mAh.
+static int battery_stats(batinfo *o) {
+	io_service_t e = IOServiceGetMatchingService(0, IOServiceMatching("AppleSmartBattery"));
+	if (!e) return -1;
+	CFMutableDictionaryRef d = NULL;
+	if (IORegistryEntryCreateCFProperties(e, &d, kCFAllocatorDefault, 0) != KERN_SUCCESS || !d) {
+		IOObjectRelease(e);
+		return -1;
+	}
+	IOObjectRelease(e);
+	memset(o, 0, sizeof *o);
+	int64_t cur, max, v;
+	int ok = cf_int(d, "CurrentCapacity", &cur) && cf_int(d, "MaxCapacity", &max) && max > 0;
+	if (ok) {
+		int64_t pct = cur * 100 / max;
+		o->pct = pct < 0 ? 0 : pct > 100 ? 100 : (int)pct;
+		o->external = cf_bool(d, "ExternalConnected");
+		o->charging = cf_bool(d, "IsCharging");
+		if (cf_int(d, "TimeRemaining", &v) && v > 0 && v != 65535) o->minutes = (int)v;
+
+		CFDictionaryRef t = cf_dict(d, "PowerTelemetryData");
+		int64_t volt, amp;
+		if (t && cf_int(t, "SystemLoad", &v) && v > 0) {
+			o->power_mw = (int)v;
+		} else if (!o->external && cf_int(d, "Voltage", &volt) && cf_int(d, "InstantAmperage", &amp)) {
+			// On a charger the battery's own flow is what charges it, not what the machine draws.
+			int64_t mw = volt * amp / 1000;
+			o->power_mw = (int)(mw < 0 ? -mw : mw);
+		}
+
+		CFDictionaryRef b = cf_dict(d, "BatteryData");
+		int64_t nominal, design;
+		int have = b && cf_int(b, "NominalChargeCapacity", &nominal) && cf_int(b, "DesignCapacity", &design);
+		if (!have) have = cf_int(d, "AppleRawMaxCapacity", &nominal) && cf_int(d, "DesignCapacity", &design);
+		if (have && design > 0 && nominal > 0) o->health = (int)(nominal * 100 / design > 100 ? 100 : nominal * 100 / design);
+	}
+	CFRelease(d);
+	return ok ? 0 : -1;
 }
 
 typedef struct { char name[IFNAMSIZ]; uint64_t rx, tx; } nic;
@@ -111,7 +220,7 @@ static int nics(nic *out, int cap) {
 typedef struct {
 	int ppid;
 	uint32_t uid;
-	uint64_t cpu_ms, rss, start_ms;
+	uint64_t cpu_ms, rss, start_ms, energy_nj, footprint;
 	char name[64];
 } pinfo;
 
@@ -130,9 +239,17 @@ static int pid_info(int pid, pinfo *o) {
 	strlcpy(o->name, bi.pbi_name[0] ? bi.pbi_name : bi.pbi_comm, sizeof o->name);
 	o->cpu_ms = 0;
 	o->rss = 0;
+	o->energy_nj = 0;
+	o->footprint = 0;
 	if (proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, sizeof ti) != sizeof ti) return -2;
 	o->cpu_ms = (ti.pti_total_user + ti.pti_total_system) * tb.numer / tb.denom / 1000000;
 	o->rss = ti.pti_resident_size;
+	// Fails for another user's process without root.
+	struct rusage_info_v6 ru;
+	if (proc_pid_rusage(pid, RUSAGE_INFO_V6, (rusage_info_t *)&ru) == 0) {
+		o->energy_nj = ru.ri_energy_nj;
+		o->footprint = ru.ri_phys_footprint;
+	}
 	return 0;
 }
 */
@@ -155,11 +272,11 @@ import (
 func Read(procs bool) (Stats, error) {
 	st := Stats{T: time.Now().UnixMilli(), Cores: runtime.NumCPU()}
 
-	var busy, total C.uint64_t
-	if C.cpu_ticks(&busy, &total) != 0 {
+	var busy, total, user, system C.uint64_t
+	if C.cpu_ticks(&busy, &total, &user, &system) != 0 {
 		return st, errors.New("host_statistics: cpu load")
 	}
-	st.CPU = CPU{Busy: uint64(busy), Total: uint64(total)}
+	st.CPU = CPU{Busy: uint64(busy), Total: uint64(total), User: uint64(user), System: uint64(system)}
 	var la [3]C.double
 	C.getloadavg(&la[0], 3)
 	st.Load = [3]float64{float64(la[0]), float64(la[1]), float64(la[2])}
@@ -173,6 +290,8 @@ func Read(procs bool) (Stats, error) {
 	}
 	st.Disk = readDisk()
 	st.Net = readNet()
+	st.GPU = readGPU()
+	st.Battery = readBattery()
 
 	st.Machine, _ = unix.Sysctl("machdep.cpu.brand_string")
 	if v, err := unix.Sysctl("kern.osproductversion"); err == nil {
@@ -229,6 +348,25 @@ func readDisk() Disk {
 	var rd, wr C.uint64_t
 	C.disk_bytes(&rd, &wr)
 	return Disk{Read: uint64(rd), Written: uint64(wr), Volumes: readVolumes()}
+}
+
+func readGPU() *GPU {
+	var g C.gpuinfo
+	if C.gpu_stats(&g) != 0 {
+		return nil
+	}
+	return &GPU{Name: C.GoString(&g.name[0]), Util: int(min(max(g.util, 0), 100)), Mem: uint64(g.mem)}
+}
+
+func readBattery() *Battery {
+	var b C.batinfo
+	if C.battery_stats(&b) != 0 {
+		return nil
+	}
+	return &Battery{
+		Pct: int(b.pct), External: b.external != 0, Charging: b.charging != 0,
+		Minutes: int(b.minutes), PowerMw: int(b.power_mw), Health: int(b.health),
+	}
 }
 
 var macFS = map[string]bool{"apfs": true, "hfs": true, "msdos": true, "exfat": true, "ntfs": true, "ufs": true}
@@ -308,12 +446,13 @@ func readProcs() []Proc {
 		} else {
 			p = Proc{
 				Pid: int(pid), Ppid: int(pi.ppid), User: userName(uint32(pi.uid)), Name: C.GoString(&pi.name[0]),
-				CPUMs: uint64(pi.cpu_ms), RSS: uint64(pi.rss), Start: int64(pi.start_ms), Restricted: rc != 0,
+				CPUMs: uint64(pi.cpu_ms), RSS: uint64(pi.rss), Start: int64(pi.start_ms), EnergyNj: uint64(pi.energy_nj), Footprint: uint64(pi.footprint), Restricted: rc != 0,
 			}
 		}
 		p.Cmd = p.Name
 		if pr, err := proc.Read(int(pid)); err == nil && len(pr.Argv) > 0 {
 			p.Cmd = capCmd(strings.Join(pr.Argv, " "))
+			p.App = bundle(pr.Argv[0])
 		}
 		out = append(out, p)
 	}
