@@ -13,6 +13,7 @@ var (
 	ErrCodeExpired     = errors.New("the code expired before it was approved; run login again")
 	ErrAlreadySignedIn = errors.New("already signed in to Zoes Cloud")
 	ErrNotSignedIn     = errors.New("not signed in to Zoes Cloud")
+	ErrLoginCancelled  = errors.New("the login was cancelled")
 )
 
 type Clock struct {
@@ -98,6 +99,8 @@ type Service struct {
 	mu      sync.Mutex
 	pending *Pending
 	cancel  context.CancelFunc
+	// cancels counts Cancel calls, so a Login queued on loginMu can tell one came while it waited.
+	cancels int
 	lastErr string
 	changed chan struct{}
 }
@@ -142,9 +145,16 @@ func (s *Service) Status() (Status, error) {
 }
 
 func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, error) {
+	s.mu.Lock()
+	asked := s.cancels
+	s.mu.Unlock()
 	s.loginMu.Lock()
 	defer s.loginMu.Unlock()
 	s.mu.Lock()
+	if s.cancels != asked {
+		s.mu.Unlock()
+		return Pending{}, ErrLoginCancelled
+	}
 	if s.pending != nil {
 		p := *s.pending
 		s.mu.Unlock()
@@ -226,6 +236,7 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row
 func (s *Service) Cancel() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.cancels++
 	if s.cancel == nil {
 		return
 	}

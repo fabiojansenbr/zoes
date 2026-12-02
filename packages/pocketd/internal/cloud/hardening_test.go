@@ -330,3 +330,41 @@ func TestALoginThatLandsWhileLogoutWaitsOnTheApiIsNotErasedByIt(t *testing.T) {
 		t.Fatalf("status %+v: the logout erased the newer login", st)
 	}
 }
+
+func TestALoginQueuedBehindOneWaitingForItsCodeIsCancelledWithIt(t *testing.T) {
+	api := newStub(t)
+	gate := make(chan struct{})
+	api.gate = gate
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	s, _, _ := newService(t, api)
+	errs := make(chan error, 2)
+	login := func() { _, err := s.Login(context.Background(), "", false); errs <- err }
+	go login()
+	for range 200 {
+		if api.count("/device/code") > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	go login()
+	time.Sleep(100 * time.Millisecond)
+	s.Cancel()
+	release.Do(func() { close(gate) })
+	for range 2 {
+		select {
+		case err := <-errs:
+			if err == nil {
+				t.Fatal("a login went on after the cancel")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a login never ended")
+		}
+	}
+	if st, _ := s.Status(); st.Pending != nil {
+		t.Fatalf("status %+v", st)
+	}
+	if n := api.count("/device/code"); n != 1 {
+		t.Fatalf("%d code requests", n)
+	}
+}

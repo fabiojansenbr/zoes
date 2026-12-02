@@ -24,11 +24,12 @@ const cliSecret = "refresh-secret-123"
 
 type cliAPI struct {
 	*httptest.Server
-	pending atomic.Int32
-	expired atomic.Bool
-	noLink  atomic.Bool
-	mu      sync.Mutex
-	puts    []string
+	pending  atomic.Int32
+	expired  atomic.Bool
+	noLink   atomic.Bool
+	codeGate atomic.Pointer[chan struct{}]
+	mu       sync.Mutex
+	puts     []string
 }
 
 func newCLIAPI(t *testing.T) *cliAPI {
@@ -38,6 +39,9 @@ func newCLIAPI(t *testing.T) *cliAPI {
 		body, _ := io.ReadAll(r.Body)
 		switch {
 		case r.URL.Path == "/device/code":
+			if gate := a.codeGate.Load(); gate != nil {
+				<-*gate
+			}
 			io.WriteString(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"`+a.URL+`/device",`+a.complete()+`"interval":1,"expires_in":600}`)
 		case r.URL.Path == "/device/token" && a.expired.Load():
 			w.WriteHeader(400)
@@ -311,5 +315,33 @@ func TestALoginReplyKeepsTheCodeTheLoginReturnedWhenTheStatusHasMovedOn(t *testi
 	got := loginReply(signedIn, code)
 	if got.Pending == nil || got.Pending.UserCode != "ABCD-EFGH" || got.Pending.ExpiresAt != code.ExpiresAt || !got.SignedIn || got.DeviceID != "dev-1" {
 		t.Fatalf("%+v %+v", got, got.Pending)
+	}
+}
+
+func TestCtrlCWhileTheDaemonWaitsOnTheApiCancelsAtOnce(t *testing.T) {
+	fast(t)
+	api := newCLIAPI(t)
+	gate := make(chan struct{})
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	api.codeGate.Store(&gate)
+	sock, svc := aDaemon(t, api)
+	ctx, interrupt := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- login(ctx, viaDaemon{sock}, api.URL, false, io.Discard, loginTick) }()
+	time.Sleep(200 * time.Millisecond)
+	interrupt()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "cancelled") {
+			t.Fatalf("err %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("login waited for the daemon's reply")
+	}
+	release.Do(func() { close(gate) })
+	time.Sleep(100 * time.Millisecond)
+	if st, _ := svc.Status(); st.Pending != nil || st.SignedIn {
+		t.Fatalf("the daemon went on with the login: %+v", st)
 	}
 }

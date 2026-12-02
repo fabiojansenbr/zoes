@@ -26,6 +26,8 @@ var (
 	loginClock cloud.Clock
 )
 
+var errLoginCancelled = errors.New("login cancelled; nothing was signed in")
+
 func cloudAPI() string {
 	if api := os.Getenv("ZOES_API"); api != "" {
 		return api
@@ -83,7 +85,7 @@ func cloudOps(svc *cloud.Service) func(ctx context.Context, m ops.Msg) ops.Msg {
 // lock so the database keeps one writer.
 type loginSide interface {
 	Status() (*ops.Cloud, error)
-	Login(api string, force bool) (*ops.Cloud, error)
+	Login(ctx context.Context, api string, force bool) (*ops.Cloud, error)
 	Cancel()
 }
 
@@ -98,8 +100,25 @@ func (d viaDaemon) call(req ops.Msg) (*ops.Cloud, error) {
 }
 
 func (d viaDaemon) Status() (*ops.Cloud, error) { return d.call(ops.Msg{Op: "cloud.status"}) }
-func (d viaDaemon) Login(api string, force bool) (*ops.Cloud, error) {
-	return d.call(ops.Msg{Op: "cloud.login", API: api, Force: force})
+
+// Login stops waiting for the daemon on ctx, which is Ctrl-C: the daemon's request to the api can be slow.
+func (d viaDaemon) Login(ctx context.Context, api string, force bool) (*ops.Cloud, error) {
+	type reply struct {
+		cloud *ops.Cloud
+		err   error
+	}
+	done := make(chan reply, 1)
+	go func() {
+		c, err := d.call(ops.Msg{Op: "cloud.login", API: api, Force: force})
+		done <- reply{c, err}
+	}()
+	select {
+	case r := <-done:
+		return r.cloud, r.err
+	case <-ctx.Done():
+		d.Cancel()
+		return nil, errLoginCancelled
+	}
 }
 func (d viaDaemon) Cancel() { d.call(ops.Msg{Op: "cloud.cancel"}) }
 
@@ -110,8 +129,8 @@ func (p inProcess) Status() (*ops.Cloud, error) {
 	return opsCloud(st), err
 }
 
-func (p inProcess) Login(api string, force bool) (*ops.Cloud, error) {
-	started, err := p.svc.Login(context.Background(), api, force)
+func (p inProcess) Login(ctx context.Context, api string, force bool) (*ops.Cloud, error) {
+	started, err := p.svc.Login(ctx, api, force)
 	if err != nil {
 		return nil, err
 	}
@@ -193,8 +212,11 @@ func login(ctx context.Context, side loginSide, api string, force bool, out io.W
 		fmt.Fprintf(out, "Already signed in to %s as device %s. Use --force to sign in again.\n", before.API, before.DeviceID)
 		return nil
 	}
-	st, err := side.Login(api, force)
+	st, err := side.Login(ctx, api, force)
 	if err != nil {
+		if ctx.Err() != nil {
+			return errLoginCancelled
+		}
 		return err
 	}
 	if st.Pending == nil {
@@ -211,7 +233,7 @@ func login(ctx context.Context, side loginSide, api string, force bool, out io.W
 		select {
 		case <-ctx.Done():
 			side.Cancel()
-			return errors.New("login cancelled; nothing was signed in")
+			return errLoginCancelled
 		case <-time.After(tick):
 		}
 		now, err := side.Status()
