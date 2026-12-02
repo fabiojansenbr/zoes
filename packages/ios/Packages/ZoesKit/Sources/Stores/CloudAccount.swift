@@ -15,6 +15,7 @@ public final class CloudAccount {
     public private(set) var machines: [CloudMachine] = []
     public private(set) var awaitingList: Bool
     public private(set) var failure: String?
+    public private(set) var signingOut = false
 
     @ObservationIgnored public let client: CloudClient
     @ObservationIgnored private let store: any CloudSessionStore
@@ -54,17 +55,17 @@ public final class CloudAccount {
 
     public func finish(_ callback: URL) async {
         guard let pkce = pending, let code = CloudAPI.code(fromCallback: callback) else { return cancelled() }
+        let session = try? await client.exchange(code: code, verifier: pkce.verifier)
+        guard pending?.verifier == pkce.verifier else { return }
         pending = nil
-        do {
-            let session = try await client.exchange(code: code, verifier: pkce.verifier)
-            try store.save(session)
-            tokens = CloudTokens(client: client, session: session)
-            state = .signedIn
-            await refresh()
-        } catch {
+        guard let session, (try? store.save(session)) != nil else {
             failure = "Couldn't sign in. Try again."
             state = .signedOut
+            return
         }
+        tokens = CloudTokens(client: client, session: session)
+        state = .signedIn
+        await refresh()
     }
 
     public func cancelled() {
@@ -96,11 +97,13 @@ public final class CloudAccount {
     /// Signs this phone out on the `api`, then forgets it here whether or not the `api` answered. Until the Keychain
     /// lets go of the token, it stays signed in with a failure.
     public func signOut() async {
-        if let tokens {
-            let client = client
-            let device = tokens.session.deviceId
-            try? await tokens.withAPI { try await client.revoke(device: device, access: $0) }
-        }
+        guard let tokens, !signingOut else { return }
+        signingOut = true
+        defer { signingOut = false }
+        let client = client
+        let device = tokens.session.deviceId
+        try? await tokens.withAPI { try await client.revoke(device: device, access: $0) }
+        guard tokens === self.tokens else { return }
         signedOut()
     }
 

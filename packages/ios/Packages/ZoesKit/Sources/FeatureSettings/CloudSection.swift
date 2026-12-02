@@ -53,6 +53,7 @@ struct CloudSection: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(account.signingOut)
             }
         }
     }

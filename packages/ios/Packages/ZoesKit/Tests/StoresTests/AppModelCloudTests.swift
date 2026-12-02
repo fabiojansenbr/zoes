@@ -344,3 +344,89 @@ final class TwoLists: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 }
+
+@Suite("Sign-in and sign-out that overlap", .serialized)
+@MainActor
+struct CloudAccountOverlapTests {
+    @Test("a second sign-out while one is in flight can't sign out the account signed in after the first")
+    func overlappingSignOuts() async throws {
+        SignInOut.reset(exchangeDelay: 0)
+        let store = MemoryCloudSession(CloudSession(refreshToken: "r1", deviceId: "d1", clientId: "c"))
+        let account = CloudAccount(api: CloudAPI(base: URL(string: "https://api.example.test")!), store: store, session: SignInOut.session())
+        let first = Task { await account.signOut() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(account.signingOut)
+        let second = Task { await account.signOut() }
+        await first.value
+        #expect(account.state == .signedOut)
+        #expect(!account.signingOut)
+        _ = account.begin(.github, deviceName: "iPhone")
+        await account.finish(URL(string: "zoes://auth?code=c2")!)
+        await second.value
+        #expect(account.state == .signedIn)
+        #expect(store.load()?.deviceId == "d2")
+    }
+
+    @Test("a sign-in whose exchange lands after another sign-in began is dropped")
+    func staleExchange() async throws {
+        SignInOut.reset(exchangeDelay: 0.3)
+        let store = MemoryCloudSession()
+        let account = CloudAccount(api: CloudAPI(base: URL(string: "https://api.example.test")!), store: store, session: SignInOut.session())
+        _ = account.begin(.github, deviceName: "iPhone")
+        let first = Task { await account.finish(URL(string: "zoes://auth?code=c1")!) }
+        try await Task.sleep(for: .milliseconds(100))
+        _ = account.begin(.google, deviceName: "iPhone")
+        await first.value
+        #expect(account.state == .signingIn)
+        #expect(store.load() == nil)
+    }
+}
+
+/// Each DELETE answers later than the one before; each exchange signs in a new device after `exchangeDelay`.
+final class SignInOut: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var revokes = 0
+    nonisolated(unsafe) private static var exchanges = 0
+    nonisolated(unsafe) private static var exchangeDelay: Double = 0
+
+    static func reset(exchangeDelay: Double) {
+        lock.withLock {
+            revokes = 0
+            exchanges = 0
+            Self.exchangeDelay = exchangeDelay
+        }
+    }
+
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SignInOut.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let (status, json, wait): (Int, String, Double) = Self.lock.withLock {
+            switch (request.httpMethod ?? "", request.url?.path ?? "") {
+            case ("POST", "/token"): return (200, #"{"access_token":"a.b.c","token_type":"Bearer","expires_in":900}"#, 0)
+            case ("POST", "/auth/exchange"):
+                Self.exchanges += 1
+                return (200, #"{"refresh_token":"r","device_id":"d\#(Self.exchanges + 1)"}"#, Self.exchangeDelay)
+            case ("DELETE", _):
+                Self.revokes += 1
+                return (204, "", 0.2 * Double(Self.revokes * Self.revokes))
+            default: return (200, #"{"machines":[]}"#, 0)
+            }
+        }
+        let respond: @Sendable () -> Void = { [self] in
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(json.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + wait, execute: respond)
+    }
+
+    override func stopLoading() {}
+}
