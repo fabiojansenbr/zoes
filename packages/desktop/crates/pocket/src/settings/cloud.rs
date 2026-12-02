@@ -2,7 +2,6 @@ use super::catalog::Setting;
 use super::{Settings, SettingsEvent, row};
 use crate::desktop::Desktop;
 use agents::cloud::{self, Machine, Reply, Stage, Verb};
-use agents::direct::Via;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -97,7 +96,7 @@ impl Settings {
                     .gap(px(6.))
                     .text_size(px(12.))
                     .text_color(TEXT_3)
-                    .child(ui::dot(7., if r.via == Via::Direct { super::ssh_hosts::reach_color(r.reach.as_ref()) } else { TEXT_4 }))
+                    .child(ui::dot(7., super::ssh_hosts::reach_color(r.reach.as_ref())))
                     .child(div().truncate().child(line.clone())),
                 None => div().truncate().font_family(MONO).text_size(px(11.5)).text_color(TEXT_3).child(addresses(m)),
             };

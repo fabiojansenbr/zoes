@@ -45,7 +45,6 @@ pub(super) fn cloud_id(verb: Verb) -> String {
     format!("{CLOUD}{}-{}", verb.tag(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-/// A `cloud.token` request's id; no verb of the account's waits on it.
 pub(super) fn token_id() -> String {
     format!("{CLOUD}token-{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }

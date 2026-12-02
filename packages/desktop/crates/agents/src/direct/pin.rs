@@ -1,5 +1,3 @@
-//! TLS to a cloud machine: no CA and no name, only the machine's own public key (decision 14).
-
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms, ring, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -7,7 +5,6 @@ use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, Error, Signa
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Accepts a certificate only when its SubjectPublicKeyInfo is `spki`, and a handshake only when that key signed it.
 #[derive(Debug)]
 pub(crate) struct Pinned {
     spki: Vec<u8>,
@@ -16,13 +13,11 @@ pub(crate) struct Pinned {
 }
 
 impl Pinned {
-    /// Whether a handshake failed because the certificate's key wasn't the machine's.
     pub(crate) fn mismatched(&self) -> bool {
         self.mismatch.load(Ordering::Relaxed)
     }
 }
 
-/// A TLS 1.3 client that trusts `spki` alone, and the verifier that says why a handshake failed.
 pub(crate) fn config(spki: &[u8]) -> Result<(Arc<ClientConfig>, Arc<Pinned>), Error> {
     let provider = Arc::new(ring::default_provider());
     let pinned = Arc::new(Pinned { spki: spki.to_vec(), algorithms: provider.signature_verification_algorithms, mismatch: AtomicBool::new(false) });
@@ -62,5 +57,78 @@ impl ServerCertVerifier for Pinned {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.algorithms.supported_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rcgen::{CertificateParams, KeyPair, PublicKeyData};
+    use rustls::pki_types::PrivateKeyDer;
+    use rustls::server::{ClientHello, ResolvesServerCert};
+    use rustls::sign::CertifiedKey;
+    use rustls::{ClientConnection, ServerConfig, ServerConnection};
+
+    fn cert(key: &KeyPair) -> CertificateDer<'static> {
+        CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(key).unwrap().der().clone()
+    }
+
+    #[derive(Debug)]
+    struct Presents(Arc<CertifiedKey>);
+
+    impl ResolvesServerCert for Presents {
+        fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+            Some(self.0.clone())
+        }
+    }
+
+    fn handshake(pinned: &KeyPair, shown: &KeyPair, signer: &KeyPair) -> (Result<(), Error>, bool) {
+        let provider = Arc::new(ring::default_provider());
+        let signing = provider.key_provider.load_private_key(PrivateKeyDer::Pkcs8(signer.serialize_der().into())).unwrap();
+        let server = ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(Presents(Arc::new(CertifiedKey::new(vec![cert(shown)], signing)))));
+        let mut server = ServerConnection::new(Arc::new(server)).unwrap();
+        let (config, verifier) = config(&pinned.subject_public_key_info()).unwrap();
+        let mut client = ClientConnection::new(config, ServerName::try_from("machine").unwrap()).unwrap();
+        let result = (|| {
+            while client.is_handshaking() {
+                let mut wire = Vec::new();
+                client.write_tls(&mut wire).unwrap();
+                server.read_tls(&mut wire.as_slice()).unwrap();
+                server.process_new_packets()?;
+                wire.clear();
+                server.write_tls(&mut wire).unwrap();
+                client.read_tls(&mut wire.as_slice()).unwrap();
+                client.process_new_packets()?;
+            }
+            Ok(())
+        })();
+        (result, verifier.mismatched())
+    }
+
+    #[test]
+    fn a_certificate_whose_key_isnt_the_pinned_one_is_refused() {
+        let (machine, other) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
+        let (_, verifier) = config(&machine.subject_public_key_info()).unwrap();
+        let name = ServerName::try_from("machine").unwrap();
+        assert!(verifier.verify_server_cert(&cert(&machine), &[], &name, &[], UnixTime::now()).is_ok());
+        assert!(!verifier.mismatched());
+        assert_eq!(
+            verifier.verify_server_cert(&cert(&other), &[], &name, &[], UnixTime::now()).err(),
+            Some(Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure))
+        );
+        assert!(verifier.mismatched());
+    }
+
+    #[test]
+    fn the_machines_certificate_signed_for_by_another_key_is_refused() {
+        let (machine, other) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
+        assert_eq!(handshake(&machine, &machine, &machine), (Ok(()), false), "the machine itself gets through");
+        let (result, mismatched) = handshake(&machine, &machine, &other);
+        assert_eq!(result, Err(Error::InvalidCertificate(CertificateError::BadSignature)));
+        assert!(!mismatched, "the key shown was the machine's; the signature wasn't");
     }
 }

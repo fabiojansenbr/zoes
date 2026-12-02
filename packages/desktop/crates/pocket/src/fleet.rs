@@ -313,7 +313,6 @@ pub(crate) struct Fleet {
     asked: HashMap<String, Asked>,
     /// Each host's next `status` ask after one failed; a newer one replaces it, so one runs per host.
     status_retries: HashMap<String, Task<()>>,
-    /// The account's machines this Mac reaches on their TLS port.
     pub cloud: cloud::CloudHosts,
 }
 

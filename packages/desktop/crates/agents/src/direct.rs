@@ -1,7 +1,3 @@
-//! A machine of this Mac's Zoes Cloud account, reached on its pocketd's TLS port (decisions 14 to 16): the TLS
-//! accepts only the machine's key, the WebSocket opens with an access token this Mac's pocketd mints, and the link
-//! sends a fresh one before it expires.
-
 mod pin;
 mod route;
 
@@ -30,18 +26,14 @@ use tungstenite::{Message, WebSocket};
 #[cfg(windows)]
 use uds_windows::UnixStream;
 
-/// A dead LAN address must not hold up the next one for long.
 const CONNECT: Duration = Duration::from_secs(3);
 const STALL: Duration = Duration::from_secs(5);
-/// How long this Mac's pocketd may take to mint a token or list the machines.
 const ASK: Duration = Duration::from_secs(15);
-/// After a refresh this Mac's pocketd couldn't mint, how long until the next try.
 const MINT_RETRY_MS: i64 = 30_000;
-/// pocketd's close codes: the machine signed out or moved to another account, and the token expired.
 const SIGNED_OUT: u16 = 4401;
 const EXPIRED: u16 = 4408;
+const REFRESH_AT_PERCENT_OF_LIFE: i64 = 80;
 
-/// How a machine's direct link is doing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reach {
     Connecting,
@@ -52,12 +44,9 @@ pub enum Reach {
     Unreachable(String),
 }
 
-/// How the desktop reaches one of the account's machines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Via {
-    /// Its TLS port.
     Direct,
-    /// It is this Mac.
     ThisMac,
     /// The SSH host of this id is the same machine, and the user added it: it stays the one entry (decision 16).
     Ssh(String),
@@ -78,8 +67,7 @@ pub fn via(machine: &Machine, this_mac: &str, ssh: &[(String, String)]) -> Via {
 #[derive(Clone)]
 pub struct Token {
     value: String,
-    /// Unix ms.
-    minted_at: i64,
+    minted_at_ms: i64,
     expires_at: i64,
 }
 
@@ -90,13 +78,12 @@ impl fmt::Debug for Token {
 }
 
 impl Token {
-    pub fn new(value: String, minted_at: i64, expires_at: i64) -> Self {
-        Token { value, minted_at, expires_at }
+    pub fn new(value: String, minted_at_ms: i64, expires_at: i64) -> Self {
+        Token { value, minted_at_ms, expires_at }
     }
 
-    /// Whether to get a fresh one at `now`: past 80% of its life, so the refresh lands well before pocketd closes the link.
-    fn due(&self, now: i64) -> bool {
-        now >= self.minted_at + (self.expires_at - self.minted_at) * 4 / 5
+    fn due(&self, now_ms: i64) -> bool {
+        now_ms >= self.minted_at_ms + (self.expires_at - self.minted_at_ms) * REFRESH_AT_PERCENT_OF_LIFE / 100
     }
 }
 
@@ -144,10 +131,10 @@ impl LocalPocketd {
 
 impl Pocketd for LocalPocketd {
     fn mint(&self, host_id: &str) -> Result<Token, String> {
-        let minted_at = now_ms();
+        let minted_at_ms = now_ms();
         let reply = self.ask(json!({"type": "cloud.token", "id": token_id(), "hostId": host_id}))?;
         match (reply["token"].as_str(), reply["expiresAt"].as_i64()) {
-            (Some(value), Some(expires_at)) if !value.is_empty() => Ok(Token::new(value.into(), minted_at, expires_at)),
+            (Some(value), Some(expires_at)) if !value.is_empty() => Ok(Token::new(value.into(), minted_at_ms, expires_at)),
             _ => Err("this Mac's pocketd minted no token".into()),
         }
     }
@@ -169,11 +156,8 @@ impl Socket for Tls {
 
 #[derive(Debug, PartialEq)]
 enum Dial {
-    /// The certificate's key isn't the machine's.
     KeyMismatch,
-    /// pocketd refused the token.
     Refused,
-    /// pocketd locked this address out after refusals.
     Locked,
     Unreachable(String),
 }
@@ -182,8 +166,6 @@ fn unreachable(e: impl fmt::Display) -> Dial {
     Dial::Unreachable(e.to_string())
 }
 
-/// Opens a WebSocket to `address` over TLS that trusts only `spki`, presenting `token`. The TLS handshake finishes
-/// before the upgrade is written, so the token goes only to a pocketd holding the machine's key (decision 10).
 fn dial(address: SocketAddr, spki: &[u8], token: &str) -> Result<WebSocket<Tls>, Dial> {
     let (config, pinned) = pin::config(spki).map_err(unreachable)?;
     let mut tcp = TcpStream::connect_timeout(&address, CONNECT).map_err(unreachable)?;
@@ -266,7 +248,6 @@ impl<P: Pocketd> Link<P> {
         }
     }
 
-    /// Dials the addresses in order with a token that has life left; the first to connect wins.
     fn round(&mut self) -> Result<(String, WebSocket<Tls>), String> {
         let host = self.machine.host_id.clone();
         let token = match self.token.take().filter(|t| !t.due(now_ms())) {
@@ -301,7 +282,6 @@ impl<P: Pocketd> Link<P> {
         }
     }
 
-    /// Sends a fresh token on the live connection once the current one is due, so pocketd keeps it open.
     fn refresh<S: Socket>(&mut self, ws: &mut WebSocket<S>, retry_at: &mut i64) -> Option<()> {
         let now = now_ms();
         if now < *retry_at || !self.token.as_ref().is_some_and(|t| t.due(now)) {
@@ -333,8 +313,6 @@ mod tests {
         base64::engine::general_purpose::STANDARD.encode(der)
     }
 
-    /// A machine's TLS port: a self-signed certificate for `key`, as pocketd makes one. Each connection sends what
-    /// its upgrade carried as `Authorization`, or `None` when no upgrade came, then goes to `then`.
     #[expect(clippy::result_large_err, reason = "tungstenite fixes the upgrade callback's error type")]
     fn machine_port(key: &KeyPair, then: impl Fn(&mut Served) + Send + 'static) -> (SocketAddr, Receiver<Option<String>>) {
         let cert = CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(key).unwrap();
@@ -502,8 +480,6 @@ mod tests {
         assert_eq!(seen.recv_timeout(Duration::from_secs(5)).unwrap().as_deref(), Some("Bearer t2"));
     }
 
-    /// Against two real pocketds signed in to one account, as `.audit/prove-desktop.sh` starts them: this Mac's on
-    /// `ZOES_PROVE_SOCK`, the other machine's hostId in `ZOES_PROVE_HOST` and this Mac's key in `ZOES_PROVE_OTHER_KEY`.
     #[test]
     #[ignore = "needs two scratch pocketds signed in to one account"]
     fn a_real_machine_takes_this_macs_token_over_tls_pinned_to_its_key() {

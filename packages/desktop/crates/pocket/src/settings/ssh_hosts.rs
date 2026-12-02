@@ -133,12 +133,12 @@ pub(crate) fn link_color(link: Option<&Link>) -> Token {
     }
 }
 
-/// A cloud machine's dot: green once its direct link is up.
 pub(super) fn reach_color(reach: Option<&Reach>) -> Token {
     match reach {
         Some(Reach::Connected { .. }) => SUCCESS,
         Some(Reach::Unreachable(_)) => FAILED,
-        Some(Reach::Connecting) | None => WAITING_DOT,
+        Some(Reach::Connecting) => WAITING_DOT,
+        None => TEXT_4,
     }
 }
 
@@ -262,7 +262,6 @@ impl Settings {
                     self.pickable(&h.id, block, cx)
                 },
             );
-        // This Mac and a machine also added over SSH already have their row (decision 16).
         let cloud = self.side.cloud_hosts.iter().filter(|(r, _)| r.via == Via::Direct && filter_matches(&query, &[r.name.as_str()])).map(|(r, line)| {
             host_row(1, tile("cloud", None, 28.), r.name.clone(), line.clone(), reach_color(r.reach.as_ref()))
                 .child(actions_column().text_size(px(12.5)).text_color(TEXT_3).child("Zoes Cloud"))

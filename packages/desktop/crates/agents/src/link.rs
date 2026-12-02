@@ -31,7 +31,6 @@ pub enum Peer {
     ThisMac,
     /// A host's pocketd behind an SSH forward, which can go quiet with the socket still open: a handshake or write that takes over `STALL` loses the link.
     Host,
-    /// A machine of the cloud account on its TLS port, which speaks `cloud.v1` to take a fresh token.
     Cloud,
 }
 
@@ -71,7 +70,6 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
     (Outbox(out), rx)
 }
 
-/// A host's pocketd isn't asked for its cloud account, as it would answer with its own.
 pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
     let mut caps = CAPS.to_vec();
     if peer != Peer::Host {
@@ -95,7 +93,6 @@ pub(crate) struct Carry {
     up: bool,
     name: String,
     log: Option<LinkLog>,
-    /// The close code the last connection ended with, when pocketd sent one.
     pub(crate) closed: Option<u16>,
 }
 
@@ -158,7 +155,6 @@ impl Carry {
     }
 }
 
-/// A stream the link can talk over: its reads must time out, so the loop gets to send while pocketd is quiet.
 pub(crate) trait Socket: Read + Write {
     fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()>;
 }
@@ -177,7 +173,6 @@ fn run(sock: &Path, hello: &Value, tx: &UnboundedSender<Event>, queue: &Receiver
     serve(ws, hello, tx, queue, carry, &mut |_| Some(()))
 }
 
-/// Talks pocketd's protocol over `ws` until it drops, calling `tick` between reads.
 pub(crate) fn serve<S: Socket>(
     mut ws: WebSocket<S>,
     hello: &Value,

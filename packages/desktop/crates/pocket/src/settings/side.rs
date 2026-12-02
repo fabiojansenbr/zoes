@@ -35,7 +35,6 @@ pub(crate) struct Side {
     pub(crate) can_open_automations: bool,
     pub(crate) can_pair: bool,
     pub(crate) cloud_offered: bool,
-    /// The account's machines, each with its row's second line.
     pub(crate) cloud_hosts: Vec<(CloudRow, String)>,
     pub(crate) tailnet: Option<bool>,
     pub(crate) gh: GhSide,
