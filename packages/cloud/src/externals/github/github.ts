@@ -1,3 +1,5 @@
+import type { IdentityProvider } from "../identity-provider/identity-provider.ts";
+
 export interface GitHubUser {
 	id: number;
 	login: string;
@@ -41,6 +43,18 @@ export function gitHub({ clientId, clientSecret, oauthBase = "https://github.com
 			const u = (await res.json()) as { id: unknown; login: unknown; email: unknown };
 			if (typeof u.id !== "number" || typeof u.login !== "string") throw new Error("GitHub /user gave no id");
 			return { id: u.id, login: u.login, email: typeof u.email === "string" ? u.email : null };
+		},
+	};
+}
+
+export function gitHubProvider(github: GitHub): IdentityProvider {
+	return {
+		authorizeUrl: ({ redirectUri, state }) => github.authorizeUrl(redirectUri, state),
+		async identify({ code, redirectUri }) {
+			const token = await github.exchange(code, redirectUri);
+			if (!token) return null;
+			const user = await github.user(token);
+			return { subject: String(user.id), login: user.login, email: user.email };
 		},
 	};
 }

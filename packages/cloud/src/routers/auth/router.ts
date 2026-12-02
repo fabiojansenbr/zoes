@@ -1,32 +1,48 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { Deps } from "../../shared/deps.ts";
 import { ExchangeCodeUseCase } from "../../workflows/auth/exchange-code/usecase.ts";
-import { HandleGithubCallbackUseCase } from "../../workflows/auth/handle-github-callback/usecase.ts";
+import { HandleSignInCallbackUseCase } from "../../workflows/auth/handle-sign-in-callback/usecase.ts";
 import { StartAppSignInUseCase } from "../../workflows/auth/start-app-sign-in/usecase.ts";
 import { SESSION_TTL_SECONDS } from "../../workflows/shared/concerns/session.concern.ts";
-import { GITHUB_CALLBACK_PATH } from "../../workflows/shared/concerns/sign-in-state.concern.ts";
 import { origin } from "../shared/origin.ts";
 import type { AppEnv } from "../shared/require-api-token.ts";
-import { cookieOptions, NONCE_COOKIE, SESSION_COOKIE } from "../shared/session.ts";
+import { requireProvider } from "../shared/require-provider.ts";
+import { cookieOptions, NONCE_COOKIE, nonceCookieOptions, SESSION_COOKIE } from "../shared/session.ts";
 import { kind, name, secret, valid } from "../shared/validate.ts";
+
+const callbackFields = { code: z.string().min(1), state: z.string().min(1) };
 
 export function authRouter(d: Deps) {
 	const router = new Hono<AppEnv>();
 
-	router.get("/auth/github", valid("query", z.object({ kind, name, challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })), async (c) =>
-		c.redirect(await new StartAppSignInUseCase(d).execute({ origin: origin(c.req.url), ...c.req.valid("query") }), 302),
+	/** `redirect` is 303 after a POST, so the browser follows it with a GET. */
+	async function land(c: Context<AppEnv>, fields: { code: string; state: string; user?: string }, redirect: 302 | 303) {
+		const provider = c.get("provider");
+		const landing = await new HandleSignInCallbackUseCase(d).execute({
+			provider,
+			origin: origin(c.req.url),
+			code: fields.code,
+			state: fields.state,
+			nonce: getCookie(c, NONCE_COOKIE),
+			profile: fields.user,
+		});
+		if (landing.flow === "app") return c.redirect(landing.location, redirect);
+		setCookie(c, SESSION_COOKIE, landing.session, cookieOptions("/device", SESSION_TTL_SECONDS));
+		setCookie(c, NONCE_COOKIE, "", nonceCookieOptions(provider, 0));
+		return c.redirect(landing.code ? `/device?code=${landing.code}` : "/device", redirect);
+	}
+
+	router.get("/auth/:provider", requireProvider(d), valid("query", z.object({ kind, name, challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })), async (c) =>
+		c.redirect(await new StartAppSignInUseCase(d).execute({ provider: c.get("provider"), origin: origin(c.req.url), ...c.req.valid("query") }), 302),
 	);
 
-	router.get(GITHUB_CALLBACK_PATH, valid("query", z.object({ code: z.string().min(1), state: z.string().min(1) })), async (c) => {
-		const { code, state } = c.req.valid("query");
-		const landing = await new HandleGithubCallbackUseCase(d).execute({ origin: origin(c.req.url), code, state, nonce: getCookie(c, NONCE_COOKIE) });
-		if (landing.flow === "app") return c.redirect(landing.location, 302);
-		setCookie(c, SESSION_COOKIE, landing.session, cookieOptions("/device", SESSION_TTL_SECONDS));
-		setCookie(c, NONCE_COOKIE, "", cookieOptions(GITHUB_CALLBACK_PATH, 0));
-		return c.redirect(landing.code ? `/device?code=${landing.code}` : "/device", 302);
-	});
+	router.get("/auth/:provider/callback", requireProvider(d, "GET"), valid("query", z.object(callbackFields)), (c) => land(c, c.req.valid("query"), 302));
+
+	router.post("/auth/:provider/callback", requireProvider(d, "POST"), valid("form", z.object({ ...callbackFields, user: z.string().max(4096).optional() })), (c) =>
+		land(c, c.req.valid("form"), 303),
+	);
 
 	router.post("/auth/exchange", valid("json", z.object({ code: secret, code_verifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/) })), async (c) => {
 		const { code, code_verifier } = c.req.valid("json");

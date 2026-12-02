@@ -3,30 +3,31 @@ import { Refusal } from "../../../shared/errors.ts";
 import type { Deps } from "../../../shared/deps.ts";
 import { randomSecret, sha256Hex } from "../../../shared/secrets.ts";
 import { CODE_TTL_SECONDS, later, seconds } from "../../../shared/time.ts";
+import { identityProvider } from "../../shared/concerns/identity-provider.concern.ts";
 import { findOrCreateUser } from "../../shared/concerns/find-or-create-user.concern.ts";
 import { type Session, SESSION_TTL_SECONDS } from "../../shared/concerns/session.concern.ts";
 import { callbackUrl, type SignInState } from "../../shared/concerns/sign-in-state.concern.ts";
-import type { HandleGithubCallbackUseCaseTypes } from "./types.ts";
+import type { HandleSignInCallbackUseCaseTypes } from "./types.ts";
 
-type Input = HandleGithubCallbackUseCaseTypes.Input;
-type Output = HandleGithubCallbackUseCaseTypes.Output;
+type Input = HandleSignInCallbackUseCaseTypes.Input;
+type Output = HandleSignInCallbackUseCaseTypes.Output;
 
 const APP_REDIRECT = "zoes://auth";
 
-export class HandleGithubCallbackUseCase {
+export class HandleSignInCallbackUseCase {
 	constructor(private readonly d: Deps) {}
 
-	async execute({ origin, code, state: sealed, nonce }: Input): Promise<Output> {
+	async execute({ provider, origin, code, state: sealed, nonce, profile }: Input): Promise<Output> {
+		const idp = identityProvider(this.d, provider);
 		const state = await this.d.sealer.open<SignInState>("state", sealed, this.d.now());
-		if (!state) throw new Refusal(400, "invalid_state");
+		if (!state || state.provider !== provider) throw new Refusal(400, "invalid_state");
 		if (state.flow === "web" && nonce !== state.nonce) throw new Refusal(400, "invalid_state");
-		const token = await this.d.github.exchange(code, callbackUrl(origin));
-		if (!token) throw new Refusal(400, "github_refused");
-		const user = await this.d.github.user(token);
+		const identity = await idp.identify({ code, redirectUri: callbackUrl(origin, provider), nonce: state.nonce, profile });
+		if (!identity) throw new Refusal(400, `${provider}_refused`);
 		const now = this.d.now();
-		const userId = await findOrCreateUser(this.d.db, user, now);
+		const { userId, login } = await findOrCreateUser(this.d.db, provider, identity, now);
 		if (state.flow === "web") {
-			return { flow: "web", code: state.code, session: await this.d.sealer.seal("session", { uid: userId, login: user.login, exp: seconds(now) + SESSION_TTL_SECONDS } satisfies Session) };
+			return { flow: "web", code: state.code, session: await this.d.sealer.seal("session", { uid: userId, login, provider, exp: seconds(now) + SESSION_TTL_SECONDS } satisfies Session) };
 		}
 		return { flow: "app", location: await this.#issueAppCode(state, userId, now) };
 	}

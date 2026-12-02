@@ -1,3 +1,5 @@
+import type { ProviderName } from "../../externals/identity-provider/identity-provider.ts";
+
 export const NO_SUCH_CODE = `<p>No device is waiting for that code. It may have expired.</p>`;
 
 export function codeForm(): string {
@@ -17,8 +19,15 @@ export function approvalForm(pending: { name: string; kind: string; userCode: st
 		</form>`;
 }
 
-export function page(login: string | null, body: string): string {
-	const who = login ? `<p>Signed in with GitHub as <strong>${escapeHtml(login)}</strong>.</p>` : "";
+const PROVIDER_LABEL: Record<ProviderName, string> = { github: "GitHub", google: "Google", apple: "Apple" };
+
+export function providerChoice(providers: ProviderName[], code: string | undefined): string {
+	const suffix = code === undefined ? "" : `&code=${encodeURIComponent(code)}`;
+	return `<p>Sign in with:</p><ul>${providers.map((p) => `<li><a href="/device?provider=${p}${suffix}">${PROVIDER_LABEL[p]}</a></li>`).join("")}</ul>`;
+}
+
+export function page(session: { login: string; provider: ProviderName } | null, body: string): string {
+	const who = session ? `<p>Signed in with ${PROVIDER_LABEL[session.provider]} as <strong>${escapeHtml(session.login)}</strong>.</p>` : "";
 	return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Zoes</title><h1>Sign in a device</h1>${who}${body}`;
 }
 
