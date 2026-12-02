@@ -1,0 +1,261 @@
+package cloud
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+)
+
+var (
+	ErrCodeExpired     = errors.New("the code expired before it was approved; run login again")
+	ErrAlreadySignedIn = errors.New("already signed in to Zoes Cloud")
+	ErrNotSignedIn     = errors.New("not signed in to Zoes Cloud")
+)
+
+// Clock is what a test replaces to run a poll without waiting.
+type Clock struct {
+	Now   func() time.Time
+	After func(time.Duration) <-chan time.Time
+}
+
+func (c Clock) now() time.Time {
+	if c.Now == nil {
+		return time.Now()
+	}
+	return c.Now()
+}
+
+func (c Clock) after(d time.Duration) <-chan time.Time {
+	if c.After == nil {
+		return time.After(d)
+	}
+	return c.After(d)
+}
+
+// Poll waits for the user to approve dc, polling at the interval the api gave. A network error or a 5xx doesn't end
+// it; a code the api refuses, the expiry and ctx do.
+func Poll(ctx context.Context, c *Client, dc DeviceCode, clock Clock) (Grant, error) {
+	deadline := clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second)
+	interval := time.Duration(max(dc.Interval, 1)) * time.Second
+	for {
+		select {
+		case <-ctx.Done():
+			return Grant{}, ctx.Err()
+		case <-clock.after(interval):
+		}
+		g, err := c.DeviceToken(ctx, dc.DeviceCode)
+		var se *StatusError
+		switch {
+		case err == nil:
+			return g, nil
+		case errors.Is(err, ErrPending):
+		case errors.Is(err, ErrSlowDown):
+			interval += 5 * time.Second
+		case errors.Is(err, ErrExpired):
+			return Grant{}, ErrCodeExpired
+		case ctx.Err() != nil:
+			return Grant{}, ctx.Err()
+		case errors.As(err, &se) && se.Status/100 == 4 && se.Status != http.StatusTooManyRequests:
+			return Grant{}, err
+		}
+		if dc.ExpiresIn > 0 && !clock.now().Before(deadline) {
+			return Grant{}, ErrCodeExpired
+		}
+	}
+}
+
+// LinkWithCode is the verification link with the code filled in.
+func LinkWithCode(uri, code string) string {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return uri
+	}
+	q := u.Query()
+	q.Set("user_code", code)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+type Pending struct {
+	UserCode        string
+	VerificationURI string
+	// ExpiresAt is Unix milliseconds.
+	ExpiresAt int64
+}
+
+// Status is what a client may see of the cloud state: never a token.
+type Status struct {
+	SignedIn bool
+	API      string
+	DeviceID string
+	Pending  *Pending
+	// Error is why the last login ended without signing in; the next login clears it.
+	Error string
+}
+
+// Service runs a login in the background for the desktop and the CLI, and keeps the row in step. A second login
+// while one is pending gets the same code.
+type Service struct {
+	Store *Store
+	HTTP  *http.Client
+	Clock Clock
+	// API is the default base URL when a login names none.
+	API string
+	// Name is what the device is called in the account's list.
+	Name func() string
+	// Ctx ends pending logins; nil means they live until they finish.
+	Ctx context.Context
+	// OnSignIn runs after a login is stored, so the reporter reports at once.
+	OnSignIn func()
+
+	loginMu sync.Mutex
+	mu      sync.Mutex
+	pending *Pending
+	cancel  context.CancelFunc
+	lastErr string
+	changed chan struct{}
+}
+
+// Changed closes when the status changes; ask again for the next change.
+func (s *Service) Changed() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+	return s.changed
+}
+
+// Poke tells whoever waits on Changed that the status moved.
+func (s *Service) Poke() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notify()
+}
+
+// s.mu held.
+func (s *Service) notify() {
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
+	}
+}
+
+func (s *Service) Status() (Status, error) {
+	row, err := s.Store.Get()
+	if err != nil {
+		return Status{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := Status{SignedIn: row.SignedIn(), API: row.API, DeviceID: row.DeviceID, Error: s.lastErr}
+	if s.pending != nil {
+		p := *s.pending
+		st.Pending = &p
+	}
+	return st, nil
+}
+
+// Login asks the api for a code and returns it, then waits for the approval in the background. force signs in
+// again over a device that is still signed in.
+func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, error) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	s.mu.Lock()
+	if s.pending != nil {
+		p := *s.pending
+		s.mu.Unlock()
+		return p, nil
+	}
+	s.mu.Unlock()
+	row, err := s.Store.Get()
+	if err != nil {
+		return Pending{}, err
+	}
+	if row.SignedIn() && !force {
+		return Pending{}, ErrAlreadySignedIn
+	}
+	if api == "" {
+		api = s.API
+	}
+	if err := ValidBase(api); err != nil {
+		return Pending{}, err
+	}
+	c := NewClient(api, s.HTTP)
+	dc, err := c.DeviceCode(ctx, s.Name())
+	if err != nil {
+		return Pending{}, err
+	}
+	p := Pending{UserCode: dc.UserCode, VerificationURI: dc.VerificationURI, ExpiresAt: s.Clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second).UnixMilli()}
+	base := s.Ctx
+	if base == nil {
+		base = context.Background()
+	}
+	pctx, cancel := context.WithCancel(base)
+	s.mu.Lock()
+	s.pending, s.cancel, s.lastErr = &p, cancel, ""
+	s.notify()
+	s.mu.Unlock()
+	go s.finish(pctx, c, dc)
+	return p, nil
+}
+
+func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode) {
+	g, err := Poll(ctx, c, dc, s.Clock)
+	if err == nil {
+		err = s.Store.SaveLogin(c.Base, g.DeviceID, g.RefreshToken)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	s.pending, s.cancel = nil, nil
+	if err != nil {
+		s.lastErr = err.Error()
+	}
+	s.notify()
+	if err == nil && s.OnSignIn != nil {
+		go s.OnSignIn()
+	}
+}
+
+// Logout ends a pending login and forgets the device. The api isn't told: the device stays in the account's list
+// until another device signs it out.
+func (s *Service) Logout() error {
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.cancel()
+		s.pending, s.cancel = nil, nil
+	}
+	s.lastErr = ""
+	s.mu.Unlock()
+	err := s.Store.Logout()
+	s.Poke()
+	return err
+}
+
+// Machines lists the account's machines.
+func (s *Service) Machines(ctx context.Context) ([]Machine, error) {
+	row, err := s.Store.Get()
+	if err != nil {
+		return nil, err
+	}
+	if !row.SignedIn() {
+		return nil, ErrNotSignedIn
+	}
+	c := NewClient(row.API, s.HTTP)
+	access, err := c.AccessToken(ctx, row.RefreshToken)
+	if errors.Is(err, ErrSignedOut) {
+		s.Store.ClearRefresh(row.DeviceID)
+		s.Poke()
+		return nil, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	return c.Machines(ctx, access)
+}
