@@ -10,7 +10,7 @@ use crate::syntax::language_for;
 use crate::util::basename;
 use code::{Mark, code_pane, gutter};
 use git::Line;
-use gpui_kit::component::input::{EditorState, InputEvent, TabSize};
+use gpui_kit::component::input::{EditorState, InputEvent, Position, TabSize};
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::*;
 use markdown::markdown_pane;
@@ -272,11 +272,13 @@ pub struct PreviewState<V = Views> {
     autosave: Option<Task<()>>,
     /// Unsaved text by file path. Panes showing one file share its draft, so edits live here, not in an editor.
     pub(crate) drafts: HashMap<String, SharedString>,
+    /// A file's line and column to put the cursor on once its text is in the editor.
+    goto: Option<(String, u32, u32)>,
 }
 
 impl<V> Default for PreviewState<V> {
     fn default() -> Self {
-        Self { panes: HashMap::new(), autosave: None, drafts: HashMap::new() }
+        Self { panes: HashMap::new(), autosave: None, drafts: HashMap::new(), goto: None }
     }
 }
 
@@ -290,7 +292,32 @@ impl<V> PreviewState<V> {
     }
 
     pub fn open(&mut self, pane: PaneId, path: String, source: bool) {
+        if self.goto.as_ref().is_some_and(|(p, ..)| *p != path) {
+            self.goto = None;
+        }
         self.panes.entry(pane).or_default().open(path, source);
+    }
+
+    pub fn panes_showing(&self, paths: &[PathBuf]) -> Vec<PaneId> {
+        self.panes.iter().filter(|(_, f)| f.file.as_ref().is_some_and(|p| paths.iter().any(|q| q.as_os_str() == p.as_str()))).map(|(pane, _)| *pane).collect()
+    }
+
+    /// Puts the cursor on `line` and `column` of `path` where it shows, as source, since a rendered markdown has no cursor.
+    pub fn go_to(&mut self, path: String, line: u32, column: u32) {
+        for f in self.panes.values_mut().filter(|f| f.file.as_ref() == Some(&path)) {
+            f.md_source = true;
+        }
+        self.goto = Some((path, line, column));
+    }
+
+    /// The line and column to go to in `pane`, once the file's text is what its editor holds.
+    pub fn take_goto(&mut self, pane: PaneId) -> Option<(u32, u32)> {
+        let f = self.pane(pane)?;
+        let (path, ..) = self.goto.as_ref()?;
+        if f.file.as_ref() != Some(path) || f.code_file.as_ref() != Some(path) {
+            return None;
+        }
+        self.goto.take().map(|(_, line, column)| (line, column))
     }
 
     pub fn apply(&mut self, pane: PaneId, file: (String, Option<Preview>, Option<Stamp>, Vec<Line>)) -> bool {
@@ -475,7 +502,7 @@ impl Previews {
                 s.set_tab_size(TabSize { tab_size: tab, hard_tabs: false }, cx);
             });
         }
-        let Some(CodeSync { text, language, same, reload }) = self.state.take_sync(pane) else { return };
+        let Some(CodeSync { text, language, same, reload }) = self.state.take_sync(pane) else { return self.go_to_line(pane, window, cx) };
         let Some(FilePane { views: Some(views), code_text, .. }) = self.state.pane(pane) else { return };
         views.code.update(cx, |s, cx| {
             if !same {
@@ -497,6 +524,16 @@ impl Previews {
                 }
             });
         }
+        // The cursor scrolls into view only once the editor has laid out its new text, a frame from now.
+        if self.state.goto.is_some() {
+            window.request_animation_frame();
+        }
+    }
+
+    fn go_to_line(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((line, column)) = self.state.take_goto(pane) else { return };
+        let Some(FilePane { views: Some(views), .. }) = self.state.pane(pane) else { return };
+        views.code.update(cx, |s, cx| s.set_cursor_position(Position::new(line, column), window, cx));
     }
 }
 
@@ -1081,5 +1118,42 @@ mod tests {
         assert!(state.dirty("/r/lib/a.txt") && !state.dirty("/r/src/a.txt"));
         let sync = state.take_sync(MAIN).unwrap();
         assert_eq!((sync.text.as_ref(), sync.same), ("ab\n", false));
+    }
+
+    #[test]
+    fn a_line_to_go_to_waits_until_the_editor_holds_the_files_text() {
+        let mut state = opened("/r/a.rs");
+        state.go_to("/r/a.rs".into(), 4, 2);
+        assert_eq!(state.take_goto(MAIN), None);
+        state.apply(MAIN, ("/r/a.rs".into(), Some(text("a\n")), None, Vec::new()));
+        assert_eq!(state.take_goto(MAIN), None);
+        state.take_sync(MAIN);
+        assert_eq!(state.take_goto(MAIN), Some((4, 2)));
+        assert_eq!(state.take_goto(MAIN), None);
+    }
+
+    #[test]
+    fn a_replaced_file_reloads_in_the_panes_showing_it() {
+        let state = opened("/r/a.rs");
+        assert_eq!(state.panes_showing(&["/r/a.rs".into()]), [MAIN]);
+        assert!(state.panes_showing(&["/r/b.rs".into()]).is_empty());
+    }
+
+    #[test]
+    fn opening_another_file_drops_the_line_to_go_to() {
+        let mut state = opened("/r/a.rs");
+        state.go_to("/r/a.rs".into(), 4, 2);
+        state.open(MAIN, "/r/b.rs".into(), false);
+        state.apply(MAIN, ("/r/b.rs".into(), Some(text("b\n")), None, Vec::new()));
+        state.take_sync(MAIN);
+        assert_eq!(state.goto, None);
+    }
+
+    #[test]
+    fn going_to_a_line_in_markdown_shows_its_source() {
+        let mut state = opened("/r/README.md");
+        state.apply(MAIN, ("/r/README.md".into(), Some(text("# a")), None, Vec::new()));
+        state.go_to("/r/README.md".into(), 0, 0);
+        assert_eq!(state.body(MAIN), Body::Code);
     }
 }

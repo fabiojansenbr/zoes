@@ -4,6 +4,7 @@ pub(crate) mod frontmatter;
 pub(crate) mod menu;
 pub(crate) mod mermaid;
 pub(crate) mod preview;
+pub(crate) mod search;
 pub(crate) mod toast;
 
 use crate::actions::{TreeMenuArrow, TreeMenuChoose, TreeMenuItem};
@@ -71,11 +72,18 @@ pub(crate) struct Inputs {
 
 #[derive(Clone)]
 pub(crate) enum ExplorerEvent {
-    GoToFile,
     Open {
         path: String,
         pin: bool,
     },
+    /// A search match: its 0-based line and column in characters.
+    OpenAt {
+        path: String,
+        line: u32,
+        column: u32,
+        pin: bool,
+    },
+    Replace(search::Replacement),
     /// A right press on a row, or on the space under them for `None`; `Desktop` shuts the other menus, then asks for the tree's.
     MenuRequested {
         target: Option<(PathBuf, bool)>,
@@ -124,6 +132,9 @@ pub(crate) struct Explorer {
     scroll: UniformListScrollHandle,
     /// Scroll the edit row, or else the flashed one, into view once it's listed.
     seek: bool,
+    /// Built on first open, since its fields need the window, and kept when the tree shows again.
+    search: Option<search::SearchPage>,
+    searching: bool,
 }
 
 impl EventEmitter<ExplorerEvent> for Explorer {}
@@ -150,6 +161,8 @@ impl Explorer {
             flash: None,
             scroll: UniformListScrollHandle::new(),
             seek: false,
+            search: None,
+            searching: false,
         }
     }
 
@@ -325,10 +338,7 @@ impl Explorer {
     }
 
     fn render_tree(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let go = ui::trigger_field("go-to-file", "search", "Go to file…", &crate::settings::hint(&crate::actions::GoToFile, cx).unwrap_or_default())
-            .mx(px(8.))
-            .mt(px(8.))
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExplorerEvent::GoToFile)));
+        let tools = self.render_tools(cx);
         let root = self.inputs.root.clone().map(PathBuf::from);
         let rows = root.as_deref().map(|root| self.rows(root)).unwrap_or_default();
         let new_row = root.as_deref().zip(self.new_in()).and_then(|(root, parent)| edit::new_row_at(&rows, parent, root));
@@ -371,7 +381,55 @@ impl Explorer {
             .vertical_scrollbar(&self.scroll)
             .on_mouse_down(MouseButton::Right, self.open_tree_menu(None, cx))
             .when(self.menu_on(None), |d| d.shadow(outline(ACCENT)));
-        div().id("explore-side").flex_1().min_h_0().flex().flex_col().child(go).child(list).children(self.tree_menu(cx))
+        div().id("explore-side").flex_1().min_h_0().flex().flex_col().child(tools).child(list).children(self.tree_menu(cx))
+    }
+
+    fn render_tools(&self, cx: &mut Context<Self>) -> Div {
+        let tool = |name: &'static str, glyph: &'static str, tip: SharedString| {
+            div()
+                .id(name)
+                .flex_1()
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .cursor_pointer()
+                .hover(|s| s.bg(FILL_3))
+                .active(|s| s.bg(FILL_4))
+                .child(icon(glyph, 16., TEXT_2))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+        };
+        let new = |folder: bool| {
+            cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+                let Some(root) = this.inputs.root.clone() else { return };
+                this.start_edit(edit::Naming::New { parent: PathBuf::from(root), folder }, window, cx);
+                cx.notify();
+            })
+        };
+        let hint = crate::settings::hint(&crate::actions::SearchInFiles, cx).unwrap_or_default();
+        let search_tip = if hint.is_empty() { "Search in Files".to_string() } else { format!("Search in Files  {hint}") };
+        div()
+            .px(px(8.))
+            .py(px(6.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .border_b(px(0.5))
+            .border_color(SEPARATOR)
+            .child(tool("explorer-new-file", "file-plus", "New File…".into()).on_click(new(false)))
+            .child(tool("explorer-new-folder", "folder-plus", "New Folder…".into()).on_click(new(true)))
+            .child(tool("explorer-collapse", "fold", "Collapse Folders".into()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.collapse_folders();
+                cx.notify();
+            })))
+            .child(tool("explorer-search", "search", search_tip.into()).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_search(window, cx))))
+    }
+
+    pub fn collapse_folders(&mut self) {
+        let root = self.inputs.root.clone().map(PathBuf::from);
+        self.tree.retain(|dir, _| Some(dir) == root.as_ref());
     }
 
     fn tree_row(&self, Row { path, depth, is_dir, open }: Row, cx: &mut Context<Self>) -> AnyElement {
@@ -407,7 +465,7 @@ impl Explorer {
 
 impl Render for Explorer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.render_tree(cx)
+        if self.searching && self.search.is_some() { self.render_search(cx) } else { self.render_tree(cx) }
     }
 }
 
@@ -449,7 +507,8 @@ impl Desktop {
                 (None, None) => true,
                 _ => false,
             };
-            let mut changed = !same_repo || i.root != root || i.local != local || i.selected != selected || i.files != files || i.session != session;
+            let moved = i.root != root;
+            let mut changed = !same_repo || moved || i.local != local || i.selected != selected || i.files != files || i.session != session;
             changed |= i.observe_only != observe_only || touched.is_some() || chats.as_ref().is_some_and(|c| *c != i.chats);
             (i.root, i.repo, i.local, i.selected, i.files, i.session, i.observe_only) = (root, repo, local, selected, files, session, observe_only);
             if let Some(touched) = touched {
@@ -457,6 +516,9 @@ impl Desktop {
             }
             if let Some(chats) = chats {
                 i.chats = chats;
+            }
+            if moved {
+                e.start_search(cx);
             }
             if changed {
                 crate::region::notify_after_draw(cx);
@@ -481,8 +543,9 @@ impl Desktop {
 
     pub(crate) fn on_explorer_event(&mut self, _: &Entity<Explorer>, ev: &ExplorerEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev.clone() {
-            ExplorerEvent::GoToFile => self.go_to_file(&crate::actions::GoToFile, window, cx),
             ExplorerEvent::Open { path, pin } => self.open_file(path, pin, cx),
+            ExplorerEvent::OpenAt { path, line, column, pin } => self.open_at(path, (line, column), pin, cx),
+            ExplorerEvent::Replace(r) => self.replace_in_files(r, cx),
             ExplorerEvent::MenuRequested { target, at, alt, width } => {
                 // The menu's key equivalents bind on the window; a focused terminal or page would take the keys first.
                 window.focus(&self.root, cx);
@@ -697,6 +760,15 @@ mod tests {
         let tree = merge_tree(fresh.clone(), &HashMap::new(), Some(Path::new("/r")));
         assert_eq!(tree, HashMap::from([("/r".into(), vec![entry(false, "/r/a.rs")])]));
         assert_eq!(merge_tree(fresh, &HashMap::new(), None), HashMap::new());
+    }
+
+    #[test]
+    fn collapsing_folders_leaves_only_the_root_listed() {
+        let mut explorer = Explorer::new();
+        explorer.inputs.root = Some("/r".into());
+        explorer.tree = HashMap::from([("/r".into(), vec![entry(true, "/r/a")]), ("/r/a".into(), vec![entry(true, "/r/a/b")]), ("/r/a/b".into(), Vec::new())]);
+        explorer.collapse_folders();
+        assert_eq!(explorer.rows(Path::new("/r")), [row("/r/a", 0, true, false)]);
     }
 
     #[test]

@@ -11,6 +11,7 @@ actions!(
     [
         OpenPalette,
         GoToFile,
+        SearchInFiles,
         StartSession,
         NextNeedsYou,
         GoToUpNext,
@@ -125,6 +126,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("cmd-k", OpenPalette, None),
         bind("cmd-l", AddToChat, None),
         bind("cmd-p", GoToFile, None),
+        bind("cmd-shift-f", SearchInFiles, None),
         bind("cmd-n", StartSession, None),
         bind("cmd-j", NextNeedsYou, None),
         bind("cmd-shift-j", GoToUpNext, None),

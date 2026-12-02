@@ -849,7 +849,7 @@ impl Render for Desktop {
                     || this.close_host_finder(cx)
                     || this.panels.update(cx, |p, cx| p.cancel_drag(cx))
                     || this.explorer.update(cx, |e, cx| {
-                        let was = e.cancel_edit();
+                        let was = e.cancel_edit() || e.close_search();
                         if was {
                             cx.notify();
                         }
@@ -888,6 +888,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(|this, _: &crate::actions::NextPrompt, _, cx| this.chat_step_prompt(true, cx)))
                 .on_action(cx.listener(|this, _: &crate::actions::FindInChat, window, cx| this.chat_find(window, cx)))
                 .on_action(cx.listener(Self::go_to_file))
+                .on_action(cx.listener(Self::search_in_files))
                 .on_action(cx.listener(Self::new_worktree))
                 .on_action(cx.listener(Self::open_settings))
                 .on_action(cx.listener(Self::focus_settings_search))

@@ -38,6 +38,7 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "FindInChat" => ("Find in chat", Sessions),
         "OpenPalette" => ("Command palette", Navigation),
         "GoToFile" => ("Go to file", Navigation),
+        "SearchInFiles" => ("Search in files", Navigation),
         "ToggleSidebar" => ("Toggle sidebar", Navigation),
         "ToggleRail" => ("Toggle rail", Navigation),
         "ToggleFocus" => ("Focus mode", Navigation),

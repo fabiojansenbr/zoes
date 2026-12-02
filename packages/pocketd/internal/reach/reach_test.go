@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -197,5 +198,19 @@ func TestMovingToAPortThatWontBindKeepsTheOldListener(t *testing.T) {
 	if c, err := net.Dial("tcp", f.opened["127.0.0.1:4517"].Addr().String()); err == nil {
 		c.Close()
 		t.Fatal("the old loopback listener is still open")
+	}
+}
+
+func TestReportAddrsKeepTailnetAndLANAndDropLoopbackAndLinkLocal(t *testing.T) {
+	ifaces := []Iface{
+		{Name: "lo0", Addrs: []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")}},
+		{Name: "en0", Addrs: []netip.Addr{netip.MustParseAddr("192.168.1.20"), netip.MustParseAddr("fe80::1%en0"), netip.MustParseAddr("169.254.3.4"), netip.MustParseAddr("192.168.1.20")}},
+		{Name: "utun4", Addrs: []netip.Addr{netip.MustParseAddr("100.101.102.103"), netip.MustParseAddr("fd7a:115c:a1e0::1")}},
+		{Name: "en1", Addrs: []netip.Addr{netip.MustParseAddr("224.0.0.1"), netip.MustParseAddr("0.0.0.0"), netip.MustParseAddr("::ffff:10.0.0.7")}},
+	}
+	got := ReportAddrs(ifaces)
+	want := []string{"10.0.0.7", "100.101.102.103", "192.168.1.20", "fd7a:115c:a1e0::1"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
