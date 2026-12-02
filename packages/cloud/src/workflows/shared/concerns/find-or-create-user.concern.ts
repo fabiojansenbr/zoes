@@ -3,10 +3,6 @@ import { identities, users } from "../../../cores/entities/schema.ts";
 import type { Identity, ProviderName } from "../../../externals/identity-provider/identity-provider.ts";
 import type { Db } from "../../../infra/database/db.ts";
 
-/**
- * Keyed on the provider and its subject. The same person signing in with two providers gets two users:
- * linking by email would hand an account to whoever later holds that address.
- */
 export async function findOrCreateUser(db: Db, provider: ProviderName, identity: Identity, now: Date): Promise<{ userId: string; login: string }> {
 	return db.transaction(async (tx) => {
 		const fresh = crypto.randomUUID();

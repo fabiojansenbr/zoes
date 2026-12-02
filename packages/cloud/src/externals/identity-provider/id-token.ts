@@ -13,8 +13,7 @@ export interface IdTokenRules {
 
 export interface IdTokenClaims {
 	sub: string;
-	/** Only an address the provider says it verified. */
-	email: string | null;
+	verifiedEmail: string | null;
 	name: string | null;
 }
 
@@ -30,7 +29,6 @@ const claimsSchema = z.object({
 	name: z.string().optional(),
 });
 
-/** The form post to a token endpoint. Returns the ID token, or null when the endpoint refuses. */
 export async function fetchIdToken(doFetch: Fetch, url: string, form: Record<string, string>): Promise<string | null> {
 	const res = await doFetch(url, {
 		method: "POST",
@@ -58,7 +56,7 @@ export async function verifyIdToken(doFetch: Fetch, token: string, rules: IdToke
 		if (!rules.issuers.includes(c.iss) || !audiences.includes(rules.audience)) return null;
 		if (c.exp * 1000 <= rules.now.getTime() || c.nonce !== rules.nonce) return null;
 		const verified = c.email_verified === true || c.email_verified === "true";
-		return { sub: c.sub, email: verified && c.email ? c.email : null, name: c.name ?? null };
+		return { sub: c.sub, verifiedEmail: verified && c.email ? c.email : null, name: c.name ?? null };
 	} catch {
 		return null;
 	}

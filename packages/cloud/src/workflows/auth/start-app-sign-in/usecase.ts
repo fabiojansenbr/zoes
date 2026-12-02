@@ -12,7 +12,7 @@ export class StartAppSignInUseCase {
 	constructor(private readonly d: Deps) {}
 
 	async execute({ provider, origin, kind, name, challenge }: Input): Promise<Output> {
-		const idp = identityProvider(this.d, provider);
+		const { provider: idp } = identityProvider(this.d, provider);
 		const nonce = randomSecret();
 		const state = await this.d.sealer.seal("state", { provider, flow: "app", kind, name, challenge, nonce, exp: seconds(this.d.now()) + CODE_TTL_SECONDS } satisfies SignInState);
 		return idp.authorizeUrl({ redirectUri: callbackUrl(origin, provider), state, nonce });

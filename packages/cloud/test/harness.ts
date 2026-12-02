@@ -60,8 +60,7 @@ export interface Call {
 
 export type World = Awaited<ReturnType<typeof world>>;
 
-/** GitHub is always on. Google and Apple are on only when named, so a world without them is today's api. */
-export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[] } = {}) {
+export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean } = {}) {
 	const pg = await freshDatabase();
 	const clock = { t: new Date("2026-12-02T08:00:00Z") };
 	const github = new StubGitHub();
@@ -73,7 +72,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		db: drizzle(pg),
 		now,
 		providers: {
-			github: gitHubProvider(github),
+			github: opts.github === false ? undefined : gitHubProvider(github),
 			google: enabled.includes("google") ? google({ clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, now, fetch: idp.google.fetch }) : undefined,
 			apple: enabled.includes("apple") ? apple({ ...APPLE, privateKey: await applePrivateKeyPem(), now, fetch: idp.apple.fetch }) : undefined,
 		},

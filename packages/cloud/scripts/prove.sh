@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs zoes-api under `wrangler dev` against Postgres 17 in Docker and stub GitHub, Google and Apple, then drives it with scripts/prove.ts.
+# Runs zoes-api under `wrangler dev` against Postgres 17 in Docker and a stub GitHub, then drives it with scripts/prove.ts.
 # Prints PASS or FAIL. Starts everything with fresh secrets and ports, and stops and removes only what it started.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -45,7 +45,6 @@ groups+=($!)
 for _ in $(seq 1 50); do [ -s "$work/stub.port" ] && break; sleep 0.1; done
 stub="http://127.0.0.1:$(cat "$work/stub.port")"
 
-# The Apple key pair: the Worker gets the private half as a secret, the stub checks client secrets with the public half.
 export GOOGLE_CLIENT_ID="proof-google-$RANDOM" GOOGLE_CLIENT_SECRET=$(node -e 'console.log(require("node:crypto").randomBytes(20).toString("hex"))')
 export APPLE_CLIENT_ID="proof.apple.$RANDOM" APPLE_TEAM_ID=PROOFTEAM1 APPLE_KEY_ID=PROOFKEY01
 apple_private=$(node -e '

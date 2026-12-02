@@ -18,7 +18,7 @@ export class HandleSignInCallbackUseCase {
 	constructor(private readonly d: Deps) {}
 
 	async execute({ provider, origin, code, state: sealed, nonce, profile }: Input): Promise<Output> {
-		const idp = identityProvider(this.d, provider);
+		const { provider: idp } = identityProvider(this.d, provider);
 		const state = await this.d.sealer.open<SignInState>("state", sealed, this.d.now());
 		if (!state || state.provider !== provider) throw new Refusal(400, "invalid_state");
 		if (state.flow === "web" && nonce !== state.nonce) throw new Refusal(400, "invalid_state");

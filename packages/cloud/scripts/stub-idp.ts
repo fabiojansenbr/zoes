@@ -1,6 +1,3 @@
-// A stand-in for Google's and Apple's sign-in in the proof. Google redirects with a code; Apple answers with an
-// auto-submitting form, as response_mode=form_post does. It signs ID tokens with a key it publishes, and checks
-// the Apple client secret against the public half of the key the Worker holds.
 import { createPublicKey, generateKeyPairSync, type KeyObject, sign as signRaw, verify as verifyRaw } from "node:crypto";
 import { createServer } from "node:http";
 
