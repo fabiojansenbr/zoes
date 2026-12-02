@@ -43,6 +43,7 @@ func TestTheDesktopsCloudVerbsDecode(t *testing.T) {
 		`{"type":"cloud.login","id":"c3","api":"https://api.zoes.app"}`,
 		`{"type":"cloud.logout","id":"c4"}`,
 		`{"type":"cloud.machines","id":"c5"}`,
+		`{"type":"cloud.cancel","id":"c6"}`,
 	} {
 		if _, err := DecodeClient([]byte(raw)); err != nil {
 			t.Errorf("%s: %v", raw, err)
@@ -64,6 +65,7 @@ func TestACloudVerbWithAWrongShapeIsMalformed(t *testing.T) {
 		`{"type":"cloud.login","id":"1","api":null}`,
 		`{"type":"cloud.logout"}`,
 		`{"type":"cloud.machines","id":null}`,
+		`{"type":"cloud.cancel"}`,
 	} {
 		if _, err := DecodeClient([]byte(raw)); err != ErrMalformed {
 			t.Errorf("%s: got %v, want ErrMalformed", raw, err)

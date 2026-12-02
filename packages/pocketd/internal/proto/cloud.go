@@ -2,7 +2,8 @@ package proto
 
 import "slices"
 
-// CapCloud: the owner's cloud.status, cloud.login, cloud.logout and cloud.machines verbs, and the cloud.status push.
+// CapCloud: the owner's cloud.status, cloud.login, cloud.cancel, cloud.logout and cloud.machines verbs, and the
+// cloud.status push.
 const CapCloud = "cloud.v1"
 
 // CloudPending is a login waiting for the user to approve its code. ExpiresAt is Unix milliseconds.
@@ -14,7 +15,7 @@ type CloudPending struct {
 	ExpiresAt               int64  `json:"expiresAt"`
 }
 
-// CloudStatus answers cloud.status, cloud.login and cloud.logout, and without an id is pushed to an owner whenever it
+// CloudStatus answers cloud.status, cloud.cancel and cloud.logout, and without an id is pushed to an owner whenever it
 // changes. It never holds a token. Error is why the last login ended without signing in.
 type CloudStatus struct {
 	Type     string        `json:"type"`
@@ -72,6 +73,7 @@ func NewCloudMachines(id string, machines []CloudMachine) CloudMachines {
 var cloudVerbs = map[string]verbDecoder{
 	"cloud.status":   func(fields, *ClientMessage) bool { return true },
 	"cloud.login":    func(f fields, m *ClientMessage) bool { return f.optionalString("api", &m.API) },
+	"cloud.cancel":   func(fields, *ClientMessage) bool { return true },
 	"cloud.logout":   func(fields, *ClientMessage) bool { return true },
 	"cloud.machines": func(fields, *ClientMessage) bool { return true },
 }

@@ -27,6 +27,8 @@ type cloudStub struct {
 	codes    atomic.Int64
 	mu       sync.Mutex
 	list     string
+	// signOut, when set, holds DELETE /devices/<id> until it is closed.
+	signOut chan struct{}
 }
 
 func newCloudStub(t *testing.T) *cloudStub {
@@ -47,6 +49,14 @@ func newCloudStub(t *testing.T) *cloudStub {
 			io.WriteString(w, `{"refresh_token":"`+cloudSecret+`","device_id":"dev-1"}`)
 		case "/token":
 			io.WriteString(w, `{"access_token":"access-1","expires_in":900}`)
+		case "/devices/dev-9":
+			s.mu.Lock()
+			gate := s.signOut
+			s.mu.Unlock()
+			if gate != nil {
+				<-gate
+			}
+			w.WriteHeader(204)
 		case "/machines":
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -236,6 +246,7 @@ func TestAPairedPhoneIsRefusedEveryCloudVerbAndGetsNoFeed(t *testing.T) {
 		`{"type":"cloud.login","id":"2"}`,
 		`{"type":"cloud.logout","id":"3"}`,
 		`{"type":"cloud.machines","id":"4"}`,
+		`{"type":"cloud.cancel","id":"5"}`,
 	} {
 		p.send(raw)
 		if m := p.recv(); m["type"] != "error" || m["code"] != "scope_denied" {
@@ -258,4 +269,50 @@ func TestAnOwnerWithoutTheCloudCapIsToldTheVerbIsMalformed(t *testing.T) {
 	if m := p.recv(); m["type"] != "error" || m["message"] != "Malformed message" {
 		t.Fatalf("%v", m)
 	}
+}
+
+func TestCloudCancelEndsAPendingLoginAndAnswersWithTheStatus(t *testing.T) {
+	p, svc := ownerOnCloud(t, newCloudStub(t))
+	p.send(`{"type":"cloud.login","id":"l1"}`)
+	p.recvType("cloud.login")
+	p.send(`{"type":"cloud.cancel","id":"c1"}`)
+	for range 5 {
+		if m := p.recvType("cloud.status"); m["id"] == "c1" {
+			if m["pending"] != nil || m["signedIn"] != false {
+				t.Fatalf("%v", m)
+			}
+			if st, _ := svc.Status(); st.Pending != nil {
+				t.Fatalf("still pending: %+v", st)
+			}
+			return
+		}
+	}
+	t.Fatal("no answer to cancel")
+}
+
+func TestASlowLogoutDoesNotHoldUpTheConnsOtherMessages(t *testing.T) {
+	api := newCloudStub(t)
+	gate := make(chan struct{})
+	api.mu.Lock()
+	api.signOut = gate
+	api.mu.Unlock()
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+	p, svc := ownerOnCloud(t, api)
+	svc.Store.SaveLogin(api.URL, "dev-9", cloudSecret)
+	p.send(`{"type":"cloud.logout","id":"o1"}`)
+	p.send(`{"type":"cloud.status","id":"s1"}`)
+	for range 5 {
+		if m := p.recvType("cloud.status"); m["id"] == "s1" {
+			close(gate)
+			p.recvType("cloud.status")
+			return
+		}
+	}
+	t.Fatal("cloud.status waited for the logout")
 }

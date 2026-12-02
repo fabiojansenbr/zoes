@@ -77,7 +77,7 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 	case "cloud.status":
 		reply(nil)
 	case "cloud.login":
-		// The api's first answer is a network call; the conn's other messages don't wait.
+		// The api's answer is a network call; the conn's other messages don't wait.
 		go func() {
 			p, err := c.s.Cloud.Login(c.ctx, m.API, false)
 			if err != nil {
@@ -88,8 +88,14 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 			defer c.cloud.mu.Unlock()
 			c.send(proto.NewCloudLogin(m.ID, proto.CloudPending{UserCode: p.UserCode, VerificationURI: p.VerificationURI, VerificationURIComplete: p.VerificationURIComplete, ExpiresAt: p.ExpiresAt}))
 		}()
+	case "cloud.cancel":
+		// Under the lock so the reply goes out before the push the cancel causes.
+		c.cloud.mu.Lock()
+		defer c.cloud.mu.Unlock()
+		c.s.Cloud.Cancel()
+		c.send(c.cloudStatus(m.ID))
 	case "cloud.logout":
-		reply(c.s.Cloud.Logout(c.ctx))
+		go func() { reply(c.s.Cloud.Logout(c.ctx)) }()
 	case "cloud.machines":
 		go func() {
 			ms, err := c.s.Cloud.Machines(c.ctx)
@@ -98,9 +104,11 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 				return
 			}
 			out := make([]proto.CloudMachine, len(ms))
-			for i, m := range ms {
-				out[i] = proto.CloudMachine{HostID: m.HostID, Name: m.Name, PublicKey: m.PublicKey, Addresses: m.Addresses, UpdatedAt: m.UpdatedAt}
+			for i, machine := range ms {
+				out[i] = proto.CloudMachine{HostID: machine.HostID, Name: machine.Name, PublicKey: machine.PublicKey, Addresses: machine.Addresses, UpdatedAt: machine.UpdatedAt}
 			}
+			c.cloud.mu.Lock()
+			defer c.cloud.mu.Unlock()
 			c.send(proto.NewCloudMachines(m.ID, out))
 		}()
 	}
