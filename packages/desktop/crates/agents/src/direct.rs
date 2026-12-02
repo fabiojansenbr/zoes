@@ -17,7 +17,8 @@ use std::net::{SocketAddr, TcpStream};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::handshake::HandshakeError;
@@ -93,7 +94,7 @@ fn now_ms() -> i64 {
 
 /// This Mac's pocketd, which holds the account: it mints the tokens and lists the machines, so the desktop never
 /// sees a refresh token.
-pub trait Pocketd: Send + 'static {
+pub trait Pocketd: Send + Sync + 'static {
     fn mint(&self, host_id: &str) -> Result<Token, String>;
     fn machine(&self, host_id: &str) -> Result<Option<Machine>, String>;
 }
@@ -198,14 +199,14 @@ pub fn connect(machine: Machine, pocketd: impl Pocketd, log: Option<LinkLog>) ->
     let (out, queue) = channel();
     std::thread::spawn(move || {
         let carry = Carry::new(machine.name.clone(), log);
-        Link { route: Route::new(machine.addresses.clone()), spki: spki(&machine), machine, pocketd, token: None }.run(&tx, &queue, carry);
+        Link { route: Route::new(machine.addresses.clone()), spki: spki(&machine), machine, pocketd: Arc::new(pocketd), token: None }.run(&tx, &queue, carry);
     });
     (Outbox(out), rx)
 }
 
 struct Link<P> {
     machine: Machine,
-    pocketd: P,
+    pocketd: Arc<P>,
     spki: Vec<u8>,
     route: Route,
     token: Option<Token>,
@@ -220,14 +221,13 @@ impl<P: Pocketd> Link<P> {
             }
             let lasted = match self.round() {
                 Ok((address, ws)) => {
-                    self.route.connected();
                     if tx.unbounded_send(Event::Reach(Reach::Connected { address })).is_err() {
                         return;
                     }
                     let up = Instant::now();
                     carry.closed = None;
-                    let mut retry_at = 0;
-                    serve(ws, &hello, tx, queue, &mut carry, &mut |ws| if tx.is_closed() { None } else { self.refresh(ws, &mut retry_at) });
+                    let mut refresh = Refresh::default();
+                    serve(ws, &hello, tx, queue, &mut carry, &mut |ws| if tx.is_closed() { None } else { self.refresh(ws, &mut refresh) });
                     carry.dropped(tx);
                     if tx.unbounded_send(Event::Reach(Reach::Connecting)).is_err() {
                         return;
@@ -285,20 +285,40 @@ impl<P: Pocketd> Link<P> {
         }
     }
 
-    fn refresh<S: Socket>(&mut self, ws: &mut WebSocket<S>, retry_at: &mut i64) -> Option<()> {
+    fn refresh<S: Socket>(&mut self, ws: &mut WebSocket<S>, refresh: &mut Refresh) -> Option<()> {
         let now = now_ms();
-        if now < *retry_at || !self.token.as_ref().is_some_and(|t| t.due(now)) {
+        if let Some(minting) = &refresh.minting {
+            match minting.try_recv() {
+                Err(TryRecvError::Empty) => return Some(()),
+                Ok(Ok(fresh)) => {
+                    refresh.minting = None;
+                    ws.send(Message::text(json!({"type": "cloud.token", "id": token_id(), "token": fresh.value}).to_string())).ok()?;
+                    self.token = Some(fresh);
+                }
+                Ok(Err(_)) | Err(TryRecvError::Disconnected) => {
+                    refresh.minting = None;
+                    refresh.retry_at = now + MINT_RETRY_MS;
+                }
+            }
             return Some(());
         }
-        match self.pocketd.mint(&self.machine.host_id) {
-            Ok(fresh) => {
-                ws.send(Message::text(json!({"type": "cloud.token", "id": token_id(), "token": fresh.value}).to_string())).ok()?;
-                self.token = Some(fresh);
-            }
-            Err(_) => *retry_at = now + MINT_RETRY_MS,
+        if now < refresh.retry_at || !self.token.as_ref().is_some_and(|t| t.due(now)) {
+            return Some(());
         }
+        let (done, minting) = channel();
+        let (pocketd, host) = (self.pocketd.clone(), self.machine.host_id.clone());
+        std::thread::spawn(move || {
+            let _ = done.send(pocketd.mint(&host));
+        });
+        refresh.minting = Some(minting);
         Some(())
     }
+}
+
+#[derive(Default)]
+struct Refresh {
+    retry_at: i64,
+    minting: Option<Receiver<Result<Token, String>>>,
 }
 
 #[cfg(test)]
@@ -308,7 +328,7 @@ mod tests {
     use rustls::pki_types::PrivateKeyDer;
     use rustls::{ServerConfig, ServerConnection};
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     type Served = WebSocket<StreamOwned<ServerConnection, TcpStream>>;
 
@@ -369,12 +389,16 @@ mod tests {
         fetches: Arc<Mutex<u32>>,
         fetched: Option<Machine>,
         lifetime_ms: i64,
+        mint_delay: Duration,
     }
 
     impl Pocketd for FakePocketd {
         fn mint(&self, _: &str) -> Result<Token, String> {
             let mut n = self.mints.lock().unwrap();
             *n += 1;
+            if *n > 1 {
+                std::thread::sleep(self.mint_delay);
+            }
             let now = now_ms();
             Ok(Token::new(format!("t{n}"), now, now + self.lifetime_ms))
         }
@@ -482,6 +506,53 @@ mod tests {
             assert_eq!(seen.recv_timeout(Duration::from_secs(3)).unwrap(), None, "pinned, so never upgraded");
         }
         assert_eq!(*pocketd.fetches.lock().unwrap(), 2, "the next round may fetch the machine again");
+    }
+
+    #[test]
+    fn an_address_skipped_for_a_wrong_key_beside_an_unreachable_one_is_dialed_and_fetched_again_next_round() {
+        let (key, stale) = (KeyPair::generate().unwrap(), KeyPair::generate().unwrap());
+        let (address, seen) = machine_port(&key, |_| {});
+        let stale = machine(&b64(&stale.subject_public_key_info()), &[address, closed_port()]);
+        let pocketd = FakePocketd { lifetime_ms: 60_000, fetched: Some(stale.clone()), ..Default::default() };
+        let (_out, _events) = connect(stale, pocketd.clone(), None);
+        for _ in ["before the fetch", "after it", "the next round"] {
+            assert_eq!(seen.recv_timeout(Duration::from_secs(3)).unwrap(), None, "pinned, so never upgraded");
+        }
+        assert_eq!(*pocketd.fetches.lock().unwrap(), 2, "the next round may fetch the machine again");
+    }
+
+    #[test]
+    fn a_slow_mint_for_a_refresh_leaves_the_link_answering_pings() {
+        let key = KeyPair::generate().unwrap();
+        let (gap_tx, gap) = channel();
+        let (address, _seen) = machine_port(&key, move |ws| {
+            welcome(ws);
+            ws.get_ref().sock.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+            let (mut pong, mut longest, mut refreshed) = (Instant::now(), Duration::ZERO, false);
+            let until = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < until {
+                if ws.send(Message::Ping(Vec::new().into())).is_err() {
+                    break;
+                }
+                match ws.read() {
+                    Ok(Message::Pong(_)) => {
+                        longest = longest.max(pong.elapsed());
+                        pong = Instant::now();
+                    }
+                    Ok(Message::Text(raw)) => refreshed |= raw.contains("cloud.token"),
+                    Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                    Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            let _ = gap_tx.send((longest.max(pong.elapsed()), refreshed));
+        });
+        let pocketd = FakePocketd { lifetime_ms: 1000, mint_delay: Duration::from_secs(2), ..Default::default() };
+        let (_out, mut events) = connect(machine(&b64(&key.subject_public_key_info()), &[address]), pocketd, None);
+        assert_eq!(reaches(&mut events, 2)[1], Reach::Connected { address: address.to_string() });
+        let (longest, refreshed) = gap.recv_timeout(Duration::from_secs(8)).unwrap();
+        assert!(longest < Duration::from_millis(500), "went {longest:?} without a pong while the mint ran");
+        assert!(refreshed, "the fresh token was sent once minted");
     }
 
     #[test]

@@ -47,15 +47,9 @@ impl Route {
         self.addresses = addresses;
     }
 
-    pub(crate) fn connected(&mut self) {
+    pub(crate) fn wait(&mut self, lasted: Option<Duration>) -> Duration {
         self.refetched = false;
         self.skipped.clear();
-    }
-
-    pub(crate) fn wait(&mut self, lasted: Option<Duration>) -> Duration {
-        if self.order().is_empty() {
-            self.connected();
-        }
         if lasted.is_some_and(|l| l >= STAYED_UP) {
             self.failures = 0;
         }
@@ -95,7 +89,7 @@ mod tests {
     fn a_connection_lets_the_next_mismatch_fetch_again() {
         let mut r = Route::new(vec!["10.0.0.1:1".into(), "10.0.0.2:1".into()]);
         r.mismatch(addr("10.0.0.1:1"));
-        r.connected();
+        r.wait(Some(STAYED_UP));
         assert_eq!(r.mismatch(addr("10.0.0.2:1")), Mismatch::Refetch);
     }
 
@@ -105,7 +99,7 @@ mod tests {
         r.mismatch(addr("10.0.0.1:1"));
         r.mismatch(addr("10.0.0.1:1"));
         assert_eq!(r.order(), [addr("10.0.0.2:1")]);
-        r.connected();
+        r.wait(Some(STAYED_UP));
         r.refetched(vec!["10.0.0.1:1".into(), "10.0.0.2:1".into()]);
         assert_eq!(r.order().len(), 2, "a reused address or a key fixed since gets its pin checked again");
     }
@@ -118,6 +112,17 @@ mod tests {
         assert_eq!(r.order(), []);
         r.wait(None);
         assert_eq!(r.order(), [addr("10.0.0.1:1")]);
+        assert_eq!(r.mismatch(addr("10.0.0.1:1")), Mismatch::Refetch);
+    }
+
+    #[test]
+    fn an_address_skipped_for_a_wrong_key_is_dialed_and_fetched_again_after_a_round_another_address_failed() {
+        let mut r = Route::new(vec!["10.0.0.1:1".into(), "10.0.0.2:1".into()]);
+        r.mismatch(addr("10.0.0.1:1"));
+        r.mismatch(addr("10.0.0.1:1"));
+        assert_eq!(r.order(), [addr("10.0.0.2:1")]);
+        r.wait(None);
+        assert_eq!(r.order(), [addr("10.0.0.1:1"), addr("10.0.0.2:1")]);
         assert_eq!(r.mismatch(addr("10.0.0.1:1")), Mismatch::Refetch);
     }
 
