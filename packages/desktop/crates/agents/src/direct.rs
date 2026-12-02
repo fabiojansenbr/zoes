@@ -502,6 +502,55 @@ mod tests {
         assert_eq!(seen.recv_timeout(Duration::from_secs(5)).unwrap().as_deref(), Some("Bearer t2"));
     }
 
+    /// Against two real pocketds signed in to one account, as `.audit/prove-desktop.sh` starts them: this Mac's on
+    /// `ZOES_PROVE_SOCK`, the other machine's hostId in `ZOES_PROVE_HOST` and this Mac's key in `ZOES_PROVE_OTHER_KEY`.
+    #[test]
+    #[ignore = "needs two scratch pocketds signed in to one account"]
+    fn a_real_machine_takes_this_macs_token_over_tls_pinned_to_its_key() {
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} unset"));
+        let local = LocalPocketd { sock: env("ZOES_PROVE_SOCK").into(), owner_token: None };
+        let host = env("ZOES_PROVE_HOST");
+        let m = local.machine(&host).unwrap().expect("the other machine is listed");
+        let first: SocketAddr = m.addresses.iter().find_map(|a| a.parse().ok()).expect("an ip:port");
+
+        let token = local.mint(&host).unwrap();
+        let other = base64::engine::general_purpose::STANDARD.decode(env("ZOES_PROVE_OTHER_KEY")).unwrap();
+        assert_eq!(dial(first, &other, &token.value).err(), Some(Dial::KeyMismatch), "another machine's key is refused");
+        let mut ws = dial(first, &spki(&m), &token.value).unwrap();
+        ws.send(Message::text(hello(None, Peer::Cloud).to_string())).unwrap();
+        std::thread::sleep(Duration::from_millis(1100));
+        let fresh = local.mint(&host).unwrap();
+        ws.send(Message::text(json!({"type": "cloud.token", "id": "r1", "token": fresh.value}).to_string())).unwrap();
+        let reply = loop {
+            let raw = ws.read().unwrap();
+            let v: Value = serde_json::from_str(raw.to_text().unwrap_or("{}")).unwrap_or_default();
+            if v["id"] == "r1" {
+                break v;
+            }
+        };
+        assert_eq!((reply["type"].as_str(), reply["expiresAt"].as_i64()), (Some("cloud.token"), Some(fresh.expires_at)), "the fresh token is taken");
+        assert!(reply.get("token").is_none(), "a refresh answers with no token");
+        eprintln!("ok   a fresh token on the live connection is taken");
+
+        let (out, mut events) = connect(m, LocalPocketd { sock: env("ZOES_PROVE_SOCK").into(), owner_token: None }, None);
+        let (mut reached, mut owner, mut listed) = (None, false, false);
+        let until = Instant::now() + Duration::from_secs(20);
+        while !(reached.is_some() && owner && listed) && Instant::now() < until {
+            match events.try_recv() {
+                Ok(Event::Reach(Reach::Connected { address })) => reached = Some(address),
+                Ok(Event::Connected { scopes, .. }) => {
+                    owner = scopes.iter().any(|s| s == "owner");
+                    out.cloud(crate::cloud::Verb::Machines);
+                }
+                Ok(Event::Cloud(crate::cloud::Reply::Machines { list: Ok(list), .. })) => listed = list.iter().any(|x| x.host_id == host),
+                _ => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+        eprintln!("ok   the link reached {} over TLS", reached.as_deref().unwrap_or("nothing"));
+        assert!(reached.is_some() && owner && listed, "reached {reached:?}, owner {owner}, an owner verb answered {listed}");
+        eprintln!("ok   it is the owner there, and an owner verb (cloud.machines) answers");
+    }
+
     #[test]
     fn a_token_is_due_for_refresh_at_four_fifths_of_its_life() {
         let t = Token::new("t".into(), 1_000, 11_000);
