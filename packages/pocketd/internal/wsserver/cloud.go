@@ -16,7 +16,6 @@ type cloudConn struct {
 	stop func()
 }
 
-// cloudFeed keeps the owner's desktop current on the cloud sign-in: its status on hello, then on each change.
 func (c *conn) cloudFeed(caps []string) {
 	if c.s.Cloud == nil || !c.who.Has(peer.Own) || !slices.Contains(caps, proto.CapCloud) || c.cloud.stop != nil {
 		return
@@ -55,7 +54,8 @@ func (c *conn) cloudStatus(id string) any {
 func wireCloudStatus(id string, st cloud.Status) proto.CloudStatus {
 	var pending *proto.CloudPending
 	if st.Pending != nil {
-		pending = &proto.CloudPending{UserCode: st.Pending.UserCode, VerificationURI: st.Pending.VerificationURI, VerificationURIComplete: st.Pending.VerificationURIComplete, ExpiresAt: st.Pending.ExpiresAt}
+		p := proto.CloudPendingOf(*st.Pending)
+		pending = &p
 	}
 	return proto.NewCloudStatus(id, st.SignedIn, st.API, st.DeviceID, pending, st.Error)
 }
@@ -86,7 +86,7 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 			}
 			c.cloud.mu.Lock()
 			defer c.cloud.mu.Unlock()
-			c.send(proto.NewCloudLogin(m.ID, proto.CloudPending{UserCode: p.UserCode, VerificationURI: p.VerificationURI, VerificationURIComplete: p.VerificationURIComplete, ExpiresAt: p.ExpiresAt}))
+			c.send(proto.NewCloudLogin(m.ID, proto.CloudPendingOf(p)))
 		}()
 	case "cloud.cancel":
 		// Under the lock so the reply goes out before the push the cancel causes.

@@ -48,6 +48,9 @@ func TailnetAddrs(ifaces []Iface) []netip.Addr {
 	return out
 }
 
+// maxReportAddrs is the most addresses the api takes in one report.
+const maxReportAddrs = 32
+
 // ReportAddrs are the addresses this machine tells Zoes Cloud: tailnet addresses and every other address that isn't
 // loopback, link-local, multicast or unspecified, as bare IPs, sorted and without repeats.
 func ReportAddrs(ifaces []Iface) []string {
@@ -61,8 +64,7 @@ func ReportAddrs(ifaces []Iface) []string {
 		}
 	}
 	slices.SortFunc(out, netip.Addr.Compare)
-	// The api refuses a report of more than 32.
-	out = out[:min(len(out), 32)]
+	out = out[:min(len(out), maxReportAddrs)]
 	strs := make([]string, len(out))
 	for i, a := range out {
 		strs[i] = a.String()

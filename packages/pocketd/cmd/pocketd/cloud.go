@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,13 +15,12 @@ import (
 	"pocketd/internal/cloud"
 	"pocketd/internal/lock"
 	"pocketd/internal/ops"
+	"pocketd/internal/proto"
 	"pocketd/internal/reach"
 	"pocketd/internal/state"
 	"pocketd/internal/statedb"
 )
 
-// loginTick and loginClock are how often login checks the daemon, and how a login in this process waits; tests
-// shorten both.
 var (
 	loginTick  = time.Second
 	loginClock cloud.Clock
@@ -36,18 +36,18 @@ func cloudAPI() string {
 func opsCloud(st cloud.Status) *ops.Cloud {
 	out := &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID, Error: st.Error}
 	if st.Pending != nil {
-		out.Pending = &ops.CloudPending{UserCode: st.Pending.UserCode, VerificationURI: st.Pending.VerificationURI, VerificationURIComplete: st.Pending.VerificationURIComplete, ExpiresAt: st.Pending.ExpiresAt}
+		p := proto.CloudPendingOf(*st.Pending)
+		out.Pending = &p
 	}
 	return out
 }
 
-// cloudOps answers the cloud.* ops of `pocketd login` and `logout` for the daemon that owns pocketd.db.
 func cloudOps(svc *cloud.Service) func(ctx context.Context, m ops.Msg) ops.Msg {
 	return func(ctx context.Context, m ops.Msg) ops.Msg {
 		var err error
 		switch m.Op {
 		case "cloud.login":
-			_, err = svc.Login(ctx, m.Text, m.Force)
+			_, err = svc.Login(ctx, m.API, m.Force)
 		case "cloud.logout":
 			err = svc.Logout(ctx)
 		case "cloud.cancel":
@@ -84,7 +84,7 @@ func (d viaDaemon) call(req ops.Msg) (*ops.Cloud, error) {
 
 func (d viaDaemon) Status() (*ops.Cloud, error) { return d.call(ops.Msg{Op: "cloud.status"}) }
 func (d viaDaemon) Login(api string, force bool) (*ops.Cloud, error) {
-	return d.call(ops.Msg{Op: "cloud.login", Text: api, Force: force})
+	return d.call(ops.Msg{Op: "cloud.login", API: api, Force: force})
 }
 func (d viaDaemon) Cancel() { d.call(ops.Msg{Op: "cloud.cancel"}) }
 
@@ -104,7 +104,6 @@ func (p inProcess) Login(api string, force bool) (*ops.Cloud, error) {
 
 func (p inProcess) Cancel() { p.svc.Cancel() }
 
-// withCloudStore runs f on the store of a pocketd that isn't running, under its lock.
 func withCloudStore(home string, f func(*cloud.Store, string) error) error {
 	held, err := lock.Acquire(home)
 	if err != nil {
@@ -123,20 +122,15 @@ func withCloudStore(home string, f func(*cloud.Store, string) error) error {
 	return f(cloud.NewStore(db), hostID)
 }
 
-// loginCmd signs this machine in to Zoes Cloud. Ctrl-C and an expired code end it with an error and sign nothing in.
 func loginCmd(sock, home string, args []string, out io.Writer) error {
-	api, force := "", false
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--force":
-			force = true
-		case args[i] == "--api" && i+1 < len(args):
-			i++
-			api = args[i]
-		default:
-			return errors.New(usage)
-		}
+	fs := flag.NewFlagSet("login", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	apiFlag := fs.String("api", "", "api URL")
+	force := fs.Bool("force", false, "sign in again over a live sign-in")
+	if fs.Parse(args) != nil || fs.NArg() > 0 {
+		return errors.New(usage)
 	}
+	api := *apiFlag
 	if api == "" {
 		api = cloudAPI()
 	}
@@ -147,13 +141,13 @@ func loginCmd(sock, home string, args []string, out io.Writer) error {
 	defer stop()
 	if c, err := dial(sock); err == nil {
 		c.Close()
-		return login(ctx, viaDaemon{sock}, api, force, out, loginTick)
+		return login(ctx, viaDaemon{sock}, api, *force, out, loginTick)
 	}
 	return withCloudStore(home, func(store *cloud.Store, hostID string) error {
 		hostname, _ := os.Hostname()
 		name := computerName(hostname)
 		svc := &cloud.Service{Store: store, HTTP: &http.Client{Timeout: 20 * time.Second}, Clock: loginClock, API: api, Name: func() string { return name }, Ctx: ctx}
-		if err := login(ctx, inProcess{svc}, api, force, out, loginTick); err != nil {
+		if err := login(ctx, inProcess{svc}, api, *force, out, loginTick); err != nil {
 			return err
 		}
 		row, err := store.Get()
@@ -173,7 +167,6 @@ func loginCmd(sock, home string, args []string, out io.Writer) error {
 	})
 }
 
-// login starts the flow on side, prints the link and the code, and waits for the approval, checking each tick.
 func login(ctx context.Context, side loginSide, api string, force bool, out io.Writer, tick time.Duration) error {
 	before, err := side.Status()
 	if err != nil {
@@ -222,10 +215,11 @@ func login(ctx context.Context, side loginSide, api string, force bool, out io.W
 	}
 }
 
-// logoutCmd forgets the cloud sign-in on this machine. The machine key stays: it lives beside the host id, which
-// stays too, so a later login is the same machine.
+// logoutCmd keeps the machine key and host id, so a later login is the same machine.
 func logoutCmd(sock, home string, args []string, out io.Writer) error {
-	if len(args) != 0 {
+	fs := flag.NewFlagSet("logout", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	if fs.Parse(args) != nil || fs.NArg() > 0 {
 		return errors.New(usage)
 	}
 	if c, err := dial(sock); err == nil {

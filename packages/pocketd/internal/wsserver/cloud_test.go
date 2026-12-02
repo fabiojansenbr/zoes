@@ -27,8 +27,7 @@ type cloudStub struct {
 	codes    atomic.Int64
 	mu       sync.Mutex
 	list     string
-	// signOut, when set, holds DELETE /devices/<id> until it is closed.
-	signOut chan struct{}
+	signOut  chan struct{}
 }
 
 func newCloudStub(t *testing.T) *cloudStub {

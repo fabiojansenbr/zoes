@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// These frames aren't in testdata/golden yet: the TypeScript and Swift golden tests decode every file there, and
-// neither mirrors cloud.v1.
 func TestCloudServerFramesAreExactlyTheJSONTheDesktopReads(t *testing.T) {
 	for name, c := range map[string]struct {
 		msg  any

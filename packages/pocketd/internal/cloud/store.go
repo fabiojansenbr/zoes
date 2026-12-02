@@ -54,8 +54,6 @@ func (s *Store) Get() (Row, error) {
 	return r, nil
 }
 
-// SaveLogin stores a new device and forgets what the last one reported, so the next report goes out at once.
-// It makes the machine key if there is none and never replaces one.
 func (s *Store) SaveLogin(api, deviceID, refreshToken string) error {
 	if _, _, err := s.Identity(); err != nil {
 		return err
@@ -65,7 +63,7 @@ func (s *Store) SaveLogin(api, deviceID, refreshToken string) error {
 	return err
 }
 
-// Logout forgets the device but keeps the machine key: the key and the host id survive or go together.
+// Logout keeps the machine key: the key and the host id survive or go together.
 func (s *Store) Logout() error {
 	_, err := s.db.Exec(`UPDATE cloud SET api_url = '', device_id = '', refresh_token = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1`)
 	return err
@@ -77,7 +75,6 @@ func (s *Store) ClearRefresh(deviceID string) error {
 	return err
 }
 
-// SetReported records what the api accepted from deviceID.
 func (s *Store) SetReported(deviceID string, addrs []string, fingerprint string, at time.Time) error {
 	if addrs == nil {
 		addrs = []string{}

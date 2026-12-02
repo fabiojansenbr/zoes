@@ -15,7 +15,6 @@ import (
 
 const e2eSecret = "e2e-refresh-secret-123"
 
-// zoesAPI is the cloud api's contract: it approves any device code at once and records every call.
 type zoesAPI struct {
 	*httptest.Server
 	mu    sync.Mutex

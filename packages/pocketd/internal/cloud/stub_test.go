@@ -20,22 +20,19 @@ type call struct {
 	Method, Path, Auth, Body string
 }
 
-// stubAPI is the api's contract, answering what the test sets and recording what it was asked.
 type stubAPI struct {
 	*httptest.Server
-	mu    sync.Mutex
-	calls []call
-	// device is the answer of POST /device/token: each entry is a status and body, the last one repeats.
-	device []stubReply
-	token  stubReply
-	put    stubReply
-	list   stubReply
+	mu       sync.Mutex
+	calls    []call
+	device   []stubReply
+	token    stubReply
+	put      stubReply
+	list     stubReply
+	complete string
+	code     *stubReply
+	gate     chan struct{}
 	// enforce makes the stub keep devices and bind each machine to the device that first reported it, as the api
 	// does: a report from another live device is a 403, and signing a device out frees its machines.
-	complete string
-	// code replaces the answer of POST /device/code; gate, when set, holds that answer until it is closed.
-	code    *stubReply
-	gate    chan struct{}
 	enforce bool
 	issued  int
 	revoked map[string]bool
@@ -66,7 +63,7 @@ func newStub(t *testing.T) *stubAPI {
 			s.mu.Lock()
 		}
 		if s.enforce {
-			reply = s.enforced(r, raw)
+			reply = s.enforcedLocked(r, raw)
 			s.mu.Unlock()
 			w.WriteHeader(reply.Status)
 			io.WriteString(w, reply.Body)
@@ -106,8 +103,7 @@ func (s *stubAPI) completeField() string {
 	return `"verification_uri_complete":"` + s.URL + s.complete + `",`
 }
 
-// enforced answers as the real api does; s.mu is held.
-func (s *stubAPI) enforced(r *http.Request, raw []byte) stubReply {
+func (s *stubAPI) enforcedLocked(r *http.Request, raw []byte) stubReply {
 	if s.revoked == nil {
 		s.revoked, s.bound = map[string]bool{}, map[string]string{}
 	}
@@ -187,7 +183,6 @@ func (s *stubAPI) count(path string) int {
 	return n
 }
 
-// clock never waits: each After is recorded and fires at once, and cancel ends the loop after stop waits.
 type clock struct {
 	mu    sync.Mutex
 	now   time.Time

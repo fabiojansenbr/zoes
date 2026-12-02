@@ -1,6 +1,10 @@
 package proto
 
-import "slices"
+import (
+	"slices"
+
+	"pocketd/internal/cloud"
+)
 
 // CapCloud: the owner's cloud.status, cloud.login, cloud.cancel, cloud.logout and cloud.machines verbs, and the
 // cloud.status push.
@@ -13,6 +17,11 @@ type CloudPending struct {
 	// VerificationURIComplete has the code filled in; absent when the api sends none.
 	VerificationURIComplete string `json:"verificationUriComplete,omitempty"`
 	ExpiresAt               int64  `json:"expiresAt"`
+}
+
+// CloudPendingOf is the wire form of a login the cloud service is waiting on.
+func CloudPendingOf(p cloud.Pending) CloudPending {
+	return CloudPending{UserCode: p.UserCode, VerificationURI: p.VerificationURI, VerificationURIComplete: p.VerificationURIComplete, ExpiresAt: p.ExpiresAt}
 }
 
 // CloudStatus answers cloud.status, cloud.cancel and cloud.logout, and without an id is pushed to an owner whenever it

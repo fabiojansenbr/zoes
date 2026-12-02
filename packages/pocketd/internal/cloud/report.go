@@ -16,16 +16,14 @@ const (
 	backoffMax  = 5 * time.Minute
 )
 
-// Reporter tells the api this machine's name, key and addresses when they change and at least every 6 hours. It
-// idles while signed out, so a login picks it up without a restart.
+// Reporter idles while signed out, so a login picks it up without a restart.
 type Reporter struct {
-	Store  *Store
-	HTTP   *http.Client
-	Clock  Clock
-	HostID string
-	Name   func() string
-	Addrs  func() []string
-	// OnSignedOut runs once the api has signed this device out and its token is cleared.
+	Store       *Store
+	HTTP        *http.Client
+	Clock       Clock
+	HostID      string
+	Name        func() string
+	Addrs       func() []string
 	OnSignedOut func()
 
 	wake chan struct{}
@@ -41,7 +39,6 @@ func (r *Reporter) init() {
 	}
 }
 
-// Wake makes the loop look at the row now.
 func (r *Reporter) Wake() {
 	r.init()
 	select {
@@ -125,7 +122,6 @@ func (r *Reporter) Step(ctx context.Context) error {
 	return err
 }
 
-// Report sends the machine to the api once.
 func (r *Reporter) Report(ctx context.Context, row Row, addrs []string) error {
 	pub, fp, err := r.Store.Identity()
 	if err != nil {

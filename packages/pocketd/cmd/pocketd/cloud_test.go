@@ -222,7 +222,6 @@ func TestLogoutForgetsTheDeviceButKeepsTheMachineKeyAndHostID(t *testing.T) {
 	}
 }
 
-// aDaemon serves the cloud ops on a socket, as pocketd serve does.
 func aDaemon(t *testing.T, api *cliAPI) (sock string, svc *cloud.Service) {
 	t.Helper()
 	sock = sockPath(t)

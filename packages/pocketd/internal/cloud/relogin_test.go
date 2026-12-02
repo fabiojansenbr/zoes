@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// reLogin is a service and a reporter on one store against an api that binds each machine to its first device.
 type reLogin struct {
 	api *stubAPI
 	svc *Service

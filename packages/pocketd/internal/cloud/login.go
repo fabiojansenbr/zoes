@@ -15,7 +15,6 @@ var (
 	ErrNotSignedIn     = errors.New("not signed in to Zoes Cloud")
 )
 
-// Clock is what a test replaces to run a poll without waiting.
 type Clock struct {
 	Now   func() time.Time
 	After func(time.Duration) <-chan time.Time
@@ -35,8 +34,7 @@ func (c Clock) after(d time.Duration) <-chan time.Time {
 	return c.After(d)
 }
 
-// Poll waits for the user to approve dc, polling at the interval the api gave. A network error or a 5xx doesn't end
-// it; a code the api refuses, the expiry and ctx do.
+// Poll keeps polling through a network error or a 5xx; a code the api refuses, the expiry and ctx end it.
 func Poll(ctx context.Context, c *Client, dc DeviceCode, clock Clock) (Grant, error) {
 	deadline := clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second)
 	interval := time.Duration(dc.Interval) * time.Second
@@ -84,19 +82,16 @@ type Status struct {
 	Error string
 }
 
-// Service runs a login in the background for the desktop and the CLI, and keeps the row in step. A second login
-// while one is pending gets the same code.
+// Service runs a login in the background for the desktop and the CLI. A second login while one is pending gets the
+// same code.
 type Service struct {
 	Store *Store
 	HTTP  *http.Client
 	Clock Clock
-	// API is the default base URL when a login names none.
-	API string
-	// Name is what the device is called in the account's list.
-	Name func() string
+	API   string
+	Name  func() string
 	// Ctx ends pending logins; nil means they live until they finish.
-	Ctx context.Context
-	// OnSignIn runs after a login is stored, so the reporter reports at once.
+	Ctx      context.Context
 	OnSignIn func()
 
 	loginMu sync.Mutex
@@ -107,7 +102,6 @@ type Service struct {
 	changed chan struct{}
 }
 
-// Changed closes when the status changes; ask again for the next change.
 func (s *Service) Changed() <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -117,7 +111,6 @@ func (s *Service) Changed() <-chan struct{} {
 	return s.changed
 }
 
-// Poke tells whoever waits on Changed that the status moved.
 func (s *Service) Poke() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,8 +141,6 @@ func (s *Service) Status() (Status, error) {
 	return st, nil
 }
 
-// Login asks the api for a code and returns it, then waits for the approval in the background. force signs in
-// again over a device that is still signed in.
 func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, error) {
 	s.loginMu.Lock()
 	defer s.loginMu.Unlock()
@@ -232,7 +223,6 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row
 	}
 }
 
-// Cancel ends a pending login and leaves the sign-in as it is.
 func (s *Service) Cancel() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -259,8 +249,6 @@ func (s *Service) signOutRemote(ctx context.Context, row Row) {
 	}
 }
 
-// Logout ends a pending login, signs the device out of the account as far as it can reach the api, and forgets
-// it locally whatever the api said.
 func (s *Service) Logout(ctx context.Context) error {
 	s.Cancel()
 	if row, err := s.Store.Get(); err == nil && row.SignedIn() {
@@ -274,7 +262,6 @@ func (s *Service) Logout(ctx context.Context) error {
 	return err
 }
 
-// Machines lists the account's machines.
 func (s *Service) Machines(ctx context.Context) ([]Machine, error) {
 	row, err := s.Store.Get()
 	if err != nil {

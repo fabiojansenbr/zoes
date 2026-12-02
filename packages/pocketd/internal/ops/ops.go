@@ -45,8 +45,9 @@ type Msg struct {
 	Devices   []devices.Device `json:"devices,omitempty"`
 	Pair      *pairing.Offer   `json:"pair,omitempty"`
 	Status    *Status          `json:"status,omitempty"`
-	// Cloud is the cloud sign-in for the cloud.* ops, and Force of cloud.login asks to sign in over a live one.
+	// Cloud answers the cloud.* ops. cloud.login takes API, and Force to sign in over a live sign-in.
 	Cloud *Cloud `json:"cloud,omitempty"`
+	API   string `json:"api,omitempty"`
 	Force bool   `json:"force,omitempty"`
 	// Procs asks stats to list the processes too.
 	Procs bool           `json:"procs,omitempty"`
