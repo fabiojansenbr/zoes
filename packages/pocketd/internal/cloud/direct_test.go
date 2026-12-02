@@ -91,6 +91,35 @@ func TestTheTLSPortFollowsItsSettingAndTheListenMode(t *testing.T) {
 	}
 }
 
+func TestARefreshThatSawTheOldListenModeCantReopenThePort(t *testing.T) {
+	e := newDirectEnv(t)
+	e.store.SaveLogin("http://127.0.0.1:1", "dev-1", secret)
+	sampled, release := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	e.d.Addrs = func() []netip.Addr {
+		if first.CompareAndSwap(false, true) {
+			close(sampled)
+			<-release
+		}
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}
+	}
+	stale, disabled := make(chan struct{}), make(chan struct{})
+	go func() { e.d.Refresh(); close(stale) }()
+	<-sampled
+	e.enabled.Store(false)
+	go func() { e.d.Refresh(); close(disabled) }()
+	select {
+	case <-disabled:
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	<-stale
+	<-disabled
+	if got := e.d.Bound(); len(got) != 0 {
+		t.Fatalf("bound %v after the listen mode turned the port off", got)
+	}
+}
+
 func TestAnAddressThatWontBindIsNotReported(t *testing.T) {
 	e := newDirectEnv(t)
 	e.store.SaveLogin("http://127.0.0.1:1", "dev-1", secret)
