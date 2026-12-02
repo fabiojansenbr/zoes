@@ -355,8 +355,6 @@ func serve(sock, handed string) error {
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
 	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	direct.Handler = ws.DirectHandler()
-	go direct.Run(ctx.Done())
-	go reporter.Run(ctx)
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry}
@@ -459,6 +457,9 @@ func serve(sock, handed string) error {
 		return err
 	}
 	live.Store(phones)
+	// Only now does Enabled see the listen mode, so the first report names the TLS port's addresses.
+	go direct.Run(ctx.Done())
+	go reporter.Run(ctx)
 	go watchTailnet(ctx, live.Load, mon)
 
 	ln, err := ops.Listen(sock)
