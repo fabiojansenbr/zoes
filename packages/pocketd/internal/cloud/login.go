@@ -28,6 +28,11 @@ func (c Clock) now() time.Time {
 	return c.Now()
 }
 
+// Time and Wait are now and after for callers outside the package.
+func (c Clock) Time() time.Time { return c.now() }
+
+func (c Clock) Wait(d time.Duration) <-chan time.Time { return c.after(d) }
+
 func (c Clock) after(d time.Duration) <-chan time.Time {
 	if c.After == nil {
 		return time.After(d)
@@ -277,25 +282,45 @@ func (s *Service) Logout(ctx context.Context) error {
 	return err
 }
 
-func (s *Service) Machines(ctx context.Context) ([]Machine, error) {
+// access is an access token for audience, from this device's refresh token. A device the api signed out loses its
+// token here too.
+func (s *Service) access(ctx context.Context, audience string) (*Client, string, error) {
 	row, err := s.Store.Get()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !row.SignedIn() {
-		return nil, ErrNotSignedIn
+		return nil, "", ErrNotSignedIn
 	}
 	c := NewClient(row.API, s.HTTP)
-	access, err := c.AccessToken(ctx, row.RefreshToken)
+	access, err := c.AccessFor(ctx, row.RefreshToken, audience)
 	if errors.Is(err, ErrSignedOut) {
 		if err := s.Store.ClearRefresh(row.DeviceID); err != nil {
 			log.Printf("cloud: clearing the token: %v", err)
 		}
 		s.Poke()
-		return nil, ErrSignedOut
 	}
+	return c, access, err
+}
+
+func (s *Service) Machines(ctx context.Context) ([]Machine, error) {
+	c, access, err := s.access(ctx, "api")
 	if err != nil {
 		return nil, err
 	}
 	return c.Machines(ctx, access)
+}
+
+// MintToken is an access token for hostID, a machine of this account, for the desktop to present to that machine.
+// It is the one place this device's refresh token turns into something a client holds.
+func (s *Service) MintToken(ctx context.Context, hostID string) (string, time.Time, error) {
+	_, token, err := s.access(ctx, hostID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	expires, ok := expOf(token)
+	if !ok {
+		return "", time.Time{}, errors.New("POST token: the api gave something that isn't an access token")
+	}
+	return token, expires, nil
 }

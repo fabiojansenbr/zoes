@@ -132,6 +132,11 @@ func (r *Reporter) Report(ctx context.Context, row Row, addrs []string) error {
 	if err != nil {
 		return err
 	}
+	if sub := subOf(access); sub != "" {
+		if err := r.Store.SetUser(row.DeviceID, sub); err != nil {
+			log.Printf("cloud: keeping the account: %v", err)
+		}
+	}
 	if err := c.PutMachine(ctx, access, r.HostID, CleanName(r.Name()), pub, addrs); err != nil {
 		return err
 	}
