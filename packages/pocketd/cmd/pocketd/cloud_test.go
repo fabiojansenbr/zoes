@@ -24,11 +24,10 @@ const cliSecret = "refresh-secret-123"
 
 type cliAPI struct {
 	*httptest.Server
-	pending  atomic.Int32
-	expired  atomic.Bool
-	mu       sync.Mutex
-	puts     []string
-	putPaths []string
+	pending atomic.Int32
+	expired atomic.Bool
+	mu      sync.Mutex
+	puts    []string
 }
 
 func newCLIAPI(t *testing.T) *cliAPI {
