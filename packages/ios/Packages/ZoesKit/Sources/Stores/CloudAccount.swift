@@ -13,6 +13,7 @@ public final class CloudAccount {
 
     public private(set) var state: State
     public private(set) var machines: [CloudMachine] = []
+    public private(set) var awaitingList: Bool
     public private(set) var failure: String?
 
     @ObservationIgnored public let client: CloudClient
@@ -28,6 +29,7 @@ public final class CloudAccount {
         let saved = store.load()
         tokens = saved.map { CloudTokens(client: client, session: $0) }
         state = saved == nil ? .signedOut : .signedIn
+        awaitingList = saved != nil
     }
 
     public static func preview(machines: [CloudMachine]?) -> CloudAccount {
@@ -35,6 +37,7 @@ public final class CloudAccount {
             api: CloudAPI(base: URL(string: "http://127.0.0.1:9")!),
             store: MemoryCloudSession(machines.map { _ in CloudSession(refreshToken: "preview", deviceId: "preview", clientId: "preview") }))
         account.machines = machines ?? []
+        account.awaitingList = false
         return account
     }
 
@@ -70,6 +73,7 @@ public final class CloudAccount {
 
     public func refresh() async {
         guard let tokens else { return }
+        defer { if tokens === self.tokens { awaitingList = false } }
         let client = client
         do {
             let listed = try await tokens.withAPI { try await client.machines(access: $0) }
@@ -97,6 +101,7 @@ public final class CloudAccount {
     }
 
     private func signedOut() {
+        awaitingList = false
         do { try store.clear() } catch { return failure = "Couldn't sign out. Try again." }
         tokens = nil
         state = .signedOut

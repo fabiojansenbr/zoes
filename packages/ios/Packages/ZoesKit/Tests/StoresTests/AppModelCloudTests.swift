@@ -137,6 +137,28 @@ struct AppModelCloudStateTests {
         #expect(!AppModel(cloud: .preview(machines: [])).needsPairing)
     }
 
+    @Test("a cold launch signed in waits for the account's first list before restoring navigation, and stops waiting if it fails")
+    func coldLaunchWaitsForTheList() async throws {
+        SlowMachines.delay = .milliseconds(300)
+        let session = CloudSession(refreshToken: "r", deviceId: "d", clientId: "c")
+        let account = CloudAccount(
+            api: CloudAPI(base: URL(string: "https://api.example.test")!), store: MemoryCloudSession(session), session: SlowMachines.session())
+        let app = AppModel.restore(from: MemoryVault(), cloud: account)
+        defer { app.syncCloud([]) }
+        #expect(app.awaitsCloud)
+        #expect(app.hosts.isEmpty)
+        for _ in 0..<40 where app.awaitsCloud { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!app.awaitsCloud)
+        #expect(app.hosts.map(\.id) == ["cloud:h1"])
+
+        let unreachable = AppModel.restore(
+            from: MemoryVault(), cloud: CloudAccount(api: CloudAPI(base: URL(string: "http://127.0.0.1:9")!), store: MemoryCloudSession(session)))
+        for _ in 0..<40 where unreachable.awaitsCloud { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!unreachable.awaitsCloud)
+        #expect(!AppModel(cloud: .preview(machines: nil)).awaitsCloud)
+        #expect(!AppModel(cloud: .preview(machines: [])).awaitsCloud)
+    }
+
     @Test("a machine list that arrives after signing out is dropped")
     func lateRefreshAfterSignOut() async throws {
         SlowMachines.delay = .milliseconds(400)

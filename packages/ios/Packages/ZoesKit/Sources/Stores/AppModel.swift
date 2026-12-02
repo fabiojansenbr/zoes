@@ -165,6 +165,8 @@ public final class AppModel {
 
     public func isCloud(_ id: String) -> Bool { cloudHosts[id] != nil }
 
+    public var awaitsCloud: Bool { cloud?.awaitingList ?? false }
+
     public var needsPairing: Bool { hosts.isEmpty && cloud?.state != .signedIn }
 
     private func save(_ credentials: Credentials) {

@@ -51,7 +51,7 @@ public struct RootView: View {
             if let cloud = app.cloud { CloudSignInSheet(account: cloud) { cloudSignIn = false } }
         }
         .sheet(item: pairingSheet) { request in
-            PairingView(app: app, link: request.link, knownHost: request.knownHost) { navigator.pairing = nil }
+            PairingView(app: app, link: request.link, knownHost: request.knownHost, onPaired: { navigator.pairing = nil })
         }
         .sheet(isPresented: Binding(get: { navigator.sheet != nil }, set: { if !$0 { navigator.sheet = nil } })) {
             // New Session brings its own stack.
@@ -63,15 +63,8 @@ public struct RootView: View {
             guard let link = DeepLink.parse(url) else { return }
             navigator.open(link, macs: macs)
         }
-        .onChange(of: macs, initial: true) { _, macs in
-            if !restored {
-                restored = true
-                if let savedNavigation { navigator.restore(savedNavigation, macs: macs) }
-                dropClosedChats()
-            }
-            navigator.keepSelection(macs)
-            navigator.release(macs)
-        }
+        .onChange(of: macs, initial: true) { _, macs in settle(macs) }
+        .onChange(of: app.awaitsCloud) { _, _ in settle(macs) }
         .onChange(of: selected?.agentsListed) { _, _ in dropClosedChats() }
         .onChange(of: navigator.chats) { _, chats in
             for host in app.hosts { host.keepChats(host.id == navigator.macId ? chats : []) }
@@ -79,7 +72,9 @@ public struct RootView: View {
         .onChange(of: app.lastPaired) { _, id in
             if let id { navigator.select(mac: id) }
         }
-        .onChange(of: navigator.saved) { _, _ in savedNavigation = navigator.encoded() }
+        .onChange(of: navigator.saved) { _, _ in
+            if restored { savedNavigation = navigator.encoded() }
+        }
         .onChange(of: scenePhase) { _, phase in
             for host in app.hosts { host.scene(active: phase == .active) }
             if phase == .active, let cloud = app.cloud { Task { await cloud.refresh() } }
@@ -99,6 +94,18 @@ public struct RootView: View {
             signIn: app.cloud == nil ? nil : { @MainActor in cloudSignIn = true }
         )
         .id(navigator.pairing?.id)
+    }
+
+    /// A saved cloud Mac is in `macs` only once the account first lists it, so restoring waits for that.
+    private func settle(_ macs: [MacRef]) {
+        if !restored {
+            guard !app.awaitsCloud else { return }
+            restored = true
+            if let savedNavigation { navigator.restore(savedNavigation, macs: macs) }
+            dropClosedChats()
+        }
+        navigator.keepSelection(macs)
+        navigator.release(macs)
     }
 
     private var selected: HostModel? {

@@ -36,7 +36,7 @@ public struct EndedStrip: View {
             .background(Palette.redBackground.color)
             .background(Palette.surface.color)
             .sheet(isPresented: $pairing) {
-                PairingView(app: app, knownHost: host.credentials.host) { pairing = false }
+                PairingView(app: app, knownHost: host.credentials.host, onPaired: { pairing = false })
             }
         }
     }
