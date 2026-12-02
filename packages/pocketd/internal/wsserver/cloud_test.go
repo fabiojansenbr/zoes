@@ -25,6 +25,7 @@ type cloudStub struct {
 	*httptest.Server
 	approved atomic.Bool
 	codes    atomic.Int64
+	deleted  atomic.Int64
 	mu       sync.Mutex
 	list     string
 	signOut  chan struct{}
@@ -54,6 +55,9 @@ func newCloudStub(t *testing.T) *cloudStub {
 			s.mu.Unlock()
 			if gate != nil {
 				<-gate
+			}
+			if r.Context().Err() == nil {
+				s.deleted.Add(1)
 			}
 			w.WriteHeader(204)
 		case "/machines":
@@ -347,6 +351,30 @@ func TestALoginSentAfterALogoutDoesNotWaitForTheApiToSignTheOldDeviceOut(t *test
 		}
 	}
 	release.Do(func() { close(gate) })
+}
+
+func TestALogoutSignsTheDeviceOutOfTheAccountEvenIfTheClientLeaves(t *testing.T) {
+	api := newCloudStub(t)
+	gate := make(chan struct{})
+	api.mu.Lock()
+	api.signOut = gate
+	api.mu.Unlock()
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	p, svc := ownerOnCloud(t, api)
+	svc.Store.SaveLogin(api.URL, "dev-9", cloudSecret)
+	p.send(`{"type":"cloud.logout","id":"o1"}`)
+	p.recvType("cloud.status")
+	p.ws.CloseNow()
+	time.Sleep(100 * time.Millisecond)
+	release.Do(func() { close(gate) })
+	for range 100 {
+		if api.deleted.Load() == 1 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the device was never signed out of the account")
 }
 
 func TestASlowLogoutDoesNotHoldUpTheConnsOtherMessages(t *testing.T) {
