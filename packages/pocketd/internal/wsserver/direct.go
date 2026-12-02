@@ -26,7 +26,7 @@ type directKey struct{}
 type directConn struct {
 	who     peer.Principal
 	device  string
-	kind    string
+	kind    cloud.Kind
 	subject string
 
 	mu      sync.Mutex
@@ -35,7 +35,7 @@ type directConn struct {
 
 func newDirectConn(c cloud.Claims) *directConn {
 	d := &directConn{device: c.Device, kind: c.Kind, subject: c.Subject, expires: c.Expires}
-	if c.Kind == "desktop" {
+	if c.Kind == cloud.KindDesktop {
 		d.who = peer.CloudDesktop("cloud:" + c.Device)
 	} else {
 		d.who = peer.FromDevice(devices.Device{ID: "cloud:" + c.Device, Scopes: devices.PhoneScopes})
@@ -85,6 +85,11 @@ func (s *Server) DirectHandler() http.Handler {
 		if ok && s.Tokens != nil {
 			claims, err = s.Tokens.Verify(r.Context(), token)
 		}
+		if errors.Is(err, cloud.ErrKeysUnavailable) {
+			log.Printf("cloud: no direct connection from %s: %v", ip, err)
+			http.Error(w, "Public keys unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		if err != nil {
 			s.failures.fail(ip, now)
 			if ok {
@@ -110,7 +115,7 @@ func (c *conn) watchDirect() {
 		if c.s.Cloud != nil {
 			changed = c.s.Cloud.Changed()
 		}
-		if row, err := c.s.Tokens.Store.Get(); err != nil || !row.SignedIn() || row.UserID != "" && row.UserID != c.direct.subject {
+		if row, err := c.s.Tokens.Store.Get(); err != nil || !row.SignedIn() || row.UserID != c.direct.subject {
 			c.closeWith(statusUnpaired, "signed out")
 			return
 		}

@@ -24,6 +24,7 @@ type Signer struct {
 	User, Device, Kind string
 
 	mu        sync.Mutex
+	hold      chan struct{}
 	keys      map[string]ed25519.PrivateKey
 	published map[string]bool
 	// Tokens is what /token asked for, one audience per call.
@@ -51,6 +52,23 @@ func (s *Signer) AddKey(kid string, publish bool) {
 	s.published[kid] = publish
 }
 
+// Unpublish takes kid out of the JWKS, as a key the api retired.
+func (s *Signer) Unpublish(kid string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.published[kid] = false
+}
+
+// Hold makes the JWKS wait until the returned release is called; a second Hold waits for the first's release.
+func (s *Signer) Hold() (release func()) {
+	ch := make(chan struct{})
+	s.mu.Lock()
+	s.hold = ch
+	s.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(ch) }) }
+}
+
 func (s *Signer) Publish(kid string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -61,6 +79,12 @@ func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 func (s *Signer) serveJWKS(w http.ResponseWriter, _ *http.Request) {
 	s.Fetches.Add(1)
+	s.mu.Lock()
+	hold := s.hold
+	s.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var keys []map[string]string

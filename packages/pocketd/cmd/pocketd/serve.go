@@ -264,14 +264,12 @@ func serve(sock, handed string) error {
 	cloudStore := cloud.NewStore(db)
 	cloudName := func() string { return computerName(hostname) }
 	var live atomic.Pointer[reach.Listener]
-	direct := &cloud.Direct{
-		Store: cloudStore, Addrs: systemAddrs, Port: settings.CloudPort,
-		// A phone listener held to loopback keeps the TLS port shut too.
-		Enabled: func() bool { return live.Load() != nil && live.Load().Mode() == "auto" },
-	}
+	tlsPortOpen := func() bool { return live.Load() != nil && live.Load().Mode() == "auto" }
+	direct := &cloud.Direct{Store: cloudStore, Addrs: systemAddrs, Port: settings.CloudPort, Enabled: tlsPortOpen}
 	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: direct.ReportAddrs}
 	cloudSvc := &cloud.Service{Store: cloudStore, HTTP: push.NewHTTP(), API: cloudAPI(), Name: cloudName, Ctx: ctx, OnSignIn: reporter.Wake}
 	reporter.OnSignedOut = cloudSvc.Poke
+	reporter.OnAccount = cloudSvc.Poke
 	pairs := pairing.New(time.Now)
 	pairHost := func() (string, bool) {
 		if l := live.Load(); l != nil {
@@ -457,9 +455,11 @@ func serve(sock, handed string) error {
 		return err
 	}
 	live.Store(phones)
-	// Only now does Enabled see the listen mode, so the first report names the TLS port's addresses.
-	go direct.Run(ctx.Done())
-	go reporter.Run(ctx)
+	startCloud := func() {
+		go direct.Run(ctx.Done())
+		go reporter.Run(ctx)
+	}
+	startCloud()
 	go watchTailnet(ctx, live.Load, mon)
 
 	ln, err := ops.Listen(sock)

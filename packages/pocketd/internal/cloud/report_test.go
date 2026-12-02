@@ -331,3 +331,26 @@ func TestATokenThatIsNotAJWTLeavesTheAccountUnknown(t *testing.T) {
 		t.Fatalf("user_id %q from an opaque token", row.UserID)
 	}
 }
+
+func TestAReportTellsTheListenerOnlyWhenTheAccountChanges(t *testing.T) {
+	e := newEnv(t)
+	sg := cloudtest.NewSigner(t)
+	var changes int
+	e.r.OnAccount = func() { changes++ }
+	report := func(user string) {
+		e.api.token = stubReply{200, `{"access_token":"` + sg.Access(user, "dev-1", "desktop", "api", 15*time.Minute) + `","expires_in":900}`}
+		e.clk.advance(7 * time.Hour)
+		if err := e.r.Step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report("user-7")
+	report("user-7")
+	if changes != 1 {
+		t.Fatalf("%d changes after the first account, twice", changes)
+	}
+	report("user-8")
+	if changes != 2 {
+		t.Fatalf("%d changes after another account", changes)
+	}
+}

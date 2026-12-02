@@ -17,7 +17,11 @@ import (
 
 	"pocketd/internal/cloud"
 	"pocketd/internal/cloud/cloudtest"
+	"pocketd/internal/config/configtest"
+	"pocketd/internal/launch"
 	"pocketd/internal/peer"
+	"pocketd/internal/proto"
+	"pocketd/internal/push"
 )
 
 type fakeClock struct {
@@ -91,7 +95,7 @@ type directEnv struct {
 
 const directHost = "host-abc"
 
-func newDirect(t *testing.T) *directEnv {
+func newDirect(t *testing.T, opts ...func(*Server)) *directEnv {
 	t.Helper()
 	e := &directEnv{t: t, sg: cloudtest.NewSigner(t), clk: &fakeClock{now: time.Unix(1_800_000_000, 0)}}
 	e.sg.Now = e.clk.Now
@@ -104,11 +108,11 @@ func newDirect(t *testing.T) *directEnv {
 	if err := svc.Store.SetUser("dev-1", "user-1"); err != nil {
 		t.Fatal(err)
 	}
-	setup(t, opt, func(s *Server) {
+	setup(t, append([]func(*Server){opt}, append(opts, func(s *Server) {
 		s.Tokens = &cloud.Verifier{Store: svc.Store, Clock: e.clk.clock(), HostID: directHost}
 		s.Clock = e.clk.clock()
 		e.srv = s
-	})
+	})...)...)
 	hs := httptest.NewServer(e.srv.DirectHandler())
 	t.Cleanup(hs.Close)
 	e.url = "ws" + strings.TrimPrefix(hs.URL, "http")
@@ -419,5 +423,73 @@ func TestARefreshOnAConnectionThatCameInAnotherWayIsAnError(t *testing.T) {
 	p.send(`{"type":"cloud.token","id":"t1","token":"` + e.token(nil) + `"}`)
 	if m := p.recvType("error"); m["id"] != "t1" {
 		t.Fatalf("%v", m)
+	}
+}
+
+func TestALoginAsAnotherAccountClosesTheOpenConnections(t *testing.T) {
+	for name, learn := range map[string]func(e *directEnv){
+		"before the new account is known": func(*directEnv) {},
+		"once the new account is known":   func(e *directEnv) { e.svc.Store.SetUser("dev-2", "user-2") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newDirect(t)
+			p := e.connect(e.token(nil))
+			helloScopes(p)
+			p.recvType("cloud.status")
+			e.svc.Store.SaveLogin(e.sg.URL, "dev-2", cloudSecret)
+			learn(e)
+			e.svc.Poke()
+			if ce := p.closedWith(); ce.Code != statusUnpaired {
+				t.Fatalf("closed with %d %q", ce.Code, ce.Reason)
+			}
+		})
+	}
+}
+
+func TestAnUnreachableKeyServerAnswers503AndNeverLocksTheAddressOut(t *testing.T) {
+	e := newDirect(t)
+	tok := e.token(nil)
+	e.sg.Close()
+	for range 6 {
+		_, resp, err := e.dial(tok)
+		if err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("%v, %v", resp, err)
+		}
+	}
+}
+
+type pushSpy struct{ registered int }
+
+func (s *pushSpy) Register(string, push.Registration) error               { s.registered++; return nil }
+func (s *pushSpy) Activity(string, string, *proto.PushHandle, bool) error { return nil }
+func (s *pushSpy) Prefs(string, proto.PushPrefs) error                    { return nil }
+func (s *pushSpy) Forget(string) error                                    { return nil }
+func (s *pushSpy) Test(context.Context, string) error                     { return nil }
+
+func TestADirectPhoneIsHeldToAPairedPhonesLimits(t *testing.T) {
+	servingPhoneCaps(t)
+	set := configtest.Settings(t)
+	set.Set("phone.terminals", "off")
+	spy := &pushSpy{}
+	e := newDirect(t, func(s *Server) {
+		s.Settings = set
+		s.Launch = launch.New(nil, nil, set, nil)
+		s.Push = spy
+	})
+	p := e.connect(e.token(map[string]any{"kind": "phone"}))
+	helloWith(p, proto.CapTerminal, proto.CapLaunch, proto.CapPush)
+	p.send(`{"type":"terminal.create","id":"t","requestId":"r"}`)
+	if m := p.recvAnswer("error", "t"); m["code"] != proto.CodeTerminalsOff {
+		t.Fatalf("a terminal: %v", m)
+	}
+	p.send(`{"type":"agent.create","id":"a","requestId":"r","spec":{"project":"/p","checkout":{"new":{"branch":"main"}},"provider":"claude","model":"opus","effort":"high","access":"edits","plan":false,"prompt":"x"}}`)
+	if m := p.recvAnswer("error", "a"); m["code"] != "access_not_allowed" {
+		t.Fatalf("a branch pick: %v", m)
+	}
+	p.send(`{"type":"push.register","id":"p","key":"q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA=","env":"production",` +
+		`"alert":{"handle":"c3RvbGVu","secret":"c2VjcmV0","expiresAt":1800000000},"prefs":{"needsYou":true,"done":true,"failed":true,"automations":true,"details":true}}`)
+	m := p.recvAnswer("error", "p")
+	if spy.registered != 0 || m["message"] == nil || strings.Contains(strings.ToLower(m["message"].(string)), "foreign") {
+		t.Fatalf("push from the TLS port: %v, %d registered", m, spy.registered)
 	}
 }

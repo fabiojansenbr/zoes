@@ -36,7 +36,6 @@ func cloudAPI() string {
 	return cloud.DefaultAPI
 }
 
-// systemAddrs are this machine's tailnet and LAN addresses.
 func systemAddrs() []netip.Addr {
 	var out []netip.Addr
 	for _, s := range reach.SystemReportAddrs() {
@@ -202,7 +201,6 @@ func loginCmd(sock, home string, args []string, out io.Writer) error {
 		if err != nil || !row.SignedIn() {
 			return err
 		}
-		// This process serves no TLS port, so it reports no address; the daemon reports its own when it starts.
 		r := &cloud.Reporter{Store: store, HostID: hostID, Name: func() string { return name }, Addrs: func() []string { return nil }}
 		switch err := r.Report(context.Background(), row, nil); {
 		case errors.Is(err, cloud.ErrForbidden):

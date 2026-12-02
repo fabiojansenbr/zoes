@@ -5,13 +5,16 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func freePort(t *testing.T) int {
@@ -150,5 +153,52 @@ func TestTheTLSPortSpeaksOnlyTLS13AndPresentsTheMachineKey(t *testing.T) {
 		if bytes.Contains(buf.Bytes(), []byte("hello")) {
 			t.Fatal("plain text was answered")
 		}
+	}
+}
+
+func TestAnAcceptedConnectionEndsWhenItsPortCloses(t *testing.T) {
+	for name, close := range map[string]func(e *directEnv){
+		"listen loopback": func(e *directEnv) { e.enabled.Store(false) },
+		"another port":    func(e *directEnv) { e.port.Store(int64(freePort(t))) },
+		"signing out":     func(e *directEnv) { e.store.ClearRefresh("dev-1") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newDirectEnv(t)
+			e.store.SaveLogin("http://127.0.0.1:1", "dev-1", secret)
+			e.d.Refresh()
+			conn, err := tls.Dial("tcp", e.addr(), &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			close(e)
+			e.d.Refresh()
+			conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+			if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("the connection outlived its port: %v", err)
+			}
+		})
+	}
+}
+
+func TestACertificateErrorIsRetriedNotRemembered(t *testing.T) {
+	e := newDirectEnv(t)
+	calls := 0
+	e.d.cert = func() (tls.Certificate, error) {
+		calls++
+		if calls == 1 {
+			return tls.Certificate{}, errors.New("key unreadable")
+		}
+		return e.store.Certificate()
+	}
+	get := e.d.config().GetCertificate
+	if _, err := get(nil); err == nil {
+		t.Fatal("the first call should fail")
+	}
+	if cert, err := get(nil); err != nil || len(cert.Certificate) == 0 {
+		t.Fatalf("the second call: %v", err)
+	}
+	if _, err := get(nil); err != nil || calls != 2 {
+		t.Fatalf("a good certificate wasn't kept: %v after %d calls", err, calls)
 	}
 }

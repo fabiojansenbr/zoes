@@ -69,3 +69,17 @@ func TestMintingRefusesAnAnswerWithoutAToken(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestMintingNeverAsksForAnApiToken(t *testing.T) {
+	api := newStub(t)
+	s, store, _ := newService(t, api)
+	store.SaveLogin(api.URL, "dev-1", secret)
+	for _, host := range []string{"api", ""} {
+		if _, _, err := s.MintToken(context.Background(), host); !errors.Is(err, ErrUnknownMachine) {
+			t.Fatalf("%q: %v", host, err)
+		}
+	}
+	if len(api.paths()) != 0 {
+		t.Fatalf("the api was asked: %v", api.paths())
+	}
+}

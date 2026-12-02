@@ -202,13 +202,11 @@ func (c *Client) DeviceToken(ctx context.Context, deviceCode string) (Grant, err
 	return g, err
 }
 
-// AccessToken is an access token for the api itself.
 func (c *Client) AccessToken(ctx context.Context, refreshToken string) (string, error) {
 	return c.AccessFor(ctx, refreshToken, "api")
 }
 
-// AccessFor reads only the api's own invalid_grant and invalid_token as signed out: any other 401 may come from
-// a proxy, and clearing the token for it would sign the device out for good. audience is "api" or a hostId.
+// AccessFor reads only the api's own invalid_grant and invalid_token as signed out; another 401 may be a proxy's.
 func (c *Client) AccessFor(ctx context.Context, refreshToken, audience string) (string, error) {
 	var out struct {
 		AccessToken string `json:"access_token"`

@@ -209,7 +209,6 @@ func (s *Settings) MCPPort() int { return s.number("mcp", "port", 0, 1024, 65535
 
 func (s *Settings) SetMCPPort(n int) error { return s.set("mcp", "port", n) }
 
-// CloudPort is the TLS port of Zoes Cloud devices.
 func (s *Settings) CloudPort() int { return s.number("cloud", "port", DefaultCloudPort(), 1024, 65535) }
 
 func (s *Settings) Port() int { return s.number("", "port", DefaultPort(), 1024, 65535) }

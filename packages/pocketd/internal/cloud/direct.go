@@ -13,14 +13,11 @@ import (
 
 const directRecheck = 30 * time.Second
 
-// Direct serves Handler over TLS 1.3 on Port, on each of Addrs, while this machine is signed in to Zoes Cloud. The
-// certificate is self-signed with the machine key, so a device that pins the key the api lists knows it reached
-// this machine. Handler checks who may come in.
+// Direct serves Handler over TLS 1.3 on the tailnet and LAN addresses while signed in.
 type Direct struct {
 	Store   *Store
 	Handler http.Handler
-	// Addrs are the tailnet and LAN addresses to bind. Port and Enabled are read at every Refresh, so a setting
-	// takes hold within directRecheck. A nil Enabled is always on.
+	// Port and Enabled are read at every Refresh; a nil Enabled is always on.
 	Addrs   func() []netip.Addr
 	Port    func() int
 	Enabled func() bool
@@ -28,30 +25,41 @@ type Direct struct {
 	mu     sync.Mutex
 	listen func(network, addr string) (net.Listener, error)
 	port   int
-	lns    map[netip.Addr]net.Listener
+	lns    map[netip.Addr]*trackedListener
 	conf   *tls.Config
+	cert   func() (tls.Certificate, error)
 	closed bool
 }
 
 func (d *Direct) config() *tls.Config {
 	if d.conf == nil {
-		var once sync.Once
-		var cert tls.Certificate
-		var err error
+		var mu sync.Mutex
+		var cached *tls.Certificate
 		d.conf = &tls.Config{
 			MinVersion: tls.VersionTLS13,
 			// A WebSocket upgrade needs the HTTP/1.1 conn, so h2 stays off.
 			NextProtos: []string{"http/1.1"},
 			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-				once.Do(func() { cert, err = d.Store.Certificate() })
-				return &cert, err
+				mu.Lock()
+				defer mu.Unlock()
+				if cached == nil {
+					load := d.cert
+					if load == nil {
+						load = d.Store.Certificate
+					}
+					cert, err := load()
+					if err != nil {
+						return nil, err
+					}
+					cached = &cert
+				}
+				return cached, nil
 			},
 		}
 	}
 	return d.conf
 }
 
-// Run keeps the listeners in step with the machine's addresses and sign-in until stop closes.
 func (d *Direct) Run(stop <-chan struct{}) {
 	t := time.NewTicker(directRecheck)
 	defer t.Stop()
@@ -89,7 +97,7 @@ func (d *Direct) Refresh() {
 	}
 	d.port = port
 	if d.lns == nil {
-		d.lns = map[netip.Addr]net.Listener{}
+		d.lns = map[netip.Addr]*trackedListener{}
 	}
 	listen := d.listen
 	if listen == nil {
@@ -104,17 +112,67 @@ func (d *Direct) Refresh() {
 			log.Printf("cloud: TLS port %s: %v", netip.AddrPortFrom(a, uint16(port)), err)
 			continue
 		}
-		d.lns[a] = ln
+		tracked := &trackedListener{Listener: ln, conns: map[net.Conn]struct{}{}}
+		d.lns[a] = tracked
 		srv := &http.Server{Handler: d.Handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(discard{}, "", 0)}
-		go srv.Serve(tls.NewListener(ln, d.config()))
+		go srv.Serve(tls.NewListener(tracked, d.config()))
 	}
+}
+
+// trackedListener remembers its connections, since an upgraded WebSocket leaves the http.Server's own accounting and
+// would outlive a closed listener.
+type trackedListener struct {
+	net.Listener
+	mu     sync.Mutex
+	conns  map[net.Conn]struct{}
+	closed bool
+}
+
+func (l *trackedListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		c.Close()
+		return nil, net.ErrClosed
+	}
+	l.conns[c] = struct{}{}
+	return &trackedConn{Conn: c, l: l}, nil
+}
+
+// Close stops accepting and ends every connection accepted.
+func (l *trackedListener) Close() error {
+	err := l.Listener.Close()
+	l.mu.Lock()
+	l.closed = true
+	conns := l.conns
+	l.conns = map[net.Conn]struct{}{}
+	l.mu.Unlock()
+	for c := range conns {
+		c.Close()
+	}
+	return err
+}
+
+type trackedConn struct {
+	net.Conn
+	l *trackedListener
+}
+
+func (c *trackedConn) Close() error {
+	c.l.mu.Lock()
+	delete(c.l.conns, c.Conn)
+	c.l.mu.Unlock()
+	return c.Conn.Close()
 }
 
 type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
-// Bound is the address and port of every listener that is up, sorted: what to tell the api.
 func (d *Direct) Bound() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -130,7 +188,6 @@ func (d *Direct) Bound() []string {
 	return out
 }
 
-// ReportAddrs binds what is due, then names what is bound.
 func (d *Direct) ReportAddrs() []string {
 	d.Refresh()
 	return d.Bound()

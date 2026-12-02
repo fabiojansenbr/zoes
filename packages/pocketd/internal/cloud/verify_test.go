@@ -50,7 +50,7 @@ func TestADesktopAndAPhoneTokenForThisMachineAndAccountPass(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
-		if got.Kind != kind || got.Device != "dev-9" || got.Subject != "user-1" || got.Expires.Unix() != e.clk.Clock().Now().Add(15*time.Minute).Unix() {
+		if string(got.Kind) != kind || got.Device != "dev-9" || got.Subject != "user-1" || got.Expires.Unix() != e.clk.Clock().Now().Add(15*time.Minute).Unix() {
 			t.Fatalf("%s: %+v", kind, got)
 		}
 	}
@@ -200,4 +200,125 @@ func TestKeysFetchedForOneApiAreNotTrustedForAnother(t *testing.T) {
 	if _, err := e.v.Verify(t.Context(), forged); !errors.Is(err, ErrRefused) {
 		t.Fatalf("the old api's key passed: %v", err)
 	}
+}
+
+func TestARemovedKeyStopsVerifyingOnceTheCacheIsTenMinutesOld(t *testing.T) {
+	e := newVerifyEnv(t)
+	good := e.sg.Sign("k1", "EdDSA", e.claims(nil))
+	if _, err := e.v.Verify(t.Context(), good); err != nil {
+		t.Fatal(err)
+	}
+	e.sg.AddKey("k2", true)
+	e.sg.Unpublish("k1")
+	e.clk.advance(9 * time.Minute)
+	if _, err := e.v.Verify(t.Context(), good); err != nil || e.sg.Fetches.Load() != 1 {
+		t.Fatalf("9 minutes in: %v, %d fetches", err, e.sg.Fetches.Load())
+	}
+	e.clk.advance(2 * time.Minute)
+	if _, err := e.v.Verify(t.Context(), good); !errors.Is(err, ErrRefused) || e.sg.Fetches.Load() != 2 {
+		t.Fatalf("11 minutes in: %v, %d fetches", err, e.sg.Fetches.Load())
+	}
+}
+
+func TestKeysThatCantBeRefreshedStopVerifyingOnceStale(t *testing.T) {
+	e := newVerifyEnv(t)
+	good := e.sg.Sign("k1", "EdDSA", e.claims(nil))
+	if _, err := e.v.Verify(t.Context(), good); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.advance(11 * time.Minute)
+	e.sg.Close()
+	if _, err := e.v.Verify(t.Context(), good); !errors.Is(err, ErrKeysUnavailable) {
+		t.Fatalf("stale keys and an unreachable api: %v", err)
+	}
+}
+
+func TestAnUnreachableApiIsKeysUnavailableNotAnUnknownKid(t *testing.T) {
+	e := newVerifyEnv(t)
+	e.sg.Close()
+	token := e.sg.Sign("k1", "EdDSA", e.claims(nil))
+	for range 2 {
+		if _, err := e.v.Verify(t.Context(), token); !errors.Is(err, ErrKeysUnavailable) || !errors.Is(err, ErrRefused) {
+			t.Fatalf("%v", err)
+		}
+	}
+	e.sg = cloudtest.NewSigner(t)
+	e.store.SaveLogin(e.sg.URL, "dev-1", secret)
+	e.store.SetUser("dev-1", "user-1")
+	e.sg.AddKey("k2", false)
+	if _, err := e.v.Verify(t.Context(), e.sg.Sign("k2", "EdDSA", e.claims(map[string]any{"iss": e.sg.URL}))); errors.Is(err, ErrKeysUnavailable) || !errors.Is(err, ErrRefused) {
+		t.Fatalf("an unknown kid at a reachable api: %v", err)
+	}
+}
+
+func TestASlowKeyFetchDoesNotStallTheVerificationOfACachedKid(t *testing.T) {
+	e := newVerifyEnv(t)
+	good := e.sg.Sign("k1", "EdDSA", e.claims(nil))
+	if _, err := e.v.Verify(t.Context(), good); err != nil {
+		t.Fatal(err)
+	}
+	e.sg.AddKey("k2", true)
+	e.clk.advance(2 * time.Minute)
+	release := e.sg.Hold()
+	defer release()
+	slow := make(chan error, 1)
+	go func() {
+		_, err := e.v.Verify(t.Context(), e.sg.Sign("k2", "EdDSA", e.claims(nil)))
+		slow <- err
+	}()
+	waitFetches(t, e.sg, 2)
+	fast := make(chan error, 1)
+	go func() {
+		_, err := e.v.Verify(t.Context(), good)
+		fast <- err
+	}()
+	select {
+	case err := <-fast:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a cached kid waited on another token's key fetch")
+	}
+	release()
+	if err := <-slow; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTokensWithTheSameUnknownKidShareOneFetch(t *testing.T) {
+	e := newVerifyEnv(t)
+	e.sg.AddKey("k2", true)
+	release := e.sg.Hold()
+	defer release()
+	token := e.sg.Sign("k2", "EdDSA", e.claims(nil))
+	errs := make(chan error, 3)
+	for range 3 {
+		go func() {
+			_, err := e.v.Verify(t.Context(), token)
+			errs <- err
+		}()
+		waitFetches(t, e.sg, 1)
+	}
+	time.Sleep(100 * time.Millisecond)
+	release()
+	for range 3 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.sg.Fetches.Load(); got != 1 {
+		t.Fatalf("%d fetches", got)
+	}
+}
+
+func waitFetches(t *testing.T, sg *cloudtest.Signer, n int64) {
+	t.Helper()
+	for range 500 {
+		if sg.Fetches.Load() >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("fewer than %d fetches", n)
 }

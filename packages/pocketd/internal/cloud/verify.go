@@ -18,25 +18,35 @@ import (
 // ErrRefused is any token Verify won't accept. Its text never holds the token or a claim.
 var ErrRefused = errors.New("token refused")
 
+// ErrKeysUnavailable is a token Verify couldn't check because the api's keys couldn't be had; it isn't the token's fault.
+var ErrKeysUnavailable = fmt.Errorf("%w: the api's public keys are unavailable", ErrRefused)
+
 const (
 	maxTokenLen   = 4096
 	jwksRefetch   = time.Minute
+	jwksMaxAge    = 10 * time.Minute
 	jwksFetchWait = 10 * time.Second
 	jwksPath      = "/.well-known/jwks.json"
 	algEdDSA      = "EdDSA"
+)
+
+// Kind is what the api fixed a device to at sign-in.
+type Kind string
+
+const (
+	KindDesktop Kind = "desktop"
+	KindPhone   Kind = "phone"
 )
 
 // Claims are the checked claims of an access token the api signed.
 type Claims struct {
 	Subject string
 	Device  string
-	// Kind is "desktop" or "phone".
-	Kind    string
+	Kind    Kind
 	Expires time.Time
 }
 
-// Verifier checks the access tokens a device presents to this machine against the stored api's public keys. Only
-// EdDSA verifies, so a token can't pick a weaker algorithm.
+// Verifier checks a device's access token against the api's public keys; EdDSA only.
 type Verifier struct {
 	Store  *Store
 	HTTP   *http.Client
@@ -47,8 +57,11 @@ type Verifier struct {
 	keysFor string
 	keys    map[string]ed25519.PublicKey
 	// fetchedAt is the last fetch attempt, failed or not, so unknown kids can't make this a request per token.
-	fetchedAt time.Time
-	fetches   int
+	fetchedAt   time.Time
+	loadedAt    time.Time
+	fetchFailed bool
+	inflight    *keyFetch
+	fetches     int
 }
 
 // Verify accepts a token this machine's api signed for this hostId and this machine's account. A signed-out machine,
@@ -75,8 +88,11 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if !decode(parts[0], &head) || head.Alg != algEdDSA || head.Kid == "" {
 		return Claims{}, refuse("header")
 	}
-	key, ok := v.key(ctx, row.API, head.Kid)
-	if !ok {
+	key, status := v.key(ctx, row.API, head.Kid)
+	switch status {
+	case keyUnavailable:
+		return Claims{}, ErrKeysUnavailable
+	case keyUnknown:
 		return Claims{}, refuse("unknown kid")
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
@@ -101,12 +117,12 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 		return Claims{}, refuse("audience")
 	case c.Sub != row.UserID:
 		return Claims{}, refuse("account")
-	case c.Kind != "desktop" && c.Kind != "phone", c.Dev == "":
+	case Kind(c.Kind) != KindDesktop && Kind(c.Kind) != KindPhone, c.Dev == "":
 		return Claims{}, refuse("device")
 	case !time.Unix(*c.Exp, 0).After(v.Clock.now()):
 		return Claims{}, refuse("expired")
 	}
-	return Claims{Subject: c.Sub, Device: c.Dev, Kind: c.Kind, Expires: time.Unix(*c.Exp, 0)}, nil
+	return Claims{Subject: c.Sub, Device: c.Dev, Kind: Kind(c.Kind), Expires: time.Unix(*c.Exp, 0)}, nil
 }
 
 func refuse(why string) error { return fmt.Errorf("%w: %s", ErrRefused, why) }
@@ -116,7 +132,6 @@ func decode(segment string, into any) bool {
 	return err == nil && json.Unmarshal(raw, into) == nil
 }
 
-// origin is what the api signs as iss: the scheme and host of its URL, with no path and no default port.
 func origin(api string) string {
 	u, err := url.Parse(api)
 	if err != nil {
@@ -132,29 +147,78 @@ func origin(api string) string {
 	return u.Scheme + "://" + host
 }
 
-func (v *Verifier) key(ctx context.Context, api, kid string) (ed25519.PublicKey, bool) {
+type keyStatus int
+
+const (
+	keyFound keyStatus = iota
+	keyUnknown
+	keyUnavailable
+)
+
+type keyFetch struct{ done chan struct{} }
+
+// key finds kid among the api's keys. The keys expire after jwksMaxAge, so a retired key stops verifying; an unknown
+// kid refetches at most once a minute, and callers wait on one fetch that holds no lock.
+func (v *Verifier) key(ctx context.Context, api, kid string) (ed25519.PublicKey, keyStatus) {
+	v.mu.Lock()
+	if v.keysFor != api {
+		v.keysFor, v.keys, v.loadedAt, v.fetchedAt, v.fetchFailed = api, nil, time.Time{}, time.Time{}, false
+	}
+	now := v.Clock.now()
+	if k, ok := v.keys[kid]; ok && v.freshLocked(now) {
+		v.mu.Unlock()
+		return k, keyFound
+	}
+	if f := v.inflight; f != nil {
+		v.mu.Unlock()
+		select {
+		case <-f.done:
+			return v.lookup(api, kid)
+		case <-ctx.Done():
+			return nil, keyUnavailable
+		}
+	}
+	if !v.fetchedAt.IsZero() && now.Sub(v.fetchedAt) < jwksRefetch {
+		v.mu.Unlock()
+		return v.lookup(api, kid)
+	}
+	f := &keyFetch{done: make(chan struct{})}
+	v.inflight, v.fetchedAt = f, now
+	v.fetches++
+	v.mu.Unlock()
+
+	keys, err := fetchKeys(context.Background(), api, v.HTTP)
+	v.mu.Lock()
+	if v.keysFor == api {
+		if v.fetchFailed = err != nil; err == nil {
+			v.keys, v.loadedAt = keys, now
+		} else {
+			log.Printf("cloud: fetching the api's public keys: %v", err)
+		}
+	}
+	v.inflight = nil
+	v.mu.Unlock()
+	close(f.done)
+	return v.lookup(api, kid)
+}
+
+func (v *Verifier) freshLocked(now time.Time) bool {
+	return !v.loadedAt.IsZero() && now.Sub(v.loadedAt) < jwksMaxAge
+}
+
+func (v *Verifier) lookup(api, kid string) (ed25519.PublicKey, keyStatus) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.keysFor != api {
-		v.keysFor, v.keys, v.fetchedAt = api, nil, time.Time{}
+		return nil, keyUnknown
 	}
-	if k, ok := v.keys[kid]; ok {
-		return k, true
+	if k, ok := v.keys[kid]; ok && v.freshLocked(v.Clock.now()) {
+		return k, keyFound
 	}
-	now := v.Clock.now()
-	if !v.fetchedAt.IsZero() && now.Sub(v.fetchedAt) < jwksRefetch {
-		return nil, false
+	if v.fetchFailed {
+		return nil, keyUnavailable
 	}
-	v.fetchedAt = now
-	v.fetches++
-	keys, err := fetchKeys(ctx, api, v.HTTP)
-	if err != nil {
-		log.Printf("cloud: fetching the api's public keys: %v", err)
-		return nil, false
-	}
-	v.keys = keys
-	k, ok := keys[kid]
-	return k, ok
+	return nil, keyUnknown
 }
 
 func fetchKeys(ctx context.Context, api string, hc *http.Client) (map[string]ed25519.PublicKey, error) {
@@ -181,9 +245,9 @@ func fetchKeys(ctx context.Context, api string, hc *http.Client) (map[string]ed2
 	return keys, nil
 }
 
-// subOf reads sub from a token the api just handed over its own connection, so nothing here is trusted from a
+// unverifiedSub reads sub from a token the api just handed over its own connection, so nothing here is trusted from a
 // device. It is "" for a token that isn't a JWT.
-func subOf(token string) string {
+func unverifiedSub(token string) string {
 	parts := strings.Split(token, ".")
 	var c struct {
 		Sub string `json:"sub"`
@@ -194,8 +258,8 @@ func subOf(token string) string {
 	return c.Sub
 }
 
-// expOf is the exp of a token the api just handed over its own connection.
-func expOf(token string) (time.Time, bool) {
+// unverifiedExp is the exp of a token the api just handed over its own connection.
+func unverifiedExp(token string) (time.Time, bool) {
 	parts := strings.Split(token, ".")
 	var c struct {
 		Exp *int64 `json:"exp"`

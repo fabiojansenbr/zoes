@@ -113,9 +113,7 @@ type Server struct {
 	// Hosts serves the owner's host verbs and feed; nil serves none.
 	Hosts *Hosts
 	// Cloud serves the owner's cloud verbs and feed; nil serves none.
-	Cloud *cloud.Service
-	// Tokens checks the access tokens on the TLS port, which DirectHandler serves; nil refuses every one. Clock is
-	// the time a token's expiry is held to; its zero value is the wall clock.
+	Cloud  *cloud.Service
 	Tokens *cloud.Verifier
 	Clock  cloud.Clock
 	// OpenSessions is what the store keeps of every open session, up to the
@@ -173,8 +171,7 @@ type conn struct {
 	push      pushConn
 	hosts     hostsConn
 	cloud     cloudConn
-	// direct is set for a cloud device on the TLS port, whose principal its token fixed.
-	direct *directConn
+	direct    *directConn
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -591,6 +588,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	if m.Type == "agent.mcp" && m.Action != "" {
 		// Signing in to or enabling a server drives the agent; listing them only observes it.
 		verb += ".act"
+	}
+	if m.Type == "cloud.token" && m.Token != "" {
+		verb += ".refresh"
 	}
 	verb = c.workspaceScope(verb)
 	if r := c.who.Check(verb, c.asking(m.AgentID), m.Text); r != nil {

@@ -28,7 +28,6 @@ func (c Clock) now() time.Time {
 	return c.Now()
 }
 
-// Time and Wait are now and after for callers outside the package.
 func (c Clock) Time() time.Time { return c.now() }
 
 func (c Clock) Wait(d time.Duration) <-chan time.Time { return c.after(d) }
@@ -314,11 +313,14 @@ func (s *Service) Machines(ctx context.Context) ([]Machine, error) {
 // MintToken is an access token for hostID, a machine of this account, for the desktop to present to that machine.
 // It is the one place this device's refresh token turns into something a client holds.
 func (s *Service) MintToken(ctx context.Context, hostID string) (string, time.Time, error) {
+	if hostID == "" || hostID == "api" {
+		return "", time.Time{}, ErrUnknownMachine
+	}
 	_, token, err := s.access(ctx, hostID)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	expires, ok := expOf(token)
+	expires, ok := unverifiedExp(token)
 	if !ok {
 		return "", time.Time{}, errors.New("POST token: the api gave something that isn't an access token")
 	}

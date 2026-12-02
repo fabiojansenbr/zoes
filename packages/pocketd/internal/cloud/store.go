@@ -25,8 +25,7 @@ type Row struct {
 	API          string
 	DeviceID     string
 	RefreshToken string
-	// UserID is the account's id, read from the access token's sub; empty until the first report after a login.
-	UserID string
+	UserID       string
 	// Addresses and Fingerprint are what the api last accepted for this device.
 	Addresses   []string
 	Fingerprint string

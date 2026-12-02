@@ -101,7 +101,6 @@ const (
 	maxToken  = 4096
 )
 
-// decodeCloudToken takes exactly one of hostId (mint a token for that machine) or token (refresh this connection's).
 func decodeCloudToken(f fields, m *ClientMessage) bool {
 	return f.optionalString("hostId", &m.HostID) && f.optionalString("token", &m.Token) &&
 		(m.HostID == "") != (m.Token == "") && len(m.HostID) <= maxHostID && len(m.Token) <= maxToken
