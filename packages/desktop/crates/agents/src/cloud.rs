@@ -83,13 +83,17 @@ pub enum Reply {
         status: Status,
         answers: Option<Verb>,
     },
-    Code(Pending),
+    Code {
+        id: String,
+        pending: Pending,
+    },
     Machines {
         id: String,
         list: Result<Vec<Machine>, String>,
     },
     Refused {
         verb: Verb,
+        id: String,
         message: String,
     },
 }
@@ -108,7 +112,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             let id = serde_json::from_str::<Frame>(raw).ok()?.id;
             Reply::Status { status: serde_json::from_str(raw).ok()?, answers: Verb::of_id(&id) }
         }
-        "cloud.login" => Reply::Code(serde_json::from_str(raw).ok()?),
+        "cloud.login" => Reply::Code { id: serde_json::from_str::<Frame>(raw).ok()?.id, pending: serde_json::from_str(raw).ok()? },
         "cloud.machines" => {
             let f: Frame = serde_json::from_str(raw).ok()?;
             Reply::Machines { id: f.id, list: Ok(f.machines) }
@@ -117,7 +121,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             let f: Frame = serde_json::from_str(raw).ok()?;
             match Verb::of_id(&f.id)? {
                 Verb::Machines => Reply::Machines { id: f.id, list: Err(f.message) },
-                verb => Reply::Refused { verb, message: f.message },
+                verb => Reply::Refused { verb, id: f.id, message: f.message },
             }
         }
         _ => return None,
@@ -144,6 +148,8 @@ pub struct Account {
     /// The machines request sent since the last sign-in; a reply to any other is stale.
     listing: Option<String>,
     waiting: Option<Verb>,
+    /// The sign-in request still running; a code or refusal for any other is stale.
+    signing_in: Option<String>,
     /// Why pocketd refused the last sign-in, cancel or sign-out.
     refused: Option<String>,
 }
@@ -183,8 +189,9 @@ impl Account {
         self.listing = Some(id);
     }
 
-    pub fn asked(&mut self, verb: Verb) {
+    pub fn asked(&mut self, verb: Verb, id: String) {
         self.waiting = Some(verb);
+        self.signing_in = (verb == Verb::Login).then_some(id);
         self.refused = None;
         if let Some(s) = &mut self.status {
             s.error.clear();
@@ -210,9 +217,15 @@ impl Account {
                 if self.status.as_ref() != Some(&status) {
                     self.refused = None;
                 }
+                if status.signed_in || status.pending.is_none() {
+                    self.signing_in = None;
+                }
                 self.status = Some(status);
             }
-            Reply::Code(pending) => {
+            Reply::Code { id, pending } => {
+                if self.signing_in.as_ref() != Some(&id) {
+                    return false;
+                }
                 if self.waiting == Some(Verb::Login) {
                     self.waiting = None;
                 }
@@ -226,7 +239,13 @@ impl Account {
                     self.machines = Some(list);
                 }
             }
-            Reply::Refused { verb, message } => {
+            Reply::Refused { verb, id, message } => {
+                if verb == Verb::Login {
+                    if self.signing_in.as_ref() != Some(&id) {
+                        return false;
+                    }
+                    self.signing_in = None;
+                }
                 if self.waiting == Some(verb) {
                     self.waiting = None;
                 }
@@ -274,7 +293,8 @@ mod tests {
         assert_eq!(status.pending.unwrap().link(), "https://api.zoes.app/device?code=ABCD-EFGH");
         let Reply::Status { status, .. } = reply(golden_text!("server/cloud_status_failed.json")) else { panic!("no status") };
         assert_eq!(status.error, "the code expired before it was approved; run login again");
-        let Reply::Code(p) = reply(golden_text!("server/cloud_login.json")) else { panic!("no code") };
+        let Reply::Code { id, pending: p } = reply(golden_text!("server/cloud_login.json")) else { panic!("no code") };
+        assert_eq!(id, "c2");
         assert_eq!((p.user_code.as_str(), p.expires_at), ("ABCD-EFGH", 1_800_000_600_000));
         let Reply::Machines { id, list: Ok(list) } = reply(golden_text!("server/cloud_machines.json")) else { panic!("no machines") };
         assert_eq!(id, "c3");
@@ -290,7 +310,7 @@ mod tests {
         let answered = r#"{"type":"cloud.status","id":"cloud-logout-4","signedIn":false,"apiUrl":"","deviceId":""}"#;
         assert!(matches!(reply(answered), Reply::Status { answers: Some(Verb::Logout), .. }));
         let refused = r#"{"type":"error","id":"cloud-login-2","message":"can't reach https://api.zoes.app"}"#;
-        assert_eq!(reply(refused), Reply::Refused { verb: Verb::Login, message: "can't reach https://api.zoes.app".into() });
+        assert_eq!(reply(refused), Reply::Refused { verb: Verb::Login, id: "cloud-login-2".into(), message: "can't reach https://api.zoes.app".into() });
         let failed = r#"{"type":"error","id":"cloud-machines-3","message":"api said 503"}"#;
         assert_eq!(reply(failed), Reply::Machines { id: "cloud-machines-3".into(), list: Err("api said 503".into()) });
         assert!(decode("error", r#"{"type":"error","id":"host-2","message":"x"}"#).is_none());
@@ -316,7 +336,7 @@ mod tests {
         let code = || reply(golden_text!("server/cloud_login.json"));
         for order in [[code(), pending()], [pending(), code()]] {
             let mut a = signed_out();
-            a.asked(Verb::Login);
+            a.asked(Verb::Login, "c2".into());
             assert_eq!(a.waiting(), Some(Verb::Login));
             for r in order {
                 assert!(!a.apply(r));
@@ -325,6 +345,17 @@ mod tests {
             }
             assert_eq!(a.waiting(), None, "the code ends the wait");
         }
+    }
+
+    #[test]
+    fn a_login_reply_that_lands_after_its_cancel_brings_no_code_back() {
+        let mut a = signed_out();
+        a.asked(Verb::Login, "c2".into());
+        a.apply(status(golden_text!("server/cloud_status_pending.json"), None));
+        a.asked(Verb::Cancel, "cloud-cancel-3".into());
+        a.apply(status(golden_text!("server/cloud_status_signed_out.json"), Some(Verb::Cancel)));
+        a.apply(reply(golden_text!("server/cloud_login.json")));
+        assert_eq!((a.stage(), a.waiting()), (Stage::SignedOut, None));
     }
 
     #[test]
@@ -347,15 +378,17 @@ mod tests {
         a.apply(reply(golden_text!("server/cloud_status_failed.json")));
         assert_eq!(a.stage(), Stage::SignedOut);
         assert_eq!(a.error(), Some("the code expired before it was approved; run login again"));
-        a.asked(Verb::Login);
+        a.asked(Verb::Login, "cloud-login-4".into());
         assert_eq!(a.error(), None, "trying again clears it");
     }
 
     #[test]
     fn a_refused_sign_in_ends_the_wait_and_shows_why() {
         let mut a = signed_out();
-        a.asked(Verb::Login);
-        a.apply(Reply::Refused { verb: Verb::Login, message: "can't reach the api".into() });
+        a.asked(Verb::Login, "cloud-login-1".into());
+        a.apply(Reply::Refused { verb: Verb::Login, id: "cloud-login-0".into(), message: "an earlier sign-in's".into() });
+        assert_eq!((a.waiting(), a.error()), (Some(Verb::Login), None), "a refusal of an earlier sign-in is stale");
+        a.apply(Reply::Refused { verb: Verb::Login, id: "cloud-login-1".into(), message: "can't reach the api".into() });
         assert_eq!((a.waiting(), a.error(), a.stage()), (None, Some("can't reach the api"), Stage::SignedOut));
         a.apply(reply(golden_text!("server/cloud_status_signed_out.json")));
         assert_eq!(a.error(), Some("can't reach the api"), "a push that changes nothing keeps it");
@@ -369,7 +402,7 @@ mod tests {
         a.apply(reply(golden_text!("server/cloud_status_signed_in.json")));
         a.listing("c3".into());
         a.apply(reply(golden_text!("server/cloud_machines.json")));
-        a.asked(Verb::Logout);
+        a.asked(Verb::Logout, "cloud-logout-5".into());
         a.apply(status(golden_text!("server/cloud_status_signed_in.json"), None));
         assert_eq!(a.waiting(), Some(Verb::Logout));
         a.apply(status(golden_text!("server/cloud_status_signed_out.json"), Some(Verb::Logout)));
@@ -422,7 +455,7 @@ mod tests {
     #[test]
     fn a_new_link_forgets_the_account_and_the_wait() {
         let mut a = signed_out();
-        a.asked(Verb::Login);
+        a.asked(Verb::Login, "cloud-login-6".into());
         a.reset();
         assert_eq!((a.stage(), a.waiting()), (Stage::Unknown, None));
     }
