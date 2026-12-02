@@ -70,25 +70,32 @@ export interface MachineReport {
 
 export async function reportMachine(d: Deps, c: Claims, hostId: string, r: MachineReport): Promise<void> {
 	if (c.kind !== "desktop") throw new Refusal(403, "desktop_only");
-	const bound = await d.db
-		.insert(machines)
-		.values({ userId: c.sub, hostId, deviceId: c.dev, name: r.name, publicKey: r.public_key, addresses: r.addresses, updatedAt: d.now() })
-		.onConflictDoUpdate({
-			target: [machines.userId, machines.hostId],
-			set: {
-				deviceId: c.dev,
-				name: r.name,
-				publicKey: r.public_key,
-				addresses: r.addresses,
-				updatedAt: sql`CASE
-					WHEN (machines.device_id, machines.name, machines.public_key, machines.addresses)
-						IS DISTINCT FROM (excluded.device_id, excluded.name, excluded.public_key, excluded.addresses)
-					THEN excluded.updated_at ELSE machines.updated_at END`,
-			},
-			// A machine left bound to a signed-out device (a report racing the sign-out) is free for the next device to take.
-			setWhere: sql`machines.device_id = excluded.device_id
-				OR EXISTS (SELECT 1 FROM devices o WHERE o.id = machines.device_id AND o.revoked_at IS NOT NULL)`,
-		})
-		.returning({ hostId: machines.hostId });
+	const bound = await d.db.transaction(async (tx) => {
+		// Locking the device row makes a concurrent sign-out wait for this report, then delete what it wrote.
+		const [live] = await tx
+			.select({ id: devices.id })
+			.from(devices)
+			.where(and(eq(devices.id, c.dev), eq(devices.userId, c.sub), isNull(devices.revokedAt)))
+			.for("share");
+		if (!live) throw new Refusal(401, "invalid_token");
+		return tx
+			.insert(machines)
+			.values({ userId: c.sub, hostId, deviceId: c.dev, name: r.name, publicKey: r.public_key, addresses: r.addresses, updatedAt: d.now() })
+			.onConflictDoUpdate({
+				target: [machines.userId, machines.hostId],
+				set: {
+					deviceId: c.dev,
+					name: r.name,
+					publicKey: r.public_key,
+					addresses: r.addresses,
+					updatedAt: sql`CASE
+						WHEN (machines.device_id, machines.name, machines.public_key, machines.addresses)
+							IS DISTINCT FROM (excluded.device_id, excluded.name, excluded.public_key, excluded.addresses)
+						THEN excluded.updated_at ELSE machines.updated_at END`,
+				},
+				setWhere: sql`machines.device_id = excluded.device_id`,
+			})
+			.returning({ hostId: machines.hostId });
+	});
 	if (!bound.length) throw new Refusal(403, "bound_to_another_device");
 }

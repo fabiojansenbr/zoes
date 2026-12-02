@@ -67,7 +67,7 @@ Every secret the `api` hands out (refresh tokens, sign-in codes, device codes) i
 
 ### Needs the user before it serves anyone
 
-- A Neon project and its connection string, and a Hyperdrive config that points at it.
+- A Neon project and its connection string, and a Hyperdrive config that points at it with query caching off, since the api's reads decide who is signed in.
 - A GitHub OAuth app whose callback is the `api`'s `/auth/github/callback`.
 - The secrets `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SIGNING_KEYS` and `STATE_KEY`, the GitHub Environment `cloud`, and the variable `CLOUD_DEPLOY=on`.
 - A route for the `api`, for example `api.zoes.app`.

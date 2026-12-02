@@ -80,4 +80,5 @@ if limit 120 node scripts/prove.ts "$api"; then
 	result=PASS
 else
 	tail -30 "$work/wrangler.log"
+	exit 1
 fi

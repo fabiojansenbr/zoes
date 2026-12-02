@@ -140,16 +140,6 @@ describe("machines", () => {
 		expect((await w.putMachine(await w.access(fresh.refresh), "host-1")).status).toBe(204);
 	});
 
-	it("lets a new device take a machine still bound to a signed-out device", async () => {
-		const w = await world();
-		w.github.add("ada", 1);
-		const old = await w.signIn("ada", "desktop", "studio");
-		const fresh = await w.signIn("ada", "desktop", "studio again");
-		await w.putMachine(await w.access(old.refresh), "host-1");
-		await w.pg.query("UPDATE devices SET revoked_at = $1 WHERE id = $2", [w.clock.t, old.deviceId]);
-		expect((await w.putMachine(await w.access(fresh.refresh), "host-1")).status).toBe(204);
-	});
-
 	it("keeps one account's machine out of another's list", async () => {
 		const w = await world();
 		w.github.add("ada", 1);

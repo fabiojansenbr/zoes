@@ -127,12 +127,25 @@ await call("POST", "/device", { cookie: session2, form: { user_code: dc2.user_co
 const polls = await Promise.all(Array.from({ length: 10 }, () => call("POST", "/device/token", { body: { device_code: dc2.device_code } })));
 check("of 10 concurrent polls of an approved code, exactly one gets a token", polls.filter((r) => r.status === 200).length === 1, polls.map((r) => r.status));
 
+const dc3 = (await (await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-revoke" } })).json()) as { device_code: string; user_code: string; verification_uri_complete: string };
+const landed3 = await follow(dc3.verification_uri_complete);
+const csrf3 = /name="csrf" value="([^"]+)"/.exec(await landed3.res.text())?.[1] ?? "";
+await call("POST", "/device", { cookie: landed3.cookies.find((c) => c.startsWith("zoes_session=")), form: { user_code: dc3.user_code, csrf: csrf3 } });
+const doomed = (await (await call("POST", "/device/token", { body: { device_code: dc3.device_code } })).json()) as { refresh_token: string; device_id: string };
+const doomedToken = (await access(doomed.refresh_token, "api")).token;
+const reports = Array.from({ length: 30 }, (_, i) => call("PUT", `/machines/race-${i}`, { token: doomedToken, body: { ...machine, name: `race-${i}` } }));
+const revoke = call("DELETE", `/devices/${doomed.device_id}`, { token: apiToken.token });
+await Promise.all([...reports, revoke]);
+const afterRace = (await (await call("GET", "/machines", { token: apiToken.token })).json()) as { machines: { host_id: string }[] };
+const stale = afterRace.machines.filter((m) => m.host_id.startsWith("race-")).length;
+check("no machine outlives a sign-out that raced its reports", stale === 0, `${stale} stale`);
+
 const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => access(i % 2 ? pocketd.refresh_token : app.refresh_token, "api")));
 check("20 concurrent /token requests all succeed", burst.every((r) => r.status === 200), burst.map((r) => r.status));
 check("every concurrent token verifies with jose", (await Promise.all(burst.map((r) => verify(r.token, "api").then(() => true, () => false)))).every(Boolean));
 
 const devices = (await (await call("GET", "/devices", { token: apiToken.token })).json()) as { devices: { id: string }[] };
-check("GET /devices lists all four devices", devices.devices.length === 4, devices);
+check("GET /devices lists the four live devices", devices.devices.length === 4, devices);
 check("DELETE /devices/:id signs pocketd out", (await call("DELETE", `/devices/${pocketd.device_id}`, { token: apiToken.token })).status === 204);
 check("the signed-out device's refresh is refused", (await access(pocketd.refresh_token, "api")).status === 401);
 check("the signed-out device's live access token is refused by the api", (await call("GET", "/devices", { token: pocketdToken.token })).status === 401);
