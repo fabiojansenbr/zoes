@@ -29,6 +29,8 @@ type Reporter struct {
 	OnSignedOut func()
 
 	wake chan struct{}
+	// atStart makes the first report of a run go out whatever the row says, until one is answered.
+	atStart bool
 	// blocked is the device the api refused with 403. A new login is a new device, so it reports again.
 	blocked string
 }
@@ -50,6 +52,7 @@ func (r *Reporter) Wake() {
 
 func (r *Reporter) Run(ctx context.Context) {
 	r.init()
+	r.atStart = true
 	failures := 0
 	for {
 		wait := checkEvery
@@ -94,10 +97,13 @@ func (r *Reporter) Step(ctx context.Context) error {
 		log.Printf("cloud: machine key: %v", err)
 		return err
 	}
-	if slices.Equal(addrs, row.Addresses) && fp == row.Fingerprint && r.Clock.now().Sub(row.ReportedAt) < reportEvery {
+	if !r.atStart && slices.Equal(addrs, row.Addresses) && fp == row.Fingerprint && r.Clock.now().Sub(row.ReportedAt) < reportEvery {
 		return nil
 	}
 	err = r.Report(ctx, row, addrs)
+	if err == nil || errors.Is(err, ErrSignedOut) || errors.Is(err, ErrForbidden) {
+		r.atStart = false
+	}
 	switch {
 	case err == nil:
 		return nil

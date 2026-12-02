@@ -255,3 +255,45 @@ func TestTheRefreshTokenIsInNoLogLineAndNoStatusWhateverTheApiAnswers(t *testing
 		})
 	}
 }
+
+func TestARunReportsAtStartEvenWhenNothingChanged(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	e.clk.end, e.clk.stop = cancel, 1
+	e.r.Run(ctx)
+	if n := e.api.count("/machines/host-abc"); n != 1 {
+		t.Fatalf("%d reports", n)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	e.clk.end, e.clk.stop = cancel, len(e.clk.durations())+1
+	e.r.Run(ctx)
+	if n := e.api.count("/machines/host-abc"); n != 2 {
+		t.Fatalf("%d reports after a restart with nothing changed", n)
+	}
+}
+
+func TestAStartThatCouldntReachTheApiKeepsTryingUntilItDoes(t *testing.T) {
+	e := newEnv(t)
+	logs(t)
+	e.store.SetReported("dev-1", e.addrs, mustFingerprint(t, e.store), e.clk.Clock().Now())
+	e.api.put = stubReply{503, `down`}
+	ctx := context.Background()
+	e.r.atStart = true
+	e.r.Step(ctx)
+	e.r.Step(ctx)
+	e.api.put = stubReply{200, `{}`}
+	e.r.Step(ctx)
+	e.r.Step(ctx)
+	if n := e.api.count("/machines/host-abc"); n != 3 {
+		t.Fatalf("%d PUTs, want 2 failures and 1 success", n)
+	}
+}
+
+func mustFingerprint(t *testing.T, s *Store) string {
+	t.Helper()
+	_, fp, err := s.Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fp
+}
