@@ -368,3 +368,31 @@ func TestALoginQueuedBehindOneWaitingForItsCodeIsCancelledWithIt(t *testing.T) {
 		t.Fatalf("%d code requests", n)
 	}
 }
+
+func TestACancelWhileTheLoginReadsTheDatabaseEndsIt(t *testing.T) {
+	api := newStub(t)
+	s, store, _ := newService(t, api)
+	held, err := store.db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 1)
+	go func() { _, err := s.Login(context.Background(), "", false); errs <- err }()
+	time.Sleep(100 * time.Millisecond)
+	s.Cancel()
+	held.Close()
+	select {
+	case err := <-errs:
+		if err == nil {
+			t.Fatal("the login went on after the cancel")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the login never ended")
+	}
+	if st, _ := s.Status(); st.Pending != nil {
+		t.Fatalf("status %+v", st)
+	}
+	if n := api.count("/device/code"); n != 0 {
+		t.Fatalf("%d code requests after the cancel", n)
+	}
+}

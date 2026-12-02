@@ -186,6 +186,11 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 	pctx, cancel := context.WithCancel(base)
 	// Registered before the request so a Cancel or Logout during it ends this login too.
 	s.mu.Lock()
+	if s.cancels != asked {
+		s.mu.Unlock()
+		cancel()
+		return Pending{}, ErrLoginCancelled
+	}
 	s.cancel = cancel
 	s.mu.Unlock()
 	c := NewClient(api, s.HTTP)
