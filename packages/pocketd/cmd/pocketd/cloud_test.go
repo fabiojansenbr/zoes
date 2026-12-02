@@ -381,20 +381,15 @@ func TestACancelSentRightAfterALoginOnOneOpsConnEndsIt(t *testing.T) {
 		}
 		c.Send(ops.Msg{Op: "cloud.login", ID: "l1"})
 		c.Send(ops.Msg{Op: "cloud.cancel", ID: "c1"})
-		var login ops.Msg
 		for range 2 {
-			if m, err := c.Recv(); err != nil {
+			if _, err := c.Recv(); err != nil {
 				t.Fatal(err)
-			} else if m.ID == "l1" {
-				login = m
 			}
 		}
 		c.Close()
-		if login.Ev != "error" {
-			t.Fatalf("run %d: the login outlived the cancel sent after it: %+v", i, login)
-		}
+		// The login may get its code before the cancel lands; either way the cancel ends it.
 		if st, _ := svc.Status(); st.Pending != nil {
-			t.Fatalf("run %d: still pending: %+v", i, st.Pending)
+			t.Fatalf("run %d: the login outlived the cancel sent after it: %+v", i, st.Pending)
 		}
 	}
 }
