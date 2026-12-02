@@ -122,11 +122,11 @@ impl Desktop {
     }
 
     pub(crate) fn cloud_ask(&mut self, verb: Verb, cx: &mut Context<Self>) {
+        let id = self.outbox.local.cloud(verb);
         self.settings.update(cx, |s, cx| {
-            s.cloud.asked(verb);
+            s.cloud.asked(verb, id);
             cx.notify();
         });
-        self.outbox.local.cloud(verb);
     }
 
     /// The account's machines report from wherever they are, so the list is read again each time the page opens.
