@@ -120,10 +120,10 @@ public final class CloudAccount {
         do {
             return try await tokens.token(for: hostId)
         } catch CloudError.signedOut {
-            signedOut()
+            if tokens === self.tokens { signedOut() }
             throw CloudError.signedOut
         } catch CloudError.unknownMachine {
-            await refresh()
+            if tokens === self.tokens { await refresh() }
             throw CloudError.unknownMachine
         }
     }

@@ -172,7 +172,7 @@ final class SlowMachines: URLProtocol, @unchecked Sendable {
                 (200, #"{"machines":[{"host_id":"h1","device_id":"m1","name":"Studio","public_key":"pk","addresses":["127.0.0.1:9"]}]}"#, Self.delay)
             default: (204, "", .zero)
             }
-        let respond = { [self] in
+        let respond: @Sendable () -> Void = { [self] in
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -182,4 +182,89 @@ final class SlowMachines: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+}
+
+@Suite("Cloud accounts that change underneath", .serialized)
+@MainActor
+struct AppModelCloudSwitchTests {
+    @Test("a machine token refused after switching accounts leaves the new account signed in")
+    func lateRefusalAfterSwitch() async throws {
+        let store = MemoryCloudSession(CloudSession(refreshToken: "r1", deviceId: "d1", clientId: "c"))
+        let account = CloudAccount(api: CloudAPI(base: URL(string: "https://api.example.test")!), store: store, session: AccountSwitch.session())
+        let direct = account.direct(machine("h1", "Studio"))
+        let minting = Task { try? await direct.token() }
+        try await Task.sleep(for: .milliseconds(100))
+        await account.signOut()
+        _ = account.begin(.github, deviceName: "iPhone")
+        await account.finish(URL(string: "zoes://auth?code=c2")!)
+        _ = await minting.value
+        #expect(account.state == .signedIn)
+        #expect(store.load()?.deviceId == "d2")
+    }
+
+    @Test("a cloud Mac that leaves the account takes its part of the badge, and one only dialed afresh keeps it")
+    func badgeLeavesWithTheMac() {
+        let app = AppModel(cloud: .preview(machines: []))
+        app.syncCloud([machine("h1", "Studio"), machine("h2", "Mini")])
+        let (studio, mini) = (app.hosts[0].mac, app.hosts[1].mac)
+        let center = PushCenter.shared
+        defer {
+            app.syncCloud([])
+            center.forget(mac: studio)
+            center.forget(mac: mini)
+        }
+        center.badge(mac: studio, count: 2)
+        center.badge(mac: mini, count: 3)
+        var moved = machine("h2", "Mini")
+        moved.addresses = ["127.0.0.1:10"]
+        app.syncCloud([moved])
+        let counts = center.defaults.dictionary(forKey: "badges") as? [String: Int] ?? [:]
+        #expect(counts[studio] == nil)
+        #expect(counts[mini] == 3)
+    }
+}
+
+final class AccountSwitch: URLProtocol, @unchecked Sendable {
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AccountSwitch.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let body = String(decoding: request.httpBodyStream.map(Self.read) ?? Data(), as: UTF8.self)
+        let (status, json, wait): (Int, String, Double) =
+            switch (request.httpMethod ?? "", request.url?.path ?? "") {
+            case ("POST", "/token") where body.contains(#""audience":"h1""#): (401, #"{"error":"invalid_grant"}"#, 0.4)
+            case ("POST", "/token"): (200, #"{"access_token":"a.b.c","token_type":"Bearer","expires_in":900}"#, 0)
+            case ("POST", "/auth/exchange"): (200, #"{"refresh_token":"r2","device_id":"d2"}"#, 0)
+            case ("GET", "/machines"): (200, #"{"machines":[]}"#, 0)
+            default: (204, "", 0)
+            }
+        let respond: @Sendable () -> Void = { [self] in
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(json.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + wait, execute: respond)
+    }
+
+    override func stopLoading() {}
+
+    private static func read(_ stream: InputStream) -> Data {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let n = stream.read(&buffer, maxLength: buffer.count)
+            if n <= 0 { break }
+            data.append(buffer, count: n)
+        }
+        return data
+    }
 }

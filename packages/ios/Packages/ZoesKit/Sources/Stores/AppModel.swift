@@ -145,7 +145,10 @@ public final class AppModel {
         for (id, dialing) in cloudHosts where shown[id] != dialing {
             cloudHosts[id] = nil
             guard let at = hosts.firstIndex(where: { $0.id == id }) else { continue }
-            hosts.remove(at: at).stop()
+            let host = hosts.remove(at: at)
+            host.stop()
+            // A machine a QR-paired Mac now stands for shares that Mac's badge entry, so only one that left the account forgets it.
+            if !machines.contains(where: { $0.hostId == dialing.hostId }) { host.push.center.forget(mac: host.mac) }
         }
         guard let cloud, let clientId = cloud.clientId else { return }
         for machine in CloudMachine.unpaired(machines, paired: paired) where cloudHosts[Self.cloudId(machine.hostId)] == nil {
