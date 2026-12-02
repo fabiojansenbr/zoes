@@ -28,6 +28,7 @@ import (
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
+	"pocketd/internal/cloud"
 	"pocketd/internal/config"
 	"pocketd/internal/crashreport"
 	"pocketd/internal/daemon"
@@ -260,6 +261,12 @@ func serve(sock, handed string) error {
 	if runtime.GOOS == "darwin" {
 		d.Accounts.Secret = accounts.Keychain
 	}
+	cloudStore := cloud.NewStore(db)
+	cloudName := func() string { return computerName(hostname) }
+	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: reach.SystemReportAddrs}
+	cloudSvc := &cloud.Service{Store: cloudStore, HTTP: push.NewHTTP(), API: cloudAPI(), Name: cloudName, Ctx: ctx, OnSignIn: reporter.Wake}
+	reporter.OnSignedOut = cloudSvc.Poke
+	go reporter.Run(ctx)
 	pairs := pairing.New(time.Now)
 	var live atomic.Pointer[reach.Listener]
 	pairHost := func() (string, bool) {
@@ -342,7 +349,7 @@ func serve(sock, handed string) error {
 	}
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
-	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore}
+	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc}
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry}
@@ -497,7 +504,11 @@ func serve(sock, handed string) error {
 			service = launchagent.Service(os.Getuid(), launchagent.Path(user))
 		}
 		h := mon.State()
-		return ops.Status{PID: os.Getpid(), Version: versionString(), Home: home, Sock: sock, Log: logPath,
+		var cloudInfo *ops.Cloud
+		if st, err := cloudSvc.Status(); err == nil && (st.SignedIn || st.DeviceID != "") {
+			cloudInfo = &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID}
+		}
+		return ops.Status{Cloud: cloudInfo, PID: os.Getpid(), Version: versionString(), Home: home, Sock: sock, Log: logPath,
 			Uptime: int64(time.Since(started).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),
 			Agents: agents, KeepingAwake: h.KeepingAwake, Tailnet: h.Tailnet, ShellEnv: d.ShellEnv(), Service: service,
 			Config: settings.Values(), Providers: l.Paths(),
@@ -509,6 +520,7 @@ func serve(sock, handed string) error {
 		Pairing: pairs, Host: pairHost, MacName: ws.MacName,
 		WS: ws, AskOpen: d.AskOpen,
 		Status:     status,
+		Cloud:      cloudOps(cloudSvc),
 		LaunchExit: l.Exited,
 		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
 			mon.Set(func(s *proto.HostState) { s.Tailnet = live.Load().Tailnet() })

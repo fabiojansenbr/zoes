@@ -36,6 +36,25 @@ type Status struct {
 	Shell    string   `json:"shell,omitempty"`
 	Name     string   `json:"name,omitempty"`
 	Caps     []string `json:"caps,omitempty"`
+	// Cloud is the Zoes Cloud sign-in: the device and api, never a token.
+	Cloud *Cloud `json:"cloud,omitempty"`
+}
+
+// Cloud is the cloud sign-in as pocketd reports it; Pending is a login waiting for its code to be approved, and
+// Error is why the last one failed.
+type Cloud struct {
+	SignedIn bool          `json:"signedIn"`
+	API      string        `json:"api,omitempty"`
+	DeviceID string        `json:"deviceId,omitempty"`
+	Pending  *CloudPending `json:"pending,omitempty"`
+	Error    string        `json:"error,omitempty"`
+}
+
+// CloudPending's ExpiresAt is Unix milliseconds.
+type CloudPending struct {
+	UserCode        string `json:"userCode"`
+	VerificationURI string `json:"verificationUri"`
+	ExpiresAt       int64  `json:"expiresAt"`
 }
 
 // HostCaps are the ops a desktop may use on a project that lives on this host.
@@ -72,6 +91,17 @@ agents     %s
 awake      %s
 tailnet    %s
 shell env  %s
+cloud      %s
 `, s.Version, s.PID, time.Duration(s.Uptime)*time.Second, s.Home, s.Sock, s.Log, listen, s.Service,
-		s.Terminals, agents, yes[s.KeepingAwake], yes[s.Tailnet], s.ShellEnv)
+		s.Terminals, agents, yes[s.KeepingAwake], yes[s.Tailnet], s.ShellEnv, s.Cloud.line())
+}
+
+func (c *Cloud) line() string {
+	switch {
+	case c != nil && c.SignedIn:
+		return fmt.Sprintf("signed in to %s as device %s", c.API, c.DeviceID)
+	case c != nil && c.DeviceID != "":
+		return fmt.Sprintf("signed out of %s (was device %s)", c.API, c.DeviceID)
+	}
+	return "not signed in"
 }
