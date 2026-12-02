@@ -532,6 +532,7 @@ func serve(sock, handed string) error {
 		LaunchExit: l.Exited,
 		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
 			mon.Set(func(s *proto.HostState) { s.Tailnet = live.Load().Tailnet() })
+			direct.Refresh()
 		}, configSetter(l, settings, func() {
 			select {
 			case kick <- struct{}{}:
