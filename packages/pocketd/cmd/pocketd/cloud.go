@@ -52,33 +52,49 @@ func loginReply(st cloud.Status, p cloud.Pending) *ops.Cloud {
 	return out
 }
 
-func cloudOps(svc *cloud.Service) func(ctx context.Context, m ops.Msg) ops.Msg {
-	return func(ctx context.Context, m ops.Msg) ops.Msg {
-		var err error
-		var started *cloud.Pending
-		switch m.Op {
-		case "cloud.login":
-			var p cloud.Pending
-			if p, err = svc.Login(ctx, m.API, m.Force); err == nil {
-				started = &p
-			}
-		case "cloud.logout":
-			err = svc.Logout(ctx)
-		case "cloud.cancel":
+// statusCloud is the cloud line of ops:status, which any process in a Terminal may read: never a pending code.
+func statusCloud(st cloud.Status) *ops.Cloud {
+	if !st.SignedIn && st.DeviceID == "" {
+		return nil
+	}
+	return &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID}
+}
+
+func cloudOps(svc *cloud.Service) func(m ops.Msg) func(ctx context.Context) ops.Msg {
+	return func(m ops.Msg) func(ctx context.Context) ops.Msg {
+		ticket := svc.Ticket()
+		if m.Op == "cloud.cancel" {
 			svc.Cancel()
 		}
-		st, serr := svc.Status()
-		if err == nil {
-			err = serr
+		return func(ctx context.Context) ops.Msg {
+			return cloudOp(ctx, svc, m, ticket)
 		}
-		if err != nil {
-			return ops.Msg{Ev: "error", ID: m.ID, Error: err.Error()}
-		}
-		if started != nil {
-			return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: loginReply(st, *started)}
-		}
-		return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: opsCloud(st)}
 	}
+}
+
+func cloudOp(ctx context.Context, svc *cloud.Service, m ops.Msg, ticket int) ops.Msg {
+	var err error
+	var started *cloud.Pending
+	switch m.Op {
+	case "cloud.login":
+		var p cloud.Pending
+		if p, err = svc.LoginAfter(ctx, ticket, m.API, m.Force); err == nil {
+			started = &p
+		}
+	case "cloud.logout":
+		err = svc.Logout(ctx)
+	}
+	st, serr := svc.Status()
+	if err == nil {
+		err = serr
+	}
+	if err != nil {
+		return ops.Msg{Ev: "error", ID: m.ID, Error: err.Error()}
+	}
+	if started != nil {
+		return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: loginReply(st, *started)}
+	}
+	return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: opsCloud(st)}
 }
 
 // loginSide is where a login runs: the daemon that owns pocketd.db when one is up, else this process, holding the

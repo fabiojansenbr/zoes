@@ -281,7 +281,7 @@ func TestCloudOpsSecondLoginGetsTheSameCodeAndCancelEndsIt(t *testing.T) {
 	api := newCLIAPI(t)
 	api.pending.Store(1 << 20)
 	_, svc := aDaemon(t, api)
-	do := cloudOps(svc)
+	do := func(ctx context.Context, m ops.Msg) ops.Msg { return cloudOps(svc)(m)(ctx) }
 	a := do(context.Background(), ops.Msg{Op: "cloud.login"})
 	b := do(context.Background(), ops.Msg{Op: "cloud.login"})
 	if a.Cloud == nil || a.Cloud.Pending == nil || b.Cloud.Pending == nil || *a.Cloud.Pending != *b.Cloud.Pending {
@@ -367,5 +367,45 @@ func TestACLIThatLeavesBeforeTheCodeComesBackEndsTheLogin(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if st, _ := svc.Status(); st.Pending != nil || st.SignedIn {
 		t.Fatalf("the daemon went on with a login nobody waits for: %+v", st)
+	}
+}
+
+func TestACancelSentRightAfterALoginOnOneOpsConnEndsIt(t *testing.T) {
+	for i := range 30 {
+		api := newCLIAPI(t)
+		api.pending.Store(1 << 20)
+		sock, svc := aDaemon(t, api)
+		c, err := dial(sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Send(ops.Msg{Op: "cloud.login", ID: "l1"})
+		c.Send(ops.Msg{Op: "cloud.cancel", ID: "c1"})
+		var login ops.Msg
+		for range 2 {
+			if m, err := c.Recv(); err != nil {
+				t.Fatal(err)
+			} else if m.ID == "l1" {
+				login = m
+			}
+		}
+		c.Close()
+		if login.Ev != "error" {
+			t.Fatalf("run %d: the login outlived the cancel sent after it: %+v", i, login)
+		}
+		if st, _ := svc.Status(); st.Pending != nil {
+			t.Fatalf("run %d: still pending: %+v", i, st.Pending)
+		}
+	}
+}
+
+func TestTheGeneralStatusNeverCarriesAPendingCode(t *testing.T) {
+	st := cloud.Status{SignedIn: true, API: "https://api.zoes.app", DeviceID: "dev-1", Pending: &cloud.Pending{UserCode: "ABCD-EFGH", VerificationURI: "https://api.zoes.app/device"}}
+	got := statusCloud(st)
+	if got == nil || got.Pending != nil || !got.SignedIn || got.DeviceID != "dev-1" {
+		t.Fatalf("%+v", got)
+	}
+	if statusCloud(cloud.Status{}) != nil {
+		t.Fatal("a machine that never signed in shows a cloud line")
 	}
 }
