@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.75
+
+- feat(ios): chat and pull request design polish (#531): (982b6f9c)
+- feat(desktop): search and replace across files from the Explorer (#522): (08951dac)
+- perf(desktop): read git on remote hosts less often while nothing changes (#524): (8b31634f)
+- feat(desktop): drop the "Sent from this Mac" list from Privacy settings (#520): (5da2058f)
+- fix(pocketd): keep a live session's MCP token past a day idle (#521): (fe1bb838)
+- fix(desktop): list an agent's models on the PATH pocketd found it on (#523): (3217829c)
+- feat(desktop): dim a chat's background under the text, clear at the sides (#518): (dc3af385)
+
 ## 0.1.74
 
 - feat(desktop): show Activity as status groups with a docked preview (#515): (7d522870)
