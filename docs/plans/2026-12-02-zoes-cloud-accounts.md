@@ -71,3 +71,33 @@ Every secret the `api` hands out (refresh tokens, sign-in codes, device codes) i
 - A GitHub OAuth app whose callback is the `api`'s `/auth/github/callback`.
 - The secrets `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SIGNING_KEYS` and `STATE_KEY`, the GitHub Environment `cloud`, and the variable `CLOUD_DEPLOY=on`.
 - A route for the `api`, for example `api.zoes.app`.
+
+## PR 4: direct connections
+
+pocketd serves cloud devices on a TLS port of its own, and the desktop dials a machine's addresses and accepts only its key (decisions 14 and 15). It ships in two halves: pocketd's port first, then the desktop's dialer.
+
+### pocketd
+
+- **Its account.** The `cloud` row gains `user_id`. pocketd reads it from the `sub` of the access token the `api` gives it, so it needs no new endpoint. A machine that signed in before this PR learns it at its next report.
+- **The port.** A second listener, TLS 1.3 only, on the same tailnet and LAN addresses the reporter sends, on a port of its own that pocketd reports beside the addresses. The certificate is self-signed from the machine key in `pocketd.db`, so its public key is the one the `api` lists. The plain port stays for phones paired by QR code.
+- **The token.** A device opens the WebSocket with `Authorization: Bearer <access token>`. pocketd checks it:
+  - EdDSA only, signed by a `kid` from the `api`'s JWKS. The JWKS is cached and refetched when a `kid` is unknown, at most once a minute.
+  - `iss` is the stored api URL, `aud` is this machine's `hostId`, and `sub` is this machine's account. Another account can bind the same `hostId` on the `api`, so `aud` alone isn't enough.
+  - `exp` is in the future.
+- **The kind.** A `desktop` token gets the owner's verbs. A `phone` token gets a paired phone's scopes under `phone.maxAccess`. pocketd takes the kind from the token, never from the client.
+- **Expiry.** pocketd closes the connection when the token expires, unless the device sends a fresh one first with `cloud.token {token}`, which passes the same checks.
+- **Signed out.** While pocketd isn't signed in, or before it knows its account, the TLS port refuses every connection.
+
+### Desktop
+
+- The local pocketd mints access tokens for the desktop: the op `cloud.token {hostId}` returns a 15-minute token for a machine of the account. The desktop still never sees a refresh token.
+- The desktop lists the account's machines with `cloud.machines` and dials each one's addresses on its TLS port. It accepts only a certificate whose public key matches the machine's. On a mismatch it fetches the list once more, then skips that address. It never falls back to plain text.
+- A machine reached this way is one host, known by its `hostId`, however it was reached (decision 16).
+
+### Done when
+
+- A desktop token for this machine and account connects and gets the owner's verbs. A phone token gets only a phone's scopes.
+- These tokens are refused: a token for another `hostId`, a token for the same `hostId` from another account, an expired token, an `alg` other than EdDSA, an unknown `kid`, a token from another `iss`, and any token while pocketd is signed out.
+- A connection closes at its token's expiry and stays open after a `cloud.token` with a fresh one.
+- The desktop refuses a TLS certificate whose key isn't the machine's, and never dials the plain port for a cloud machine.
+- End to end against the `api` under `wrangler dev`: two scratch pocketds sign in to one account, and one's desktop ops reach the other over TLS.
