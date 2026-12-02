@@ -98,3 +98,59 @@ func TestLogoutForgetsTheDeviceEvenWhenTheApiIsUnreachableOrAlreadySignedItOut(t
 		})
 	}
 }
+
+func TestACancelledOrExpiredForcedLoginLeavesTheOldSignInWorking(t *testing.T) {
+	for name, end := range map[string]func(*Service, *stubAPI){
+		"cancelled": func(s *Service, _ *stubAPI) { s.Cancel() },
+		"expired": func(s *Service, a *stubAPI) {
+			a.set(func() { a.device = []stubReply{{400, `{"error":"expired_token"}`}} })
+			waitStatus(t, s, func(st Status) bool { return st.Pending == nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newStub(t)
+			api.list = stubReply{200, `{"machines":[]}`}
+			api.device = []stubReply{{400, `{"error":"authorization_pending"}`}}
+			s, store, _ := newService(t, api)
+			store.SaveLogin(api.URL, "dev-1", secret)
+			if _, err := s.Login(context.Background(), "", true); err != nil {
+				t.Fatal(err)
+			}
+			end(s, api)
+			if n := api.count("/devices/dev-1") + api.count("/token"); n != 0 {
+				t.Fatalf("the old device was touched (%d calls)", n)
+			}
+			if row, _ := store.Get(); !row.SignedIn() || row.DeviceID != "dev-1" || row.RefreshToken != secret {
+				t.Fatalf("row %+v", row)
+			}
+			if _, err := s.Machines(context.Background()); err != nil {
+				t.Fatalf("the old sign-in no longer works: %v", err)
+			}
+		})
+	}
+}
+
+func TestAForcedLoginDeletesTheOldDeviceOnlyOnceTheNewOneIsApproved(t *testing.T) {
+	api := newStub(t)
+	api.device = []stubReply{{400, `{"error":"authorization_pending"}`}, {400, `{"error":"authorization_pending"}`}, {200, `{"refresh_token":"new-token","device_id":"dev-2"}`}}
+	s, store, _ := newService(t, api)
+	store.SaveLogin(api.URL, "dev-1", secret)
+	s.Login(context.Background(), "", true)
+	waitStatus(t, s, func(st Status) bool { return st.DeviceID == "dev-2" })
+	paths := api.paths()
+	del, last := -1, -1
+	for i, p := range paths {
+		if p == "DELETE /devices/dev-1" {
+			del = i
+		}
+		if p == "POST /device/token" {
+			last = i
+		}
+	}
+	if del < last || del < 0 {
+		t.Fatalf("calls %v", paths)
+	}
+	if tok := jsonBody(t, api.calls[del-1].Body); tok["refresh_token"] != secret {
+		t.Fatalf("the old token wasn't used to sign the old device out: %v", tok)
+	}
+}

@@ -168,8 +168,10 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 	if row.SignedIn() && !force {
 		return Pending{}, ErrAlreadySignedIn
 	}
+	// A forced login leaves the old device alone until the new one is approved.
+	var old *Row
 	if row.SignedIn() {
-		s.signOutRemote(ctx, row)
+		old = &row
 	}
 	if api == "" {
 		api = s.API
@@ -192,12 +194,17 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 	s.pending, s.cancel, s.lastErr = &p, cancel, ""
 	s.notify()
 	s.mu.Unlock()
-	go s.finish(pctx, c, dc)
+	go s.finish(pctx, c, dc, old)
 	return p, nil
 }
 
-func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode) {
+func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row) {
 	g, err := Poll(ctx, c, dc, s.Clock)
+	if err == nil && old != nil && ctx.Err() == nil {
+		// Not under mu: it waits on the api. A cancel that lands meanwhile drops the new grant, and the old
+		// device, now signed out, reads as signed out at its next 401.
+		s.signOutRemote(context.Background(), *old)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Checked under mu, as Cancel and Logout cancel under it: a grant that lands after them is dropped, not stored.
