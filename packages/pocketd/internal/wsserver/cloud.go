@@ -97,7 +97,8 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 		c.s.Cloud.Cancel()
 		c.send(c.cloudStatus(m.ID))
 	case "cloud.logout":
-		go func() { reply(c.s.Cloud.Logout(c.ctx)) }()
+		c.s.Cloud.Cancel()
+		go func() { reply(c.s.Cloud.SignOut(c.ctx)) }()
 	case "cloud.machines":
 		go func() {
 			ms, err := c.s.Cloud.Machines(c.ctx)

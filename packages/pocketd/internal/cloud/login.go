@@ -279,6 +279,11 @@ func (s *Service) signOutRemote(ctx context.Context, row Row) {
 
 func (s *Service) Logout(ctx context.Context) error {
 	s.Cancel()
+	return s.SignOut(ctx)
+}
+
+// SignOut is Logout for a caller that called Cancel when the request arrived, so a login sent after it survives.
+func (s *Service) SignOut(ctx context.Context) error {
 	row, err := s.Store.Get()
 	if err != nil {
 		return err

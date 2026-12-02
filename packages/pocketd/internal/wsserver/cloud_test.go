@@ -310,6 +310,22 @@ func TestACancelSentRightAfterALoginEndsIt(t *testing.T) {
 	}
 }
 
+func TestALoginSentRightAfterALogoutIsNotCancelledByIt(t *testing.T) {
+	for i := range 30 {
+		p, _ := ownerOnCloud(t, newCloudStub(t))
+		p.send(`{"type":"cloud.logout","id":"o1"}`)
+		p.send(`{"type":"cloud.login","id":"l1"}`)
+		for {
+			if m := p.recv(); m["id"] == "l1" {
+				if m["type"] != "cloud.login" {
+					t.Fatalf("run %d: the logout before it cancelled the login: %v", i, m)
+				}
+				break
+			}
+		}
+	}
+}
+
 func TestASlowLogoutDoesNotHoldUpTheConnsOtherMessages(t *testing.T) {
 	api := newCloudStub(t)
 	gate := make(chan struct{})

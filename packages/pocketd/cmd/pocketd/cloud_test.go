@@ -409,3 +409,18 @@ func TestTheGeneralStatusNeverCarriesAPendingCode(t *testing.T) {
 		t.Fatal("a machine that never signed in shows a cloud line")
 	}
 }
+
+func TestALoginSentAfterALogoutIsNotCancelledByIt(t *testing.T) {
+	api := newCLIAPI(t)
+	api.pending.Store(1 << 20)
+	_, svc := aDaemon(t, api)
+	do := cloudOps(svc)
+	logout := do(ops.Msg{Op: "cloud.logout", ID: "o1"})
+	login := do(ops.Msg{Op: "cloud.login", ID: "l1"})
+	if m := logout(context.Background()); m.Ev != "cloud" {
+		t.Fatalf("%+v", m)
+	}
+	if m := login(context.Background()); m.Ev != "cloud" || m.Cloud.Pending == nil {
+		t.Fatalf("the logout before it cancelled the login: %+v", m)
+	}
+}
