@@ -1,5 +1,5 @@
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
@@ -16,6 +16,7 @@ pub(crate) struct Route {
     addresses: Vec<String>,
     skipped: Vec<String>,
     refetched: bool,
+    looked_up: Option<Instant>,
     failures: u32,
 }
 
@@ -35,6 +36,7 @@ impl Route {
     pub(crate) fn mismatch(&mut self, address: SocketAddr) -> Mismatch {
         if !self.refetched {
             self.refetched = true;
+            self.looked_up = Some(Instant::now());
             return Mismatch::Refetch;
         }
         if let Some(a) = self.addresses.iter().find(|a| with_port(a) == Some(address)) {
@@ -43,8 +45,18 @@ impl Route {
         Mismatch::Skip
     }
 
-    pub(crate) fn refetched(&mut self, addresses: Vec<String>) {
+    pub(crate) fn refetched(&mut self, addresses: Vec<String>) -> bool {
+        let moved = self.addresses != addresses;
         self.addresses = addresses;
+        moved
+    }
+
+    pub(crate) fn may_look_up(&mut self, now: Instant) -> bool {
+        if self.looked_up.is_some_and(|at| now < at + LONGEST_WAIT) {
+            return false;
+        }
+        self.looked_up = Some(now);
+        true
     }
 
     pub(crate) fn wait(&mut self, lasted: Option<Duration>) -> Duration {
@@ -124,6 +136,26 @@ mod tests {
         r.wait(None);
         assert_eq!(r.order(), [addr("10.0.0.1:1"), addr("10.0.0.2:1")]);
         assert_eq!(r.mismatch(addr("10.0.0.1:1")), Mismatch::Refetch);
+    }
+
+    #[test]
+    fn the_machine_is_looked_up_at_most_once_per_longest_wait_and_a_wrong_key_counts() {
+        let mut r = Route::new(vec!["10.0.0.1:1".into()]);
+        let at = Instant::now();
+        assert!(r.may_look_up(at));
+        assert!(!r.may_look_up(at + LONGEST_WAIT - Duration::from_millis(1)));
+        assert!(r.may_look_up(at + LONGEST_WAIT));
+        let mut r = Route::new(vec!["10.0.0.1:1".into()]);
+        assert_eq!(r.mismatch(addr("10.0.0.1:1")), Mismatch::Refetch);
+        assert!(!r.may_look_up(Instant::now()));
+    }
+
+    #[test]
+    fn a_fetched_list_says_whether_the_machine_moved() {
+        let mut r = Route::new(vec!["10.0.0.1:1".into()]);
+        assert!(!r.refetched(vec!["10.0.0.1:1".into()]));
+        assert!(r.refetched(vec!["10.0.0.9:1".into()]));
+        assert_eq!(r.order(), [addr("10.0.0.9:1")]);
     }
 
     #[test]

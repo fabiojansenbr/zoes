@@ -281,6 +281,14 @@ impl<P: Pocketd> Link<P> {
                     Err(Dial::Unreachable(e)) => why = format!("Can't reach {address}: {e}"),
                 }
             }
+            if self.route.may_look_up(Instant::now())
+                && let Ok(Some(m)) = self.pocketd.machine(&host)
+            {
+                self.spki = spki(&m);
+                if self.route.refetched(m.addresses) {
+                    continue 'again;
+                }
+            }
             return Err(why);
         }
     }
@@ -519,6 +527,20 @@ mod tests {
             assert_eq!(seen.recv_timeout(Duration::from_secs(3)).unwrap(), None, "pinned, so never upgraded");
         }
         assert_eq!(*pocketd.fetches.lock().unwrap(), 2, "the next round may fetch the machine again");
+    }
+
+    #[test]
+    fn a_machine_that_moved_is_looked_up_after_its_addresses_failed_and_reached_where_it_is_now() {
+        let key = KeyPair::generate().unwrap();
+        let (address, _seen) = machine_port(&key, |ws| {
+            welcome(ws);
+            while ws.read().is_ok() {}
+        });
+        let spki = b64(&key.subject_public_key_info());
+        let pocketd = FakePocketd { lifetime_ms: 60_000, fetched: Some(machine(&spki, &[address])), ..Default::default() };
+        let (_out, mut events) = connect(machine(&spki, &[closed_port()]), pocketd.clone(), None);
+        assert_eq!(reaches(&mut events, 2), [Reach::Connecting, Reach::Connected { address: address.to_string() }]);
+        assert_eq!(*pocketd.fetches.lock().unwrap(), 1);
     }
 
     #[test]

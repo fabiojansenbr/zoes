@@ -180,9 +180,11 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Hosts, retarget};
     use super::{CloudRow, Plan, Relink, reach_line};
     use agents::cloud::{Account, Machine, Reply, Status};
     use agents::direct::{Reach, Via};
+    use agents::hosts::{Entry, Link, Target};
 
     fn machine(id: &str, key: &str) -> Machine {
         Machine { host_id: id.into(), name: id.to_uppercase(), public_key: key.into(), addresses: vec!["10.0.0.1:4518".into()], updated_at: 0 }
@@ -233,6 +235,29 @@ mod tests {
         p.ssh_host("devbox", "b".into());
         p.forget_ssh("devbox");
         assert_eq!(p.relink(), link(&[machine("b", "k")]), "a removed SSH host leaves the machine to dial");
+    }
+
+    #[test]
+    fn an_ssh_host_pointed_at_another_machine_stops_standing_for_the_old_one_before_the_new_one_answers() {
+        let mut p = plan(&[machine("a", "k"), machine("b", "k")]);
+        p.this_mac("a".into());
+        p.ssh_host("devbox", "b".into());
+        p.relink();
+        let devbox = |target: &str| Entry {
+            id: "devbox".into(),
+            name: "devbox".into(),
+            target: Target::alias(target),
+            windows: false,
+            socket: String::new(),
+            link: Link::Connecting,
+        };
+        let mut hosts = Hosts::default();
+        hosts.replace(vec![devbox("b.local")]);
+        assert!(retarget(&hosts, &mut p, &[devbox("b.local")]).is_empty());
+        assert_eq!(p.rows()[1].via, Via::Ssh("devbox".into()), "the same target still stands for it");
+        assert_eq!(retarget(&hosts, &mut p, &[devbox("c.local")]), ["devbox"]);
+        assert_eq!(p.rows()[1].via, Via::Direct);
+        assert_eq!(p.relink(), link(&[machine("b", "k")]));
     }
 
     #[test]
