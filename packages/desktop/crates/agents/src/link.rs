@@ -8,13 +8,13 @@ use crate::{Event, Outbox, cloud, hosts, queue};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
-use tungstenite::Message;
+use tungstenite::{Message, WebSocket};
 #[cfg(windows)]
 use uds_windows::UnixStream;
 
@@ -83,7 +83,7 @@ fn hello(token: Option<&str>, peer: Peer) -> Value {
 }
 
 /// What the link thread keeps from one connection to the next.
-struct Carry {
+pub(crate) struct Carry {
     unanswered: Vec<Value>,
     requests: Requests,
     resend: Resend,
@@ -153,11 +153,27 @@ impl Carry {
     }
 }
 
+/// A stream the link can talk over: its reads must time out, so the loop gets to send while pocketd is quiet.
+pub(crate) trait Socket: Read + Write {
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()>;
+}
+
+impl Socket for UnixStream {
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+        UnixStream::set_read_timeout(self, timeout)
+    }
+}
+
 fn run(sock: &Path, hello: &Value, tx: &UnboundedSender<Event>, queue: &Receiver<Value>, carry: &mut Carry, stall: Option<Duration>) -> Option<()> {
     let stream = UnixStream::connect(sock).ok()?;
     stream.set_read_timeout(stall).ok()?;
     stream.set_write_timeout(stall).ok()?;
-    let (mut ws, _) = tungstenite::client("ws://localhost/", stream).ok()?;
+    let (ws, _) = tungstenite::client("ws://localhost/", stream).ok()?;
+    serve(ws, hello, tx, queue, carry)
+}
+
+/// Talks pocketd's protocol over `ws` until it drops.
+pub(crate) fn serve<S: Socket>(mut ws: WebSocket<S>, hello: &Value, tx: &UnboundedSender<Event>, queue: &Receiver<Value>, carry: &mut Carry) -> Option<()> {
     // Reads time out so the loop gets to send the queue even while pocketd is quiet; the timeout is as long as a
     // send can wait, so it stays short.
     ws.get_ref().set_read_timeout(Some(Duration::from_millis(10))).ok()?;
