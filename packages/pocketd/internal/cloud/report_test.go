@@ -298,3 +298,15 @@ func mustFingerprint(t *testing.T, s *Store) string {
 	}
 	return fp
 }
+
+func TestAWakeDuringStartupIsNotLost(t *testing.T) {
+	for range 50 {
+		r := &Reporter{Store: newStore(t), Clock: Clock{After: func(time.Duration) <-chan time.Time { return nil }}}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { r.Run(ctx); close(done) }()
+		r.Wake()
+		cancel()
+		<-done
+	}
+}
