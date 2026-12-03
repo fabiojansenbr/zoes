@@ -104,6 +104,15 @@ pub enum Confirm {
         id: String,
         name: String,
     },
+    /// Deletes the Zoes Cloud account signed in as this login.
+    DeleteCloudAccount(String),
+    /// Another device, `by`, signed this Mac, `device`, out of Zoes Cloud at `at` (Unix ms); OK closes it, the other
+    /// button signs in again.
+    CloudSignedOut {
+        by: String,
+        device: String,
+        at: i64,
+    },
     RemoveHost {
         id: String,
         name: String,
