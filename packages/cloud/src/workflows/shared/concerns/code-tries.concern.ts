@@ -26,7 +26,7 @@ async function keysOf(c: TryingClient): Promise<string[]> {
 
 /**
  * Takes one try before the code is looked at, in a single upsert, so requests that arrive together can't all slip under the limit.
- * A right code gives its try back; a wrong one keeps it.
+ * A right code gives its try back, and so does a refused one; a wrong code keeps it.
  * @throws {Refusal} 429 when the IP or the account is out of tries.
  */
 export async function takeTry(d: Deps, c: TryingClient): Promise<Ticket> {
@@ -38,8 +38,12 @@ export async function takeTry(d: Deps, c: TryingClient): Promise<Ticket> {
 		.onConflictDoUpdate({ target: [codeTries.key, codeTries.windowStart], set: { count: sql`${codeTries.count} + 1` } })
 		.returning({ count: codeTries.count });
 	await d.db.delete(codeTries).where(lt(codeTries.windowStart, start));
-	if (rows.some((r) => r.count > WRONG_TRIES_LIMIT)) throw new Refusal(429, "too_many_tries");
-	return { keys, windowStart: start };
+	const ticket = { keys, windowStart: start };
+	if (rows.some((r) => r.count > WRONG_TRIES_LIMIT)) {
+		await giveBackTry(d, ticket);
+		throw new Refusal(429, "too_many_tries");
+	}
+	return ticket;
 }
 
 export async function giveBackTry(d: Deps, t: Ticket): Promise<void> {

@@ -64,7 +64,7 @@ export function deviceLoginRouter(d: Deps) {
 		const signedIn = await readSession(d, c);
 		const raw = c.req.query("code");
 		if (!signedIn) {
-			const { url, nonce } = await new StartWebSignInUseCase(d).execute({ origin: origin(c.req.url), code: raw });
+			const { url, nonce } = await new StartWebSignInUseCase(d).execute({ origin: origin(c.req.url), code: raw, selectAccount: c.req.query("switch") !== undefined });
 			setCookie(c, NONCE_COOKIE, nonce, cookieOptions(GITHUB_CALLBACK_PATH, CODE_TTL_SECONDS));
 			return c.redirect(url, 302);
 		}
@@ -104,7 +104,8 @@ export function deviceLoginRouter(d: Deps) {
 		if (!posted) return html(c, page(null, "<p>This page expired. Open the link again.</p>"), 403);
 		setCookie(c, SESSION_COOKIE, "", cookieOptions("/device", 0));
 		const code = normalizeUserCode(posted.code);
-		return c.redirect(code ? `/device?code=${code}` : "/device", 303);
+		// The same GitHub login would sign the same account straight back in, so the next sign-in asks which one.
+		return c.redirect(code ? `/device?code=${code}&switch=1` : "/device?switch=1", 303);
 	});
 
 	return router;

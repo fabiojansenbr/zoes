@@ -12,9 +12,9 @@ export class StartWebSignInUseCase {
 	constructor(private readonly d: Deps) {}
 
 	/** The nonce, kept in a cookie, ties the callback to the browser that started it. */
-	async execute({ origin, code }: Input): Promise<Output> {
+	async execute({ origin, code, selectAccount }: Input): Promise<Output> {
 		const nonce = randomSecret();
 		const state = await this.d.sealer.seal("state", { flow: "web", nonce, code: normalizeUserCode(code), exp: seconds(this.d.now()) + CODE_TTL_SECONDS } satisfies SignInState);
-		return { url: this.d.github.authorizeUrl(callbackUrl(origin), state), nonce };
+		return { url: this.d.github.authorizeUrl(callbackUrl(origin), state, selectAccount), nonce };
 	}
 }

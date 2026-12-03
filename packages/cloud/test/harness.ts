@@ -35,8 +35,10 @@ export class StubGitHub implements GitHub {
 		this.users.set(login, { id, login, email });
 		return login;
 	}
-	authorizeUrl(redirectUri: string, state: string): string {
-		return `https://github.test/login/oauth/authorize?${new URLSearchParams({ redirect_uri: redirectUri, state })}`;
+	authorizeUrl(redirectUri: string, state: string, selectAccount?: boolean): string {
+		const q = new URLSearchParams({ redirect_uri: redirectUri, state });
+		if (selectAccount) q.set("prompt", "select_account");
+		return `https://github.test/login/oauth/authorize?${q}`;
 	}
 	async exchange(code: string): Promise<string | null> {
 		return this.users.has(code) ? `token-${code}` : null;
