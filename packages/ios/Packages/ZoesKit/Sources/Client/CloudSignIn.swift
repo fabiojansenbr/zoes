@@ -19,13 +19,13 @@ public struct PKCE: Hashable, Sendable {
 }
 
 public enum CloudProvider: String, CaseIterable, Hashable, Sendable {
-    case github, google, apple
+    case apple, google, github
 
     public var title: String {
         switch self {
-        case .github: "GitHub"
-        case .google: "Google"
         case .apple: "Apple"
+        case .google: "Google"
+        case .github: "GitHub"
         }
     }
 }

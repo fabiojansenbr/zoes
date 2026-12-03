@@ -1,4 +1,5 @@
 import Client
+import Foundation
 import Observation
 import Wire
 
@@ -141,8 +142,9 @@ public final class AppModel {
 
     func syncCloud(_ machines: [CloudMachine]) {
         let paired = Set(hosts.filter { cloudHosts[$0.id] == nil }.compactMap { $0.hello?.hostId ?? saved[$0.id]?.hostId ?? $0.credentials.hostId })
-        let shown = Dictionary(CloudMachine.unpaired(machines, paired: paired).map { (Self.cloudId($0.hostId), $0) }, uniquingKeysWith: { a, _ in a })
-        for (id, dialing) in cloudHosts where shown[id] != dialing {
+        let dialled = machines.filter(\.dialled)
+        let shown = Dictionary(CloudMachine.unpaired(dialled, paired: paired).map { (Self.cloudId($0.hostId), $0) }, uniquingKeysWith: { a, _ in a })
+        for (id, dialing) in cloudHosts where shown[id]?.target != dialing.target {
             cloudHosts[id] = nil
             guard let at = hosts.firstIndex(where: { $0.id == id }) else { continue }
             let host = hosts.remove(at: at)
@@ -151,7 +153,7 @@ public final class AppModel {
             if !machines.contains(where: { $0.hostId == dialing.hostId }) { host.push.center.forget(mac: host.mac) }
         }
         guard let cloud, let clientId = cloud.clientId else { return }
-        for machine in CloudMachine.unpaired(machines, paired: paired) where cloudHosts[Self.cloudId(machine.hostId)] == nil {
+        for machine in CloudMachine.unpaired(dialled, paired: paired) where cloudHosts[Self.cloudId(machine.hostId)] == nil {
             let id = Self.cloudId(machine.hostId)
             let credentials = Credentials(
                 host: machine.addresses.first ?? "", deviceToken: "", deviceId: id, macName: machine.name, clientId: clientId, hostId: machine.hostId)
@@ -164,6 +166,30 @@ public final class AppModel {
     static func cloudId(_ hostId: String) -> String { "cloud:\(hostId)" }
 
     public func isCloud(_ id: String) -> Bool { cloudHosts[id] != nil }
+
+    /// An account machine's link that never dials, holding what `events` say: for the gallery.
+    public func previewLink(of machine: CloudMachine, events: [ConnectionEvent]) {
+        let id = Self.cloudId(machine.hostId)
+        let credentials = Credentials(host: "127.0.0.1:9", deviceToken: "", deviceId: id, macName: machine.name, clientId: "preview", hostId: machine.hostId)
+        cloudHosts[id] = machine
+        add(credentials, start: false).apply(events)
+    }
+
+    /// The live link to an account machine: the one this phone dials for it, or the Mac it paired with by QR code.
+    public func link(of machine: CloudMachine) -> HostModel? {
+        hosts.first { $0.id == Self.cloudId(machine.hostId) }
+            ?? hosts.first { cloudHosts[$0.id] == nil && ($0.hello?.hostId ?? saved[$0.id]?.hostId ?? $0.credentials.hostId) == machine.hostId }
+    }
+
+    public func status(of machine: CloudMachine, now: Date = Date()) -> CloudMachineStatus {
+        CloudMachineStatus(machine, connected: link(of: machine)?.reachability(at: now) == .online, now: now)
+    }
+
+    public func detail(of machine: CloudMachine, now: Date = Date()) -> CloudMachineStatus {
+        let host = link(of: machine)
+        let connected = host?.reachability(at: now) == .online
+        return CloudMachineStatus(detail: machine, connected: connected, sessions: host.flatMap { $0.agentsListed ? $0.sessions.sessions.count : nil }, now: now)
+    }
 
     public var awaitsCloud: Bool { cloud?.awaitingList ?? false }
 

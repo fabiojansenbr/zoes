@@ -46,8 +46,8 @@ public struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     LargeTitle("Settings").padding(.top, 18).padding(.bottom, -Space.s)
+                    if let cloud = app.cloud { CloudSection(app: app, account: cloud) }
                     macs
-                    if let cloud = app.cloud { CloudSection(account: cloud) }
                     if let alerts { NotificationsSection(center: center, rows: alerts) } else { NotificationsSection(hosts: app.hosts) }
                     appearanceGroup
                     about
@@ -74,7 +74,7 @@ public struct SettingsView: View {
     private var macs: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader("Paired Macs")
-            GroupCard(app.hosts.map(Paired.mac) + (pair == nil ? [] : [.pair])) { item in
+            GroupCard(app.hosts.filter { !app.isCloud($0.id) }.map(Paired.mac) + (pair == nil ? [] : [.pair])) { item in
                 switch item {
                 case .mac(let host):
                     NavigationLink { MacSettingsView(app: app, host: host) } label: { MacRow(host: host) }

@@ -7,14 +7,17 @@ public enum CloudError: Error, Hashable, Sendable {
     case tokenRefused
     /// The account doesn't own that `hostId` (any more).
     case unknownMachine
+    /// Both relay slots are held, by these machines' `hostId`s.
+    case relayFull(holders: [String])
     case refused(status: Int, code: String)
     case unreachable(String)
 
-    static func of(status: Int, code: String, minting: Bool) -> CloudError {
+    static func of(status: Int, code: String, minting: Bool, holders: [String] = []) -> CloudError {
         switch (status, minting) {
         case (401, true): .signedOut
         case (403, true): .unknownMachine
         case (401, false): .tokenRefused
+        case (409, false) where code == "relay_full": .relayFull(holders: holders)
         default: .refused(status: status, code: code)
         }
     }
@@ -34,6 +37,26 @@ public struct CloudSession: Codable, Hashable, Sendable, CustomStringConvertible
     public var description: String { "CloudSession(device: \(deviceId))" }
 }
 
+/// How the account reaches a machine; a machine the account hasn't chosen for has none.
+public enum CloudRoute: String, Codable, Hashable, Sendable {
+    case network
+    case relay
+}
+
+public struct RelayUsage: Codable, Hashable, Sendable {
+    public static let defaultLimit = 2
+
+    public var used: Int
+    public var limit: Int
+
+    public init(used: Int, limit: Int = RelayUsage.defaultLimit) {
+        self.used = used
+        self.limit = limit
+    }
+
+    public var isFull: Bool { used >= limit }
+}
+
 public struct CloudMachine: Codable, Hashable, Sendable, Identifiable {
     public var hostId: String
     public var name: String
@@ -41,14 +64,23 @@ public struct CloudMachine: Codable, Hashable, Sendable, Identifiable {
     public var publicKey: String
     /// `ip:port` of its TLS port, in the order to try.
     public var addresses: [String]
+    /// "macOS 15.1", as the machine reported it.
+    public var os: String?
+    public var lastSeenAt: Date?
+    public var route: CloudRoute?
 
     public var id: String { hostId }
 
-    public init(hostId: String, name: String, publicKey: String, addresses: [String]) {
+    public init(
+        hostId: String, name: String, publicKey: String, addresses: [String], os: String? = nil, lastSeenAt: Date? = nil, route: CloudRoute? = nil
+    ) {
         self.hostId = hostId
         self.name = name
         self.publicKey = publicKey
         self.addresses = addresses
+        self.os = os
+        self.lastSeenAt = lastSeenAt
+        self.route = route
     }
 
     enum CodingKeys: String, CodingKey {
@@ -56,11 +88,84 @@ public struct CloudMachine: Codable, Hashable, Sendable, Identifiable {
         case name
         case publicKey = "public_key"
         case addresses
+        case os
+        case lastSeenAt = "last_seen_at"
+        case route
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hostId = try c.decode(String.self, forKey: .hostId)
+        name = try c.decode(String.self, forKey: .name)
+        publicKey = try c.decode(String.self, forKey: .publicKey)
+        addresses = try c.decode([String].self, forKey: .addresses)
+        os = try c.decodeIfPresent(String.self, forKey: .os)
+        lastSeenAt = (try? c.decodeIfPresent(String.self, forKey: .lastSeenAt)).flatMap { $0 }.flatMap(Self.date)
+        route = (try? c.decodeIfPresent(CloudRoute.self, forKey: .route)).flatMap { $0 }
+    }
+
+    /// What dialing a machine depends on: a change to anything else leaves its link alone.
+    public struct Target: Hashable, Sendable {
+        public var hostId: String
+        public var name: String
+        public var publicKey: String
+        public var addresses: [String]
+    }
+
+    public var target: Target { Target(hostId: hostId, name: name, publicKey: publicKey, addresses: addresses) }
+
+    /// A machine with no route isn't dialled until the account chooses one; `relay` is dialled directly until the relay carries traffic.
+    public var dialled: Bool { route != nil }
 
     public static func unpaired(_ machines: [CloudMachine], paired: Set<String>) -> [CloudMachine] {
         var seen = paired
         return machines.filter { seen.insert($0.hostId).inserted }
+    }
+
+    /// The api's timestamps are ISO 8601, with or without fractional seconds.
+    static func date(_ text: String) -> Date? {
+        let whole = Date.ISO8601FormatStyle()
+        let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        return (try? fractional.parse(text)) ?? (try? whole.parse(text))
+    }
+}
+
+/// `GET /machines`, and what `PUT /machines/:hostId/route` answers.
+public struct CloudMachines: Decodable, Hashable, Sendable {
+    public var machines: [CloudMachine]
+    public var relay: RelayUsage
+
+    public init(machines: [CloudMachine], relay: RelayUsage) {
+        self.machines = machines
+        self.relay = relay
+    }
+
+    enum CodingKeys: String, CodingKey { case machines, relay }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        machines = try c.decode([CloudMachine].self, forKey: .machines)
+        relay = try c.decodeIfPresent(RelayUsage.self, forKey: .relay) ?? RelayUsage(used: machines.count { $0.route == .relay })
+    }
+}
+
+/// `GET /account`.
+public struct CloudProfile: Decodable, Hashable, Sendable {
+    public var login: String
+    public var provider: String
+
+    public init(login: String, provider: String) {
+        self.login = login
+        self.provider = provider
+    }
+
+    public var providerTitle: String { CloudProvider(rawValue: provider)?.title ?? provider.capitalized }
+
+    /// Up to two letters for the avatar: the first of each word of the login, else its first two.
+    public var initials: String {
+        let words = login.split { !$0.isLetter && !$0.isNumber }
+        let letters = words.count > 1 ? words.prefix(2).compactMap(\.first) : Array(login.filter { $0.isLetter || $0.isNumber }.prefix(2))
+        return String(letters).uppercased()
     }
 }
 
@@ -106,8 +211,9 @@ public struct CloudClient: Sendable {
         let expires_in: TimeInterval
     }
 
-    private struct Machines: Decodable {
-        let machines: [CloudMachine]
+    private struct Failure: Decodable {
+        let error: String?
+        let relay: [String]?
     }
 
     public func exchange(code: String, verifier: String) async throws -> CloudSession {
@@ -120,9 +226,19 @@ public struct CloudClient: Sendable {
         return AccessToken(value: got.access_token, expiresIn: got.expires_in, receivedAt: now)
     }
 
-    public func machines(access: String) async throws -> [CloudMachine] {
-        let got: Machines = try await call("GET", "machines", access: access)
-        return got.machines
+    public func machines(access: String) async throws -> CloudMachines {
+        try await call("GET", "machines", access: access)
+    }
+
+    public func profile(access: String) async throws -> CloudProfile {
+        try await call("GET", "account", access: access)
+    }
+
+    /// With `from`, moves that machine's relay slot to `hostId`. A full relay is `CloudError.relayFull`.
+    public func route(_ route: CloudRoute, for hostId: String, from: String? = nil, access: String) async throws -> CloudMachines {
+        var body = ["route": route.rawValue]
+        if let from { body["from"] = from }
+        return try await call("PUT", "machines/\(hostId)/route", body: body, access: access)
     }
 
     public func revoke(device: String, access: String) async throws {
@@ -151,8 +267,8 @@ public struct CloudClient: Sendable {
         do { (data, response) = try await session.data(for: request) } catch { throw CloudError.unreachable(error.localizedDescription) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            let code = (try? JSONDecoder().decode([String: String].self, from: data))?["error"] ?? ""
-            throw CloudError.of(status: status, code: code, minting: minting)
+            let failure = try? JSONDecoder().decode(Failure.self, from: data)
+            throw CloudError.of(status: status, code: failure?.error ?? "", minting: minting, holders: failure?.relay ?? [])
         }
         return (data, status)
     }

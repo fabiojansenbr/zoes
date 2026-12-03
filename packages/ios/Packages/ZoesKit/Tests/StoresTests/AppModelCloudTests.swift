@@ -5,7 +5,7 @@ import Wire
 @testable import Stores
 
 private func machine(_ hostId: String, _ name: String) -> CloudMachine {
-    CloudMachine(hostId: hostId, name: name, publicKey: "pk", addresses: ["127.0.0.1:9"])
+    CloudMachine(hostId: hostId, name: name, publicKey: "pk", addresses: ["127.0.0.1:9"], route: .network)
 }
 
 @Suite("Cloud machines among the Macs")
@@ -191,7 +191,7 @@ final class SlowMachines: URLProtocol, @unchecked Sendable {
             switch (request.httpMethod ?? "", request.url?.path ?? "") {
             case ("POST", "/token"): (200, #"{"access_token":"a.b.c","token_type":"Bearer","expires_in":900}"#, .zero)
             case ("GET", "/machines"):
-                (200, #"{"machines":[{"host_id":"h1","device_id":"m1","name":"Studio","public_key":"pk","addresses":["127.0.0.1:9"]}]}"#, Self.delay)
+                (200, #"{"machines":[{"host_id":"h1","device_id":"m1","name":"Studio","public_key":"pk","addresses":["127.0.0.1:9"],"route":"network"}]}"#, Self.delay)
             default: (204, "", .zero)
             }
         let respond: @Sendable () -> Void = { [self] in
@@ -328,7 +328,7 @@ final class TwoLists: URLProtocol, @unchecked Sendable {
                 return Self.listed == 1
             }
             let address = first ? "127.0.0.1:9" : "127.0.0.2:9"
-            json = #"{"machines":[{"host_id":"h1","device_id":"m1","name":"Studio","public_key":"pk","addresses":["\#(address)"]}]}"#
+            json = #"{"machines":[{"host_id":"h1","device_id":"m1","name":"Studio","public_key":"pk","addresses":["\#(address)"],"route":"network"}]}"#
             wait = first ? 0.4 : 0
         } else {
             (json, wait) = (#"{"access_token":"a.b.c","token_type":"Bearer","expires_in":900}"#, 0)

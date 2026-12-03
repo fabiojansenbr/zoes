@@ -169,6 +169,6 @@ struct PairingViewTests {
         let view = PairingView(app: AppModel(), knownHost: "100.64.0.1:4517") { hit.count += 1 }
         view.onPaired?()
         #expect(hit.count == 1)
-        #expect(view.signIn == nil)
+        #expect(view.cloud == nil)
     }
 }

@@ -19,7 +19,6 @@ public struct RootView: View {
     let layout: Layout?
     @State private var navigator: Navigator
     @State private var restored = false
-    @State private var cloudSignIn = false
     @SceneStorage("navigation") private var savedNavigation: Data?
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.scenePhase) private var scenePhase
@@ -47,9 +46,6 @@ public struct RootView: View {
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
         .task { await Task.detached(priority: .utility) { MaterialIcons.preload() }.value }
-        .sheet(isPresented: $cloudSignIn) {
-            if let cloud = app.cloud { CloudSignInSheet(account: cloud) { cloudSignIn = false } }
-        }
         .sheet(item: pairingSheet) { request in
             PairingView(app: app, link: request.link, knownHost: request.knownHost, onPaired: { navigator.pairing = nil })
         }
@@ -90,8 +86,7 @@ public struct RootView: View {
     private var firstPairing: some View {
         // Clearing the request on success stops the sheet below from showing it again once a Mac exists.
         PairingView(
-            app: app, link: navigator.pairing?.link, intro: true, onPaired: { navigator.pairing = nil },
-            signIn: app.cloud == nil ? nil : { @MainActor in cloudSignIn = true }
+            app: app, link: navigator.pairing?.link, intro: true, onPaired: { navigator.pairing = nil }, cloud: app.cloud
         )
         .id(navigator.pairing?.id)
     }

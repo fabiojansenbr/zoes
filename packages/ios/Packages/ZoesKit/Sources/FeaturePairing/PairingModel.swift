@@ -9,6 +9,7 @@ import Stores
 
 /// A screen of the pairing flow after the welcome.
 public enum PairingStep: Hashable, Sendable {
+    case signIn
     case scan
     case enter
     case confirm(PairingLink)

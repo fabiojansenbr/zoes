@@ -26,7 +26,7 @@ struct CloudProveTests {
         print("ok   the api token says kind \(claims["kind"] ?? "")")
 
         let machines = try await tokens.withAPI { try await client.machines(access: $0) }
-        let machine = try #require(machines.first { $0.hostId == hostId })
+        let machine = try #require(machines.machines.first { $0.hostId == hostId })
         #expect(!machine.addresses.isEmpty)
         print("ok   GET /machines lists the scratch pocketd with \(machine.addresses.count) address(es)")
 

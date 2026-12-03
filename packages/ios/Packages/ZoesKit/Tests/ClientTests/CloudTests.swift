@@ -139,6 +139,49 @@ struct CloudMachineTests {
         #expect(m == CloudMachine(hostId: "h1", name: "Studio", publicKey: "pk", addresses: ["100.64.0.2:4518"]))
     }
 
+    @Test("GET /machines decodes os, last_seen_at and route, with or without fractional seconds, and a route the app doesn't know is none")
+    func decodesRoutes() throws {
+        func machine(_ extra: String) throws -> CloudMachine {
+            let json = #"{"host_id":"h1","device_id":"d","name":"Studio","public_key":"pk","addresses":[],"updated_at":"2026-12-02T00:00:00Z",\#(extra)}"#
+            return try JSONDecoder().decode(CloudMachine.self, from: Data(json.utf8))
+        }
+        let a = try machine(#""os":"macOS 15.1","last_seen_at":"2026-12-02T10:00:00.250Z","route":"relay""#)
+        #expect(a.os == "macOS 15.1" && a.route == .relay)
+        #expect(a.lastSeenAt == Date(timeIntervalSince1970: 1_796_205_600.25))
+        #expect(try machine(#""os":null,"last_seen_at":"2026-12-02T10:00:00Z","route":null"#).lastSeenAt == Date(timeIntervalSince1970: 1_796_205_600))
+        #expect(try machine(#""route":"carrier-pigeon""#).route == nil)
+        #expect(try machine(#""route":"network""#).route == .network)
+    }
+
+    @Test("a list without relay usage counts the machines on the relay against a limit of 2")
+    func relayUsage() throws {
+        let one = #"{"host_id":"h\#(1)","device_id":"d","name":"A","public_key":"","addresses":[],"route":"relay"}"#
+        let list = try JSONDecoder().decode(CloudMachines.self, from: Data(#"{"machines":[\#(one)]}"#.utf8))
+        #expect(list.relay == RelayUsage(used: 1, limit: 2))
+        let told = try JSONDecoder().decode(CloudMachines.self, from: Data(#"{"machines":[],"relay":{"used":2,"limit":3}}"#.utf8))
+        #expect(told.relay == RelayUsage(used: 2, limit: 3) && !told.relay.isFull)
+    }
+
+    @Test("what dialing a machine depends on leaves out its route, os and last seen")
+    func target() {
+        let a = CloudMachine(hostId: "a", name: "A", publicKey: "k", addresses: ["x:1"], os: "macOS 15", lastSeenAt: Date(), route: .network)
+        var b = a
+        b.os = "macOS 16"
+        b.lastSeenAt = nil
+        b.route = .relay
+        #expect(a != b && a.target == b.target)
+        b.addresses = ["y:1"]
+        #expect(a.target != b.target)
+    }
+
+    @Test("the avatar's initials are the first letters of the login's words, or its first two")
+    func initials() {
+        #expect(CloudProfile(login: "lena-okafor", provider: "github").initials == "LO")
+        #expect(CloudProfile(login: "lena", provider: "github").initials == "LE")
+        #expect(CloudProfile(login: "a", provider: "github").initials == "A")
+        #expect(CloudProfile(login: "x", provider: "github").providerTitle == "GitHub")
+    }
+
     @Test("a machine a QR-paired Mac already is, or one listed twice, shows once, keyed by hostId")
     func dedupe() {
         let a = CloudMachine(hostId: "a", name: "A", publicKey: "", addresses: [])
@@ -258,7 +301,7 @@ struct CloudTokensTests {
         }
         let tokens = CloudTokens(client: CloudClient(api: api, session: http), session: session)
         let client = tokens.client
-        #expect(try await tokens.withAPI { try await client.machines(access: $0) } == [])
+        #expect(try await tokens.withAPI { try await client.machines(access: $0) }.machines == [])
         #expect(StubAPI.seen == ["POST /token", "GET /machines", "POST /token", "GET /machines"])
 
         let always = StubAPI.session { request in
@@ -267,6 +310,30 @@ struct CloudTokensTests {
         let refused = CloudTokens(client: CloudClient(api: api, session: always), session: session)
         let other = refused.client
         await #expect(throws: CloudError.signedOut) { try await refused.withAPI { try await other.machines(access: $0) } }
+    }
+
+    @Test("choosing a route PUTs it, with the machine to move the slot from, and a full relay names its holders")
+    func route() async throws {
+        let http = StubAPI.session { request in
+            if request.url?.path() == "/token" { return (200, #"{"access_token":"a.b.c","expires_in":900}"#) }
+            let body = String(data: request.httpBodyStream.map(readAll) ?? Data(), encoding: .utf8) ?? ""
+            if body.contains(#""from":"gone""#) { return (409, #"{"error":"relay_full","relay":["h2","h3"]}"#) }
+            if body.contains(#""route":"relay""#) { return (200, #"{"machines":[],"relay":{"used":1,"limit":2}}"#) }
+            return (404, #"{"error":"not_found"}"#)
+        }
+        let client = CloudClient(api: api, session: http)
+        #expect(try await client.route(.relay, for: "h1", from: "h2", access: "t").relay == RelayUsage(used: 1))
+        #expect(StubAPI.seen == ["PUT /machines/h1/route"])
+        await #expect(throws: CloudError.relayFull(holders: ["h2", "h3"])) { try await client.route(.relay, for: "h1", from: "gone", access: "t") }
+        await #expect(throws: CloudError.refused(status: 404, code: "not_found")) { try await client.route(.network, for: "h1", access: "t") }
+    }
+
+    @Test("GET /account decodes the login and provider")
+    func profile() async throws {
+        let http = StubAPI.session { _ in (200, #"{"login":"lena-okafor","provider":"github","created_at":"2026-12-02T00:00:00Z"}"#) }
+        let got = try await CloudClient(api: api, session: http).profile(access: "t")
+        #expect(got == CloudProfile(login: "lena-okafor", provider: "github"))
+        #expect(StubAPI.seen == ["GET /account"])
     }
 
     @Test("signing out sends DELETE /devices/<this phone> with an api token")
