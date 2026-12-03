@@ -21,7 +21,7 @@ The code lives in `packages/cloud`, a TypeScript Worker named `zoes-api`, built 
 | `users` | `id`, `created_at`. Nothing is sold, so there is no plan. |
 | `identities` | `(provider, subject)` → `user_id`, plus the login and email the provider gave. `subject` is the provider's stable id (GitHub's numeric user id), never a login or an email, which can change hands. |
 | `devices` | `id`, `user_id`, `kind` (`desktop` or `phone`), `name`, `refresh_hash`, `created_at`, `last_seen_at`, `revoked_at`, `revoked_by` (the device that signed it out, `null` when it signed itself out) |
-| `machines` | `(user_id, host_id)` → `device_id` (the pocketd that reports it), `name`, `public_key`, `addresses`, `os` (optional), `updated_at` |
+| `machines` | `(user_id, host_id)` → `device_id` (the pocketd that reports it), `name`, `public_key`, `addresses`, `os` (optional), `route` (`network`, `relay` or `null` for not chosen yet), `relay_slot` (1 or 2, `null` unless `route` is `relay`), `updated_at` |
 | `sign_ins` | One-time codes for the app flow: `code_hash`, `challenge`, `kind`, `name`, `user_id`, `expires_at` |
 | `device_codes` | Codes for `pocketd login`: `device_hash`, `user_code`, `kind`, `name`, `user_id` once approved, `expires_at`, `used_at` once pocketd collected its token. Expired and used rows stay an hour, so a page can say a code expired rather than that it never existed. |
 | `code_tries` | Wrong tries on a user code: `(key, window_start)` → `count`. The key is a SHA-256 of the IP, or the account's id. A window is 10 minutes. |
@@ -50,6 +50,15 @@ Every secret the `api` hands out (refresh tokens, sign-in codes, device codes) i
 - `GET /devices` and `DELETE /devices/:id` (decision 9). Any device of the account can sign out any other. Every query on a device or a machine names the caller's `user_id`, so another account's id reads as not found.
 - `GET /machines` lists the account's machines with their addresses and keys (decision 13).
 - `PUT /machines/:hostId` comes from a machine's own pocketd, a `desktop` device. The first report binds the machine to that device. A later report from any other device gets 403, so only the machine's own pocketd sets its key (decision 13). Repeating a report changes nothing. Signing a device out deletes the machines it reported in the same statement, so the machine's next `pocketd login` binds it again. A phone can't report a machine. A report may carry an `os` of at most 64 printable characters. `GET /machines` lists it, with the `last_seen_at` of the device that reports the machine.
+- **Relay slots.** An account has two relay slots, and a machine holds one while its `route` is `relay`. Every machine starts at `route: null`, which clients show as "Choose how to reach it". `PUT /machines/:hostId/route {route, from?}` comes from any device of the account, phones too:
+  - `network` frees the machine's slot.
+  - `relay` takes a free slot, or keeps the one the machine holds.
+  - `relay` with `from` moves `from`'s slot to the machine in one transaction, and `from` becomes `null`.
+  - With no free slot, or when `from` holds none, the answer is `409 {error:"relay_full", relay:[host_id…]}` with the holders in slot order. Another account's `from` holds nothing, so it is the same refusal. A machine the account doesn't have is 404.
+  - Success answers with the `GET /machines` body, which gains `route` per machine and `relay: {used, limit: 2}`.
+  - A unique index on `(user_id, relay_slot)` and a check that `route` is `relay` exactly when a slot is set let the database decide a race. The request that loses reads the slots again and retries, so six machines asking at once for two slots give two winners.
+  - A machine's own report never changes its route. Signing out a device deletes its machines, and deleting the account cascades, so both free their slots.
+  - The relay itself, the Durable Objects transport that carries end-to-end encrypted traffic, is not built. A machine on `relay` is still dialled directly.
 - `GET /account` returns `{login, provider, created_at}` and `DELETE /account` deletes the user with everything it owns. Both need an `api` token.
 
 ### Deploy
