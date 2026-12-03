@@ -774,10 +774,10 @@ mod tests {
 
     #[test]
     fn results_skip_rows_their_page_hides() {
-        let ids = |cloud: &agents::cloud::Account| row_ids(&found_by("your machines", &Store::default(), &[], cloud));
+        let ids = |cloud: &agents::cloud::Account| row_ids(&found_by("delete account", &Store::default(), &[], cloud));
         let (signed_out, signed_in) = (agents::cloud::Account::default(), catalog::tests::signed_in());
-        assert!(!ids(&signed_out).contains(&(Section::Cloud, "cloud-machines")), "signed out, the page has no machines");
-        assert!(ids(&signed_in).contains(&(Section::Cloud, "cloud-machines")));
+        assert!(!ids(&signed_out).contains(&(Section::Cloud, "cloud-delete")), "signed out, there is no account to delete");
+        assert!(ids(&signed_in).contains(&(Section::Cloud, "cloud-delete")));
     }
 
     #[test]

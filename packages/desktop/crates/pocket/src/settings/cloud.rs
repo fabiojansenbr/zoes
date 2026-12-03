@@ -137,7 +137,7 @@ impl Settings {
             .text_size(px(12.))
             .text_color(TEXT_3)
             .child(spinner("cloud-waiting", 12., TEXT_3))
-            .child(format!("Waiting for you \u{b7} expires in {}", p.left(now_ms())));
+            .child(format!("Waiting for you · expires in {}", p.left(now_ms())));
         let top = div()
             .px(px(24.))
             .pt(px(24.))
