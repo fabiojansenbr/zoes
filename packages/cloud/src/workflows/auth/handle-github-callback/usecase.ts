@@ -1,3 +1,4 @@
+import { lte } from "drizzle-orm";
 import { signIns } from "../../../cores/entities/schema.ts";
 import { Refusal } from "../../../shared/errors.ts";
 import type { Deps } from "../../../shared/deps.ts";
@@ -33,6 +34,7 @@ export class HandleGithubCallbackUseCase {
 
 	async #issueAppCode(state: Extract<SignInState, { flow: "app" }>, userId: string, now: Date): Promise<string> {
 		const oneTime = randomSecret();
+		await this.d.db.delete(signIns).where(lte(signIns.expiresAt, now));
 		await this.d.db.insert(signIns).values({
 			codeHash: await sha256Hex(oneTime),
 			challenge: state.challenge,

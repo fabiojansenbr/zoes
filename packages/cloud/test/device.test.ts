@@ -432,16 +432,20 @@ describe("This isn't my device", () => {
 });
 
 describe("Switch account", () => {
-	it("clears the web session and sends the browser back to the same code", async () => {
+	it("clears the web session and, without a redirect a form-action policy could block, offers the same code again", async () => {
 		const w = await world();
 		w.github.add("ada", 1);
 		const dc = await w.deviceCode();
 		const cookie = await w.browserSession("ada");
 		const form = await w.approvalForm(cookie, dc.user_code);
 		const res = await w.call("POST", "/device/switch", { cookie, form: { user_code: dc.user_code, csrf: form.csrf! } });
-		expect(res.status).toBe(303);
-		expect(res.headers.get("Location")).toBe(`/device?code=${dc.user_code.replace("-", "")}&switch=1`);
+		const next = `/device?code=${dc.user_code.replace("-", "")}&switch=1`;
+		expect(res.status).toBe(200);
+		expect(res.headers.get("Location")).toBeNull();
 		expect(res.headers.get("Set-Cookie")).toMatch(/^zoes_session=;.*(Max-Age=0|Expires=)/);
+		const html = await res.text();
+		expect(html).toContain(`<meta http-equiv="refresh" content="0;url=${next}">`);
+		expect(html).toContain(`<a href="${next}">`);
 		expect((await w.pg.query("SELECT 1 FROM device_codes")).rows).toHaveLength(1);
 	});
 
@@ -450,7 +454,7 @@ describe("Switch account", () => {
 		w.github.add("ada", 1);
 		const cookie = await w.browserSession("ada");
 		const res = await w.call("POST", "/device/switch", { cookie, form: { csrf: await csrfOf(w, cookie) } });
-		expect(res.headers.get("Location")).toBe("/device?switch=1");
+		expect(await res.text()).toContain('<a href="/device?switch=1">');
 		expect((await w.call("POST", "/device/switch", { cookie, form: {} })).status).toBe(403);
 	});
 

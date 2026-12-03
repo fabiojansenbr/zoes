@@ -105,7 +105,9 @@ export function deviceLoginRouter(d: Deps) {
 		setCookie(c, SESSION_COOKIE, "", cookieOptions("/device", 0));
 		const code = normalizeUserCode(posted.code);
 		// The same GitHub login would sign the same account straight back in, so the next sign-in asks which one.
-		return c.redirect(code ? `/device?code=${code}&switch=1` : "/device?switch=1", 303);
+		// A redirect chain that began at a form post must stay within form-action 'self', and the next hop leaves for GitHub, so this answers with a page.
+		const next = code ? `/device?code=${code}&switch=1` : "/device?switch=1";
+		return html(c, page(null, `<meta http-equiv="refresh" content="0;url=${next}"><p><a href="${next}">Continue</a></p>`));
 	});
 
 	return router;
