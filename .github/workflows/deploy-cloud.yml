@@ -1,10 +1,10 @@
 # Applies the api's migrations to Neon, then deploys the zoes-api Worker.
-# A push to main that touches it deploys dev. Production deploys only by hand or from a `cloud-v*` tag.
+# A push to dev that touches it, or a manual run, deploys dev. Production deploys only by hand or from a `cloud-v*` tag.
 name: Deploy cloud
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths:
       - packages/cloud/**
     tags: ['cloud-v*']
