@@ -57,7 +57,7 @@ fn check_glyph(id: impl Into<ElementId>, o: Outcome) -> AnyElement {
     match o {
         Outcome::Failed => icon("circle-x", 14., FAILED_TEXT).into_any_element(),
         Outcome::Pending => spinner(id, 14., TEXT_2).into_any_element(),
-        Outcome::Passed => icon("circle-check", 14., SUCCESS_TEXT).into_any_element(),
+        Outcome::Passed => ui::seal(14.).into_any_element(),
         Outcome::Skipped => icon("run-skipped", 14., TEXT_3).into_any_element(),
     }
 }
@@ -351,8 +351,8 @@ impl PrSide {
             })
             .collect();
         let list = div()
-            .mt(px(2.))
-            .mx(px(8.))
+            .mt(px(6.))
+            .w_full()
             .mb(px(8.))
             .rounded(px(12.))
             .bg(CARD)
