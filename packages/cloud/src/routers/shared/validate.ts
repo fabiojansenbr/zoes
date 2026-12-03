@@ -11,7 +11,7 @@ export const hostOs = z.string().trim().min(1).max(64).regex(printable);
 
 export const secret = z.string().min(1).max(64);
 
-export const valid = <T extends z.ZodType>(target: "json" | "query", schema: T) =>
+export const valid = <T extends z.ZodType>(target: "json" | "query" | "form", schema: T) =>
 	zValidator(target, schema, (result, c) => {
 		if (!result.success) return c.json({ error: "invalid_request" }, 400);
 	});

@@ -45,6 +45,19 @@ groups+=($!)
 for _ in $(seq 1 50); do [ -s "$work/stub.port" ] && break; sleep 0.1; done
 stub="http://127.0.0.1:$(cat "$work/stub.port")"
 
+export GOOGLE_CLIENT_ID="proof-google-$RANDOM" GOOGLE_CLIENT_SECRET=$(node -e 'console.log(require("node:crypto").randomBytes(20).toString("hex"))')
+export APPLE_CLIENT_ID="proof.apple.$RANDOM" APPLE_TEAM_ID=PROOFTEAM1 APPLE_KEY_ID=PROOFKEY01
+apple_private=$(node -e '
+const { generateKeyPairSync } = require("node:crypto");
+const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+require("node:fs").writeFileSync(process.argv[1], publicKey.export({ type: "spki", format: "pem" }));
+console.log(privateKey.export({ type: "pkcs8", format: "pem" }).trim().replace(/\n/g, "\\n"));
+' "$work/apple-public.pem")
+STUB_APPLE_PUBLIC_KEY=$(cat "$work/apple-public.pem") "${background[@]}" 300 node scripts/stub-idp.ts >"$work/idp.port" 2>"$work/idp.log" &
+groups+=($!)
+for _ in $(seq 1 50); do [ -s "$work/idp.port" ] && break; sleep 0.1; done
+idp="http://127.0.0.1:$(cat "$work/idp.port")"
+
 node --input-type=module -e '
 const jwk = async (kid) => {
 	const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
@@ -61,6 +74,14 @@ GITHUB_CLIENT_ID=$GITHUB_CLIENT_ID
 GITHUB_CLIENT_SECRET=$GITHUB_CLIENT_SECRET
 GITHUB_OAUTH_BASE=$stub
 GITHUB_API_BASE=$stub
+GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
+GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET
+GOOGLE_BASE=$idp
+APPLE_CLIENT_ID=$APPLE_CLIENT_ID
+APPLE_TEAM_ID=$APPLE_TEAM_ID
+APPLE_KEY_ID=$APPLE_KEY_ID
+APPLE_PRIVATE_KEY="$apple_private"
+APPLE_BASE=$idp
 VARS
 
 api_port=$(free_port)

@@ -34,7 +34,7 @@ describe("pocketd login", () => {
 		const cookie = await w.browserSession("ada");
 		const form = await w.approvalForm(cookie, dc.user_code);
 		expect(form.html).toContain("build-box");
-		expect(form.html).toContain("desktop");
+		expect(form.html).toContain("Desktop");
 		const approve = await w.call("POST", "/device", { cookie, form: { user_code: dc.user_code, csrf: form.csrf! } });
 		expect(approve.status).toBe(200);
 
@@ -186,7 +186,7 @@ describe("pocketd login", () => {
 });
 
 const WRONG_CODE = "That code doesn't match. Check it and try again.";
-const EXPIRED_CODE = "That code expired. Start sign-in again in Zoes.";
+const EXPIRED_CODE = "It expired or was already used. Codes last 10 minutes. Nothing was signed in.";
 const LIMIT = 10;
 
 async function wrongTries(w: World, cookie: string, n: number, ip?: string) {
@@ -395,7 +395,7 @@ describe("This isn't my device", () => {
 		const form = await w.approvalForm(cookie, dc.user_code);
 		const res = await w.call("POST", "/device/deny", { cookie, form: { user_code: dc.user_code, csrf: form.csrf! } });
 		expect(res.status).toBe(200);
-		expect(await res.text()).toContain("Nothing was signed in");
+		expect(await res.text()).toMatch(/Nothing was <span>signed in/);
 		expect((await w.pg.query("SELECT 1 FROM device_codes")).rows).toHaveLength(0);
 		const poll = await w.call("POST", "/device/token", { body: { device_code: dc.device_code } });
 		expect(await poll.json()).toEqual({ error: "invalid_grant" });
@@ -445,7 +445,7 @@ describe("Switch account", () => {
 		expect(res.headers.get("Set-Cookie")).toMatch(/^zoes_session=;.*(Max-Age=0|Expires=)/);
 		const html = await res.text();
 		expect(html).toContain(`<meta http-equiv="refresh" content="0;url=${next}">`);
-		expect(html).toContain(`<a href="${next}">`);
+		expect(html).toContain(`href="${next}"`);
 		expect((await w.pg.query("SELECT 1 FROM device_codes")).rows).toHaveLength(1);
 	});
 
@@ -454,7 +454,7 @@ describe("Switch account", () => {
 		w.github.add("ada", 1);
 		const cookie = await w.browserSession("ada");
 		const res = await w.call("POST", "/device/switch", { cookie, form: { csrf: await csrfOf(w, cookie) } });
-		expect(await res.text()).toContain('<a href="/device?switch=1">');
+		expect(await res.text()).toContain('href="/device?switch=1"');
 		expect((await w.call("POST", "/device/switch", { cookie, form: {} })).status).toBe(403);
 	});
 

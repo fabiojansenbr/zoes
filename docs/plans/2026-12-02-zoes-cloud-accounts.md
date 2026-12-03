@@ -8,7 +8,7 @@ Step 3 of `2026-11-25-zoes-cloud.md`. The spike (`2026-11-25-zoes-cloud-spike.md
 2. **pocketd login and reports.** `pocketd login` with a code, the machine's key in `pocketd.db` beside the `hostId`, and its addresses sent to the `api` when they change. pocketd also answers ops for the desktop: the account's status, starting and ending a sign-in, and the account's machines.
 3. **Desktop sign-in.** Settings signs this Mac in through its own pocketd and shows the code to confirm, then the account's machines. The Mac is one device: pocketd holds the refresh token in `pocketd.db`, and the desktop never sees it. That follows the rule that pocketd owns shared state, and it needs no `zoes://` handler on the desktop.
 4. **Direct connections.** pocketd's TLS port checks access tokens against the public keys. The desktop dials a machine's addresses and accepts only its key (decisions 14 and 15).
-5. **iOS sign-in, Google and Apple.** The phone signs in as a phone, and the `api` adds Google and Apple.
+5. **iOS sign-in, Google and Apple.** The phone signs in as a phone, and the `api` adds Google and Apple. It ships in two halves: the `api`'s providers first (below), then the iOS app that opens their links.
 
 ## PR 1: the `api` Worker
 
@@ -105,3 +105,42 @@ pocketd serves cloud devices on a TLS port of its own, and the desktop dials a m
 - A connection closes at its token's expiry and stays open after a `cloud.token` with a fresh one.
 - The desktop refuses a TLS certificate whose key isn't the machine's, and never dials the plain port for a cloud machine.
 - End to end against the `api` under `wrangler dev`: two scratch pocketds sign in to one account, and one's desktop ops reach the other over TLS.
+
+## PR 5, `api` half: Google and Apple
+
+The Worker signs in with GitHub today. This half adds Google and Apple, for the app flow and for `/device`. The iOS app, which opens the links, is the other half and comes later.
+
+### Data
+
+No new table. `identities` is already keyed by `(provider, subject)`, and `provider` is now `github`, `google` or `apple`. `subject` is the provider's stable id: GitHub's numeric id, or the `sub` of a Google or Apple ID token.
+
+- The same person signing in with two providers gets two users. Linking by email would hand an account to whoever holds that address later, and Apple's relay addresses and a reassigned Google Workspace address both change hands. A user who wants one account signs in with one provider (decision 11).
+- `email` is stored only when the provider says it verified it (`email_verified`). It is never a key.
+- `login`, the name the `/device` page shows, is GitHub's login, Google's email (or its name), or Apple's name. Apple sends the name once, in the `user` field of the first sign-in, so a later sign-in without one keeps the name already stored. The field comes through the browser, so it only names the account, and its email is ignored.
+
+### Sign-in
+
+- **One flow, three providers.** A provider is an `authorizeUrl` and an `identify(code)` that returns the subject or null. The app flow is `GET /auth/<provider>?kind&name&challenge`, the provider, `/auth/<provider>/callback`, then `zoes://auth?code=…`. The routes for GitHub are unchanged. The sealed `state` names its provider, and a state made for one provider is refused at another's callback.
+- **Google.** Authorization code flow with OpenID Connect, scopes `openid email profile`. The ID token must be RS256, signed by a key in Google's key set (fetched at each callback), with `iss` `https://accounts.google.com` or `accounts.google.com`, `aud` this client, an `exp` in the future, and this sign-in's `nonce`.
+- **Apple.** Sign in with Apple on the web with `response_mode=form_post`: Apple sends the browser back with a POST of `code`, `state` and, the first time, `user`. The `client_secret` is an ES256 JWT that lives 5 minutes, made for each exchange from the team id, key id, Services ID and the `.p8` key. The ID token must be RS256 from Apple's key set, with `iss` `https://appleid.apple.com`, `aud` the Services ID, an `exp` in the future, and the `nonce`. The answer to the POST is a 303, so the browser follows it with a GET.
+- **The nonce cookie.** `/device` ties a callback to the browser that started it with a random nonce in a cookie, equal to the one in the signed state. Apple's callback is a cross-site POST, which a browser sends only with `SameSite=None` cookies, so Apple's nonce cookie is `SameSite=None; Secure; HttpOnly`, scoped to Apple's callback path. It holds nothing but the random nonce, and a forged cross-site POST can't sign a browser in without that nonce. The cookies of GitHub and Google, and the session cookie, stay `Lax`. Approving a device still needs the form's CSRF token, which is bound to the session.
+- **The pages.** `/device` and the sign-in failure page are dark pages from the approved design (`docs/plans/2026-12-03-zoes-cloud-design-gaps.md`, gap 10): the provider pick, "Is this your device?", "Enter the code shown on the machine" with its wrong and expired variants, "No device is waiting for this code", "Nothing was signed in", and the done page. The code is six boxes (3, a dash, 3) when a script runs: typing advances, Backspace goes back, and pasting `WDJMJH` or `WDJ-MJH` fills all six. Without a script the page shows one input that submits `code`. The CSP is `default-src 'none'` with a nonce per response for the one style and script block, plus `form-action 'self'` and `frame-ancestors 'none'`. A callback with `error`, or one the provider refuses, on a web flow shows "Nothing was signed in" with a way back to the same code; an app flow keeps its refusal. Before sign-in the pick page names the waiting device only if the IP still has wrong tries left, since a code's device name is otherwise a way to test codes. "Switch account" asks Google and GitHub to offer a choice of account (`prompt=select_account`); Apple has no such prompt.
+- **`/device` and providers.** With one provider enabled, `/device` goes straight to it, as it does today. With more, it lists them, and `?provider=` picks one while keeping `code`.
+- **Off without secrets.** A provider missing any of its secrets is off, and its routes answer 404, so the Worker still deploys with GitHub alone. That now holds for GitHub too.
+- `GOOGLE_BASE` and `APPLE_BASE` point the Worker at a stub for tests and the proof. They are never set in production.
+
+### Done when
+
+- An app signs in with Google, and one with Apple (stubs in tests and in the proof), and each gets a refresh token and an access token that `jose` verifies. The same subject is the same account, another subject another account, and the same email under two providers two accounts.
+- `/device` signs a browser in with each and approves a device through the form only. For Apple the nonce cookie reaches the cross-site POST, and a POST without it is refused.
+- These ID tokens are refused: a wrong `iss`, a wrong `aud`, an expired one, a bad signature, an unknown `kid`, a wrong or missing `nonce`, an `HS256` one. So are a state from another provider, a state past its expiry or changed, and a replayed code.
+- Apple's first-sign-in `user` field names the account, and later sign-ins keep the name.
+- A Worker without a provider's secrets answers 404 on all of its routes.
+- GitHub's tests pass unchanged, and the proof runs the GitHub, Google and Apple sign-ins under `wrangler dev` against Postgres in Docker.
+
+### Needs the user before it serves anyone
+
+- **Google Cloud.** A project with the OAuth consent screen set up, and an OAuth client of type Web application whose authorized redirect URI is `https://<api host>/auth/google/callback`.
+- **Apple Developer.** An App ID with Sign in with Apple, a Services ID that is the web client (its identifier is `APPLE_CLIENT_ID`) with the api's domain and the return URL `https://<api host>/auth/apple/callback`, and a key with Sign in with Apple, whose `.p8` file Apple lets the user download once. The team id and the key id come from the same account.
+- **Secrets**, set on the Worker like GitHub's: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (the whole `.p8`, newlines as they are or as `\n`). Apple turns on only when all four of its secrets are set.
+- If Apple asks to verify the api's domain with a file at `/.well-known/apple-developer-domain-association.txt`, the `api` doesn't serve one yet.

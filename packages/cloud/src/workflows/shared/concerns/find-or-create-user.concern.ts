@@ -1,19 +1,19 @@
 import { eq } from "drizzle-orm";
 import { identities, users } from "../../../cores/entities/schema.ts";
-import type { GitHubUser } from "../../../externals/github/github.ts";
+import type { Identity, ProviderName } from "../../../externals/identity-provider/identity-provider.ts";
 import type { Db } from "../../../infra/database/db.ts";
 
-/** Keyed on GitHub's numeric id, which never changes hands, unlike a login or an email. */
-export async function findOrCreateUser(db: Db, user: GitHubUser, now: Date): Promise<string> {
+export async function findOrCreateUser(db: Db, provider: ProviderName, identity: Identity, now: Date): Promise<{ userId: string; login: string }> {
 	return db.transaction(async (tx) => {
 		const fresh = crypto.randomUUID();
 		await tx.insert(users).values({ id: fresh, createdAt: now });
-		const [identity] = await tx
+		const [row] = await tx
 			.insert(identities)
-			.values({ provider: "github", subject: String(user.id), userId: fresh, login: user.login, email: user.email })
-			.onConflictDoUpdate({ target: [identities.provider, identities.subject], set: { login: user.login, email: user.email } })
-			.returning({ userId: identities.userId });
-		if (identity!.userId !== fresh) await tx.delete(users).where(eq(users.id, fresh));
-		return identity!.userId;
+			.values({ provider, subject: identity.subject, userId: fresh, login: identity.login ?? identity.email ?? provider, email: identity.email })
+			// A provider that gave no name this time (Apple sends it once) keeps the one it gave before.
+			.onConflictDoUpdate({ target: [identities.provider, identities.subject], set: { email: identity.email, ...(identity.login ? { login: identity.login } : {}) } })
+			.returning({ userId: identities.userId, login: identities.login });
+		if (row!.userId !== fresh) await tx.delete(users).where(eq(users.id, fresh));
+		return row!;
 	});
 }

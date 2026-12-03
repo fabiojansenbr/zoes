@@ -7,10 +7,13 @@ import { sha256Hex } from "../../../shared/secrets.ts";
 export const WRONG_TRIES_LIMIT = 10;
 const WINDOW_MS = 10 * 60 * 1000;
 
-/** `ip` is `CF-Connecting-IP`. Requests without it share one bucket, so leaving the header out never escapes the limit. */
+/**
+ * `ip` is `CF-Connecting-IP`. Requests without it share one bucket, so leaving the header out never escapes the limit.
+ * `userId` is null before sign-in, when only the IP is counted.
+ */
 export interface TryingClient {
 	ip: string | null;
-	userId: string;
+	userId: string | null;
 }
 
 export interface Ticket {
@@ -21,7 +24,8 @@ export interface Ticket {
 const windowStart = (now: Date) => new Date(Math.floor(now.getTime() / WINDOW_MS) * WINDOW_MS);
 
 async function keysOf(c: TryingClient): Promise<string[]> {
-	return [`ip:${await sha256Hex(c.ip ?? "")}`, `account:${c.userId}`];
+	const ip = `ip:${await sha256Hex(c.ip ?? "")}`;
+	return c.userId ? [ip, `account:${c.userId}`] : [ip];
 }
 
 /**

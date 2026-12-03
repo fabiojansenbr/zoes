@@ -95,7 +95,7 @@ const poll = async () => {
 };
 check("polling before approval answers authorization_pending", (await poll()).body.error === "authorization_pending");
 
-const browser = await follow(dc.verification_uri);
+const browser = await follow(`${dc.verification_uri}?provider=github`);
 const session = browser.cookies.find((c) => c.startsWith("zoes_session="));
 check("/device signs the browser in through GitHub", browser.res.status === 200 && !!session, browser.cookies);
 const pageRes = await call("GET", `/device?code=${dc.user_code}`, { cookie: session });
@@ -119,7 +119,7 @@ const exchanges = await Promise.all(Array.from({ length: 10 }, () => call("POST"
 check("of 10 concurrent exchanges of one code, exactly one wins", exchanges.filter((r) => r.status === 200).length === 1, exchanges.map((r) => r.status));
 
 const dc2 = (await (await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-race" } })).json()) as { device_code: string; user_code: string; verification_uri_complete: string };
-const landed = await follow(dc2.verification_uri_complete);
+const landed = await follow(`${dc2.verification_uri_complete}&provider=github`);
 const csrf2 = /name="csrf" value="([^"]+)"/.exec(await landed.res.text())?.[1];
 check("the complete link leads through GitHub to that code's approval form", !!csrf2);
 const session2 = landed.cookies.find((c) => c.startsWith("zoes_session="));
@@ -128,7 +128,7 @@ const polls = await Promise.all(Array.from({ length: 10 }, () => call("POST", "/
 check("of 10 concurrent polls of an approved code, exactly one gets a token", polls.filter((r) => r.status === 200).length === 1, polls.map((r) => r.status));
 
 const dc3 = (await (await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-revoke" } })).json()) as { device_code: string; user_code: string; verification_uri_complete: string };
-const landed3 = await follow(dc3.verification_uri_complete);
+const landed3 = await follow(`${dc3.verification_uri_complete}&provider=github`);
 const csrf3 = /name="csrf" value="([^"]+)"/.exec(await landed3.res.text())?.[1] ?? "";
 await call("POST", "/device", { cookie: landed3.cookies.find((c) => c.startsWith("zoes_session=")), form: { user_code: dc3.user_code, csrf: csrf3 } });
 const doomed = (await (await call("POST", "/device/token", { body: { device_code: dc3.device_code } })).json()) as { refresh_token: string; device_id: string };
@@ -150,6 +150,74 @@ check("DELETE /devices/:id signs pocketd out", (await call("DELETE", `/devices/$
 check("the signed-out device's refresh is refused", (await access(pocketd.refresh_token, "api")).status === 401);
 check("the signed-out device's live access token is refused by the api", (await call("GET", "/devices", { token: pocketdToken.token })).status === 401);
 check("the app still refreshes", (await access(app.refresh_token, "api")).status === 200);
+
+function readForm(html: string): { action: string; fields: Record<string, string> } | null {
+	const action = /<form method="post" action="([^"]+)"/.exec(html)?.[1];
+	if (!action) return null;
+	const unescape = (v: string) => v.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+	const fields = Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1]!, unescape(m[2]!)]));
+	return { action: unescape(action), fields };
+}
+
+async function through(path: string, cookie?: string) {
+	const reached = await follow(path, cookie);
+	const form = reached.location ? null : readForm(await reached.res.text());
+	if (!form) return { ...reached, form: null, posted: null as Response | null };
+	const posted = await call("POST", form.action, { form: form.fields, cookie: reached.cookies.join("; ") || undefined });
+	return { ...reached, form, posted };
+}
+
+async function appSignIn(provider: "google" | "apple") {
+	const verifier = randomSecret();
+	const q = new URLSearchParams({ kind: "desktop", name: `Proof ${provider}`, challenge: await pkceChallenge(verifier) });
+	const done = await through(`/auth/${provider}?${q}`);
+	const location = done.posted ? done.posted.headers.get("Location") : done.location;
+	const code = location?.startsWith("zoes://auth?") ? new URL(location).searchParams.get("code") ?? "" : "";
+	const exchanged = await call("POST", "/auth/exchange", { body: { code, code_verifier: verifier } });
+	const tokens = exchanged.ok ? ((await exchanged.json()) as { refresh_token: string; device_id: string }) : null;
+	const subject = tokens ? ((await verify((await access(tokens.refresh_token, "api")).token, "api")).payload.sub as string) : "";
+	return { ...done, location, code, tokens, subject };
+}
+
+const google1 = await appSignIn("google");
+check("Google app sign-in returns to zoes://auth with a code", !!google1.code, google1.location);
+check("the Google code exchanges for a device", !!google1.tokens, google1.tokens);
+const google2 = await appSignIn("google");
+check("a second Google sign-in is the same account", !!google1.subject && google1.subject === google2.subject, [google1.subject, google2.subject]);
+
+const apple1 = await appSignIn("apple");
+check("Apple answers with a form_post form that carries the first sign-in's user field", !!apple1.form?.fields.code && !!apple1.form.fields.user, apple1.form);
+check("Apple app sign-in returns to zoes://auth with a code", !!apple1.code && apple1.posted?.status === 303, apple1.location);
+check("the Apple code exchanges for a device", !!apple1.tokens, apple1.tokens);
+const apple2 = await appSignIn("apple");
+check("a second Apple sign-in carries no user field and is the same account", !!apple2.form && !apple2.form.fields.user && apple1.subject === apple2.subject, apple2.form);
+const replay = apple1.form ? await call("POST", apple1.form.action, { form: apple1.form.fields }) : null;
+check("replaying Apple's callback form is refused", replay?.status === 400, replay?.status);
+check("GitHub, Google and Apple are three accounts", new Set([typeof apiVerified === "object" ? apiVerified.payload.sub : "", google1.subject, apple1.subject]).size === 3, [google1.subject, apple1.subject]);
+
+const appleStart = await call("GET", "/device?provider=apple");
+const appleNonce = appleStart.headers.getSetCookie().find((c) => c.startsWith("zoes_oauth=")) ?? "";
+check("Apple's nonce cookie is SameSite=None, Secure and scoped to its callback", /Path=\/auth\/apple\/callback/.test(appleNonce) && /SameSite=None/.test(appleNonce) && /Secure/.test(appleNonce), appleNonce);
+const googleStart = await call("GET", "/device?provider=google");
+check("Google's nonce cookie stays SameSite=Lax", /SameSite=Lax/.test(googleStart.headers.getSetCookie().find((c) => c.startsWith("zoes_oauth=")) ?? ""));
+const chooser = await (await call("GET", "/device?code=BCD-FGH")).text();
+check("/device offers the three providers", ["github", "google", "apple"].every((p) => chooser.includes(`href="/device?provider=${p}&code=BCD-FGH"`)), chooser.slice(-300));
+
+const dc4 = (await (await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-apple-server" } })).json()) as { device_code: string; user_code: string };
+const webApple = await through(`/device?provider=apple&code=${dc4.user_code}`);
+const webSession = webApple.posted ? cookieFrom(webApple.posted, "zoes_session") : null;
+const webLanding = webApple.posted?.headers.get("Location") ?? "";
+check("the Apple form post signs the /device browser in, carrying the nonce cookie", webApple.posted?.status === 303 && !!webSession && webLanding.startsWith("/device?code="), [webApple.posted?.status, webLanding]);
+const webPage = await (await call("GET", webLanding, { cookie: webSession ?? undefined })).text();
+const webCsrf = /name="csrf" value="([^"]+)"/.exec(webPage)?.[1] ?? "";
+check("the page names the Apple account by the name Apple gave on its first sign-in", webPage.includes("Signed in as <strong>Ada Lovelace</strong>") && !!webCsrf, webPage.slice(0, 300));
+const webPoll = () => call("POST", "/device/token", { body: { device_code: dc4.device_code } });
+const bare = await follow("/device?provider=apple");
+const bareForm = readForm(await bare.res.text());
+check("an Apple callback without the nonce cookie is refused", !!bareForm && (await call("POST", bareForm.action, { form: bareForm.fields })).status === 400);
+check("the same callback with the cookie signs in", !!bareForm && (await call("POST", bareForm.action, { form: bareForm.fields, cookie: bare.cookies.join("; ") })).status === 303);
+check("approving without the CSRF token is refused", (await call("POST", "/device", { cookie: webSession ?? undefined, form: { user_code: dc4.user_code } })).status === 403);
+check("approving with it works and pocketd gets its token", (await call("POST", "/device", { cookie: webSession ?? undefined, form: { user_code: dc4.user_code, csrf: webCsrf } })).status === 200 && (await webPoll()).status === 200);
 
 console.log(failed ? `${failed} checks failed` : "every check passed");
 process.exit(failed ? 1 : 0);

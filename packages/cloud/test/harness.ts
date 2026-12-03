@@ -3,10 +3,14 @@ import { afterEach } from "vitest";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { createApp } from "../src/app.ts";
-import type { GitHub, GitHubUser } from "../src/externals/github/github.ts";
+import { apple } from "../src/externals/apple/apple.ts";
+import { type GitHub, type GitHubUser, gitHubProvider } from "../src/externals/github/github.ts";
+import { google } from "../src/externals/google/google.ts";
+import type { ProviderName } from "../src/externals/identity-provider/identity-provider.ts";
 import { loadSigningKeys } from "../src/shared/jwt.ts";
 import { b64url, pkceChallenge, randomSecret, sealer } from "../src/shared/secrets.ts";
 import { migrationsFolder } from "../scripts/migrate.ts";
+import { APPLE, applePrivateKeyPem, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, StubIdp } from "./stub-idp.ts";
 
 export const BASE = "https://api.test";
 export const STATE_KEY = "test-state-key";
@@ -69,12 +73,25 @@ export interface Call {
 
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world(opts: { keys?: (JsonWebKey & { kid: string })[] } = {}) {
+export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean } = {}) {
 	const pg = await freshDatabase();
 	const clock = { t: new Date("2026-12-02T08:00:00Z") };
 	const github = new StubGitHub();
 	const jwks = opts.keys ?? [await privateJwk("k1")];
-	const app = createApp({ db: drizzle(pg), now: () => clock.t, github, keys: loadSigningKeys(JSON.stringify(jwks)), sealer: await sealer(STATE_KEY) });
+	const now = () => clock.t;
+	const idp = { google: new StubIdp("google", now, `${BASE}/auth/google/callback`), apple: new StubIdp("apple", now, `${BASE}/auth/apple/callback`) };
+	const enabled = opts.providers ?? [];
+	const app = createApp({
+		db: drizzle(pg),
+		now,
+		providers: {
+			github: opts.github === false ? undefined : gitHubProvider(github),
+			google: enabled.includes("google") ? google({ clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, now, fetch: idp.google.fetch }) : undefined,
+			apple: enabled.includes("apple") ? apple({ ...APPLE, privateKey: await applePrivateKeyPem(), now, fetch: idp.apple.fetch }) : undefined,
+		},
+		keys: loadSigningKeys(JSON.stringify(jwks)),
+		sealer: await sealer(STATE_KEY),
+	});
 
 	async function call(method: string, path: string, c: Call = {}): Promise<Response> {
 		const headers = new Headers();
@@ -149,7 +166,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[] } = 
 		return call("PUT", `/machines/${hostId}`, { token, body });
 	}
 
-	return { pg, clock, github, jwks, call, advance, appCode, signIn, access, browserSession, approvalForm, deviceCode, putMachine };
+	return { pg, clock, github, idp, jwks, call, advance, appCode, signIn, access, browserSession, approvalForm, deviceCode, putMachine };
 }
 
 export function forge(header: object, claims: object, signature = ""): string {
