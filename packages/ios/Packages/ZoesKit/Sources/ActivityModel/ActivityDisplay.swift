@@ -99,7 +99,13 @@ public struct ActivityTitles: @unchecked Sendable {
 
     static let key = "activity.titles"
     /// The App Group the app and its widget share, as `Keychain.appGroup`.
-    public static let appGroup = "group.dev.mingo.anywhere"
+    public static let appGroup = bundledAppGroup(Bundle.main.infoDictionary)
+
+    /// As `Keychain.bundledAppGroup`; this module can't import `Client`.
+    public static func bundledAppGroup(_ info: [String: Any]?) -> String {
+        guard let group = info?["ZoesAppGroup"] as? String, group.hasPrefix("group.") else { return "group.dev.mingo.anywhere" }
+        return group
+    }
     public static let fallback = Entry(title: "A session", place: "", provider: "")
 
     let defaults: UserDefaults
