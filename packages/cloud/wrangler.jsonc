@@ -4,12 +4,26 @@
 	"main": "src/worker.ts",
 	"compatibility_date": "2026-11-22",
 	"compatibility_flags": ["nodejs_compat"],
+	"workers_dev": false,
+	// The top level is for `wrangler dev`; deploys always pass `--env dev` or `--env production`.
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
-			// Placeholder until the Hyperdrive config for Neon exists.
 			"id": "00000000000000000000000000000000",
 			"localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/postgres"
 		}
-	]
+	],
+	// Hyperdrive and routes aren't inherited, so each environment repeats them. Both Hyperdrive configs have caching off.
+	"env": {
+		"dev": {
+			"name": "zoes-api-dev",
+			"routes": [{ "pattern": "api-dev.zoes.app", "custom_domain": true }],
+			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "dae20ca61b574192acf2061257f0d3ec" }]
+		},
+		"production": {
+			"name": "zoes-api",
+			"routes": [{ "pattern": "api.zoes.app", "custom_domain": true }],
+			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "8ed8adbbad2e40c4abf2e518253bab89" }]
+		}
+	}
 }
