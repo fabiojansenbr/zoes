@@ -452,8 +452,8 @@ impl Settings {
             lead: Lead::Icon("server"),
             title: r.shown.clone(),
             detail: r.host.name.clone(),
-            tag: "Host".into(),
-            fields: vec![r.host.name.clone(), "ssh".into()],
+            tag: "Machine".into(),
+            fields: vec![r.host.name.clone(), "ssh".into(), "host".into()],
         }));
         let themes = ::theme::presets().iter().map(|p| (&p.theme, "Theme")).chain(self.side.themes.iter().map(|c| (&c.theme, "Imported theme")));
         out.extend(themes.map(|(t, tag)| Entry {
@@ -477,7 +477,7 @@ impl Settings {
         let n: usize = groups.iter().map(|g| g.hits.len()).sum();
         if n == 0 {
             let empty = format!("Nothing matches \u{201c}{query}\u{201d}.");
-            let scope = "Search covers settings, agents, accounts, projects, hosts, themes and shortcuts.";
+            let scope = "Search covers settings, agents, accounts, projects, machines, themes and shortcuts.";
             return div()
                 .flex()
                 .flex_col()
