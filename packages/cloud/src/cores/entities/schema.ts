@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { type AnyPgColumn, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, check, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -54,9 +54,18 @@ export const machines = pgTable(
 		publicKey: text("public_key").notNull(),
 		addresses: jsonb("addresses").$type<string[]>().notNull(),
 		os: text("os"),
+		route: text("route", { enum: ["network", "relay"] }),
+		relaySlot: smallint("relay_slot"),
 		updatedAt: at("updated_at").notNull(),
 	},
-	(t) => [primaryKey({ columns: [t.userId, t.hostId] }), index("machines_device_id").on(t.deviceId)],
+	(t) => [
+		primaryKey({ columns: [t.userId, t.hostId] }),
+		index("machines_device_id").on(t.deviceId),
+		uniqueIndex("machines_user_relay_slot").on(t.userId, t.relaySlot),
+		check("machines_route", sql`${t.route} IN ('network', 'relay')`),
+		check("machines_relay_slot", sql`${t.relaySlot} IN (1, 2)`),
+		check("machines_relay_slot_matches_route", sql`(${t.route} IS NOT DISTINCT FROM 'relay') = (${t.relaySlot} IS NOT NULL)`),
+	],
 );
 
 export const signIns = pgTable(

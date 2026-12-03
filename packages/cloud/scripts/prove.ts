@@ -140,6 +140,19 @@ const afterRace = (await (await call("GET", "/machines", { token: apiToken.token
 const stale = afterRace.machines.filter((m) => m.host_id.startsWith("race-")).length;
 check("no machine outlives a sign-out that raced its reports", stale === 0, `${stale} stale`);
 
+const relayHosts = Array.from({ length: 6 }, (_, i) => `relay-${i}`);
+for (const h of relayHosts) await call("PUT", `/machines/${h}`, { token: apiToken.token, body: { ...machine, name: h } });
+const takes = await Promise.all(relayHosts.map((h) => call("PUT", `/machines/${h}/route`, { token: apiToken.token, body: { route: "relay" } })));
+check("of 6 concurrent requests for 2 relay slots, exactly 2 win and 4 get relay_full", takes.filter((r) => r.status === 200).length === 2 && takes.filter((r) => r.status === 409).length === 4, takes.map((r) => r.status));
+type Listed = { machines: { host_id: string; route: string | null }[]; relay: { used: number; limit: number } };
+const relayState = (await (await call("GET", "/machines", { token: apiToken.token })).json()) as Listed;
+const holders = relayState.machines.filter((m) => m.route === "relay").map((m) => m.host_id);
+check("exactly two machines hold the slots", relayState.relay.used === 2 && relayState.relay.limit === 2 && holders.length === 2, relayState);
+const idle = relayHosts.find((h) => !holders.includes(h))!;
+const moved = await call("PUT", `/machines/${idle}/route`, { token: apiToken.token, body: { route: "relay", from: holders[0] } });
+const afterMove = (await moved.json()) as Listed;
+check("a move hands one machine's slot to another in one step", moved.status === 200 && afterMove.relay.used === 2 && afterMove.machines.find((m) => m.host_id === holders[0])?.route === null && afterMove.machines.find((m) => m.host_id === idle)?.route === "relay", afterMove);
+
 const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => access(i % 2 ? pocketd.refresh_token : app.refresh_token, "api")));
 check("20 concurrent /token requests all succeed", burst.every((r) => r.status === 200), burst.map((r) => r.status));
 check("every concurrent token verifies with jose", (await Promise.all(burst.map((r) => verify(r.token, "api").then(() => true, () => false)))).every(Boolean));

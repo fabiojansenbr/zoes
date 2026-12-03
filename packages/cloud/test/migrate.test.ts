@@ -7,7 +7,7 @@ import { migratedDatabase } from "./harness.ts";
 it("records each migration it applies, so running again does nothing", async () => {
 	const pg = await migratedDatabase();
 	await migrate(drizzle(pg), { migrationsFolder });
-	expect((await pg.query("SELECT hash FROM drizzle.__drizzle_migrations")).rows).toHaveLength(2);
+	expect((await pg.query("SELECT hash FROM drizzle.__drizzle_migrations")).rows).toHaveLength(3);
 });
 
 it("sells no plan", async () => {

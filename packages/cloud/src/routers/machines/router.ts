@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../shared/deps.ts";
 import { Refusal } from "../../shared/errors.ts";
 import { ListMachinesUseCase } from "../../workflows/machines/list-machines/usecase.ts";
+import { SetRouteUseCase } from "../../workflows/machines/set-route/usecase.ts";
 import { ReportMachineUseCase } from "../../workflows/machines/report-machine/usecase.ts";
 import { type AppEnv, requireApiToken } from "../shared/require-api-token.ts";
 import { hostOs, valid } from "../shared/validate.ts";
@@ -11,7 +12,14 @@ export function machinesRouter(d: Deps) {
 	const router = new Hono<AppEnv>();
 	const auth = requireApiToken(d);
 
-	router.get("/machines", auth, async (c) => c.json({ machines: await new ListMachinesUseCase(d).execute({ claims: c.get("claims") }) }));
+	router.get("/machines", auth, async (c) => c.json(await new ListMachinesUseCase(d).execute({ claims: c.get("claims") })));
+
+	router.put("/machines/:hostId/route", auth, valid("json", z.object({ route: z.enum(["network", "relay"]), from: z.string().min(1).max(128).optional() })), async (c) => {
+		const claims = c.get("claims");
+		const { route, from } = c.req.valid("json");
+		await new SetRouteUseCase(d).execute({ claims, hostId: c.req.param("hostId"), route, from });
+		return c.json(await new ListMachinesUseCase(d).execute({ claims }));
+	});
 
 	router.put(
 		"/machines/:hostId",
