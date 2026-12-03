@@ -38,6 +38,13 @@ struct CloudSignInTests {
         #expect(CloudAPI.bundled(nil) == .production)
     }
 
+    @Test("a session is kept apart for each api, so a Debug build never sends production's refresh token to the dev api")
+    func sessionPerAPI() {
+        let dev = CloudAPI(base: URL(string: "https://api-dev.zoes.app")!)
+        #expect(KeychainCloudSession.account(for: .production) == "session")
+        #expect(KeychainCloudSession.account(for: dev) != KeychainCloudSession.account(for: .production))
+    }
+
     @Test("Debug builds talk to the dev api and Release builds to production")
     func buildConfigurations() throws {
         let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
