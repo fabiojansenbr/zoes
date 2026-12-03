@@ -84,6 +84,12 @@ type Thread struct {
 	Comments []ThreadComment `json:"comments"`
 }
 
+// ClosingIssue is an issue merging the PR closes; Title is absent when only the PR's own view was read.
+type ClosingIssue struct {
+	Number int    `json:"number"`
+	Title  string `json:"title,omitempty"`
+}
+
 // PR is a pull request as the desktop's Pr shows it; Gate is Pr::gate in
 // packages/desktop/crates/git/src/github.rs.
 type PR struct {
@@ -102,6 +108,14 @@ type PR struct {
 	Mergeable string     `json:"mergeable,omitempty"`
 	Gate      string     `json:"gate"`
 	Threads   []Thread   `json:"threads"`
+	// Body is the description as markdown; Author a login; CreatedAt unix seconds.
+	Body          string         `json:"body,omitempty"`
+	Author        string         `json:"author,omitempty"`
+	CreatedAt     int64          `json:"createdAt,omitempty"`
+	Additions     int            `json:"additions,omitempty"`
+	Deletions     int            `json:"deletions,omitempty"`
+	Labels        []string       `json:"labels,omitempty"`
+	ClosingIssues []ClosingIssue `json:"closingIssues,omitempty"`
 }
 
 // GhPR has neither PR nor Problem when the branch has no PR. Stale: gh

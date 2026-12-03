@@ -118,6 +118,13 @@ public enum ChatGallery {
 
     static let walletCwd = "/Users/mingo/dev/wallet"
 
+    static let skills = [
+        Command(name: "review-pr", description: "Review the open pull request against its issue"),
+        Command(name: "write-tests", description: "Add tests for the files changed in this session"),
+        Command(name: "release-notes", description: "Draft release notes from merged pull requests"),
+        Command(name: "refactor-plan", description: "Plan a refactor before touching code"),
+    ]
+
     @MainActor static var design: [GalleryScene] {
         [
             frame("6.1", height: 960) { running() },
@@ -146,9 +153,33 @@ public enum ChatGallery {
             frame("6.16", overlay: .context) { wallet(WalletChat.solo) },
             frame("6.7") {
                 let s = settled()
+                s.suggest.listed(agentId, skills)
                 s.draft.text = "/"
                 return s
             },
+            frame("6.17") {
+                let s = settled()
+                s.suggest.listed(agentId, skills)
+                s.draft.text = "/re"
+                return s
+            },
+            frame("6.18") {
+                let s = settled()
+                s.draft.text = "/review-pr focus on the retry logic in @connect.ts"
+                return s
+            },
+            frame("6.21") {
+                let s = settled()
+                s.draft.text = WalletChat.skillPrompt
+                return s
+            },
+            frame("6.22", dark: true) {
+                let s = settled()
+                s.draft.text = WalletChat.skillPrompt
+                return s
+            },
+            frame("6.19") { wallet(WalletChat.skill) },
+            frame("6.20", dark: true) { wallet(WalletChat.skill) },
             frame("6.8", height: 942) {
                 let s = settled()
                 s.suggest.filesListed(walletCwd, ["src/wallet/connect.ts", "src/wallet/connection-state.ts", "src/ui/wallet/ConnectButton.tsx", "src/wallet/__tests__/connect.test.ts", "src/sync/sync.ts"])

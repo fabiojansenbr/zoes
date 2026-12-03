@@ -1,8 +1,8 @@
 package ops
 
 import (
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -45,8 +45,8 @@ func TestTheOwnerListsRenamesAndRevokesDevices(t *testing.T) {
 }
 
 func TestAProcessInsideATerminalCantManageDevices(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("needs nc -U, which Windows lacks")
+	if !ncHasUnixSockets() {
+		t.Skip("needs nc -U")
 	}
 	srv, _ := withDevices(t)
 	sock := serve(t, srv)
@@ -64,4 +64,14 @@ func TestAProcessInsideATerminalCantManageDevices(t *testing.T) {
 		}
 	}
 	t.Fatal("no reply")
+}
+
+// ncHasUnixSockets reports whether nc is on PATH and lists -U in its help.
+// Debian's default netcat-traditional has no -U.
+func ncHasUnixSockets() bool {
+	if _, err := exec.LookPath("nc"); err != nil {
+		return false
+	}
+	out, _ := exec.Command("nc", "-h").CombinedOutput() // some nc builds exit non-zero on -h
+	return strings.Contains(string(out), "-U")
 }

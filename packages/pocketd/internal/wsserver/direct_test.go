@@ -256,6 +256,20 @@ func TestTheTLSPortRefusesATokenThatIsWrongInAnyWay(t *testing.T) {
 	}
 }
 
+func TestTheTLSPortChecksATokenOnlyWithAFreePreauthSlot(t *testing.T) {
+	e := newDirect(t)
+	e.srv.preauth.Store(maxPreauth)
+	_, resp, err := e.dial(e.token(map[string]any{"aud": "another-host"}))
+	if err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("err %v, resp %v", err, resp)
+	}
+	e.srv.preauth.Store(0)
+	helloScopes(e.connect(e.token(nil)))
+	if n := e.srv.preauth.Load(); n != 0 {
+		t.Fatalf("%d preauth slots held after an authed conn", n)
+	}
+}
+
 func TestATokenInTheURLOrASchemeOtherThanBearerIsNotRead(t *testing.T) {
 	e := newDirect(t)
 	tok := e.token(nil)
@@ -355,10 +369,20 @@ func TestSigningOutClosesTheOpenConnections(t *testing.T) {
 
 func TestTheLocalOwnerMintsATokenForAMachineOfTheAccount(t *testing.T) {
 	e := newDirect(t)
-	var logs bytes.Buffer
+	var mu sync.Mutex
+	var buf bytes.Buffer
 	old := log.Writer()
-	log.SetOutput(&logs)
+	log.SetOutput(writerFunc(func(b []byte) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return buf.Write(b)
+	}))
 	t.Cleanup(func() { log.SetOutput(old) })
+	logs := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return buf.String()
+	}
 
 	opt := func(s *Server) { s.Cloud = e.svc }
 	p := ownerWith(t, opt)
@@ -371,8 +395,8 @@ func TestTheLocalOwnerMintsATokenForAMachineOfTheAccount(t *testing.T) {
 	if got := e.sg.Audiences(); !slices.Equal(got, []string{"host-b"}) {
 		t.Fatalf("audiences %v", got)
 	}
-	if strings.Contains(logs.String(), token) || strings.Contains(logs.String(), cloudSecret) {
-		t.Fatalf("a token reached the log:\n%s", logs.String())
+	if strings.Contains(logs(), token) || strings.Contains(logs(), cloudSecret) {
+		t.Fatalf("a token reached the log:\n%s", logs())
 	}
 	raw, _ := json.Marshal(m)
 	if strings.Contains(string(raw), cloudSecret) {

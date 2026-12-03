@@ -1,3 +1,4 @@
+use crate::cloud::{CLOUD, Verb};
 use crate::hosts;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -38,6 +39,14 @@ fn prompt_id_in(launch: &str, n: u64) -> String {
 
 pub(super) fn prompt_id() -> String {
     prompt_id_in(&PROMPT_PREFIX, NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+pub(super) fn cloud_id(verb: Verb) -> String {
+    format!("{CLOUD}{}-{}", verb.tag(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+pub(super) fn token_id() -> String {
+    format!("{CLOUD}token-{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 pub(super) fn auto_id() -> String {

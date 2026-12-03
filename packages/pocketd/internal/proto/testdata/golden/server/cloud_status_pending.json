@@ -1,0 +1,13 @@
+{
+  "type": "cloud.status",
+  "signedIn": false,
+  "apiUrl": "",
+  "deviceId": "",
+  "deviceName": "Lena's MacBook Pro",
+  "pending": {
+    "userCode": "WDJ-MJH",
+    "verificationUri": "https://api.zoes.app/device",
+    "verificationUriComplete": "https://api.zoes.app/device?code=WDJ-MJH",
+    "expiresAt": 1800000600000
+  }
+}

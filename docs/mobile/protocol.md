@@ -241,7 +241,10 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
       checks:{passed, failed, pending}, runs:[{name, outcome:"passed"|"failed"|"pending"|"skipped", url?}],
       review?:"APPROVED"|"CHANGES_REQUESTED"|"REVIEW_REQUIRED", reviews:[{login, state}], requested:[login],
       mergeable?:"MERGEABLE"|"CONFLICTING"|"UNKNOWN", gate,
-      threads:[{id, path, line?, left?:bool, outdated, resolved, comments:[{author, body, at, hunk?}]}]}   // at = unix seconds
+      threads:[{id, path, line?, left?:bool, outdated, resolved, comments:[{author, body, at, hunk?}]}],
+      body?, author?:login, createdAt?, additions?, deletions?, labels?:[name], closingIssues?:[{number, title?}]}
+   // at, createdAt = unix seconds; body is markdown; the seven new fields are left out when empty or from an older pocketd.
+   //   Closing issues come with the review threads, so only an open PR has them
    // gate ∈ done draft conflicts checksFailed checksRunning changesRequested reviewRequired checking blocked ready
    //   (Pr::gate in packages/desktop/crates/git/src/github.rs)
 

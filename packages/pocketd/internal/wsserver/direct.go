@@ -79,12 +79,19 @@ func (s *Server) DirectHandler() http.Handler {
 			http.Error(w, "Too many attempts", http.StatusTooManyRequests)
 			return
 		}
+		// Checking a token may wait on the api's keys, so it holds a preauth slot; ServeHTTP takes its own after.
+		if s.preauth.Add(1) > maxPreauth {
+			s.preauth.Add(-1)
+			http.Error(w, "Busy", http.StatusServiceUnavailable)
+			return
+		}
 		var claims cloud.Claims
 		token, ok := bearer(r)
 		err := cloud.ErrRefused
 		if ok && s.Tokens != nil {
 			claims, err = s.Tokens.Verify(r.Context(), token)
 		}
+		s.preauth.Add(-1)
 		if errors.Is(err, cloud.ErrKeysUnavailable) {
 			log.Printf("cloud: no direct connection from %s: %v", ip, err)
 			http.Error(w, "Public keys unavailable", http.StatusServiceUnavailable)

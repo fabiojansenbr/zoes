@@ -11,7 +11,7 @@ public enum SessionsGallery {
         [
             scene("d2.1", height: 1205) { home($0) },
             scene("d2.2", height: 1205, dark: true) { home($0) },
-            scene("d2.3") { home($0, swiped: ["swiftdata": .leading, "calendar": .trailing]) },
+            scene("d2.3") { home($0, swiped: ["swiftdata", "calendar"]) },
             scene("d2.4") { host in
                 home(host).overlay(alignment: .topLeading) {
                     MacSwitcherCard(sampleMacs).padding(.top, 154).padding(.leading, Space.l)
@@ -54,7 +54,7 @@ public enum SessionsGallery {
                                 action: "Delete Thread")
                 }
             },
-            scene("d2.12") { home($0, scope: .threads, swiped: ["sqlite": .trailing]) },
+            scene("d2.12") { home($0, scope: .threads, swiped: ["sqlite"]) },
             scene("d2.13") { home($0, scope: .project(HomeSample.ferry)) },
             scene("d2.14") { home($0, scope: .threads) },
             scene("d2.15") { host in
@@ -63,6 +63,13 @@ public enum SessionsGallery {
                 return home(host, scope: .project(HomeSample.ferry)).overlay(alignment: .topTrailing) {
                     MenuCard([MenuSection(items: view.projectChoices(ferry, newSession: false).map(\.item))], width: 230)
                         .padding(.top, 424).padding(.trailing, Space.l)
+                }
+            },
+            scene("d2.16") { home($0, scope: .project(HomeSample.ferry), swiped: [HomeSample.applePay, "backoff"]) },
+            scene("d2.17", height: 1000) { host in
+                home(host, scope: .project(HomeSample.ferry), swiped: ["pay"]).overlay(alignment: .topTrailing) {
+                    MenuCard([MenuSection(items: SessionActions.more(host.sessions.session("pay")!, canStop: true, action: .constant(nil)).map(\.item))], width: 220)
+                        .padding(.top, 775).padding(.trailing, 70)
                 }
             },
             scene("d3.1") { tree($0, HomeSample.walletRetry) },
@@ -83,7 +90,7 @@ public enum SessionsGallery {
         }]
     }
 
-    @MainActor static func home(_ host: HostModel, scope: Scope = .all, swiped: [String: HorizontalEdge] = [:]) -> some View {
+    @MainActor static func home(_ host: HostModel, scope: Scope = .all, swiped: Set<String> = []) -> some View {
         phone(HomeView(host: host, mac: Sample.mac, open: { _ in }, scope: scope, swiped: swiped)).environment(\.macSwitch, sampleMacs)
     }
 

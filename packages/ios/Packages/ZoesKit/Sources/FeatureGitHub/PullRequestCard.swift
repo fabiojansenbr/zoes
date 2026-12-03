@@ -1,6 +1,7 @@
 import ChatModel
 import DesignSystem
 import Domain
+import Foundation
 import Stores
 import SwiftUI
 import Wire
@@ -15,6 +16,9 @@ struct PullRequestCard: View {
     let deleteTree: (@MainActor () -> Void)?
     let fix: FixContext
     let newPr: NewPr
+    let now: Int
+    let checksOpen: Bool
+    let descriptionOpen: Bool
 
     @State private var fixing: FixRequest?
     /// Delete after merging, once the reader has set it; until then the cleanup's default.
@@ -26,7 +30,8 @@ struct PullRequestCard: View {
 
     init(
         store: GitHubStore, model: TreePullRequest, pr: PullRequest, mac: PrMac = PrMac(), cleanup: WorktreeCleanup? = nil,
-        deleteTree: (@MainActor () -> Void)? = nil, fix: FixContext = FixContext(), newPr: NewPr = NewPr(), methodMenuOpen: Bool = false
+        deleteTree: (@MainActor () -> Void)? = nil, fix: FixContext = FixContext(), newPr: NewPr = NewPr(), now: Int = Int(Date().timeIntervalSince1970),
+        methodMenuOpen: Bool = false, checksOpen: Bool = false, descriptionOpen: Bool = false
     ) {
         self.store = store
         self.model = model
@@ -36,6 +41,9 @@ struct PullRequestCard: View {
         self.deleteTree = deleteTree
         self.fix = fix
         self.newPr = newPr
+        self.now = now
+        self.checksOpen = checksOpen
+        self.descriptionOpen = descriptionOpen
         _choosing = State(initialValue: methodMenuOpen)
         _method = AppStorage(wrappedValue: .squash, "github.mergeMethod.\(PullRequestText.repo(pr.url) ?? "")")
     }
@@ -43,9 +51,11 @@ struct PullRequestCard: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
-                PrHeader(pr: pr, branch: newPr.branch, provider: fix.target.provider)
+                PrHeader(
+                    pr: pr, branch: newPr.branch, target: fix.target, now: now, markReady: markReady, checksOpen: checksOpen,
+                    descriptionOpen: descriptionOpen)
+                if pr.state == "OPEN", pr.gate == .conflicts { ConflictCard(base: PullRequestText.baseBranch(pr.base), resolve: resolve, offline: mac.offline) }
                 if pr.state == "OPEN" { callout }
-                if pr.state == "OPEN" || !pr.runs.isEmpty { ChecksSection(pr: pr) }
                 if pr.state == "OPEN" || !pr.threads.isEmpty {
                     CommentsRow(threads: pr.threads, route: .reviewThreads(mac: mac.id, tree: model.tree, chat: fix.opener))
                 }
@@ -93,7 +103,7 @@ struct PullRequestCard: View {
             if pr.state == "OPEN" {
                 MergeBar(
                     store: store, model: model, pr: pr, offline: mac.offline, cleanup: deletable, deleteAfter: deleteAfterBinding,
-                    method: $method, choosing: $choosing, resolve: resolve
+                    method: $method, choosing: $choosing, resolving: resolving
                 ) {
                     if deleteAfter ?? deletable?.deletesByDefault ?? false { startDelete() }
                 }
@@ -122,12 +132,18 @@ struct PullRequestCard: View {
         if deletable.asks { confirmingDelete = true } else { deleteTree?() }
     }
 
+    private var markReady: (() -> Void)? {
+        guard pr.draft, pr.state == "OPEN", !mac.offline, model.busy == nil else { return nil }
+        return { Task { await store.markReady(model.tree) } }
+    }
+
+    private var resolving: String? {
+        model.fixing?.conflict == true ? PullRequestText.resolving(fix.target.agent ?? "agent") : nil
+    }
+
     private var resolve: ResolveAction? {
         guard fix.offered else { return nil }
-        return ResolveAction(
-            title: fix.target.title("Resolve with"),
-            progress: model.fixing?.conflict == true ? PullRequestText.resolving(fix.target.agent ?? "agent") : nil
-        ) {
+        return ResolveAction(title: fix.target.title("Resolve with"), provider: fix.target.provider, progress: resolving) {
             fixing = FixRequest(prompt: FixPrompt.conflict(base: pr.base), conflict: true)
         }
     }

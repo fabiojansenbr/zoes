@@ -57,7 +57,37 @@ func wireCloudStatus(id string, st cloud.Status) proto.CloudStatus {
 		p := proto.CloudPendingOf(*st.Pending)
 		pending = &p
 	}
-	return proto.NewCloudStatus(id, st.SignedIn, st.API, st.DeviceID, pending, st.Error)
+	var account *proto.CloudAccount
+	if st.Account != nil {
+		account = &proto.CloudAccount{Login: st.Account.Login, Provider: st.Account.Provider, Since: st.Account.Since}
+	}
+	var signedOut *proto.CloudSignedOut
+	if st.SignedOut != nil {
+		signedOut = &proto.CloudSignedOut{At: st.SignedOut.At}
+		if st.SignedOut.By != "" {
+			signedOut.By = &st.SignedOut.By
+		}
+	}
+	return proto.NewCloudStatus(id, st.SignedIn, st.API, st.DeviceID, st.DeviceName, pending, st.Error, account, signedOut)
+}
+
+func wireCloudMachines(id string, list cloud.MachineList, refused string) proto.CloudMachines {
+	out := make([]proto.CloudMachine, len(list.Machines))
+	for i, m := range list.Machines {
+		out[i] = proto.CloudMachine{HostID: m.HostID, Name: m.Name, PublicKey: m.PublicKey, Addresses: m.Addresses, UpdatedAt: m.UpdatedAt, OS: m.OS, LastSeenAt: m.LastSeenAt}
+		if m.Route != "" {
+			out[i].Route = &list.Machines[i].Route
+		}
+	}
+	return proto.NewCloudMachines(id, out, proto.CloudRelay{Used: list.Relay.Used, Limit: list.Relay.Limit}, refused)
+}
+
+func wireCloudDevices(id string, devices []cloud.Device) proto.CloudDevices {
+	out := make([]proto.CloudDevice, len(devices))
+	for i, d := range devices {
+		out[i] = proto.CloudDevice{ID: d.ID, Kind: d.Kind, Name: d.Name, LastSeenAt: d.LastSeenAt, Current: d.Current}
+	}
+	return proto.NewCloudDevices(id, out)
 }
 
 func (c *conn) cloudVerb(m proto.ClientMessage) error {
@@ -77,9 +107,11 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 	case "cloud.status":
 		reply(nil)
 	case "cloud.login":
-		// The api's answer is a network call; the conn's other messages don't wait.
+		// The api's answer is a network call; the conn's other messages don't wait. The ticket is taken here, in
+		// the order messages arrive, so a cancel sent after the login ends it.
+		ticket := c.s.Cloud.Ticket()
 		go func() {
-			p, err := c.s.Cloud.Login(c.ctx, m.API, false)
+			p, err := c.s.Cloud.LoginAfter(c.ctx, ticket, m.API, false)
 			if err != nil {
 				reply(err)
 				return
@@ -95,27 +127,55 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 		c.s.Cloud.Cancel()
 		c.send(c.cloudStatus(m.ID))
 	case "cloud.logout":
-		go func() { reply(c.s.Cloud.Logout(c.ctx)) }()
+		logout := c.s.Cloud.StartLogout()
+		go func() { reply(logout(c.ctx)) }()
 	case "cloud.token":
 		if m.Token != "" {
 			return c.refreshToken(m)
 		}
 		return c.mintToken(m)
 	case "cloud.machines":
-		go func() {
-			ms, err := c.s.Cloud.Machines(c.ctx)
-			if err != nil {
-				reply(err)
-				return
+		go c.cloudSend(m.ID, func() (any, error) {
+			list, err := c.s.Cloud.Machines(c.ctx)
+			return wireCloudMachines(m.ID, list, ""), err
+		})
+	case "cloud.route":
+		go c.cloudSend(m.ID, func() (any, error) {
+			list, refused, err := c.s.Cloud.Route(c.ctx, m.HostID, m.Route, m.From)
+			refusal := ""
+			if refused {
+				refusal = proto.RefusedRelayFull
 			}
-			out := make([]proto.CloudMachine, len(ms))
-			for i, machine := range ms {
-				out[i] = proto.CloudMachine{HostID: machine.HostID, Name: machine.Name, PublicKey: machine.PublicKey, Addresses: machine.Addresses, UpdatedAt: machine.UpdatedAt}
+			return wireCloudMachines(m.ID, list, refusal), err
+		})
+	case "cloud.devices":
+		go c.cloudSend(m.ID, func() (any, error) {
+			devices, err := c.s.Cloud.Devices(c.ctx)
+			return wireCloudDevices(m.ID, devices), err
+		})
+	case "cloud.revoke":
+		go c.cloudSend(m.ID, func() (any, error) {
+			self, err := c.s.Cloud.Revoke(c.ctx, m.DeviceID)
+			if err != nil || self {
+				return wireCloudDevices(m.ID, nil), err
 			}
-			c.cloud.mu.Lock()
-			defer c.cloud.mu.Unlock()
-			c.send(proto.NewCloudMachines(m.ID, out))
-		}()
+			devices, err := c.s.Cloud.Devices(c.ctx)
+			return wireCloudDevices(m.ID, devices), err
+		})
+	case "cloud.deleteAccount":
+		go func() { reply(c.s.Cloud.DeleteAccount(c.ctx)) }()
 	}
 	return nil
+}
+
+// cloudSend sends what call answers, or its error.
+func (c *conn) cloudSend(id string, call func() (any, error)) {
+	msg, err := call()
+	c.cloud.mu.Lock()
+	defer c.cloud.mu.Unlock()
+	if err != nil {
+		c.send(proto.NewError(id, err.Error()))
+		return
+	}
+	c.send(msg)
 }

@@ -36,6 +36,14 @@ type PR struct {
 	// Head is the oid of the PR's head commit.
 	Head    string
 	Threads []proto.Thread
+	Body    string
+	// Author is the login that opened the PR; CreatedAt is Unix seconds.
+	Author        string
+	CreatedAt     int64
+	Additions     int
+	Deletions     int
+	Labels        []string
+	ClosingIssues []proto.ClosingIssue
 }
 
 // Problem is why gh couldn't say whether a branch has a PR, as opposed to it having none.
@@ -54,7 +62,7 @@ const (
 func (p Problem) EveryTree() bool { return p == Missing || p == SignedOut }
 
 // view is the PR for the branch checked out in the working directory.
-var view = []string{"gh", "pr", "view", "--json", "number,title,url,state,isDraft,statusCheckRollup,reviewDecision,latestReviews,reviewRequests,mergeable,mergeStateStatus,headRefOid,baseRefName"}
+var view = []string{"gh", "pr", "view", "--json", "number,title,url,state,isDraft,statusCheckRollup,reviewDecision,latestReviews,reviewRequests,mergeable,mergeStateStatus,headRefOid,baseRefName,body,author,createdAt,additions,deletions,labels"}
 
 // viewResult reads what view returned. Only gh saying it found none is no PR
 // and no problem; any other failure is one.
@@ -131,6 +139,14 @@ func parse(out string) *PR {
 		MergeStateStatus string `json:"mergeStateStatus"`
 		HeadRefOid       string `json:"headRefOid"`
 		BaseRefName      string `json:"baseRefName"`
+		Body             string `json:"body"`
+		Author           *login `json:"author"`
+		CreatedAt        string `json:"createdAt"`
+		Additions        int    `json:"additions"`
+		Deletions        int    `json:"deletions"`
+		Labels           []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
 	}
 	if json.Unmarshal([]byte(out), &v) != nil || v.Number == nil || v.Title == nil || v.URL == nil || v.State == nil {
 		return nil
@@ -166,6 +182,14 @@ func parse(out string) *PR {
 		pr.Mergeable = v.Mergeable
 	}
 	pr.Blocked = v.MergeStateStatus == "BLOCKED"
+	pr.Body, pr.Additions, pr.Deletions = v.Body, v.Additions, v.Deletions
+	if v.Author != nil && v.Author.Login != nil {
+		pr.Author = *v.Author.Login
+	}
+	pr.CreatedAt, _ = epoch(v.CreatedAt)
+	for _, l := range v.Labels {
+		pr.Labels = append(pr.Labels, l.Name)
+	}
 	return pr
 }
 
@@ -292,6 +316,8 @@ func (pr *PR) Wire() *proto.PR {
 		Number: pr.Number, Title: pr.Title, URL: pr.URL, State: pr.State, Draft: pr.Draft, Base: pr.Base, Head: pr.Head,
 		Checks: pr.Checks, Runs: pr.Runs, Review: pr.Review, Reviews: pr.Reviews, Requested: pr.Requested,
 		Mergeable: pr.Mergeable, Gate: pr.Gate(), Threads: pr.Threads,
+		Body: pr.Body, Author: pr.Author, CreatedAt: pr.CreatedAt, Additions: pr.Additions, Deletions: pr.Deletions,
+		Labels: pr.Labels, ClosingIssues: pr.ClosingIssues,
 	}
 }
 
@@ -300,7 +326,7 @@ func (pr *PR) Item(tree string) proto.PRItem {
 	return proto.PRItem{Tree: tree, Number: pr.Number, Title: pr.Title, State: pr.State, Draft: pr.Draft, Gate: pr.Gate(), Checks: pr.Checks}
 }
 
-const threadsQuery = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved isOutdated path line originalLine diffSide comments(first:50){nodes{author{login} body createdAt diffHunk}}}}}}}"
+const threadsQuery = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){closingIssuesReferences(first:5){nodes{number title}} reviewThreads(first:100){nodes{id isResolved isOutdated path line originalLine diffSide comments(first:50){nodes{author{login} body createdAt diffHunk}}}}}}}"
 const replyQuery = "mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{id}}}"
 const resolveQuery = "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}"
 const unresolveQuery = "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{isResolved}}}"
@@ -374,6 +400,25 @@ func threadsResult(out string) ([]proto.Thread, bool) {
 		threads = append(threads, th)
 	}
 	return threads, true
+}
+
+// closingIssues reads the issues the PR closes from what threadsArgv printed: older gh refuses the field in pr view.
+func closingIssues(out string) []proto.ClosingIssue {
+	var v struct {
+		Data struct {
+			Repository struct {
+				PullRequest struct {
+					ClosingIssuesReferences struct {
+						Nodes []proto.ClosingIssue `json:"nodes"`
+					} `json:"closingIssuesReferences"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	if json.Unmarshal([]byte(out), &v) != nil {
+		return nil
+	}
+	return v.Data.Repository.PullRequest.ClosingIssuesReferences.Nodes
 }
 
 // hunkTail is the last n lines of a hunk, without its header.

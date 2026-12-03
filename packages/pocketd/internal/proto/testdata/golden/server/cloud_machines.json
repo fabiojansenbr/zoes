@@ -1,0 +1,31 @@
+{
+  "type": "cloud.machines",
+  "id": "c3",
+  "machines": [
+    {
+      "hostId": "7f3a",
+      "name": "home-imac",
+      "publicKey": "MFkw",
+      "addresses": [
+        "100.64.0.5",
+        "192.168.1.20"
+      ],
+      "updatedAt": 1800000000000,
+      "os": "macOS 14.7",
+      "lastSeenAt": 1800000100000,
+      "route": "relay"
+    },
+    {
+      "hostId": "9b1c",
+      "name": "studio-mini",
+      "publicKey": "MFkx",
+      "addresses": [],
+      "updatedAt": 1800000000000,
+      "route": null
+    }
+  ],
+  "relay": {
+    "used": 1,
+    "limit": 2
+  }
+}

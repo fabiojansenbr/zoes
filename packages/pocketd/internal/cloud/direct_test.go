@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -131,6 +132,20 @@ func TestAnAddressThatWontBindIsNotReported(t *testing.T) {
 	e.d.Refresh()
 	if got := e.d.Bound(); len(got) != 0 {
 		t.Fatalf("bound %v on a taken port", got)
+	}
+}
+
+func TestAReportWithTheTLSPortAddressesStillSendsTheOS(t *testing.T) {
+	e := newDirectEnv(t)
+	api := newStub(t)
+	e.store.SaveLogin(api.URL, "dev-1", secret)
+	r := &Reporter{Store: e.store, Clock: newClock().Clock(), HostID: "host-abc", Name: func() string { return "Mac" }, Addrs: e.d.ReportAddrs, OS: func() string { return "macOS 15.1" }}
+	if err := r.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	body := jsonBody(t, api.last("/machines/host-abc").Body)
+	if body["os"] != "macOS 15.1" || fmt.Sprint(body["addresses"]) != "["+e.addr()+"]" {
+		t.Fatalf("body %v", body)
 	}
 }
 

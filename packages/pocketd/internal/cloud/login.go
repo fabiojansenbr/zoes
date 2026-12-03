@@ -82,9 +82,17 @@ type Status struct {
 	SignedIn bool
 	API      string
 	DeviceID string
-	Pending  *Pending
-	// Error is why the last login ended without signing in; the next login clears it.
-	Error string
+	// DeviceName is the name this device gives the api.
+	DeviceName string
+	Pending    *Pending
+	// Error is why the last login ended without signing in; the next login clears it. A code that expired is no
+	// error: Expired says so for the CLI, which wants to tell its user, and a client shows nothing.
+	Error   string
+	Expired bool
+	// Account is who is signed in, nil when unknown. SignedOut is who signed this device out, nil unless another
+	// device did and no login has come since.
+	Account   *Account
+	SignedOut *SignedOut
 }
 
 // Service runs a login in the background for the desktop and the CLI. A second login while one is pending gets the
@@ -105,7 +113,10 @@ type Service struct {
 	cancel  context.CancelFunc
 	// cancels counts Cancel calls, so a Login queued on loginMu can tell one came while it waited.
 	cancels int
+	// leaving counts logouts still signing a device out of the account, which holds its machines until then.
+	leaving int
 	lastErr string
+	expired bool
 	changed chan struct{}
 }
 
@@ -140,7 +151,18 @@ func (s *Service) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	st := Status{SignedIn: row.SignedIn(), API: row.API, DeviceID: row.DeviceID, Error: s.lastErr}
+	st := Status{SignedIn: row.SignedIn(), API: row.API, DeviceID: row.DeviceID, Error: s.lastErr, Expired: s.expired}
+	if s.Name != nil {
+		st.DeviceName = CleanName(s.Name())
+	}
+	if row.SignedIn() && row.Account.Login != "" {
+		a := row.Account
+		st.Account = &a
+	}
+	if !row.SignedIn() && row.SignedOut.At != 0 {
+		so := row.SignedOut
+		st.SignedOut = &so
+	}
 	if s.pending != nil {
 		p := *s.pending
 		st.Pending = &p
@@ -149,9 +171,19 @@ func (s *Service) Status() (Status, error) {
 }
 
 func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, error) {
+	return s.LoginAfter(ctx, s.Ticket(), api, force)
+}
+
+// Ticket marks a login's place among cancels. A caller that runs the login in the background takes it when the
+// request arrives, so a cancel that arrives after it still ends the login.
+func (s *Service) Ticket() int {
 	s.mu.Lock()
-	asked := s.cancels
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	return s.cancels
+}
+
+// LoginAfter is Login for a request that took its Ticket, asked, on arrival. Until the code comes back, ctx ending ends it too.
+func (s *Service) LoginAfter(ctx context.Context, asked int, api string, force bool) (Pending, error) {
 	s.loginMu.Lock()
 	defer s.loginMu.Unlock()
 	s.mu.Lock()
@@ -190,12 +222,23 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 	pctx, cancel := context.WithCancel(base)
 	// Registered before the request so a Cancel or Logout during it ends this login too.
 	s.mu.Lock()
+	if s.cancels != asked {
+		s.mu.Unlock()
+		cancel()
+		return Pending{}, ErrLoginCancelled
+	}
 	s.cancel = cancel
 	s.mu.Unlock()
+	left := context.AfterFunc(ctx, cancel)
 	c := NewClient(api, s.HTTP)
 	dc, err := c.DeviceCode(pctx, CleanName(s.Name()))
+	stayed := left()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The requester's leaving may have begun to cancel pctx and not yet done so.
+	if err == nil && !stayed {
+		err = ctx.Err()
+	}
 	if err == nil {
 		err = pctx.Err()
 	}
@@ -205,7 +248,7 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 		return Pending{}, err
 	}
 	p := Pending{UserCode: dc.UserCode, VerificationURI: dc.VerificationURI, VerificationURIComplete: dc.VerificationURIComplete, ExpiresAt: s.Clock.now().Add(time.Duration(dc.ExpiresIn) * time.Second).UnixMilli()}
-	s.pending, s.lastErr = &p, ""
+	s.pending, s.lastErr, s.expired = &p, "", false
 	s.notifyLocked()
 	go s.finish(pctx, c, dc, old)
 	return p, nil
@@ -213,6 +256,10 @@ func (s *Service) Login(ctx context.Context, api string, force bool) (Pending, e
 
 func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row) {
 	g, err := Poll(ctx, c, dc, s.Clock)
+	var account Account
+	if err == nil && ctx.Err() == nil {
+		account = fetchAccount(ctx, c, g)
+	}
 	if err == nil && old != nil && ctx.Err() == nil {
 		// Not under mu: it waits on the api. A cancel that lands meanwhile drops the new grant, and the old
 		// device, now signed out, reads as signed out at its next 401.
@@ -220,6 +267,19 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The api refuses a report from this login until those logouts free the machines.
+	for s.leaving > 0 && ctx.Err() == nil {
+		if s.changed == nil {
+			s.changed = make(chan struct{})
+		}
+		changed := s.changed
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+		}
+		s.mu.Lock()
+	}
 	// Checked under mu, as Cancel and Logout cancel under it: a grant that lands after them is dropped, not stored.
 	if ctx.Err() != nil {
 		return
@@ -227,8 +287,16 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row
 	if err == nil {
 		err = s.Store.SaveLogin(c.Base, g.DeviceID, g.RefreshToken)
 	}
+	if err == nil && account.Login != "" {
+		if aerr := s.Store.SetAccount(g.DeviceID, account); aerr != nil {
+			log.Printf("cloud: keeping the account: %v", aerr)
+		}
+	}
 	s.pending, s.cancel = nil, nil
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrCodeExpired):
+		s.expired = true
+	case err != nil:
 		s.lastErr = err.Error()
 	}
 	s.notifyLocked()
@@ -240,13 +308,33 @@ func (s *Service) finish(ctx context.Context, c *Client, dc DeviceCode, old *Row
 func (s *Service) Cancel() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.cancelLocked()
+}
+
+func (s *Service) cancelLocked() {
 	s.cancels++
 	if s.cancel == nil {
 		return
 	}
 	s.cancel()
-	s.pending, s.cancel, s.lastErr = nil, nil, ""
+	s.pending, s.cancel, s.lastErr, s.expired = nil, nil, "", false
 	s.notifyLocked()
+}
+
+// fetchAccount asks the api who just signed in. It is best effort: a login doesn't fail for it, and the status shows
+// no account until the next login.
+func fetchAccount(ctx context.Context, c *Client, g Grant) Account {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	access, err := c.AccessToken(ctx, g.RefreshToken)
+	if err == nil {
+		var a Account
+		if a, err = c.Account(ctx, access); err == nil {
+			return a
+		}
+	}
+	log.Printf("cloud: reading the account: %v", err)
+	return Account{}
 }
 
 // signOutRemote deletes row's device from the account, which also frees the machines it reported for the next
@@ -265,47 +353,65 @@ func (s *Service) signOutRemote(ctx context.Context, row Row) {
 }
 
 func (s *Service) Logout(ctx context.Context) error {
-	s.Cancel()
+	return s.StartLogout()(ctx)
+}
+
+// StartLogout ends a pending login and drops this device's sign-in at once, and returns the call that signs the device
+// out of the account, which waits on the api. A caller that gets requests in order starts it on arrival, so a login
+// sent after it starts from signed out.
+func (s *Service) StartLogout() func(ctx context.Context) error {
+	// One step under mu, so no login can start or land between the cancel and the row going.
+	s.mu.Lock()
+	s.cancelLocked()
 	row, err := s.Store.Get()
-	if err != nil {
+	if err == nil {
+		err = s.Store.Logout(row.DeviceID)
+	}
+	remote := err == nil && row.SignedIn()
+	s.lastErr, s.expired = "", false
+	if remote {
+		s.leaving++
+	}
+	s.notifyLocked()
+	s.mu.Unlock()
+	return func(ctx context.Context) error {
+		if remote {
+			// Not cut off when the requester leaves: its token is gone here, so nothing would sign it out later.
+			s.signOutRemote(context.WithoutCancel(ctx), row)
+			s.mu.Lock()
+			s.leaving--
+			s.notifyLocked()
+			s.mu.Unlock()
+		}
 		return err
 	}
-	if row.SignedIn() {
-		s.signOutRemote(ctx, row)
-	}
-	err = s.Store.Logout(row.DeviceID)
-	s.mu.Lock()
-	s.lastErr = ""
-	s.mu.Unlock()
-	s.Poke()
-	return err
 }
 
 // access is an access token for audience, from this device's refresh token. A device the api signed out loses its
-// token here too.
-func (s *Service) access(ctx context.Context, audience string) (*Client, string, error) {
+// token here too, and keeps who signed it out.
+func (s *Service) access(ctx context.Context, audience string) (*Client, string, Row, error) {
 	row, err := s.Store.Get()
 	if err != nil {
-		return nil, "", err
+		return nil, "", row, err
 	}
 	if !row.SignedIn() {
-		return nil, "", ErrNotSignedIn
+		return nil, "", row, ErrNotSignedIn
 	}
 	c := NewClient(row.API, s.HTTP)
 	access, err := c.AccessFor(ctx, row.RefreshToken, audience)
 	if errors.Is(err, ErrSignedOut) {
-		if err := s.Store.ClearRefresh(row.DeviceID); err != nil {
-			log.Printf("cloud: clearing the token: %v", err)
+		if serr := s.Store.DropSignedOut(row.DeviceID, err, s.Clock.now()); serr != nil {
+			log.Printf("cloud: clearing the token: %v", serr)
 		}
 		s.Poke()
 	}
-	return c, access, err
+	return c, access, row, err
 }
 
-func (s *Service) Machines(ctx context.Context) ([]Machine, error) {
-	c, access, err := s.access(ctx, "api")
+func (s *Service) Machines(ctx context.Context) (MachineList, error) {
+	c, access, _, err := s.access(ctx, "api")
 	if err != nil {
-		return nil, err
+		return MachineList{}, err
 	}
 	return c.Machines(ctx, access)
 }
@@ -316,7 +422,7 @@ func (s *Service) MintToken(ctx context.Context, hostID string) (string, time.Ti
 	if hostID == "" || hostID == "api" {
 		return "", time.Time{}, ErrUnknownMachine
 	}
-	_, token, err := s.access(ctx, hostID)
+	_, token, _, err := s.access(ctx, hostID)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -325,4 +431,72 @@ func (s *Service) MintToken(ctx context.Context, hostID string) (string, time.Ti
 		return "", time.Time{}, errors.New("POST token: the api gave something that isn't an access token")
 	}
 	return token, expires, nil
+}
+
+// Route answers with the machine list after the change. refused is a relay with no free slot: the list is then the
+// api's current one, so the caller can show who holds the slots.
+func (s *Service) Route(ctx context.Context, hostID, route, from string) (list MachineList, refused bool, err error) {
+	c, access, _, err := s.access(ctx, "api")
+	if err != nil {
+		return MachineList{}, false, err
+	}
+	list, err = c.SetRoute(ctx, access, hostID, route, from)
+	if errors.Is(err, ErrRelayFull) {
+		list, err = c.Machines(ctx, access)
+		return list, true, err
+	}
+	return list, false, err
+}
+
+func (s *Service) Devices(ctx context.Context) ([]Device, error) {
+	c, access, _, err := s.access(ctx, "api")
+	if err != nil {
+		return nil, err
+	}
+	return c.Devices(ctx, access)
+}
+
+// Revoke signs a device of the account out. self says it was this one, which is then signed out here too: asking the
+// api for anything more would only find it signed out.
+func (s *Service) Revoke(ctx context.Context, deviceID string) (self bool, err error) {
+	c, access, row, err := s.access(ctx, "api")
+	if err != nil {
+		return false, err
+	}
+	if err := c.DeleteDevice(ctx, access, deviceID); err != nil {
+		return false, err
+	}
+	if deviceID != row.DeviceID {
+		return false, nil
+	}
+	return true, s.signOutLocal(row)
+}
+
+// DeleteAccount deletes the account, then signs this device out here only: its device went with the account.
+func (s *Service) DeleteAccount(ctx context.Context) error {
+	c, access, row, err := s.access(ctx, "api")
+	if err != nil {
+		return err
+	}
+	if err := c.DeleteAccount(ctx, access); err != nil {
+		return err
+	}
+	return s.signOutLocal(row)
+}
+
+// signOutLocal drops row's device's sign-in here and ends a pending login, without telling the api. It does nothing
+// when another sign-in or logout has replaced the device since row was read: a slow answer from the api must not end
+// what came after it.
+func (s *Service) signOutLocal(row Row) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.Store.Get()
+	if err != nil || cur.DeviceID != row.DeviceID {
+		return err
+	}
+	s.cancelLocked()
+	err = s.Store.Logout(row.DeviceID)
+	s.lastErr, s.expired = "", false
+	s.notifyLocked()
+	return err
 }

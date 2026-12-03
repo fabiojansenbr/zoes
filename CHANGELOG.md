@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.77
+
+- fix(pocketd): end a Windows tunnel's powershell once pocketd stops beating (#547): (274288e9)
+- fix(desktop): round the Hosts card's top row to the card's corners (#546): (bf4b8064)
+- docs: add Windows download, move links to zoes.dev (#545): (2dce304b)
+- Reorder hosts on the rail by dragging, with sliding (#541): (c2e766d0)
+- feat(ios): swipe home rows one way to show every action (#543): (e69e0bf9)
+
+## 0.1.76
+
+- feat(desktop): host metric cards with GPU, battery, and memory and power by app (#539): (413f91b9)
+- fix(pocketd): trash files on another filesystem, and keep a worktree that can't be trashed (#540): (2715ba78)
+- iOS session rows swipe with springs; a chat's composer no longer clips (#537): (98cdad3c)
+
+## 0.1.75
+
+- feat(ios): chat and pull request design polish (#531): (982b6f9c)
+- feat(desktop): search and replace across files from the Explorer (#522): (08951dac)
+- perf(desktop): read git on remote hosts less often while nothing changes (#524): (8b31634f)
+- feat(desktop): drop the "Sent from this Mac" list from Privacy settings (#520): (5da2058f)
+- fix(pocketd): keep a live session's MCP token past a day idle (#521): (fe1bb838)
+- fix(desktop): list an agent's models on the PATH pocketd found it on (#523): (3217829c)
+- feat(desktop): dim a chat's background under the text, clear at the sides (#518): (dc3af385)
+
 ## 0.1.74
 
 - feat(desktop): show Activity as status groups with a docked preview (#515): (7d522870)

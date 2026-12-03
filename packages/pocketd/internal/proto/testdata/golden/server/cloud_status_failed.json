@@ -1,0 +1,8 @@
+{
+  "type": "cloud.status",
+  "signedIn": false,
+  "apiUrl": "",
+  "deviceId": "",
+  "deviceName": "Lena's MacBook Pro",
+  "error": "the api answered 500"
+}

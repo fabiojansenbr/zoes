@@ -47,7 +47,7 @@ func systemAddrs() []netip.Addr {
 }
 
 func opsCloud(st cloud.Status) *ops.Cloud {
-	out := &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID, Error: st.Error}
+	out := &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID, DeviceName: st.DeviceName, Error: st.Error, Expired: st.Expired}
 	if st.Pending != nil {
 		p := proto.CloudPendingOf(*st.Pending)
 		out.Pending = &p
@@ -63,33 +63,53 @@ func loginReply(st cloud.Status, p cloud.Pending) *ops.Cloud {
 	return out
 }
 
-func cloudOps(svc *cloud.Service) func(ctx context.Context, m ops.Msg) ops.Msg {
-	return func(ctx context.Context, m ops.Msg) ops.Msg {
-		var err error
-		var started *cloud.Pending
+// statusCloud is the cloud line of ops:status, which any process in a Terminal may read: never a pending code.
+func statusCloud(st cloud.Status) *ops.Cloud {
+	if !st.SignedIn && st.DeviceID == "" {
+		return nil
+	}
+	return &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID}
+}
+
+func cloudOps(svc *cloud.Service) func(m ops.Msg) func(ctx context.Context) ops.Msg {
+	return func(m ops.Msg) func(ctx context.Context) ops.Msg {
+		ticket := svc.Ticket()
+		var logout func(context.Context) error
 		switch m.Op {
-		case "cloud.login":
-			var p cloud.Pending
-			if p, err = svc.Login(ctx, m.API, m.Force); err == nil {
-				started = &p
-			}
-		case "cloud.logout":
-			err = svc.Logout(ctx)
 		case "cloud.cancel":
 			svc.Cancel()
+		case "cloud.logout":
+			logout = svc.StartLogout()
 		}
-		st, serr := svc.Status()
-		if err == nil {
-			err = serr
+		return func(ctx context.Context) ops.Msg {
+			return cloudOp(ctx, svc, m, ticket, logout)
 		}
-		if err != nil {
-			return ops.Msg{Ev: "error", ID: m.ID, Error: err.Error()}
-		}
-		if started != nil {
-			return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: loginReply(st, *started)}
-		}
-		return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: opsCloud(st)}
 	}
+}
+
+func cloudOp(ctx context.Context, svc *cloud.Service, m ops.Msg, ticket int, logout func(context.Context) error) ops.Msg {
+	var err error
+	var started *cloud.Pending
+	switch m.Op {
+	case "cloud.login":
+		var p cloud.Pending
+		if p, err = svc.LoginAfter(ctx, ticket, m.API, m.Force); err == nil {
+			started = &p
+		}
+	case "cloud.logout":
+		err = logout(ctx)
+	}
+	st, serr := svc.Status()
+	if err == nil {
+		err = serr
+	}
+	if err != nil {
+		return ops.Msg{Ev: "error", ID: m.ID, Error: err.Error()}
+	}
+	if started != nil {
+		return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: loginReply(st, *started)}
+	}
+	return ops.Msg{Ev: "cloud", ID: m.ID, Cloud: opsCloud(st)}
 }
 
 // loginSide is where a login runs: the daemon that owns pocketd.db when one is up, else this process, holding the
@@ -112,24 +132,31 @@ func (d viaDaemon) call(req ops.Msg) (*ops.Cloud, error) {
 
 func (d viaDaemon) Status() (*ops.Cloud, error) { return d.call(ops.Msg{Op: "cloud.status"}) }
 
-// Login stops waiting for the daemon on ctx, which is Ctrl-C: the daemon's request to the api can be slow.
+// Login stops waiting for the daemon on ctx, which is Ctrl-C: the daemon's request to the api can be slow. Closing
+// the conn ends a login whose code hasn't come back, even when the cancel reaches the daemon before the login does.
 func (d viaDaemon) Login(ctx context.Context, api string, force bool) (*ops.Cloud, error) {
-	type reply struct {
-		cloud *ops.Cloud
-		err   error
+	c, err := dial(d.sock)
+	if err != nil {
+		return nil, err
 	}
-	done := make(chan reply, 1)
-	go func() {
-		c, err := d.call(ops.Msg{Op: "cloud.login", API: api, Force: force})
-		done <- reply{c, err}
-	}()
-	select {
-	case r := <-done:
-		return r.cloud, r.err
-	case <-ctx.Done():
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	if err := c.Send(ops.Msg{Op: "cloud.login", API: api, Force: force}); err != nil {
+		return nil, err
+	}
+	m, err := c.Recv()
+	if ctx.Err() != nil {
 		d.Cancel()
 		return nil, errLoginCancelled
 	}
+	if err == nil && m.Ev == "error" {
+		err = errors.New(m.Error)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return m.Cloud, nil
 }
 func (d viaDaemon) Cancel() { d.call(ops.Msg{Op: "cloud.cancel"}) }
 
@@ -201,8 +228,8 @@ func loginCmd(sock, home string, args []string, out io.Writer) error {
 		if err != nil || !row.SignedIn() {
 			return err
 		}
-		r := &cloud.Reporter{Store: store, HostID: hostID, Name: func() string { return name }, Addrs: func() []string { return nil }}
-		switch err := r.Report(context.Background(), row, nil); {
+		r := &cloud.Reporter{Store: store, HostID: hostID, Name: func() string { return name }, Addrs: func() []string { return nil }, OS: cloud.SystemOS}
+		switch err := r.Report(ctx, row, nil); {
 		case errors.Is(err, cloud.ErrForbidden):
 			fmt.Fprintln(out, "Signed in, but another device of your account owns this machine, so it isn't reported. Sign that device out first.")
 		case err != nil:
@@ -220,7 +247,7 @@ func login(ctx context.Context, side loginSide, api string, force bool, out io.W
 		return err
 	}
 	if before.SignedIn && !force {
-		fmt.Fprintf(out, "Already signed in to %s as device %s. Use --force to sign in again.\n", before.API, before.DeviceID)
+		fmt.Fprintf(out, "Already signed in to %s as device %s. Use --force to sign in again.\n", before.API, deviceLabel(before))
 		return nil
 	}
 	st, err := side.Login(ctx, api, force)
@@ -257,12 +284,23 @@ func login(ctx context.Context, side loginSide, api string, force bool, out io.W
 		if now.Error != "" {
 			return errors.New(now.Error)
 		}
+		if now.Expired {
+			return cloud.ErrCodeExpired
+		}
 		if now.SignedIn {
-			fmt.Fprintf(out, "Signed in to %s as device %s.\n", now.API, now.DeviceID)
+			fmt.Fprintf(out, "Signed in to %s as device %s.\n", now.API, deviceLabel(now))
 			return nil
 		}
 		return errors.New("login ended without signing in")
 	}
+}
+
+// deviceLabel is the device's name, or its id when the status has no name.
+func deviceLabel(c *ops.Cloud) string {
+	if c.DeviceName != "" {
+		return c.DeviceName
+	}
+	return c.DeviceID
 }
 
 // logoutCmd keeps the machine key and host id, so a later login is the same machine.

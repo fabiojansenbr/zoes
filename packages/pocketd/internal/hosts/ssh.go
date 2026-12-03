@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -322,9 +323,27 @@ func parseWindowsProbe(stdout string, dirs []string) (Probe, bool) {
 	return probed(home, dirs, lines[1:], "installed"), true
 }
 
+const heartbeatEvery = 20 * time.Second
+
 // windowsTunnelCommand is tunnelCommand for Windows, where nothing like cat holds stdin.
-func windowsTunnelCommand() string {
-	return powershell("[Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); $null = [Console]::In.ReadToEnd()")
+func windowsTunnelCommand() string { return powershell(windowsTunnelScript(3 * heartbeatEvery)) }
+
+// windowsTunnelScript ends after quiet without a heartbeat, not only at EOF: Windows' sshd never notices a dead
+// client (ClientAliveInterval 0) nor ends a gone session's processes, so a stdin that never closes is left behind.
+func windowsTunnelScript(quiet time.Duration) string {
+	// Stop makes a failed read end the script instead of the loop retrying it forever.
+	return fmt.Sprintf("$ErrorActionPreference = 'Stop'; [Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); $in = [Console]::OpenStandardInput(); $b = New-Object byte[] 1; "+
+		"while ($true) { $r = $in.ReadAsync($b, 0, 1); if (-not $r.Wait(%d) -or $r.Result -eq 0) { break } }", quiet.Milliseconds())
+}
+
+// heartbeat ends at the first failed write, which closing w causes.
+func heartbeat(w io.Writer, every time.Duration) {
+	for {
+		time.Sleep(every)
+		if _, err := w.Write([]byte{'\n'}); err != nil {
+			return
+		}
+	}
 }
 
 // tcpForward is the options that forward local to pocketd's owner TCP port on the host: Windows' sshd can't forward to a socket.

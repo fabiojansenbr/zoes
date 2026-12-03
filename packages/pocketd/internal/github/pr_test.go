@@ -324,6 +324,7 @@ func TestGhStatusTellsAMissingGhFromASignedOutOne(t *testing.T) {
 func TestAPRTravelsAsTheGoldenWirePR(t *testing.T) {
 	pr := mustView(t, fixture(t, "cli.json"))
 	pr.Threads, _ = threadsResult(fixture(t, "threads.json"))
+	pr.ClosingIssues = closingIssues(fixture(t, "threads.json"))
 	got, _ := json.MarshalIndent(proto.NewGhPR("p", "/Users/me/dev/cli", "", pr.Wire(), false), "", "  ")
 	path := filepath.Join("testdata", "golden", "cli_pr.json")
 	if *update {
@@ -332,5 +333,31 @@ func TestAPRTravelsAsTheGoldenWirePR(t *testing.T) {
 	want, err := os.ReadFile(path)
 	if err != nil || strings.TrimSpace(string(want)) != string(got) {
 		t.Fatalf("%v\n%s", err, got)
+	}
+}
+
+func TestAPRCarriesItsDescriptionAuthorSizeAndLabels(t *testing.T) {
+	pr := mustView(t, fixture(t, "cli.json"))
+	if pr.Body != "Restores a version.\n\n- [x] tests" || pr.Author != "bagtoad" || pr.Additions != 45 || pr.Deletions != 2 {
+		t.Fatalf("%+v", pr)
+	}
+	if pr.CreatedAt != 1790965800 || !reflect.DeepEqual(pr.Labels, []string{"stack", "docs"}) {
+		t.Fatalf("%+v", pr)
+	}
+}
+
+func TestAPRWithoutThoseFieldsLeavesThemOut(t *testing.T) {
+	pr := mustView(t, `{"isDraft":false,"number":7,"state":"OPEN","title":"t","url":"u","author":null}`)
+	if pr.Body != "" || pr.Author != "" || pr.CreatedAt != 0 || pr.Labels != nil {
+		t.Fatalf("%+v", pr)
+	}
+}
+
+func TestClosingIssuesComeFromTheThreadsAnswer(t *testing.T) {
+	if got := closingIssues(fixture(t, "threads.json")); !reflect.DeepEqual(got, []proto.ClosingIssue{{Number: 14575, Title: "Restore an artifact version"}}) {
+		t.Fatalf("%v", got)
+	}
+	if got := closingIssues(`{"errors":[]}`); got != nil {
+		t.Fatalf("%v", got)
 	}
 }

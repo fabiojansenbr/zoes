@@ -24,6 +24,10 @@ pub struct Stats {
     pub mem: Mem,
     pub disk: Disk,
     pub net: Net,
+    /// Macs only.
+    pub gpu: Option<Gpu>,
+    /// Laptops only.
+    pub battery: Option<Battery>,
     /// Only when asked for.
     pub procs: Option<Vec<Proc>>,
 }
@@ -33,6 +37,34 @@ pub struct Stats {
 pub struct Cpu {
     pub busy: u64,
     pub total: u64,
+    /// Of `busy`; a pocketd before these sends neither.
+    pub user: Option<u64>,
+    pub system: Option<u64>,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Gpu {
+    pub name: String,
+    /// Busy now, 0–100.
+    pub util: f32,
+    /// Bytes of memory it holds.
+    pub mem: u64,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Battery {
+    pub pct: f32,
+    /// On a charger, charging or not.
+    pub external: bool,
+    pub charging: bool,
+    /// To empty, or to full while charging; `None` while the OS is still working it out.
+    pub minutes: Option<u32>,
+    /// What the whole machine draws now.
+    pub power_mw: Option<u32>,
+    /// Capacity left of what it was built with, 0–100.
+    pub health: Option<f32>,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -123,6 +155,12 @@ pub struct Proc {
     pub start: i64,
     /// Another user's, whose CPU and memory this pocketd may not read.
     pub restricted: bool,
+    /// Energy used since it started; 0 where the OS doesn't say.
+    pub energy_nj: u64,
+    /// Memory less what it shares with others; 0 where the OS doesn't say.
+    pub footprint: u64,
+    /// The `.app` bundle it runs from; empty outside one.
+    pub app: String,
 }
 
 impl Proc {
@@ -137,6 +175,12 @@ pub struct Sample {
     pub t: i64,
     /// Of the whole machine.
     pub cpu: f32,
+    /// Shares of `cpu`, where the host splits it.
+    pub cpu_user: Option<f32>,
+    pub cpu_system: Option<f32>,
+    /// As of the later reading.
+    pub gpu: Option<f32>,
+    pub battery: Option<f32>,
     pub mem_used: u64,
     pub mem_pct: f32,
     /// Bytes a second.
@@ -156,9 +200,15 @@ impl Sample {
         let total = after.cpu.total.saturating_sub(before.cpu.total);
         let used = after.mem.used();
         let same_iface = before.net.iface == after.net.iface;
+        let share = |ticks: u64| if total == 0 { 0. } else { (ticks as f64 / total as f64 * 100.).min(100.) as f32 };
+        let split = |of: fn(&Cpu) -> Option<u64>| Some(share(of(&after.cpu)?.saturating_sub(of(&before.cpu)?)));
         Self {
             t: after.t,
-            cpu: if total == 0 { 0. } else { (busy as f64 / total as f64 * 100.).min(100.) as f32 },
+            cpu: share(busy),
+            cpu_user: split(|c| c.user),
+            cpu_system: split(|c| c.system),
+            gpu: after.gpu.as_ref().map(|g| g.util),
+            battery: after.battery.as_ref().map(|b| b.pct),
             mem_used: used,
             mem_pct: pct(used, after.mem.total),
             disk_read: rate(before.disk.read, after.disk.read),
@@ -206,12 +256,32 @@ pub struct ProcRow {
     pub cpu: f32,
     pub mem: f32,
     pub rss: u64,
+    /// Over the time between lists; `None` where the OS doesn't say or there's no list before.
+    pub power_mw: Option<f32>,
 }
 
 #[derive(Clone, Debug, Default)]
 struct Times {
     at: i64,
-    cpu: HashMap<(u32, i64), u64>,
+    /// CPU ms and energy nJ.
+    used: HashMap<(u32, i64), (u64, u64)>,
+}
+
+/// How many apps a breakdown names before the rest go under Other.
+const NAMED: usize = 4;
+
+/// A breakdown's slice: the n-th largest app, or the rest together.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Slice {
+    Named(usize),
+    Other,
+}
+
+/// Apps' memory and power, each the largest by name then Other.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ByApp {
+    pub memory: Vec<(String, f64, Slice)>,
+    pub power: Vec<(String, f64, Slice)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -219,6 +289,7 @@ pub struct Series {
     readings: VecDeque<Stats>,
     procs: Option<Times>,
     rows: Arc<[ProcRow]>,
+    by_app: Arc<ByApp>,
 }
 
 impl Series {
@@ -227,8 +298,10 @@ impl Series {
             return;
         }
         if let Some(list) = stats.procs.take() {
-            self.rows = rows(&list, self.procs.as_ref(), stats.t, stats.mem.total).into();
-            self.procs = Some(Times { at: stats.t, cpu: list.iter().map(|p| (p.key(), p.cpu_ms)).collect() });
+            let rows = rows(&list, self.procs.as_ref(), stats.t, stats.mem.total);
+            self.by_app = by_app(&list, &rows).into();
+            self.rows = rows.into();
+            self.procs = Some(Times { at: stats.t, used: list.iter().map(|p| (p.key(), (p.cpu_ms, p.energy_nj))).collect() });
         }
         let now = stats.t;
         self.readings.push_back(stats);
@@ -256,20 +329,26 @@ impl Series {
         &self.rows
     }
 
+    pub fn by_app(&self) -> &Arc<ByApp> {
+        &self.by_app
+    }
+
     /// Drops the process list, so a host that's no longer selected doesn't keep one.
     pub fn forget_procs(&mut self) {
         self.procs = None;
         self.rows = Arc::default();
+        self.by_app = Arc::default();
     }
 }
 
 fn rows(list: &[Proc], before: Option<&Times>, t: i64, mem_total: u64) -> Vec<ProcRow> {
     list.iter()
         .map(|p| {
-            let cpu = before
-                .and_then(|b| Some((t - b.at, b.cpu.get(&p.key())?)))
-                .filter(|(ms, _)| *ms > 0)
-                .map_or(0., |(ms, was)| p.cpu_ms.saturating_sub(*was) as f32 / ms as f32 * 100.);
+            let was = before.and_then(|b| Some((t - b.at, b.used.get(&p.key())?))).filter(|(ms, _)| *ms > 0);
+            let cpu = was.map_or(0., |(ms, (cpu, _))| p.cpu_ms.saturating_sub(*cpu) as f32 / ms as f32 * 100.);
+            // nJ per ms is µW.
+            let power_mw =
+                was.filter(|(_, (_, nj))| *nj > 0 && p.energy_nj > 0).map(|(ms, (_, nj))| p.energy_nj.saturating_sub(*nj) as f32 / ms as f32 / 1000.);
             ProcRow {
                 pid: p.pid,
                 start: p.start,
@@ -281,9 +360,36 @@ fn rows(list: &[Proc], before: Option<&Times>, t: i64, mem_total: u64) -> Vec<Pr
                 cpu,
                 mem: pct(p.rss, mem_total),
                 rss: p.rss,
+                power_mw,
             }
         })
         .collect()
+}
+
+fn by_app(list: &[Proc], rows: &[ProcRow]) -> ByApp {
+    let mut memory: HashMap<&str, f64> = HashMap::new();
+    let mut power: HashMap<&str, f64> = HashMap::new();
+    for (p, r) in list.iter().zip(rows) {
+        let name = if p.app.is_empty() { &p.name } else { &p.app };
+        *memory.entry(name).or_default() += (if p.footprint > 0 { p.footprint } else { p.rss }) as f64;
+        if let Some(mw) = r.power_mw {
+            *power.entry(name).or_default() += f64::from(mw);
+        }
+    }
+    let rank = |values: HashMap<&str, f64>| ranked(values.into_iter().map(|(n, v)| (n.to_string(), v)).collect());
+    ByApp { memory: rank(memory), power: rank(power) }
+}
+
+/// The largest by name, ties by name, then Other; nothing when there's nothing to share out.
+fn ranked(mut values: Vec<(String, f64)>) -> Vec<(String, f64, Slice)> {
+    values.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let rest: f64 = values.iter().skip(NAMED).map(|v| v.1).sum();
+    values.truncate(NAMED);
+    if values.iter().map(|v| v.1).sum::<f64>() + rest <= 0. {
+        return Vec::new();
+    }
+    let other = (rest > 0.).then(|| ("Other".to_string(), rest, Slice::Other));
+    values.into_iter().enumerate().map(|(i, (name, v))| (name, v, Slice::Named(i))).chain(other).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,7 +515,7 @@ mod tests {
     fn reading(t: i64, busy: u64, total: u64, rx: u64) -> Stats {
         Stats {
             t,
-            cpu: Cpu { busy, total },
+            cpu: Cpu { busy, total, ..Cpu::default() },
             mem: Mem {
                 total: 100,
                 parts: vec![Part { name: "App".into(), bytes: 60, cache: false }, Part { name: "Cached".into(), bytes: 30, cache: true }],
@@ -421,7 +527,7 @@ mod tests {
     }
 
     fn proc(pid: u32, ppid: u32, name: &str, cpu_ms: u64) -> Proc {
-        Proc { pid, ppid, name: name.into(), cmd: format!("/bin/{name}"), user: "dev".into(), cpu_ms, rss: 10, start: 0, restricted: false }
+        Proc { pid, ppid, name: name.into(), cmd: format!("/bin/{name}"), user: "dev".into(), cpu_ms, rss: 10, start: 0, ..Proc::default() }
     }
 
     fn row(pid: u32, ppid: u32, name: &str, cpu: f32) -> ProcRow {
@@ -580,5 +686,66 @@ mod tests {
         for unknown in [r#"{"mem":{"pressure":"critical"}}"#, r#"{"mem":{"pressure":""}}"#, r#"{"mem":{}}"#] {
             assert_eq!(serde_json::from_str::<Stats>(unknown).unwrap().mem.pressure, Pressure::Unknown);
         }
+    }
+
+    #[test]
+    fn cpu_splits_into_user_and_system_only_where_the_host_reports_both() {
+        let split = |t, busy, total, user, system| Stats { cpu: Cpu { busy, total, user: Some(user), system: Some(system) }, ..reading(t, 0, 0, 0) };
+        let s = Sample::between(&split(0, 0, 0, 0, 0), &split(1000, 50, 100, 30, 20));
+        assert_eq!((s.cpu, s.cpu_user, s.cpu_system), (50., Some(30.), Some(20.)));
+        let old = Sample::between(&reading(0, 0, 0, 0), &reading(1000, 50, 100, 0));
+        assert_eq!((old.cpu_user, old.cpu_system), (None, None));
+    }
+
+    #[test]
+    fn a_reply_with_gpu_battery_and_energy_parses_and_one_without_leaves_them_out() {
+        let json = r#"{"cpu":{"busy":1,"total":2,"user":1,"system":0},"gpu":{"name":"Apple M1","util":8,"mem":4},"battery":{"pct":61,"charging":true,"powerMw":19500,"health":89},"procs":[{"pid":1,"energyNj":7}]}"#;
+        let s: Stats = serde_json::from_str(json).unwrap();
+        assert_eq!(s.gpu.as_ref().map(|g| (g.name.as_str(), g.util)), Some(("Apple M1", 8.)));
+        let b = s.battery.unwrap();
+        assert_eq!((b.pct, b.charging, b.external, b.minutes, b.power_mw, b.health), (61., true, false, None, Some(19500), Some(89.)));
+        assert_eq!(s.procs.unwrap()[0].energy_nj, 7);
+        let bare: Stats = serde_json::from_str(r#"{"cpu":{"busy":1,"total":2}}"#).unwrap();
+        assert_eq!((bare.gpu, bare.battery, bare.cpu.user), (None, None, None));
+    }
+
+    #[test]
+    fn apps_sum_their_processes_memory_and_power_from_energy_between_lists() {
+        let mut s = Series::default();
+        let p = |pid, app: &str, rss, footprint, energy_nj| Proc { pid, app: app.into(), name: "zsh".into(), rss, footprint, energy_nj, ..Proc::default() };
+        let list = |e: u64| vec![p(1, "Chrome", 100, 80, e), p(2, "Chrome", 50, 0, 2 * e), p(3, "", 300, 0, 0)];
+        s.push(Stats { procs: Some(list(1_000_000)), ..reading(1000, 0, 0, 0) });
+        assert_eq!(s.by_app().memory, [("zsh".into(), 300., Slice::Named(0)), ("Chrome".into(), 130., Slice::Named(1))]);
+        assert!(s.by_app().power.is_empty());
+        s.push(Stats { procs: Some(list(2_000_000)), ..reading(2000, 0, 0, 0) });
+        // 1 mJ and 2 mJ more over a second: 3 mW.
+        assert_eq!(s.by_app().power, [("Chrome".into(), 3., Slice::Named(0))]);
+        s.forget_procs();
+        assert_eq!(*s.by_app().as_ref(), ByApp::default());
+    }
+
+    #[test]
+    fn power_waits_for_an_energy_reading_before_it_counts_one() {
+        let mut s = Series::default();
+        let at = |t, energy_nj| Stats { procs: Some(vec![Proc { pid: 1, energy_nj, ..Proc::default() }]), ..reading(t, 0, 0, 0) };
+        s.push(at(1000, 0));
+        s.push(at(2000, 9_000_000_000));
+        assert_eq!(s.procs()[0].power_mw, None);
+        s.push(at(3000, 9_001_000_000));
+        assert_eq!(s.procs()[0].power_mw, Some(1.));
+    }
+
+    #[test]
+    fn a_breakdown_names_the_four_largest_then_sums_the_rest_as_other() {
+        let v = |n: &str, x: f64| (n.to_string(), x);
+        let rows = ranked(vec![v("a", 1.), v("b", 5.), v("c", 4.), v("d", 3.), v("e", 2.), v("f", 0.5)]);
+        let shown: Vec<(&str, f64, Slice)> = rows.iter().map(|r| (r.0.as_str(), r.1, r.2)).collect();
+        assert_eq!(
+            shown,
+            [("b", 5., Slice::Named(0)), ("c", 4., Slice::Named(1)), ("d", 3., Slice::Named(2)), ("e", 2., Slice::Named(3)), ("Other", 1.5, Slice::Other)]
+        );
+        assert_eq!(ranked(vec![v("a", 1.)]).last().map(|r| r.2), Some(Slice::Named(0)));
+        assert!(ranked(vec![v("a", 0.)]).is_empty());
+        assert!(ranked(Vec::new()).is_empty());
     }
 }

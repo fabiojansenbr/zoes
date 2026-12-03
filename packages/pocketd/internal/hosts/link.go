@@ -252,7 +252,7 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 	if err != nil {
 		return endFailed, FailOther
 	}
-	// stdin stays open for cat on the host: if pocketd dies, the pipe closes and ssh ends with it.
+	// stdin stays open for the host's cat or powershell: if pocketd dies, the pipe closes and ssh ends with it.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return endFailed, FailOther
@@ -266,6 +266,9 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 	if cmd.Start() != nil {
 		return endFailed, FailOther
 	}
+	if windows {
+		go heartbeat(stdin, heartbeatEvery)
+	}
 	go func() {
 		lines := bufio.NewScanner(stdout)
 		for lines.Scan() {
@@ -276,7 +279,7 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 		s.send(event{evExited, tunnel})
 	}()
 	e, failure := s.watch(ctx, local, token, tunnel, backoff)
-	// Closing stdin ends cat on the host, and ssh with it, before the kill makes sure.
+	// Closing stdin ends the host's cat or powershell, and ssh with it, before the kill makes sure.
 	stdin.Close()
 	cmd.Process.Kill()
 	cmd.Wait()

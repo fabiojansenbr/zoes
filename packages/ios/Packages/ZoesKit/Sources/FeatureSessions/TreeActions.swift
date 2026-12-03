@@ -9,12 +9,11 @@ struct TreeActions: ViewModifier {
     let canManage: Bool
     @Binding var making: Making?
     @Binding var action: RowAction?
+    var open = false
 
     func body(content: Content) -> some View {
         content
-            .swipe(
-                leading: SwipeButton(title: "New Session", icon: .newSession, tint: Palette.accent.color, width: 150) { newSession() },
-                trailing: canManage && tree.kind != .own ? SwipeButton(title: "Delete", icon: .trash, tint: Palette.redBar.color, width: 104) { action = .delete(tree) } : nil)
+            .swipe([SwipeButton(title: "New Session", icon: .newSession, tint: Palette.accent.color) { newSession() }] + Self.manage(tree, canManage: canManage, action: $action).map(SwipeButton.init), open: open)
             .contextMenu { ChoiceButtons([Choice(title: "New Session Here", icon: .newSession, action: newSession)] + Self.manage(tree, canManage: canManage, action: $action)) }
     }
 

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"pocketd/internal/github"
+	"pocketd/internal/github/ghtest"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
@@ -57,8 +58,9 @@ func (f *ghFixture) put(name, content string) {
 
 func (f *ghFixture) server(s *Server) {
 	bin, _ := filepath.Abs(filepath.Join("..", "github", "testdata", "fakegh"))
+	system := ghtest.SystemPath(f.t)
 	env := func(string) []string {
-		path := "/usr/bin:/bin"
+		path := system
 		if f.withGh.Load() {
 			path = bin + ":" + path
 		}

@@ -29,7 +29,8 @@ func parseUints(fields []string) ([]uint64, error) {
 }
 
 // parseStat reads the aggregate "cpu" line of /proc/stat. Guest time is already
-// inside user, so only the first eight columns are summed.
+// inside user, so only the first eight columns are summed. User is user and
+// nice time; System is system, irq and softirq.
 func parseStat(b []byte) (CPU, error) {
 	for line := range strings.Lines(string(b)) {
 		f := strings.Fields(line)
@@ -50,7 +51,11 @@ func parseStat(b []byte) (CPU, error) {
 			total += v
 		}
 		idle := n[3] + n[4]
-		return CPU{Busy: total - idle, Total: total}, nil
+		cpu := CPU{Busy: total - idle, Total: total, User: n[0] + n[1], System: n[2]}
+		if len(n) >= 7 {
+			cpu.System += n[5] + n[6]
+		}
+		return cpu, nil
 	}
 	return CPU{}, errors.New("no cpu line in /proc/stat")
 }

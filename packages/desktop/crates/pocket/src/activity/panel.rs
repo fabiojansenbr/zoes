@@ -82,12 +82,11 @@ impl Activity {
         let open = ui::button("activity-open-session", ui::Variant::Secondary, None, "Open session")
             .child(ui::kbd("↵"))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ActivityEvent::Open(go.clone()))));
-        let close = ui::button("activity-panel-close", ui::Variant::Ghost, Some("x"), div()).w(px(32.)).px_0().justify_center().on_click(cx.listener(
-            |this, _: &ClickEvent, _, cx| {
+        let close =
+            ui::glyph_frame("activity-panel-close", 32., 32., 16.).child(icon("x", 14., TEXT_2)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.previewed = None;
                 cx.notify();
-            },
-        ));
+            }));
         let top = div().flex().items_center().gap(px(8.)).child(chip).child(div().flex_1()).child(open).child(close);
         let title = div().mt(px(4.)).text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(item.title.clone());
         let branch = (!item.branch.is_empty()).then(|| {
