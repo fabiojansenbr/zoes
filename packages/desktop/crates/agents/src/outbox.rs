@@ -359,6 +359,20 @@ impl Outbox {
         id
     }
 
+    pub fn cloud_route(&self, ask: &crate::cloud::relay::RouteAsk) -> String {
+        let id = cloud_id(crate::cloud::Verb::Route);
+        let route = match ask.route {
+            crate::cloud::Route::Network => "network",
+            crate::cloud::Route::Relay => "relay",
+        };
+        let mut m = json!({"type": "cloud.route", "id": id, "hostId": ask.host, "route": route});
+        if let Some(from) = &ask.from {
+            m["from"] = from.as_str().into();
+        }
+        self.send(m);
+        id
+    }
+
     fn send(&self, m: Value) {
         let _ = self.0.send(m);
     }

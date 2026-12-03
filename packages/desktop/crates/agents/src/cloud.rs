@@ -1,3 +1,5 @@
+pub mod relay;
+
 use crate::Event;
 use chrono::{Datelike, TimeZone, Timelike};
 use serde::Deserialize;
@@ -105,6 +107,8 @@ pub struct Relay {
 pub struct Fleet {
     pub machines: Vec<Machine>,
     pub relay: Relay,
+    /// "relay_full" on the answer to a `cloud.route` the api refused.
+    pub refused: Option<String>,
 }
 
 /// A device signed in to the account.
@@ -136,10 +140,11 @@ pub enum Verb {
     DeleteAccount,
     Devices,
     Revoke,
+    Route,
 }
 
 impl Verb {
-    const ALL: [Verb; 7] = [Verb::Login, Verb::Cancel, Verb::Logout, Verb::Machines, Verb::DeleteAccount, Verb::Devices, Verb::Revoke];
+    const ALL: [Verb; 8] = [Verb::Login, Verb::Cancel, Verb::Logout, Verb::Machines, Verb::DeleteAccount, Verb::Devices, Verb::Revoke, Verb::Route];
 
     pub(crate) fn wire(self) -> &'static str {
         match self {
@@ -150,6 +155,7 @@ impl Verb {
             Verb::DeleteAccount => "cloud.deleteAccount",
             Verb::Devices => "cloud.devices",
             Verb::Revoke => "cloud.revoke",
+            Verb::Route => "cloud.route",
         }
     }
 
@@ -164,6 +170,8 @@ impl Verb {
 }
 
 pub(crate) const CLOUD: &str = "cloud-";
+
+const RELAY_FULL: &str = "relay_full";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
@@ -215,7 +223,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "error" => {
             let f: Frame = serde_json::from_str(raw).ok()?;
             match Verb::of_id(&f.id)? {
-                Verb::Machines => Reply::Machines { id: f.id, list: Err(f.message) },
+                Verb::Machines | Verb::Route => Reply::Machines { id: f.id, list: Err(f.message) },
                 Verb::Devices => Reply::Devices { id: f.id, list: Err(f.message) },
                 verb => Reply::Refused { verb, id: f.id, message: f.message },
             }
@@ -240,10 +248,12 @@ pub enum Stage<'a> {
 /// What the desktop does after a reply.
 #[derive(Debug, Default, PartialEq)]
 pub struct Then {
-    /// The account just signed in: list its machines and devices.
+    /// The account just signed in, or a device was signed out: list its machines and devices.
     pub list: bool,
     /// The sign-in the user asked for got its code: open its page in the browser.
     pub open: Option<String>,
+    /// The api refused a relay slot: ask which machine gives one up.
+    pub full: Option<relay::Full>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -257,6 +267,8 @@ pub struct Account {
     listing_devices: Option<String>,
     /// The sign-out of a device under way: its request and the device.
     revoking: Option<(String, String)>,
+    /// The route change under way: its request and what it asked.
+    routing: Option<(String, relay::RouteAsk)>,
     waiting: Option<Verb>,
     /// The sign-in request still running; a code or refusal for any other is stale.
     signing_in: Option<String>,
@@ -289,7 +301,7 @@ impl Account {
     /// Why the last sign-in, cancel, sign-out or delete failed.
     pub fn error(&self) -> Option<&str> {
         match &self.refused {
-            Some((Verb::Revoke, _)) | None => self.status.as_ref().map(|s| s.error.as_str()).filter(|e| !e.is_empty()),
+            Some((Verb::Revoke | Verb::Route, _)) | None => self.status.as_ref().map(|s| s.error.as_str()).filter(|e| !e.is_empty()),
             Some((_, message)) => Some(message),
         }
     }
@@ -298,6 +310,16 @@ impl Account {
     pub fn phones_error(&self) -> Option<&str> {
         let revoke = self.refused.as_ref().filter(|(v, _)| *v == Verb::Revoke).map(|(_, m)| m.as_str());
         revoke.or_else(|| self.devices().and_then(Result::err))
+    }
+
+    /// Why the last route change or sign-out of a device failed.
+    pub fn machines_error(&self) -> Option<&str> {
+        self.refused.as_ref().filter(|(v, _)| matches!(v, Verb::Route | Verb::Revoke)).map(|(_, m)| m.as_str())
+    }
+
+    /// The route change under way.
+    pub fn routing(&self) -> Option<&relay::RouteAsk> {
+        self.routing.as_ref().map(|(_, ask)| ask)
     }
 
     pub fn waiting(&self) -> Option<Verb> {
@@ -354,6 +376,11 @@ impl Account {
         }
     }
 
+    pub fn route(&mut self, id: String, ask: relay::RouteAsk) {
+        self.routing = Some((id, ask));
+        self.refused = None;
+    }
+
     pub fn revoke(&mut self, id: String, device: String) {
         self.revoking = Some((id, device));
         self.refused = None;
@@ -370,7 +397,7 @@ impl Account {
     /// devices are listed again.
     pub fn apply(&mut self, reply: Reply) -> Then {
         let was = self.signed_in_as();
-        let mut open = None;
+        let (mut open, mut full, mut relist) = (None, None, false);
         match reply {
             Reply::Status { status, answers } => {
                 if answers.is_some() && answers == self.waiting {
@@ -397,6 +424,20 @@ impl Account {
                     (status.pending, status.error) = (Some(pending), String::new());
                 }
             }
+            Reply::Machines { id, list } if self.routing.as_ref().is_some_and(|(r, _)| *r == id) => {
+                let (_, ask) = self.routing.take().expect("a route under way");
+                match list {
+                    Ok(fresh) => {
+                        if fresh.refused.as_deref() == Some(RELAY_FULL) {
+                            full = relay::refused(self.fleet.as_ref().and_then(|f| f.as_ref().ok()), &fresh, &ask);
+                        }
+                        // Newer than any list asked for before it.
+                        self.listing = None;
+                        self.fleet = Some(Ok(fresh));
+                    }
+                    Err(message) => self.refused = Some((Verb::Route, message)),
+                }
+            }
             Reply::Machines { id, list } => {
                 if self.listing.as_ref() == Some(&id) {
                     self.fleet = Some(list);
@@ -406,6 +447,7 @@ impl Account {
                 if self.revoking.as_ref().is_some_and(|(r, _)| *r == id) {
                     self.revoking = None;
                     self.listing_devices = None;
+                    relist = list.is_ok();
                     self.devices = Some(list);
                 } else if self.listing_devices.as_ref() == Some(&id) {
                     self.devices = Some(list);
@@ -432,9 +474,9 @@ impl Account {
         }
         let now = self.signed_in_as();
         if now != was {
-            (self.fleet, self.listing, self.devices, self.listing_devices, self.revoking) = (None, None, None, None, None);
+            (self.fleet, self.listing, self.devices, self.listing_devices, self.revoking, self.routing) = (None, None, None, None, None, None);
         }
-        Then { list: now.is_some() && now != was, open }
+        Then { list: now.is_some() && (now != was || relist), open, full }
     }
 }
 
@@ -847,7 +889,7 @@ mod tests {
 
     #[test]
     fn a_machines_reply_to_an_earlier_request_is_dropped() {
-        let fleet = |name: &str| Fleet { machines: vec![machine(name, None)], relay: Relay::default() };
+        let fleet = |name: &str| Fleet { machines: vec![machine(name, None)], ..Fleet::default() };
         let mut a = signed_in();
         a.listing("cloud-machines-1".into());
         a.apply(reply(r#"{"type":"cloud.status","signedIn":true,"apiUrl":"https://api.zoes.app","deviceId":"dev-2"}"#));
@@ -965,5 +1007,86 @@ mod tests {
         assert_eq!(Verb::of_id(m["id"].as_str().unwrap()), Some(Verb::Revoke));
         m["id"] = "c1".into();
         assert_eq!(m, golden(golden_text!("client/cloud_revoke.json")));
+    }
+
+    #[test]
+    fn a_route_sends_pocketds_goldens_but_their_ids() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let out = Outbox::from(tx);
+        let golden = |raw: &str| serde_json::from_str::<Value>(raw).unwrap();
+        for (from, want) in [(None, golden_text!("client/cloud_route.json")), (Some("9b1c"), golden_text!("client/cloud_route_from.json"))] {
+            out.cloud_route(&relay::RouteAsk { host: "7f3a".into(), route: Route::Relay, from: from.map(Into::into) });
+            let mut m: Value = rx.try_recv().unwrap();
+            assert_eq!(Verb::of_id(m["id"].as_str().unwrap()), Some(Verb::Route));
+            m["id"] = "c1".into();
+            assert_eq!(m, golden(want));
+        }
+    }
+
+    fn routed(a: &mut Account, id: &str, raw: &str) -> Then {
+        let Reply::Machines { list, .. } = reply(raw) else { panic!("no machines") };
+        a.apply(Reply::Machines { id: id.into(), list })
+    }
+
+    #[test]
+    fn a_relay_refused_with_a_slot_shown_free_opens_the_dialog_naming_who_took_it() {
+        let mut a = signed_in();
+        a.listing("cloud-machines-1".into());
+        let before = Fleet { machines: vec![machine("office", Some(Route::Network))], relay: Relay { used: 1, limit: 2 }, refused: None };
+        a.apply(Reply::Machines { id: "cloud-machines-1".into(), list: Ok(before) });
+        let ask = relay::RouteAsk { host: "7f3a".into(), route: Route::Relay, from: None };
+        a.route("cloud-route-2".into(), ask.clone());
+        assert_eq!(a.routing(), Some(&ask));
+        let then = routed(&mut a, "cloud-route-2", golden_text!("server/cloud_machines_relay_full.json"));
+        assert_eq!(then.full.map(|f| f.holders), Some(vec![("7f3a".to_string(), "home-imac".to_string())]), "pocketd's relay_full golden asks");
+        assert_eq!(a.routing(), None);
+        let mut a = signed_in();
+        a.listing("cloud-machines-1".into());
+        let mut office = machine("office", Some(Route::Network));
+        office.host_id = "7f3a".into();
+        let before = Fleet { machines: vec![office.clone(), machine("imac", Some(Route::Relay))], relay: Relay { used: 1, limit: 2 }, refused: None };
+        a.apply(Reply::Machines { id: "cloud-machines-1".into(), list: Ok(before) });
+        a.route("cloud-route-2".into(), ask);
+        let after = Fleet {
+            machines: vec![office, machine("imac", Some(Route::Relay)), machine("devbox-2", Some(Route::Relay))],
+            relay: Relay { used: 2, limit: 2 },
+            refused: Some("relay_full".into()),
+        };
+        let then = a.apply(Reply::Machines { id: "cloud-route-2".into(), list: Ok(after) });
+        let full = then.full.expect("the dialog");
+        assert_eq!(full.title(), "Both relay slots were just taken");
+        assert_eq!(full.lead(), "Another device on your account just moved devbox-2 to the Zoes relay. office is still on your network.");
+        assert_eq!(a.fleet().unwrap().unwrap().relay.used, 2, "the fresh list is the one shown");
+    }
+
+    #[test]
+    fn a_route_answer_outranks_a_list_asked_for_before_it() {
+        let mut a = signed_in();
+        a.listing("cloud-machines-1".into());
+        a.route("cloud-route-2".into(), relay::RouteAsk { host: "7f3a".into(), route: Route::Relay, from: None });
+        let then = routed(&mut a, "cloud-route-2", golden_text!("server/cloud_machines.json"));
+        assert_eq!(then.full, None, "nothing was refused");
+        assert_eq!(a.fleet().unwrap().unwrap().machines[0].name, "home-imac");
+        a.apply(Reply::Machines { id: "cloud-machines-1".into(), list: Ok(Fleet::default()) });
+        assert_eq!(a.fleet().unwrap().unwrap().machines.len(), 2, "the older list is dropped");
+    }
+
+    #[test]
+    fn a_failed_route_shows_on_machines_not_on_the_account() {
+        let mut a = signed_in();
+        a.route("cloud-route-1".into(), relay::RouteAsk { host: "7f3a".into(), route: Route::Network, from: None });
+        a.apply(reply(r#"{"type":"error","id":"cloud-route-1","message":"the api answered 500"}"#));
+        assert_eq!((a.machines_error(), a.error(), a.routing()), (Some("the api answered 500"), None, None));
+    }
+
+    #[test]
+    fn signing_a_device_out_lists_the_machines_again() {
+        let mut a = signed_in();
+        a.revoke("cloud-revoke-1".into(), "d2".into());
+        let then = a.apply(Reply::Devices { id: "cloud-revoke-1".into(), list: Ok(Vec::new()) });
+        assert!(then.list);
+        a.revoke("cloud-revoke-2".into(), "d2".into());
+        let then = a.apply(Reply::Refused { verb: Verb::Revoke, id: "cloud-revoke-2".into(), message: "no".into() });
+        assert_eq!((then.list, a.machines_error()), (false, Some("no")));
     }
 }
