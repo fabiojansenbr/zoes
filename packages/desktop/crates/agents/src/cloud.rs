@@ -290,9 +290,10 @@ impl Account {
         }
     }
 
-    /// Why the last device sign-out failed.
-    pub fn revoke_error(&self) -> Option<&str> {
-        self.refused.as_ref().filter(|(v, _)| *v == Verb::Revoke).map(|(_, m)| m.as_str())
+    /// Why the account's phones can't be shown or the last one couldn't be signed out.
+    pub fn phones_error(&self) -> Option<&str> {
+        let revoke = self.refused.as_ref().filter(|(v, _)| *v == Verb::Revoke).map(|(_, m)| m.as_str());
+        revoke.or_else(|| self.devices().and_then(Result::err))
     }
 
     pub fn waiting(&self) -> Option<Verb> {
@@ -346,6 +347,7 @@ impl Account {
 
     pub fn revoke(&mut self, id: String, device: String) {
         self.revoking = Some((id, device));
+        self.listing_devices = None;
         self.refused = None;
     }
 
@@ -749,6 +751,31 @@ mod tests {
     }
 
     #[test]
+    fn a_listing_sent_before_a_sign_out_cannot_bring_the_phone_back() {
+        let mut a = signed_in();
+        a.listing_devices("c5".into());
+        a.apply(reply(golden_text!("server/cloud_devices.json")));
+        a.listing_devices("c6".into());
+        a.revoke("cloud-revoke-8".into(), "d2".into());
+        a.apply(Reply::Devices { id: "cloud-revoke-8".into(), list: Ok(Vec::new()) });
+        a.apply(Reply::Devices { id: "c6".into(), list: reply_devices() });
+        assert_eq!(a.devices(), Some(Ok(&[][..])));
+    }
+
+    #[test]
+    fn a_failed_device_list_is_said_beside_the_phones() {
+        let mut a = signed_in();
+        a.listing_devices("c5".into());
+        a.apply(Reply::Devices { id: "c5".into(), list: Err("api said 503".into()) });
+        assert_eq!(a.phones_error(), Some("api said 503"));
+    }
+
+    fn reply_devices() -> Result<Vec<Device>, String> {
+        let Reply::Devices { list, .. } = reply(golden_text!("server/cloud_devices.json")) else { panic!("no devices") };
+        list
+    }
+
+    #[test]
     fn signing_out_a_phone_waits_for_the_new_list_and_a_failure_shows_on_its_own() {
         let mut a = signed_in();
         a.listing_devices("c5".into());
@@ -759,7 +786,7 @@ mod tests {
         assert_eq!((a.revoking(), a.devices()), (None, Some(Ok(&[][..]))));
         a.revoke("cloud-revoke-9".into(), "d3".into());
         a.apply(Reply::Refused { verb: Verb::Revoke, id: "cloud-revoke-9".into(), message: "api said 503".into() });
-        assert_eq!((a.revoking(), a.revoke_error(), a.error()), (None, Some("api said 503"), None));
+        assert_eq!((a.revoking(), a.phones_error(), a.error()), (None, Some("api said 503"), None));
     }
 
     #[test]

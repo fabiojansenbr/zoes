@@ -123,14 +123,14 @@ impl Settings {
     fn devices_rows(&mut self, cx: &mut Context<Self>) -> Div {
         let now = now_ms();
         let cloud = self.cloud_phone_rows(now, cx);
-        let error = self.cloud.revoke_error().map(|e| div().px(px(14.)).pb(px(10.)).text_size(px(12.)).text_color(FAILED_TEXT).child(e.to_string()));
+        let error = self.cloud.phones_error().map(|e| div().px(px(14.)).pb(px(10.)).text_size(px(12.)).text_color(FAILED_TEXT).child(e.to_string()));
         let Some(devices) = self.host.devices.clone() else {
             let waiting =
                 div().px(px(14.)).py(px(18.)).text_size(px(12.5)).text_color(TEXT_3).child("QR-paired phones show here once the background service answers.");
             return div().flex().flex_col().children(cloud).children(error).child(waiting);
         };
         if devices.is_empty() && cloud.is_empty() {
-            return div()
+            let empty = div()
                 .px(px(14.))
                 .py(px(18.))
                 .flex()
@@ -148,6 +148,7 @@ impl Settings {
                         .text_color(TEXT_3)
                         .child("Pair the Zoes iPhone app to approve requests, read output and start sessions when you're away from the Mac."),
                 );
+            return div().flex().flex_col().children(error).child(empty);
         }
         let renaming = self.host.renaming.as_ref().map(|r| (r.id.clone(), r.field.clone()));
         let rows = devices.into_iter().enumerate().map(|(i, d)| {
