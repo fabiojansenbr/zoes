@@ -30,6 +30,14 @@ impl AddMachine {
         }
     }
 
+    /// Treats `host` as one that joined after the sheet opened.
+    #[cfg(feature = "capture")]
+    pub(crate) fn forget(&mut self, host: &str) {
+        if let Some(known) = &mut self.known {
+            known.retain(|h| h != host);
+        }
+    }
+
     /// The machine that signed in since the sheet opened.
     pub(crate) fn joined<'a>(&self, fleet: Option<&'a Fleet>) -> Option<&'a Machine> {
         agents::cloud::relay::joined(self.known.as_ref()?, fleet?)
@@ -62,7 +70,7 @@ fn title_and_line(title: &'static str, line: &'static str) -> Div {
 }
 
 impl Settings {
-    pub(super) fn open_add_machine(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn open_add_machine(&mut self, cx: &mut Context<Self>) {
         let mut sheet = AddMachine::default();
         sheet.saw(self.cloud.fleet().and_then(Result::ok));
         let poll = cx.spawn(async move |this, cx| {

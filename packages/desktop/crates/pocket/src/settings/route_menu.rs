@@ -91,7 +91,7 @@ impl Settings {
     }
 
     /// Opens the route menu of `host`, as "Change how it's reached" does.
-    pub(super) fn open_route_menu(&mut self, host: &str, cx: &mut Context<Self>) {
+    pub(crate) fn open_route_menu(&mut self, host: &str, cx: &mut Context<Self>) {
         (self.menu, self.projects.host_menu) = (Some(ROUTE_MENU), Some(host.to_string()));
         cx.notify();
     }

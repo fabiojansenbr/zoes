@@ -43,13 +43,13 @@ impl Settings {
         });
         let list = div().rounded(px(9.)).border(px(0.5)).border_color(SEPARATOR_STRONG).overflow_hidden().flex().flex_col().children(rows.collect::<Vec<_>>());
         let network = full.use_network();
-        let use_network = ui::button("relay-use-network", ui::Variant::Secondary, None, "Use your network").h(px(28.)).w_full().on_click(cx.listener(
-            move |this, _: &ClickEvent, _, cx| {
+        let use_network = ui::button("relay-use-network", ui::Variant::Secondary, None, "Use your network").h(px(28.)).w_full().justify_center().on_click(
+            cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.relay_full = None;
                 cx.emit(SettingsEvent::CloudSend(network.clone()));
                 cx.notify();
-            },
-        ));
+            }),
+        );
         let body = div()
             .p(px(20.))
             .flex()

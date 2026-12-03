@@ -391,16 +391,31 @@ let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
     ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
     : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
 const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
-const CLOUD_MACHINES = [
-  { hostId: "fixture", name: CLOUD_NAME, publicKey: "MFkw", addresses: ["100.64.0.5", "192.168.1.20"], updatedAt: Date.now(), os: "macOS 15.1", lastSeenAt: Date.now(), route: "network" },
-  { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: "network" },
-  { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "relay" },
-  { hostId: "devbox", name: "build-box", publicKey: "MFky", addresses: [], updatedAt: Date.now() - 86_400_000, route: null },
+// The design's account: home-imac holds a relay slot, and with FIXTURE_RELAY=full studio-mini holds the other.
+let cloudMachines: Record<string, unknown>[] = [
+  { hostId: "fixture", name: CLOUD_NAME, publicKey: "MFkw", addresses: ["100.64.0.5:4518"], updatedAt: Date.now(), os: "macOS 15.1", lastSeenAt: Date.now(), route: "network" },
+  { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: process.env.FIXTURE_RELAY === "full" ? "relay" : "network" },
+  { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "relay" },
+  { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
 ];
+const DEVBOX_2 = { hostId: "devbox2", name: "devbox-2", publicKey: "MFkv", addresses: ["100.64.0.20:4518"], updatedAt: Date.now(), os: "Ubuntu 24.04", lastSeenAt: Date.now(), route: null };
+if (process.env.FIXTURE_JOINED) cloudMachines.push(DEVBOX_2);
+const relayUsed = () => cloudMachines.filter((m) => m.route === "relay").length;
+const machinesFrame = (id: string, refused?: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: relayUsed(), limit: 2 }, ...(refused && { refused }) });
+// cloud.route as the api answers it; with FIXTURE_RACE another device takes the free slot for devbox-2 first.
+const route = (f: { id: string; hostId: string; route: string; from?: string }) => {
+  if (f.route === "relay" && process.env.FIXTURE_RACE && !cloudMachines.includes(DEVBOX_2)) cloudMachines.push({ ...DEVBOX_2, route: "relay" });
+  const from = cloudMachines.find((m) => m.hostId === f.from && m.route === "relay");
+  if (f.route === "relay" && !from && relayUsed() >= 2) return machinesFrame(f.id, "relay_full");
+  if (from) from.route = null;
+  cloudMachines = cloudMachines.map((m) => (m.hostId === f.hostId ? { ...m, route: f.route } : m));
+  return machinesFrame(f.id);
+};
 let cloudDevices = [
   { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
   { id: "d2", kind: "phone", name: "Lena's iPhone", lastSeenAt: Date.now() - 14 * 60_000, current: false },
   { id: "d3", kind: "desktop", name: "home-imac", lastSeenAt: Date.now() - 120_000, current: false },
+  { id: "d4", kind: "desktop", name: "studio-mini", lastSeenAt: Date.now() - 60_000, current: false },
 ];
 const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
 const port = 45000 + Math.floor(Math.random() * 5000);
@@ -1458,7 +1473,8 @@ Bun.serve({
         cloud = CLOUD_OUT;
         ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
       }
-      if (f.type === "cloud.machines") ws.send(JSON.stringify({ type: "cloud.machines", id: f.id, machines: CLOUD_MACHINES, relay: { used: 1, limit: 2 } }));
+      if (f.type === "cloud.machines") ws.send(machinesFrame(f.id));
+      if (f.type === "cloud.route") ws.send(route(f));
       if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
       if (f.type === "cloud.revoke") {
         cloudDevices = cloudDevices.filter((d) => d.id !== f.deviceId);

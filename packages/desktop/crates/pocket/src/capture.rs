@@ -42,7 +42,7 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 375] = [
+const STEPS: [(&str, Step); 385] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -707,6 +707,58 @@ const STEPS: [(&str, Step); 375] = [
         }
     }),
     ("wait", |_, _, _| {}),
+    // The design's account machines as this Mac's links would show them; the fixture's addresses aren't dialled.
+    ("cloud-machines", |d, _, cx| {
+        let plan = &mut d.fleet.cloud.plan;
+        plan.this_mac("fixture".into());
+        let up = |n: u8| agents::direct::Reach::Connected { address: format!("100.64.0.{n}:4518") };
+        for (host, reach, sessions) in [("studio", up(9), 3), ("imac", up(12), 2), ("devbox2", up(20), 1)] {
+            plan.reach(host, reach);
+            plan.sessions(host, (0..sessions).map(|i| format!("{host}-{i}")));
+        }
+        plan.reach("office", agents::direct::Reach::Unreachable("Can't reach 100.64.0.14:4518".into()));
+        cx.notify();
+    }),
+    ("cloud-route-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.open_route_menu("studio", cx))),
+    ("cloud-machine-menu", |d, _, cx| {
+        d.settings.update(cx, |s, cx| {
+            s.projects.host_menu = Some("cloud:office".into());
+            s.set_menu(Some("host-actions"), cx);
+        })
+    }),
+    ("cloud-sign-out-machine", |d, _, cx| d.ask(Confirm::SignOutMachine { device: "d4".into(), name: "studio-mini".into() }, cx)),
+    ("cloud-relay-office", |d, _, cx| d.cloud_route("office", agents::cloud::Route::Relay, cx)),
+    ("cloud-relay-pick-imac", |d, _, cx| {
+        d.settings.update(cx, |s, cx| {
+            if let Some(f) = &mut s.relay_full {
+                f.pick("imac");
+            }
+            cx.notify();
+        })
+    }),
+    ("cloud-relay-move", |d, _, cx| {
+        let ask = d.settings.update(cx, |s, _| s.relay_full.take().and_then(|f| f.move_here()));
+        if let Some(ask) = ask {
+            d.cloud_send(&ask, cx);
+        }
+    }),
+    ("add-machine", |d, _, cx| d.settings.update(cx, |s, cx| s.open_add_machine(cx))),
+    ("add-machine-linux", |d, _, cx| {
+        d.settings.update(cx, |s, cx| {
+            if let Some((sheet, _)) = &mut s.add_machine {
+                sheet.linux = true;
+            }
+            cx.notify();
+        })
+    }),
+    ("add-machine-joined", |d, _, cx| {
+        d.settings.update(cx, |s, cx| {
+            if let Some((sheet, _)) = &mut s.add_machine {
+                sheet.forget("devbox2");
+            }
+            cx.notify();
+        })
+    }),
     ("vm-install", |d, _, cx| {
         if let Some(id) = d.fleet.hosts.list.first().map(|h| h.id.clone()) {
             d.install_host(&id, false, cx);
