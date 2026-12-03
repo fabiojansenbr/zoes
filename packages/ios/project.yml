@@ -30,6 +30,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.mingo.anywhere
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Zoes.entitlements
+      configs:
+        Debug:
+          ZOES_API: https://api-dev.zoes.app
+        Release:
+          ZOES_API: https://api.zoes.app
     dependencies:
       - package: ZoesKit
         product: AppShell

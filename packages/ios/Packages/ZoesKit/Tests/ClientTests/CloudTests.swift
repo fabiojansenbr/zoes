@@ -31,6 +31,31 @@ struct CloudSignInTests {
         #expect(api.signInURL(.github, deviceName: "x", challenge: "c").path() == "/auth/github")
     }
 
+    @Test("the app's Info.plist names the api, and a build that names none talks to production")
+    func bundledAPI() {
+        #expect(CloudAPI.bundled(["ZoesAPI": "https://api-dev.zoes.app"]).base.absoluteString == "https://api-dev.zoes.app")
+        #expect(CloudAPI.bundled(["ZoesAPI": ""]) == .production)
+        #expect(CloudAPI.bundled(nil) == .production)
+    }
+
+    @Test("a session is kept apart for each api, so a Debug build never sends production's refresh token to the dev api")
+    func sessionPerAPI() {
+        let dev = CloudAPI(base: URL(string: "https://api-dev.zoes.app")!)
+        #expect(KeychainCloudSession.account(for: .production) == "session")
+        #expect(KeychainCloudSession.account(for: dev) != KeychainCloudSession.account(for: .production))
+    }
+
+    @Test("Debug builds talk to the dev api and Release builds to production")
+    func buildConfigurations() throws {
+        let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let spec = try String(contentsOf: ios.appending(path: "project.yml"), encoding: .utf8)
+        #expect(spec.firstMatch(of: /Debug:\s*\n\s*ZOES_API:\s*(\S+)/)?.1 == "https://api-dev.zoes.app")
+        #expect(spec.firstMatch(of: /Release:\s*\n\s*ZOES_API:\s*(\S+)/)?.1 == "https://api.zoes.app")
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: ios.appending(path: "App/Info.plist")), format: nil) as? [String: Any]
+        #expect(plist?["ZoesAPI"] as? String == "$(ZOES_API)")
+    }
+
     @Test("the device name loses control and bidi characters and spaces at its ends, keeps to 100 units, and is never empty")
     func deviceName() {
         #expect(CloudAPI.deviceName("  Mingo\u{202E}'s\n iPhone\u{0007} ") == "Mingo's iPhone")

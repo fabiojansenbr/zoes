@@ -68,5 +68,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>ZoesAPI</key>
+	<string>$(ZOES_API)</string>
 </dict>
 </plist>

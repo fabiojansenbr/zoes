@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"pocketd/internal/cloud"
+	"pocketd/internal/config"
 	"pocketd/internal/lock"
 	"pocketd/internal/ops"
 	"pocketd/internal/proto"
@@ -33,7 +34,7 @@ func cloudAPI() string {
 	if api := os.Getenv("ZOES_API"); api != "" {
 		return api
 	}
-	return cloud.DefaultAPI
+	return config.CloudAPI()
 }
 
 func systemAddrs() []netip.Addr {

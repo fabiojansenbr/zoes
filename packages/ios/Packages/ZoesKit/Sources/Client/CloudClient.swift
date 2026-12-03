@@ -315,24 +315,30 @@ public protocol CloudSessionStore: Sendable {
 
 public struct KeychainCloudSession: CloudSessionStore {
     public static let service = "dev.mingo.anywhere.cloud"
-    private static let account = "session"
 
     public let keychain: Keychain
+    private let account: String
 
-    public init(keychain: Keychain = Keychain(service: KeychainCloudSession.service)) {
+    public init(api: CloudAPI = .production, keychain: Keychain = Keychain(service: KeychainCloudSession.service)) {
         self.keychain = keychain
+        account = Self.account(for: api)
+    }
+
+    /// Debug and Release builds share a bundle id and so this keychain, but a refresh token works only on the api that issued it.
+    static func account(for api: CloudAPI) -> String {
+        api == .production ? "session" : "session \(api.base.absoluteString)"
     }
 
     public func load() -> CloudSession? {
-        (try? keychain.data(for: Self.account)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(CloudSession.self, from: $0) }
+        (try? keychain.data(for: account)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(CloudSession.self, from: $0) }
     }
 
     public func save(_ session: CloudSession) throws {
-        try keychain.set(JSONEncoder().encode(session), for: Self.account)
+        try keychain.set(JSONEncoder().encode(session), for: account)
     }
 
     public func clear() throws {
-        try keychain.remove(Self.account)
+        try keychain.remove(account)
     }
 }
 

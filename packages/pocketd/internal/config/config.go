@@ -56,6 +56,14 @@ func HostLabel() string {
 	return "dev.mingo.anywhere.dev.host.pocketd"
 }
 
+// CloudAPI is the Zoes Cloud api this build talks to unless ZOES_API says otherwise.
+func CloudAPI() string {
+	if Release() {
+		return "https://api.zoes.app"
+	}
+	return "https://api-dev.zoes.app"
+}
+
 // DefaultPort is the phone port a first run gets. Release and Dev differ so both can run.
 func DefaultPort() int {
 	if Release() {
