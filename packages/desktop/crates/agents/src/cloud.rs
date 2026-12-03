@@ -317,6 +317,16 @@ impl Account {
         self.refused.as_ref().filter(|(v, _)| matches!(v, Verb::Route | Verb::Revoke)).map(|(_, m)| m.as_str())
     }
 
+    /// One route change at a time: a second would drop the first one's answer.
+    pub fn can_route(&self) -> bool {
+        self.routing.is_none()
+    }
+
+    /// A machines list was asked for and hasn't come back.
+    pub fn awaiting_list(&self) -> bool {
+        self.listing.is_some()
+    }
+
     /// The route change under way.
     pub fn routing(&self) -> Option<&relay::RouteAsk> {
         self.routing.as_ref().map(|(_, ask)| ask)
@@ -440,6 +450,7 @@ impl Account {
             }
             Reply::Machines { id, list } => {
                 if self.listing.as_ref() == Some(&id) {
+                    self.listing = None;
                     self.fleet = Some(list);
                 }
             }
@@ -1069,6 +1080,26 @@ mod tests {
         assert_eq!(a.fleet().unwrap().unwrap().machines[0].name, "home-imac");
         a.apply(Reply::Machines { id: "cloud-machines-1".into(), list: Ok(Fleet::default()) });
         assert_eq!(a.fleet().unwrap().unwrap().machines.len(), 2, "the older list is dropped");
+    }
+
+    #[test]
+    fn one_route_change_runs_at_a_time() {
+        let mut a = signed_in();
+        assert!(a.can_route());
+        a.route("cloud-route-1".into(), relay::RouteAsk { host: "7f3a".into(), route: Route::Network, from: None });
+        assert!(!a.can_route(), "a second would drop the first one's answer");
+        routed(&mut a, "cloud-route-1", golden_text!("server/cloud_machines.json"));
+        assert!(a.can_route());
+    }
+
+    #[test]
+    fn a_list_is_awaited_until_its_reply_lands() {
+        let mut a = signed_in();
+        assert!(!a.awaiting_list());
+        a.listing("cloud-machines-1".into());
+        assert!(a.awaiting_list(), "asking again now would drop this one's answer");
+        a.apply(Reply::Machines { id: "cloud-machines-1".into(), list: Ok(Fleet::default()) });
+        assert!(!a.awaiting_list());
     }
 
     #[test]

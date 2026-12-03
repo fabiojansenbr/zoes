@@ -75,7 +75,13 @@ impl Settings {
         let poll = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL).await;
-                if this.update(cx, |_, cx| cx.emit(SettingsEvent::ListCloud)).is_err() {
+                // A list still on its way would be dropped by asking again.
+                let asked = this.update(cx, |this, cx| {
+                    if !this.cloud.awaiting_list() {
+                        cx.emit(SettingsEvent::ListCloud);
+                    }
+                });
+                if asked.is_err() {
                     break;
                 }
             }

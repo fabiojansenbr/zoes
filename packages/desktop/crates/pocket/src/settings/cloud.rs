@@ -297,6 +297,9 @@ impl Desktop {
     }
 
     pub(crate) fn cloud_send(&mut self, ask: &relay::RouteAsk, cx: &mut Context<Self>) {
+        if !self.settings.read(cx).cloud.can_route() {
+            return;
+        }
         let id = self.outbox.local.cloud_route(ask);
         self.settings.update(cx, |s, cx| {
             s.cloud.route(id, ask.clone());
