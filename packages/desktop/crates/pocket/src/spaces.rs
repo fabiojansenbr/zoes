@@ -62,6 +62,13 @@ pub(crate) fn order<'a>(hosts: impl IntoIterator<Item = &'a str>) -> Vec<Space> 
     std::iter::once(Space::Local).chain(hosts.into_iter().map(|id| Space::Host(id.to_string()))).collect()
 }
 
+/// The ids in `listed` in the order `saved` puts them; ones it doesn't name follow, as listed.
+pub(crate) fn arranged<'a>(listed: impl IntoIterator<Item = &'a str>, saved: &[String]) -> Vec<&'a str> {
+    let mut ids: Vec<&str> = listed.into_iter().collect();
+    ids.sort_by_key(|id| saved.iter().position(|s| s == id).unwrap_or(usize::MAX));
+    ids
+}
+
 /// `saved` while its machine is still a space, else This Mac. A host's list arrives after launch, so this is read each time and the saved choice kept until its host is really gone.
 pub(crate) fn resolve(saved: &Space, order: &[Space]) -> Space {
     if order.contains(saved) { saved.clone() } else { Space::Local }
@@ -107,7 +114,7 @@ pub(crate) fn flash_key(space: &Space) -> String {
     format!("space:{}", space.host().unwrap_or_default())
 }
 
-/// `space`'s colour as RGB: the saved one, else the palette's by `position` in `order`. This Mac has none.
+/// `space`'s colour as RGB: the saved one, else the palette's by `position`, the host's place in pocketd's list. This Mac has none.
 pub(crate) fn colour(space: &Space, saved: &HashMap<String, u32>, position: usize) -> Option<u32> {
     let id = space.host()?;
     Some(saved.get(id).copied().unwrap_or(ACCENT_SWATCHES[position.saturating_sub(1) % ACCENT_SWATCHES.len()]))
@@ -387,7 +394,7 @@ pub(crate) const SLIDE_MS: u64 = SLIDE.as_millis() as u64;
 
 impl Desktop {
     pub(crate) fn space_order(&self) -> Vec<Space> {
-        order(self.fleet.hosts.list.iter().map(|h| h.id.as_str()))
+        order(arranged(self.fleet.hosts.list.iter().map(|h| h.id.as_str()), &self.store.host_order))
     }
 
     pub(crate) fn space(&self) -> Space {
@@ -558,7 +565,7 @@ fn unadded(projects: Vec<String>, added: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FLASH, GRACE, HOST_ICONS, Heading, Reach, SLIDE, Space, Spaces, Swipe, Tracked, arrival, colour, crumbs, flash_key, glyph, heading, in_space,
+        FLASH, GRACE, HOST_ICONS, Heading, Reach, SLIDE, Space, Spaces, Swipe, Tracked, arranged, arrival, colour, crumbs, flash_key, glyph, heading, in_space,
         kept_name, labelled, nth, offline_note, offline_title, on_host, order, reach, resolve, screen_after_switch, shows_session, space_of, step, twin,
         unadded, waiting,
     };
@@ -708,6 +715,14 @@ mod tests {
         assert_eq!(offline_note(Some(&Link::Connecting), "devbox"), "Signing in over SSH.");
         assert!(offline_note(Some(&Link::Retrying(Failure::TimedOut)), "devbox").starts_with("Lost the connection."));
         assert!(offline_note(Some(&Link::Failed(Failure::Auth)), "devbox").ends_with("Agents there keep going."));
+    }
+
+    #[test]
+    fn hosts_follow_the_saved_order_and_unsaved_ones_come_last_as_listed() {
+        let saved = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(arranged(["a", "b", "c"], &saved(&["c", "a"])), ["c", "a", "b"]);
+        assert_eq!(arranged(["a", "b"], &saved(&["gone", "b"])), ["b", "a"]);
+        assert_eq!(arranged(["a", "b"], &[]), ["a", "b"]);
     }
 
     #[test]

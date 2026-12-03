@@ -86,7 +86,7 @@ func anAcpAgentSendsWhatItListsAndLeavesItsTuisCommandsOut() {
     #expect(hermes.command("skin", "") == .unsupported)
     #expect(opencode.command("review", "") == .send)
     #expect(opencode.command("sessions", "") == .unsupported)
-    #expect(names(menu(opencode, listed(["review", "models", "my-skill"]), "")) == ["model", "compact", "new", "review", "my-skill"])
+    #expect(names(menu(opencode, listed(["review", "models", "my-skill"]), "")) == ["review", "my-skill", "model", "compact", "new"])
 }
 
 @Test("an ACP agent compacts in the chat when pocketd says it can, and else sends it or leaves its TUI's out")
@@ -96,7 +96,7 @@ func anAcpAgentCompactsInTheChatWhenPocketdSaysItCan() {
     #expect(Adapter.for("fx", compacting).command("compact", "") == .local(.compact), "pocketd decides, not the phone")
     #expect(Adapter.for("grok", plain).command("compact", "") == .send)
     #expect(Adapter.for("opencode", nil).command("compact", "") == .unsupported, "its TUI's compact would reach the model")
-    #expect(names(menu(Adapter.for("grok", compacting), listed(["compact", "context"]), "")) == ["model", "compact", "new", "context"])
+    #expect(names(menu(Adapter.for("grok", compacting), listed(["compact", "context"]), "")) == ["context", "model", "compact", "new"])
     #expect(Adapter.for("grok", plain).builtins.map(\.name) == ["model", "new"])
 }
 
@@ -122,17 +122,36 @@ func anUnknownProviderSendsEveryCommand() {
     #expect(Adapter.for("gemini", nil).builtins.isEmpty)
 }
 
-@Test("the menu puts the agent's own first, then its list without panels or twins")
-func theMenuPutsTheAgentsOwnFirstThenItsListWithoutPanelsOrTwins() {
+@Test("the menu puts the agent's listed skills first, then its own commands, without panels or twins")
+func theMenuPutsTheAgentsListedSkillsFirstThenItsOwnCommandsWithoutPanelsOrTwins() {
     let rows = menu(claude, listed(["goal", "cost", "clear", "review"]), "")
-    #expect(names(rows) == ["model", "effort", "compact", "btw", "goal", "mcp", "review"])
-    #expect(rows[0].kind == .local(.model))
+    #expect(names(rows) == ["review", "model", "effort", "compact", "btw", "goal", "mcp"])
+    #expect(rows.map(\.skill) == [true] + Array(repeating: false, count: 6))
+    #expect(rows[1].kind == .local(.model))
 }
 
-@Test("the menu keeps names that hold the query, those it starts first")
-func theMenuKeepsNamesThatHoldTheQueryThoseItStartsFirst() {
+@Test("the menu keeps names that hold the query, those it starts first within each group")
+func theMenuKeepsNamesThatHoldTheQueryThoseItStartsFirstWithinEachGroup() {
     #expect(names(menu(codex, listed(["release-notes", "Rebase"]), "re")) == ["release-notes", "Rebase"])
-    #expect(names(menu(codex, listed(["write-note"]), "e")) == ["effort", "model", "new", "write-note"])
+    #expect(names(menu(codex, listed(["write-note"]), "e")) == ["write-note", "effort", "model", "new"])
+    #expect(names(menu(codex, listed(["write-note", "email", "excel"]), "e")) == ["email", "excel", "write-note", "effort", "model", "new"])
+    #expect(SuggestRows.commands(at: 0, query: "model", rows: menu(codex, listed(["remodel"]), "model")).lead == 1, "Return runs the command typed in full")
+}
+
+@Test("a group the query matches nothing in has no rows")
+func aGroupTheQueryMatchesNothingInHasNoRows() {
+    let rows = menu(codex, listed(["release-notes"]), "mod")
+    #expect(names(rows) == ["model"])
+    #expect(rows.allSatisfy { !$0.skill })
+}
+
+@Test("the menu bolds the first place a name holds the query, whatever the case")
+func theMenuBoldsTheFirstPlaceANameHoldsTheQuery() {
+    #expect(matched("review-pr", "re") == ("", "re", "view-pr"))
+    #expect(matched("Rebase", "re") == ("", "Re", "base"))
+    #expect(matched("write-note", "ot") == ("write-n", "ot", "e"))
+    #expect(matched("model", "") == ("", "", "model"))
+    #expect(matched("model", "x") == ("", "", "model"))
 }
 
 @Test("codex and unknown providers get an adapter")

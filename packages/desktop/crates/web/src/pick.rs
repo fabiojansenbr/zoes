@@ -17,7 +17,7 @@ pub struct Element {
     pub height: u32,
 }
 
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(not(target_os = "linux"))]
 pub(crate) const SCRIPT: &str = include_str!("pick.js");
 
 #[cfg(any(test, not(target_os = "linux")))]

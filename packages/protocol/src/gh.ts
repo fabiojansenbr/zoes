@@ -53,6 +53,13 @@ export const PR = Schema.Struct({
   mergeable: Schema.optional(Schema.Literal("MERGEABLE", "CONFLICTING", "UNKNOWN")),
   gate: Gate,
   threads: Schema.Array(Thread),
+  body: Schema.optional(Schema.String),
+  author: Schema.optional(Schema.String),
+  createdAt: Schema.optional(Schema.Number),
+  additions: Schema.optional(Schema.Number),
+  deletions: Schema.optional(Schema.Number),
+  labels: Schema.optional(Schema.Array(Schema.String)),
+  closingIssues: Schema.optional(Schema.Array(Schema.Struct({ number: Schema.Int, title: Schema.optional(Schema.String) }))),
 });
 export type PR = typeof PR.Type;
 

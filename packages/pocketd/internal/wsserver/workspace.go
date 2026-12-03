@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -310,6 +311,13 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 	line := append(slices.Clone(subagents), c.openIn(tree.Path)...)
 	subtrees = slices.DeleteFunc(subtrees, func(t linkedTree) bool { return c.othersIn(t.Path, line) })
 	trees := append(subtrees, tree)
+	for _, t := range trees {
+		if _, err := os.Lstat(t.Path); d.Trash && err == nil {
+			if err := hostop.CanTrash(t.Path, c.s.Workspace.TrashDir); err != nil {
+				return fmt.Errorf("moving %s to the Trash: %w", t.Path, err)
+			}
+		}
+	}
 	for _, t := range trees {
 		c.s.deleting.Store(t.Path, true)
 	}
@@ -646,7 +654,9 @@ func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, tr
 	if trash {
 		var err error
 		if trashed, err = hostop.Trash(path, c.s.Workspace.TrashDir); err != nil {
-			log.Printf("worktree: trashing %s: %v", path, err)
+			if _, gone := os.Lstat(path); !errors.Is(gone, fs.ErrNotExist) {
+				return fmt.Errorf("moving %s to the Trash: %w", path, err)
+			}
 			trashed = ""
 		}
 	}

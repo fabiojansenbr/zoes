@@ -37,7 +37,7 @@ struct SessionRow: View {
         .padding(.leading, nested ? 38 : Space.m)
         .padding(.trailing, Space.m)
         .padding(.vertical, stacked ? Space.s : 0)
-        .frame(minHeight: nested ? 48 : meta.isEmpty ? RowHeight.single : RowHeight.double)
+        .frame(minHeight: nested ? 58 : (meta.isEmpty ? RowHeight.single : RowHeight.double) + 10)
         .opacity(stale == nil ? 1 : 0.55)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

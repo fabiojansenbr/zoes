@@ -42,7 +42,6 @@ impl Desktop {
         if !self.can_hand_off() {
             return None;
         }
-        let order = self.space_order();
         let source = crate::handoff::machine_of(&agent.cwd).0;
         let hosts = self
             .destinations(source)
@@ -53,7 +52,7 @@ impl Desktop {
                     name: self.machine_label(&id),
                     address: self.fleet.hosts.list.iter().find(|h| h.id == id).map(|h| h.address()).unwrap_or_default(),
                     glyph: self.space_glyph(&space),
-                    colour: self.space_colour(&space, &order),
+                    colour: self.space_colour(&space),
                     id,
                 }
             })

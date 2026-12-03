@@ -12,6 +12,7 @@ enum RowAction: Identifiable, Hashable {
     case close(sessionId: String, title: String)
     case newLocal(project: String)
     case pin(sessionId: String, on: Bool)
+    case stop(sessionId: String)
 
     var id: String {
         switch self {
@@ -21,6 +22,7 @@ enum RowAction: Identifiable, Hashable {
         case .close(let id, _): "close:" + id
         case .newLocal(let project): "local:" + project
         case .pin(let id, _): "pin:" + id
+        case .stop(let id): "stop:" + id
         }
     }
 
@@ -28,7 +30,7 @@ enum RowAction: Identifiable, Hashable {
     var confirms: Bool {
         switch self {
         case .delete, .forceDelete, .close: true
-        case .rename, .newLocal, .pin: false
+        case .rename, .newLocal, .pin, .stop: false
         }
     }
 }
@@ -70,7 +72,7 @@ struct RowActions: ViewModifier {
                     }
                 case .close(let id, _):
                     Button("Close Session", role: .destructive) { close(id) }
-                case .rename, .newLocal, .pin:
+                case .rename, .newLocal, .pin, .stop:
                     EmptyView()
                 }
             } message: { action in
@@ -79,7 +81,7 @@ struct RowActions: ViewModifier {
                 case .delete: Text("Its terminals close. The project's files stay.")
                 case .forceDelete(let removal): Text(Self.lostMessage(removal.unpushed ?? 0))
                 case .close: Text("The agent and its terminal end.")
-                case .rename, .newLocal, .pin: EmptyView()
+                case .rename, .newLocal, .pin, .stop: EmptyView()
                 }
             }
             .alert("Something went wrong", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
@@ -105,6 +107,9 @@ struct RowActions: ViewModifier {
                 case .pin(let id, let on)?:
                     action = nil
                     run { try await host.sessions.pin(id, on) }
+                case .stop(let id)?:
+                    action = nil
+                    run { try await host.sessions.interrupt(id) }
                 default:
                     break
                 }
@@ -211,13 +216,19 @@ struct SessionActions: ViewModifier {
     let host: HostModel
     let session: SessionModel
     @Binding var action: RowAction?
-    var open: HorizontalEdge?
+    var open = false
 
     func body(content: Content) -> some View {
         let pinned = session.summary.pinned == true
         content
             // No long-press menu: holding a row before a drag would open it instead of scrolling the list.
-            .swipe(leading: .pin(pinned) { pin(!pinned) }, trailing: .close { close() }, open: open)
+            .swipe([.more(Self.more(session, canStop: host.canInterrupt(session.summary.provider), action: $action)), .pin(pinned) { pin(!pinned) }, .close { close() }], open: open)
+    }
+
+    static func more(_ session: SessionModel, canStop: Bool, action: Binding<RowAction?>) -> [Choice] {
+        let copy = Choice(title: "Copy Path", icon: .copy) { Clipboard.copy(session.summary.cwd) }
+        guard canStop, session.status == .working else { return [copy] }
+        return [copy, Choice(title: "Stop Agent", icon: .stop) { action.wrappedValue = .stop(sessionId: session.id) }]
     }
 
     private func pin(_ on: Bool) {

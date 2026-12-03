@@ -55,22 +55,3 @@ struct PrGlyph: View {
             .accessibilityLabel(PullRequestText.stateLabel(state: state, draft: draft))
     }
 }
-
-@MainActor
-struct PrStateChip: View {
-    let state: String
-    let draft: Bool
-
-    var body: some View {
-        let g = PullRequestText.glyph(state: state, draft: draft)
-        HStack(spacing: 5) {
-            g.icon.image(size: 14).font(.system(size: 12, weight: .medium)).foregroundStyle(g.tone.text.color)
-            Text(PullRequestText.stateLabel(state: state, draft: draft)).font(.system(size: 12, weight: .medium))
-        }
-        .foregroundStyle(Palette.text.color)
-        .padding(.horizontal, 9)
-        .frame(height: 24)
-        .background(Palette.fill.color, in: Capsule(style: .circular))
-        .fixedSize()
-    }
-}

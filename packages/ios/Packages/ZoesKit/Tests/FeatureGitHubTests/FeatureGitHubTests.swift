@@ -52,19 +52,41 @@ struct PullRequestTextTests {
         #expect(PullRequestText.gate(.done, base: "main") == "")
     }
 
-    @Test("the merge bar says what gh or the agent is doing before what holds the merge back")
-    func mergeNote() {
-        #expect(PullRequestText.mergeNote(pr { $0.gate = .conflicts }, busy: "Merging…", resolving: nil) == "Merging…")
-        #expect(PullRequestText.mergeNote(pr { $0.gate = .conflicts }, busy: nil, resolving: "Claude is resolving the conflict") == "Claude is resolving the conflict")
-        #expect(PullRequestText.mergeNote(pr { $0.gate = .conflicts }, busy: nil, resolving: nil) == "Conflicts with main")
-        #expect(PullRequestText.mergeNote(pr { $0.gate = .checksRunning }, busy: nil, resolving: nil) == "Checks in progress")
+    @Test("the merge button's status says what holds it back, in the mark and tone that fit")
+    func mergeStatus() {
+        func status(_ gate: Gate, failure: String? = nil, resolving: String? = nil) -> PullRequestText.MergeStatus? {
+            PullRequestText.mergeStatus(pr { $0.gate = gate }, failure: failure, resolving: resolving)
+        }
+        #expect(status(.checksRunning) == .init(mark: .working, tone: .quiet, text: "Checks in progress"))
+        #expect(status(.checking) == .init(mark: .working, tone: .quiet, text: "Checking for conflicts with ", code: "main", suffix: "…"))
+        #expect(status(.conflicts) == .init(mark: .failed, tone: .failed, text: "Conflicts with ", code: "main"))
+        #expect(status(.reviewRequired) == .init(mark: .waiting, tone: .waiting, text: "Needs an approving review"))
+        #expect(status(.changesRequested)?.tone == .waiting)
+        #expect(status(.blocked)?.tone == .waiting)
+        #expect(PullRequestText.mergeStatus(pr { $0.base = "origin/develop"; $0.gate = .conflicts }, failure: nil, resolving: nil)?.code == "develop")
     }
 
-    @Test("a ready PR, a failed check and a draft need no note: the screen already says so")
+    @Test("a failed merge, then the agent resolving, come before the gate")
+    func mergeStatusPrecedence() {
+        let conflicts = pr { $0.gate = .conflicts }
+        #expect(PullRequestText.mergeStatus(conflicts, failure: nil, resolving: "Claude is resolving the conflict")
+            == .init(mark: .working, tone: .quiet, text: "Claude is resolving the conflict"))
+        let failed = PullRequestText.mergeStatus(conflicts, failure: "main moved", resolving: "Claude is resolving the conflict")
+        #expect(failed == .init(mark: .failed, tone: .failed, text: "Couldn't merge: main moved. Try again."))
+    }
+
+    @Test("a ready PR, a failed check and a draft need no status: the screen already says so")
     func quietGates() {
-        for gate in [Gate.ready, .checksFailed, .draft] {
-            #expect(PullRequestText.mergeNote(pr { $0.gate = gate }, busy: nil, resolving: nil) == nil)
+        for gate in [Gate.ready, .checksFailed, .draft, .done] {
+            #expect(PullRequestText.mergeStatus(pr { $0.gate = gate }, failure: nil, resolving: nil) == nil)
         }
+    }
+
+    @Test("a merge failure reads as one line from gh's first, ending the sentence once")
+    func mergeFailure() {
+        #expect(PullRequestText.mergeFailure("main moved while merging") == "Couldn't merge: main moved while merging. Try again.")
+        #expect(PullRequestText.mergeFailure("Pull request is not mergeable.\nSee https://docs.github.com") == "Couldn't merge: Pull request is not mergeable. Try again.")
+        #expect(PullRequestText.mergeFailure("  \n") == "Couldn't merge. Try again.")
     }
 
     @Test("every check is listed, the failed ones first and the rest as gh gave them")
@@ -73,11 +95,51 @@ struct PullRequestTextTests {
         #expect(PullRequestText.orderedChecks(p).map(\.name) == ["c", "e", "a", "b", "d"])
     }
 
-    @Test("the checks header counts failures, else the checks that have finished")
-    func checksCount() {
-        #expect(PullRequestText.checksCount(pr { $0.runs = [check("a", "passed"), check("b", "failed"), check("c", "failed")] }) == "2 failing")
-        #expect(PullRequestText.checksCount(pr { $0.runs = [check("a", "passed"), check("b", "pending"), check("c", "skipped")] }) == "2 of 3")
-        #expect(PullRequestText.checksCount(pr()) == nil)
+    @Test("the Checks row says how many are running, failed and passed, worst first")
+    func checksSummary() {
+        #expect(PullRequestText.checksSummary(Checks(passed: 2, failed: 0, pending: 1), runs: 3) == "1 running, 2 passed")
+        #expect(PullRequestText.checksSummary(Checks(passed: 2, failed: 1, pending: 1), runs: 4) == "1 failed, 1 running, 2 passed")
+        #expect(PullRequestText.checksSummary(Checks(passed: 3, failed: 0, pending: 0), runs: 3) == "3 passed")
+        #expect(PullRequestText.checksSummary(Checks(passed: 0, failed: 0, pending: 0), runs: 0) == nil)
+        #expect(PullRequestText.checksSummary(Checks(passed: 1, failed: 0, pending: 0), runs: 3) == "1 passed, 2 skipped")
+    }
+
+    @Test("the Status row calls an open PR ready for review, a draft a draft, and a finished one what it is")
+    func statusLabel() {
+        #expect(PullRequestText.statusLabel(state: "OPEN", draft: false) == "Ready for review")
+        #expect(PullRequestText.statusLabel(state: "OPEN", draft: true) == "Draft")
+        #expect(PullRequestText.statusLabel(state: "MERGED", draft: false) == "Merged")
+        #expect(PullRequestText.statusLabel(state: "CLOSED", draft: false) == "Closed")
+    }
+
+    @Test("the byline names the repository by its name and says how long ago the PR was opened")
+    func byline() {
+        #expect(PullRequestText.reference(url: "https://github.com/acme/ferry/pull/128", number: 128) == "ferry#128")
+        #expect(PullRequestText.blob(url: "https://github.com/acme/ferry/pull/128", head: "abc", path: "docs/a.md", line: 3)?.absoluteString == "https://github.com/acme/ferry/blob/abc/docs/a.md#L3")
+        #expect(PullRequestText.blob(url: "https://github.com/acme/ferry/pull/128", head: "abc", path: "/acme/ferry/issues/212", line: nil)?.absoluteString == "https://github.com/acme/ferry/issues/212")
+        #expect(PullRequestText.blob(url: "https://github.com/acme/ferry/pull/128", head: "abc", path: "docs/FAQ#v2.md", line: nil)?.absoluteString == "https://github.com/acme/ferry/blob/abc/docs/FAQ%23v2.md")
+        #expect(PullRequestText.opened(at: 1_000_000 - 43 * 60, now: 1_000_000) == "43m ago")
+        #expect(PullRequestText.opened(at: 1_000_000 - 3 * 3600, now: 1_000_000) == "3h ago")
+        #expect(PullRequestText.opened(at: 1_000_000, now: 1_000_000) == "just now")
+        #expect(PullRequestText.opened(at: 1_000_000 - 30 * 3600, now: 1_000_000) == "yesterday")
+        #expect(PullRequestText.opened(at: nil, now: 1_000_000) == nil)
+    }
+
+    @Test("a reviewer is listed once, whether they reviewed, were asked, or both")
+    func reviewers() {
+        let p = pr {
+            $0.reviews = [Review(login: "rina", state: "APPROVED"), Review(login: "bo", state: "COMMENTED")]
+            $0.requested = ["bo", "jo"]
+        }
+        #expect(PullRequestText.reviewers(p) == ["rina", "bo", "jo"])
+        #expect(PullRequestText.reviewers(pr()).isEmpty)
+    }
+
+    @Test("a description is cut only when it is taller than the cut")
+    func descriptionCut() {
+        #expect(PrDescription.overflows(full: 300, limit: 132))
+        #expect(!PrDescription.overflows(full: 132, limit: 132))
+        #expect(!PrDescription.overflows(full: 60, limit: 132))
     }
 
     @Test("the comments row counts what is unresolved")
@@ -349,7 +411,8 @@ struct GoldenPrTests {
         let reply = try JSONDecoder().decode(GhPr.self, from: Data(contentsOf: url))
         let pr = try #require(reply.pr)
         #expect(pr.gate == .checksRunning)
-        #expect(PullRequestText.mergeNote(pr, busy: nil, resolving: nil) == "Checks in progress")
+        #expect(PullRequestText.mergeStatus(pr, failure: nil, resolving: nil)?.text == "Checks in progress")
+        #expect(pr.body == "Restores a version.\n\n- [x] tests" && pr.author == "bagtoad" && pr.closingIssues == [ClosingIssue(number: 14575, title: "Restore an artifact version")])
         #expect(PullRequestText.orderedChecks(pr).contains { $0.name == "lint" && $0.outcome == "pending" })
         #expect(ThreadGroups.group(pr.threads, ThreadFilter()).map(\.path) == ["src/sync.rs"])
         #expect(FixPrompt.hunkTail(pr.threads[0].comments[0].hunk) == [" fn sync() {", "+    loop {", "+        retry();"])
@@ -366,7 +429,9 @@ struct GitHubGalleryTests {
         let states = names.filter { $0.hasPrefix("github-") }
         #expect(states.filter { $0.hasSuffix("-dark") }.count * 2 == states.count)
         #expect(names.contains("github-threads-all-dark"))
-        #expect((1...10).allSatisfy { names.contains("d11.\($0)") })
+        #expect((1...13).allSatisfy { names.contains("d11.\($0)") })
+        #expect((15...19).allSatisfy { names.contains("d11.\($0)") })
+        #expect(names.contains("github-pr-merge-failed-dark") && names.contains("github-pr-long-description-open"))
     }
 }
 

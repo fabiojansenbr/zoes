@@ -190,8 +190,10 @@ impl Settings {
         )
         .children(self.row_meters(THIS_MAC, connected, running(THIS_MAC)))
         .child(actions_column().text_size(px(12.5)).text_color(TEXT_3).child("Here"));
-        let here = self.pickable(THIS_MAC, here, cx);
+        // The card clips square, so its top row rounds its own highlight to the card's corners.
+        let top = |row: Div| row.rounded_t(px(12.));
         if self.side.hosts.read_only {
+            let here = self.pickable(THIS_MAC, top(here), cx);
             // The hosts the desktop linked itself before pocketd did, named as it saved them.
             let saved = self
                 .side
@@ -206,6 +208,7 @@ impl Settings {
         let filtering = self.side.hosts.rows.len() + 1 > FILTER_ABOVE;
         let query = if filtering { query } else { String::new() };
         let show_here = filter_matches(&query, &["This Mac"]);
+        let here = self.pickable(THIS_MAC, if filtering { here } else { top(here) }, cx);
         let remotes =
             self.side.hosts.rows.iter().enumerate().filter(|(_, r)| filter_matches(&query, &[r.shown.as_str(), r.host.address().as_str()])).enumerate().map(
                 |(n, (i, HostRow { host: h, link, shown, glyph, colour, install, notice, stuck }))| {

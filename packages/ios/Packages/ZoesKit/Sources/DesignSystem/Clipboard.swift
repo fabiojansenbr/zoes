@@ -1,12 +1,7 @@
-#if os(iOS)
-    import UIKit
-#else
-    import AppKit
-#endif
+import SwiftUI
 
-@MainActor
-enum Clipboard {
-    static func copy(_ text: String) {
+public enum Clipboard {
+    @MainActor public static func copy(_ text: String) {
         #if os(iOS)
             UIPasteboard.general.string = text
         #else

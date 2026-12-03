@@ -29,6 +29,8 @@ public final class TreePullRequest {
     /// What the PR screen's button says while gh works: "Merging…".
     public internal(set) var busy: String?
     public var error: String?
+    /// Why the last merge attempt failed, shown by the merge button until the next attempt or until the PR's state changes.
+    public internal(set) var mergeError: String?
     public internal(set) var notice: PullRequestNotice?
 
     public init(tree: String, loaded: Bool = false, problem: GhState? = nil, pr: PullRequest? = nil) {
@@ -37,6 +39,11 @@ public final class TreePullRequest {
         self.problem = problem
         self.pr = pr
     }
+
+    /// A merge is under way: its button says so and nothing else may be pressed.
+    public var merging: Bool { busy == Self.mergingText }
+
+    nonisolated static let mergingText = "Merging…"
 
     /// What the agent still works on of what it was sent.
     public var fixing: SentFixes? { pr.flatMap { sent?.left(in: $0) } }
@@ -85,9 +92,12 @@ public final class GitHubStore: HostStore {
         return t
     }
 
-    /// Shows a PR without asking the Mac, as the gallery and previews do.
-    public func show(_ tree: String, _ answer: GhPr) {
-        take(answer, into: pullRequest(tree))
+    /// Shows a PR without asking the Mac, as the gallery and previews do; `merging` and `mergeError` show a merge under way or failed.
+    public func show(_ tree: String, _ answer: GhPr, merging: Bool = false, mergeError: String? = nil) {
+        let t = pullRequest(tree)
+        take(answer, into: t)
+        if merging { t.busy = TreePullRequest.mergingText }
+        if let mergeError { t.mergeError = mergeError }
     }
 
     public func showList(_ project: String, _ list: GhPrs) {
@@ -145,7 +155,10 @@ public final class GitHubStore: HostStore {
         }
         t.problem = answer.problem
         t.stale = answer.stale ?? false
-        if t.pr != answer.pr { t.pr = answer.pr }
+        if t.pr != answer.pr {
+            if t.pr?.state != answer.pr?.state || t.pr?.gate != answer.pr?.gate || t.pr?.head != answer.pr?.head { t.mergeError = nil }
+            t.pr = answer.pr
+        }
     }
 
     public func checkStatus(tree: String? = nil) async {
@@ -181,8 +194,9 @@ public final class GitHubStore: HostStore {
 
     public func merge(_ tree: String, method: MergeMethod) async {
         let t = pullRequest(tree)
-        guard let pr = t.pr else { return }
-        await act(t, busy: "Merging…") {
+        guard let pr = t.pr, t.busy == nil else { return }
+        t.mergeError = nil
+        await act(t, busy: TreePullRequest.mergingText, failure: { t.mergeError = $0 }) {
             _ = try await self.request(.ghPrMerge(.init(tree: tree, number: pr.number, method: method.rawValue)), timeout: .seconds(90))
             t.pr = pr.merged()
             self.say("Merged PR #\(pr.number) into \(pr.base)", in: t)
@@ -253,12 +267,13 @@ public final class GitHubStore: HostStore {
         await resolve(tree, thread: undo.thread, resolved: undo.resolved, undoable: false)
     }
 
-    private func act(_ t: TreePullRequest, busy: String, _ body: () async throws -> Void) async {
+    /// Runs `body` while `busy` shows; a failure goes to the screen's alert unless `failure` takes it.
+    private func act(_ t: TreePullRequest, busy: String, failure: ((String?) -> Void)? = nil, _ body: () async throws -> Void) async {
         guard t.busy == nil else { return }
         t.busy = busy
         t.error = nil
         defer { t.busy = nil }
-        do { try await body() } catch { t.error = describe(error) }
+        do { try await body() } catch { if let failure { failure(describe(error)) } else { t.error = describe(error) } }
     }
 
     private func say(_ text: String, in t: TreePullRequest, undo: PullRequestNotice.Undo? = nil) {

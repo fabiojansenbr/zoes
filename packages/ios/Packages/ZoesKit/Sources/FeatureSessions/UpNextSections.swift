@@ -10,7 +10,7 @@ struct UpNextSections: View {
     let mac: String
     let places: SessionPlaces
     @Binding var action: RowAction?
-    var swiped: [String: HorizontalEdge] = [:]
+    var swiped: Set<String> = []
 
     var body: some View {
         let cards = host.sessions.recent.compactMap { host.sessions.session($0)?.listing.card }
@@ -56,7 +56,7 @@ struct SessionCard: View {
     var look = false
     var answers = true
     @Binding var action: RowAction?
-    var swiped: [String: HorizontalEdge] = [:]
+    var swiped: Set<String> = []
     let meta: (SessionModel) -> [MetaLine.Part]
 
     var body: some View {
@@ -69,7 +69,7 @@ struct SessionCard: View {
                     }
                     if let ask { AnswerRow(host: host, request: ask) }
                 }
-                .modifier(SessionActions(host: host, session: session, action: $action, open: swiped[id]))
+                .modifier(SessionActions(host: host, session: session, action: $action, open: swiped.contains(id)))
             }
         }
     }

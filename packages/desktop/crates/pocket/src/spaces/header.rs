@@ -278,11 +278,16 @@ impl Render for SpaceHeader {
 }
 
 impl Desktop {
-    /// `space`'s colour: its theme's first, else the one chosen for it, else the palette's by its place in the switcher.
-    pub(crate) fn space_colour(&self, space: &Space, order: &[Space]) -> Option<u32> {
+    /// `space`'s colour: its theme's first, else the one chosen for it, else the palette's by its place in pocketd's list, so dragging it in the rail keeps it.
+    pub(crate) fn space_colour(&self, space: &Space) -> Option<u32> {
         let lead = self.space_look(space).and_then(|l| l.colours.first());
-        lead.map(|c| theme::wash::tile(dot(*c)))
-            .or_else(|| colour(space, &self.store.sidebar.space_colours, order.iter().position(|s| s == space).unwrap_or_default()))
+        lead.map(|c| theme::wash::tile(dot(*c))).or_else(|| {
+            colour(
+                space,
+                &self.store.sidebar.space_colours,
+                space.host().and_then(|id| self.fleet.hosts.list.iter().position(|h| h.id == id)).map_or(0, |i| i + 1),
+            )
+        })
     }
 
     /// `space`'s icon: the one chosen for it, else This Mac's or a server.
@@ -290,14 +295,14 @@ impl Desktop {
         glyph(space, &self.store.sidebar.space_icons)
     }
 
-    pub(crate) fn space_header_set(&self, space: &Space, order: &[Space], cx: &mut Context<Self>) {
+    pub(crate) fn space_header_set(&self, space: &Space, cx: &mut Context<Self>) {
         let host = space.host().and_then(|id| self.fleet.hosts.list.iter().find(|h| h.id == id));
         let link = space.host().and_then(|id| self.fleet.hosts.links.get(id));
         let head = Head {
             space: space.clone(),
             name: self.space_name(space),
             glyph: self.space_glyph(space),
-            tint: self.space_colour(space, order),
+            tint: self.space_colour(space),
             address: host.map(|h| h.address()).unwrap_or_default(),
             dot: host.map(|_| link_color(link)),
             reach: self.space_reach(space),

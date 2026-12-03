@@ -42,12 +42,17 @@ struct ComposerView: View {
     #if os(iOS)
         @State private var selection: TextSelection?
     #endif
+    /// Where `PromptEditor` has the caret, in UTF-8 bytes.
+    @State private var caret: Int?
 
     private var caps: Capabilities { store.capabilities }
 
     /// Where the caret is in the draft, in UTF-8 bytes; the end where the platform can't say.
     private var cursor: Int {
         let text = store.draft.text
+        if #available(iOS 26, macOS 26, *) {
+            return focus.wrappedValue == .composer ? min(caret ?? text.utf8.count, text.utf8.count) : text.utf8.count
+        }
         #if os(iOS)
             // An unfocused field still reports a selection (after its first character, on appear), but has no caret.
             if focus.wrappedValue == .composer, case .selection(let range)? = selection?.indices, range.upperBound <= text.endIndex,
@@ -169,9 +174,11 @@ struct ComposerView: View {
                 #endif
                 .padding(.trailing, overflows ? 24 : 0)
                 .onChange(of: store.draft.text) { _, _ in
-                    store.suggest.selected = 0
                     store.drafted(cursor: cursor)
+                    store.suggest.selected = shownRows?.lead ?? 0
                 }
+                // Skills can arrive after an exact command was typed and push it down; keep it the one Return runs.
+                .onChange(of: shownRows?.lead) { _, lead in store.suggest.selected = lead ?? 0 }
                 .onKeyPress(.return, phases: .down) { press in
                     guard !press.modifiers.contains(.shift) else { return .ignored }
                     if let rows = shownRows, rows.count > 0 {
@@ -384,7 +391,7 @@ struct ComposerView: View {
     private var overflowProbe: some View {
         ZStack(alignment: .topLeading) {
             // A trailing newline counts as a line only with something after it.
-            Text(store.draft.text + " ")
+            draftProbe
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { draftHeight = $0 }
             Text(Array(repeating: "A", count: Composer.rows(height: Double(height))).joined(separator: "\n"))
@@ -392,7 +399,14 @@ struct ComposerView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
         }
         .font(ChatFont.bubble)
+        .modifier(EditorLines())
         .hidden()
+    }
+
+    /// The draft as the editor draws it: chips are mono, and wrap sooner than plain text.
+    private var draftProbe: Text {
+        if #available(iOS 26, macOS 26, *) { return Text(PromptEditor.styled(AttributedString(store.draft.text + " "))) }
+        return Text(store.draft.text + " ")
     }
 
     private var expandButton: some View {
@@ -415,11 +429,21 @@ struct ComposerView: View {
     @ViewBuilder
     private var input: some View {
         let placeholder = Composer.placeholder(working: store.busy, stopping: store.stopping, canQueue: caps.sendWhileWorking)
-        #if os(iOS)
-            TextField(placeholder, text: $store.draft.text, selection: $selection, axis: .vertical)
-        #else
-            TextField(placeholder, text: $store.draft.text, axis: .vertical)
-        #endif
+        if #available(iOS 26, macOS 26, *) {
+            PromptEditor(text: $store.draft.text, caret: $caret)
+                .frame(height: max(min(draftHeight, fullHeight), 1) + 2 * PromptEditor.inset)
+                .padding(.vertical, -PromptEditor.inset)
+                .clipped()
+                .overlay(alignment: .topLeading) {
+                    if store.draft.text.isEmpty { Text(placeholder).foregroundStyle(Palette.text3.color).allowsHitTesting(false) }
+                }
+        } else {
+            #if os(iOS)
+                TextField(placeholder, text: $store.draft.text, selection: $selection, axis: .vertical)
+            #else
+                TextField(placeholder, text: $store.draft.text, axis: .vertical)
+            #endif
+        }
     }
 
     /// The suggest list's rows, unless it was closed on this draft.
@@ -431,6 +455,7 @@ struct ComposerView: View {
 
     private func pick(_ ix: Int) {
         guard let at = store.pick(ix, cursor: cursor) else { return }
+        caret = at
         #if os(iOS)
             let text = store.draft.text
             selection = TextSelection(insertionPoint: text.utf8.index(text.utf8.startIndex, offsetBy: min(at, text.utf8.count)))
@@ -594,5 +619,16 @@ extension View {
 
     func menuTransition(_ anchor: UnitPoint, reduce: Bool) -> some View {
         transition(reduce ? .opacity : .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
+    }
+}
+
+/// The probe measures lines as tall as `PromptEditor` draws them.
+private struct EditorLines: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            content.lineHeight(.exact(points: BubbleBody.lineHeight))
+        } else {
+            content
+        }
     }
 }

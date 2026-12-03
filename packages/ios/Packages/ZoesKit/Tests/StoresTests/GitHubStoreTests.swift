@@ -132,13 +132,34 @@ struct GitHubStoreTests {
         #expect(s.pullRequest(Sample.tree).notice == nil)
     }
 
-    @Test("a merge the Mac can't be asked for leaves the PR open and says why")
+    @Test("a merge the Mac can't be asked for leaves the PR open and says why by the merge button, not in an alert")
     func mergeOffline() async {
         let s = store()
         await s.merge(Sample.tree, method: .squash)
         let t = s.pullRequest(Sample.tree)
         #expect(t.pr?.state == "OPEN" && t.busy == nil)
-        #expect(t.error == "Not connected to your Mac")
+        #expect(t.mergeError == "Not connected to your Mac" && t.error == nil)
+    }
+
+    @Test("a merge failure stays through an answer that shows the same state, and goes once the PR's state is different")
+    func mergeErrorGoesWithTheState() async {
+        let s = store()
+        await s.merge(Sample.tree, method: .squash)
+        let t = s.pullRequest(Sample.tree)
+        s.show(Sample.tree, GhPr(tree: Sample.tree, pr: Sample.pullRequest { $0.title = "Renamed" }))
+        #expect(t.mergeError != nil)
+        s.show(Sample.tree, GhPr(tree: Sample.tree, pr: Sample.readyPullRequest))
+        #expect(t.mergeError == nil)
+    }
+
+    @Test("the next merge attempt replaces the last one's failure with its own")
+    func mergeErrorIsReplacedOnRetry() async {
+        let s = store()
+        let t = s.pullRequest(Sample.tree)
+        await s.merge(Sample.tree, method: .squash)
+        t.mergeError = "main moved while merging"
+        await s.merge(Sample.tree, method: .squash)
+        #expect(t.mergeError == "Not connected to your Mac")
     }
 
     @Test("acting on a PR edits it as gh will report it next")

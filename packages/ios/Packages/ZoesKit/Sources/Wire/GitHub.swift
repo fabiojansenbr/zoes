@@ -101,6 +101,16 @@ public struct Gate: OpenString {
     public static let ready: Self = "ready"
 }
 
+/// An issue merging the PR closes. Only an open PR names them.
+public struct ClosingIssue: Codable, Hashable, Sendable {
+    public var number: Int
+    public var title: String?
+    public init(number: Int, title: String? = nil) {
+        self.number = number
+        self.title = title
+    }
+}
+
 public struct PullRequest: Codable, Hashable, Sendable {
     public var number: Int
     public var title: String
@@ -120,10 +130,22 @@ public struct PullRequest: Codable, Hashable, Sendable {
     public var mergeable: String?
     public var gate: Gate
     public var threads: [ReviewThread]
+    /// The description, as markdown. The fields from here on are absent from an older pocketd.
+    public var body: String?
+    /// The login that opened it.
+    public var author: String?
+    /// Unix seconds.
+    public var createdAt: Int?
+    public var additions: Int?
+    public var deletions: Int?
+    public var labels: [String]?
+    public var closingIssues: [ClosingIssue]?
 
     public init(
         number: Int, title: String, url: String, state: String, draft: Bool, base: String, head: String, checks: Checks, runs: [CheckRun],
-        review: String? = nil, reviews: [Review], requested: [String], mergeable: String? = nil, gate: Gate, threads: [ReviewThread]
+        review: String? = nil, reviews: [Review], requested: [String], mergeable: String? = nil, gate: Gate, threads: [ReviewThread],
+        body: String? = nil, author: String? = nil, createdAt: Int? = nil, additions: Int? = nil, deletions: Int? = nil, labels: [String]? = nil,
+        closingIssues: [ClosingIssue]? = nil
     ) {
         self.number = number
         self.title = title
@@ -140,6 +162,13 @@ public struct PullRequest: Codable, Hashable, Sendable {
         self.mergeable = mergeable
         self.gate = gate
         self.threads = threads
+        self.body = body
+        self.author = author
+        self.createdAt = createdAt
+        self.additions = additions
+        self.deletions = deletions
+        self.labels = labels
+        self.closingIssues = closingIssues
     }
 }
 

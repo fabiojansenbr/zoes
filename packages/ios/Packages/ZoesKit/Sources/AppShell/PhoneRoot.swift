@@ -11,28 +11,32 @@ struct PhoneRoot: View {
     @State private var typing = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Only the shown tab is built, so a hidden one's screens get onDisappear and stop streaming; its path stays in `navigator`.
-            section(navigator.tab).id(navigator.tab)
-            if !hidesTabBar {
-                TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
-                    Haptics.tap()
-                    navigator.tab = Self.tab(id)
+        // Only the shown tab is built, so a hidden one's screens get onDisappear and stop streaming; its path stays in `navigator`.
+        section(navigator.tab).id(navigator.tab)
+            // An inset, not a sibling: hiding the bar then leaves the stack's frame alone, which UIKit grows only after a push ends.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !hidesTabBar {
+                    TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
+                        Haptics.tap()
+                        navigator.tab = Self.tab(id)
+                    }
                 }
             }
-        }
         #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         #endif
     }
 
-    /// A session takes the screen, as the composer sits where the tab bar would; the keyboard takes the bar's place too.
     private var hidesTabBar: Bool {
-        if typing { return true }
-        switch navigator.path(navigator.tab).last {
-        case .chat, .subAgent: return true
-        default: return false
+        typing || Self.hidesTabBar(navigator.path(navigator.tab).last)
+    }
+
+    /// A session takes the screen, as the composer sits where the tab bar would; a pull request's merge bar sits there too.
+    nonisolated static func hidesTabBar(_ route: Route?) -> Bool {
+        switch route {
+        case .chat, .subAgent, .pullRequest, .reviewThreads: true
+        default: false
         }
     }
 

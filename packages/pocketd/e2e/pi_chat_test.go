@@ -682,7 +682,7 @@ func TestAChatOmpIsDrivenAsPiIsWithItsOwnFlagsAndEvents(t *testing.T) {
 
 	h.Restart()
 
-	again := h.Owner()
+	again := resumedChat(h, id)
 	h.WaitScreen(term, "fake omp ready --resume "+session+" --mode rpc")
 	replied := func(item string) bool { return strings.Contains(item, "echo: hello") }
 	var items []string

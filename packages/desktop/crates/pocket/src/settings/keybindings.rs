@@ -927,7 +927,7 @@ fn fixed_keys(keys: &[&str]) -> Stateful<Div> {
 #[cfg(test)]
 mod tests {
     use super::model::{Custom, SHORTCUTS, Slot, canon, put};
-    use super::{find, glyphs_on, refused, shown, takes};
+    use super::{find, glyphs_on, shown, takes};
     use crate::actions::native;
     use crate::settings::catalog::words;
     use gpui_kit::Keystroke;
@@ -965,8 +965,9 @@ mod tests {
     fn search_finds_an_added_key() {
         let mut c = Custom::default();
         let activity = SHORTCUTS.iter().find(|r| r.label == "Go to Activity").unwrap();
-        put(&mut c, activity, Slot::New, &canon("cmd-shift-y"));
-        assert_eq!(find(&SHORTCUTS, &c, &words("cmd-shift-y")).iter().map(|r| r.label).collect::<Vec<_>>(), ["Go to Activity"]);
+        let key = canon(&native("cmd-shift-y", None));
+        put(&mut c, activity, Slot::New, &key);
+        assert_eq!(find(&SHORTCUTS, &c, &words(&key)).iter().map(|r| r.label).collect::<Vec<_>>(), ["Go to Activity"]);
     }
 
     #[test]
@@ -978,6 +979,6 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_plain_letter_is_refused_with_what_to_add() {
-        assert_eq!(refused(&Keystroke::parse("g").unwrap()), "G alone types text. Add ⌘, ⌃ or ⌥.");
+        assert_eq!(super::refused(&Keystroke::parse("g").unwrap()), "G alone types text. Add ⌘, ⌃ or ⌥.");
     }
 }

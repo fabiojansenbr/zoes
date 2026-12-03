@@ -84,7 +84,7 @@ private struct Swipe: ViewModifier {
                     if open.id == id { Color.clear.contentShape(Rectangle()).onTapGesture { settle { open.close() } } }
                 }
                 // `simultaneousGesture` takes no UIKit recognizer.
-                .gesture(SidewaysPan(began: closeOthers, moved: { drag = $0 }, ended: ended, cancelled: { settle { drag = 0 } }))
+                .gesture(SidewaysPan(began: closeOthers, moved: { drag = $0 }, ended: { x, _ in ended(x) }, cancelled: { settle { drag = 0 } }))
                 .accessibilityActions {
                     if let leading { Button(leading.title, action: leading.action) }
                     if let trailing { Button(trailing.title, action: trailing.action) }

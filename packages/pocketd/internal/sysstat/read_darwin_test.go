@@ -4,6 +4,7 @@ package sysstat
 
 import (
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -41,4 +42,36 @@ func TestMacListsProcessesItCannotMeasureAsRestricted(t *testing.T) {
 		return
 	}
 	t.Fatal("launchd is not listed")
+}
+
+func TestMacReadsCPUSplitGPUBatteryAndEnergy(t *testing.T) {
+	st, err := Read(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if split := st.CPU.User + st.CPU.System; split == 0 || split > st.CPU.Busy {
+		t.Errorf("user %d + system %d of busy %d", st.CPU.User, st.CPU.System, st.CPU.Busy)
+	}
+	if g := st.GPU; g == nil {
+		t.Log("no accelerator statistics on this machine")
+	} else if g.Name == "" || g.Util < 0 || g.Util > 100 {
+		t.Errorf("%+v", *g)
+	}
+	if b := st.Battery; b != nil && (b.Pct < 0 || b.Pct > 100 || b.Health < 0 || b.Health > 100) {
+		t.Errorf("%+v", *b)
+	}
+	// A VM, like CI's, counts no energy for any process.
+	counted := slices.ContainsFunc(st.Procs, func(p Proc) bool { return p.EnergyNj > 0 })
+	for _, p := range st.Procs {
+		if p.Pid == os.Getpid() {
+			if counted && p.EnergyNj == 0 {
+				t.Errorf("no energy for our own process: %+v", p)
+			}
+			if p.Footprint == 0 {
+				t.Errorf("no footprint for our own process: %+v", p)
+			}
+			return
+		}
+	}
+	t.Fatal("this process is not listed")
 }

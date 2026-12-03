@@ -1,7 +1,8 @@
 use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextViewState, markdown_ast as mdast};
 use gpui_kit::*;
 use hud::Act;
-use resvg::usvg::{Options, Tree};
+use resvg::usvg::fontdb::{Database, ID};
+use resvg::usvg::{FontResolver, Options, Tree};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock};
@@ -38,8 +39,26 @@ static USVG: LazyLock<Options<'static>> = LazyLock::new(|| {
     for font in theme::FONTS {
         db.load_font_data(font.to_vec());
     }
+    // usvg falls back to the first face that has the character, which off macOS is often a monochrome one with
+    // emoji in it (Adwaita Mono, Font Awesome), so an emoji is drawn black.
+    let plain = FontResolver::default_fallback_selector();
+    options.font_resolver.select_fallback = Box::new(move |c, used, db| {
+        let colour = db.faces().map(|f| f.id).find(|&id| !used.contains(&id) && draws_in_colour(db, id, c));
+        colour.or_else(|| plain(c, used, db))
+    });
     options
 });
+
+/// Whether face `id` has `c` and draws it in colour, as emoji fonts do.
+fn draws_in_colour(db: &Database, id: ID, c: char) -> bool {
+    db.with_face_data(id, |data, index| {
+        ttf_parser::Face::parse(data, index).is_ok_and(|f| {
+            let t = f.tables();
+            (t.colr.is_some() || t.cbdt.is_some() || t.sbix.is_some() || t.svg.is_some()) && f.glyph_index(c).is_some()
+        })
+    })
+    .unwrap_or(false)
+}
 
 /// Mermaid source as SVG that resvg can draw, on `canvas`.
 fn svg(source: &str, canvas: Token, dark: bool) -> Result<String, String> {
