@@ -111,6 +111,17 @@ describe("Is this your device?", () => {
 	});
 });
 
+describe("who is signed in", () => {
+	it("puts an @ only before a handle, not before a name or an email", async () => {
+		const w = await world();
+		for (const [i, login] of ["lena-okafor", "Ada Lovelace", "ada@example.com"].entries()) {
+			w.github.add(login, i + 1);
+			const { html } = await text(await w.call("GET", "/device", { cookie: await w.browserSession(login) }));
+			expect(html).toContain(`Signed in as <strong>${i === 0 ? "@" : ""}${login}</strong>`);
+		}
+	});
+});
+
 describe("Enter the code shown on the machine", () => {
 	it("has six boxes with the dash between, a plain input for a browser without scripts, and Continue", async () => {
 		const w = await world();

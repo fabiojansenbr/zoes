@@ -167,7 +167,7 @@ function switchAccount(s: Signed, userCode: string | null, label: string): strin
 	return `<form class="inline" method="post" action="/device/switch">${hidden("user_code", userCode ?? "")}${hidden("csrf", s.csrf)}<button class="link" type="submit">${label}</button></form>`;
 }
 
-const handle = (login: string) => (login.includes("@") ? login : `@${login}`);
+const handle = (login: string) => (/^[\w.-]+$/.test(login) ? `@${login}` : login);
 
 const letters = (code: string) => code.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 6);
 
