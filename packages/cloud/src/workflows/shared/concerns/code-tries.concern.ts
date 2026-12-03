@@ -13,29 +13,44 @@ export interface TryingClient {
 	userId: string;
 }
 
+export interface Ticket {
+	keys: string[];
+	windowStart: Date;
+}
+
 const windowStart = (now: Date) => new Date(Math.floor(now.getTime() / WINDOW_MS) * WINDOW_MS);
 
 async function keysOf(c: TryingClient): Promise<string[]> {
 	return [`ip:${await sha256Hex(c.ip ?? "")}`, `account:${c.userId}`];
 }
 
-export async function refuseIfOutOfTries(d: Deps, c: TryingClient): Promise<void> {
+/**
+ * Takes one try before the code is looked at, in a single upsert, so requests that arrive together can't all slip under the limit.
+ * A right code gives its try back; a wrong one keeps it.
+ * @throws {Refusal} 429 when the IP or the account is out of tries.
+ */
+export async function takeTry(d: Deps, c: TryingClient): Promise<Ticket> {
+	const start = windowStart(d.now());
+	const keys = await keysOf(c);
 	const rows = await d.db
-		.select({ count: codeTries.count })
-		.from(codeTries)
-		.where(and(inArray(codeTries.key, await keysOf(c)), eq(codeTries.windowStart, windowStart(d.now()))));
-	if (rows.some((r) => r.count >= WRONG_TRIES_LIMIT)) throw new Refusal(429, "too_many_tries");
+		.insert(codeTries)
+		.values(keys.map((key) => ({ key, windowStart: start, count: 1 })))
+		.onConflictDoUpdate({ target: [codeTries.key, codeTries.windowStart], set: { count: sql`${codeTries.count} + 1` } })
+		.returning({ count: codeTries.count });
+	await d.db.delete(codeTries).where(lt(codeTries.windowStart, start));
+	if (rows.some((r) => r.count > WRONG_TRIES_LIMIT)) throw new Refusal(429, "too_many_tries");
+	return { keys, windowStart: start };
 }
 
-/** Counts the try against the client, then says why the code isn't waiting: it expired or was used, or it was never issued. */
-export async function failedTry(d: Deps, c: TryingClient, userCode: string | null): Promise<"expired" | "wrong"> {
-	const now = d.now();
-	const start = windowStart(now);
+export async function giveBackTry(d: Deps, t: Ticket): Promise<void> {
 	await d.db
-		.insert(codeTries)
-		.values((await keysOf(c)).map((key) => ({ key, windowStart: start, count: 1 })))
-		.onConflictDoUpdate({ target: [codeTries.key, codeTries.windowStart], set: { count: sql`${codeTries.count} + 1` } });
-	await d.db.delete(codeTries).where(lt(codeTries.windowStart, start));
+		.update(codeTries)
+		.set({ count: sql`${codeTries.count} - 1` })
+		.where(and(inArray(codeTries.key, t.keys), eq(codeTries.windowStart, t.windowStart)));
+}
+
+/** A code that exists but isn't waiting expired or was used; one that was never issued is wrong. */
+export async function whyNotWaiting(d: Deps, userCode: string | null): Promise<"expired" | "wrong"> {
 	if (!userCode) return "wrong";
 	const [row] = await d.db.select({ userCode: deviceCodes.userCode }).from(deviceCodes).where(eq(deviceCodes.userCode, userCode));
 	return row ? "expired" : "wrong";

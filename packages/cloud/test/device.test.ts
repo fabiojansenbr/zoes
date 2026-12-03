@@ -353,6 +353,15 @@ describe("wrong tries", () => {
 		expect(await wrongTries(w, cookie, 1, "198.51.100.1")).toBe(404);
 	});
 
+	it("holds the limit when the wrong tries arrive at once", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const cookie = await w.browserSession("ada");
+		const statuses = await Promise.all(Array.from({ length: 30 }, () => w.call("GET", "/device?code=BCDFGH", { cookie, ip: "198.51.100.1" }).then((r) => r.status)));
+		expect(statuses.filter((s) => s === 404)).toHaveLength(LIMIT);
+		expect(statuses.filter((s) => s === 429)).toHaveLength(30 - LIMIT);
+	});
+
 	it("keeps no raw IP", async () => {
 		const w = await world();
 		w.github.add("ada", 1);
@@ -429,5 +438,18 @@ describe("Switch account", () => {
 		const res = await w.call("POST", "/device/switch", { cookie, form: { csrf: await csrfOf(w, cookie) } });
 		expect(res.headers.get("Location")).toBe("/device");
 		expect((await w.call("POST", "/device/switch", { cookie, form: {} })).status).toBe(403);
+	});
+});
+
+describe("a browser session of a deleted account", () => {
+	it("counts as signed out", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const ada = await w.signIn("ada");
+		const dc = await w.deviceCode();
+		const cookie = await w.browserSession("ada");
+		await w.call("DELETE", "/account", { token: await w.access(ada.refresh) });
+		expect((await w.call("GET", `/device?code=${dc.user_code}`, { cookie })).status).toBe(302);
+		expect((await w.call("POST", "/device", { cookie, form: { user_code: dc.user_code, csrf: "x" } })).status).toBe(403);
 	});
 });
