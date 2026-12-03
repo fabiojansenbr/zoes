@@ -164,10 +164,11 @@ impl Toasts {
         }
         let raised = self.frame.deleting.is_some() || self.frame.added.is_some();
         let toast = self.pr.update(cx, |p, cx| p.toast(cx))?;
-        Some(
-            self.float(toast, if raised { 56. } else { 16. })
-                .with_animation("pr-notice-in", Animation::new(MENU_IN).with_easing(ease_out_quint()), |d, t| d.opacity(t)),
-        )
+        Some(self.float(toast, if raised { 56. } else { 16. }).with_animation(
+            "pr-notice-in",
+            Animation::new(std::time::Duration::from_millis(200)).with_easing(ui::ease::glide()),
+            |d, t| d.opacity(t).mt(px(8. * (1. - t))).mb(px(-8. * (1. - t))),
+        ))
     }
 }
 

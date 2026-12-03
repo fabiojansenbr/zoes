@@ -4,6 +4,7 @@ use gpui_kit::*;
 use std::path::PathBuf;
 use theme::*;
 
+pub mod ease;
 pub mod nested_scroll;
 mod scramble;
 pub use scramble::{scramble, scramble_duration};

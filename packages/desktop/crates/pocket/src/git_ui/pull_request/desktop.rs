@@ -1,4 +1,4 @@
-use super::{NoPr, PrEvent, PrFrame, PrSide, PrTab, Undo, conflict_prompt, fix_prompt, from_commits};
+use super::{NoPr, PrEvent, PrFrame, PrSide, PrView, Undo, conflict_prompt, fix_prompt, from_commits};
 use crate::chat::Route;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Side;
@@ -18,6 +18,7 @@ use workspace::tree::PaneId;
 impl Desktop {
     /// Opens the panel on the Pull request side.
     pub(crate) fn show_pr_side(&mut self, cx: &mut Context<Self>) {
+        self.pr.update(cx, |p, cx| p.show_view(PrView::Main, cx));
         self.side = Side::PullRequest;
         self.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
         cx.notify();
@@ -71,10 +72,6 @@ impl Desktop {
         match ev {
             PrEvent::Refresh => self.refresh_pr(cx),
             PrEvent::OpenUrl(url) => self.open_pr(url.clone(), window, cx),
-            PrEvent::OpenFile(path) => {
-                let Some(base) = self.shown_pr(cx).map(|(_, pr)| self.pr_base(pr)) else { return };
-                self.open_doc(Doc::PrFile { base, path: path.clone() }, false, cx);
-            }
             PrEvent::OpenComposer => self.open_pr_composer(window, cx),
             PrEvent::Write => self.write_pr(window, cx),
             PrEvent::Create => self.create_pr(window, cx),
@@ -258,11 +255,9 @@ impl Desktop {
         let Some((_, pr)) = self.shown_pr(cx) else { return };
         let Some(t) = pr.threads.iter().find(|t| t.id == id) else { return };
         if t.outdated || t.line.is_none() {
-            self.pr.update(cx, |p, cx| {
-                p.track.tab = PrTab::Conversation;
-                cx.notify();
-            });
-            return self.show_pr_side(cx);
+            self.show_pr_side(cx);
+            self.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx));
+            return;
         }
         let doc = Doc::PrFile { base: self.pr_base(pr), path: t.path.clone() };
         self.diff.reveal = Some(id.to_string());
@@ -478,7 +473,10 @@ impl Desktop {
     pub(crate) fn fetch_avatars(&mut self, tree: &str, cx: &mut Context<Self>) {
         let Some(pr) = self.prs.handle(tree) else { return };
         let me = self.login(&self.gh_in(tree, cx));
-        let dir = self.store.home().join("avatars");
-        self.pr.update(cx, |p, cx| p.fetch_avatars(&pr, &me, dir, cx));
+        let (dir, pictures) = (self.store.home().join("avatars"), self.store.home().join("pr-images"));
+        self.pr.update(cx, |p, cx| {
+            p.fetch_avatars(&pr, &me, dir, cx);
+            p.fetch_images(&pr, pictures, cx);
+        });
     }
 }

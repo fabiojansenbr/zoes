@@ -323,23 +323,30 @@ fn style() -> TextViewStyle {
         .with_code_font(code_font())
         // 16px between blocks; GPUI's rem is 16px.
         .with_paragraph_gap(rems(1.))
-        .with_heading_font_size(|level, _| {
-            px(match level {
-                1 => 19.,
-                2 => 16.,
-                3 => 15.,
-                _ => 14.,
-            })
-        })
-        .with_heading_line_height(|level| {
-            px(match level {
-                1 => 27.,
-                2 => 24.,
-                _ => 22.,
-            })
-        })
+        .with_heading_font_size(|level, _| heading_size(level))
+        .with_heading_line_height(heading_line)
         .with_dark(is_dark())
 }
+
+pub(crate) fn heading_size(level: u8) -> Pixels {
+    px(match level {
+        1 => 19.,
+        2 => 16.,
+        3 => 15.,
+        _ => 14.,
+    })
+}
+
+pub(crate) fn heading_line(level: u8) -> Pixels {
+    px(match level {
+        1 => 27.,
+        2 => 24.,
+        _ => 22.,
+    })
+}
+
+pub(crate) const BODY_SIZE: f32 = 14.;
+pub(crate) const BODY_LINE: f32 = 24.;
 
 /// One markdown block of an assistant message. Its links and file chips go to `open`.
 pub(crate) fn block(view: TextView, open: Open) -> TextView {
@@ -349,8 +356,8 @@ pub(crate) fn block(view: TextView, open: Open) -> TextView {
         .selectable(true)
         .scrollable(false)
         .w_full()
-        .text_size(px(14.))
-        .line_height(px(24.))
+        .text_size(px(BODY_SIZE))
+        .line_height(px(BODY_LINE))
         .text_color(TEXT_BODY)
 }
 

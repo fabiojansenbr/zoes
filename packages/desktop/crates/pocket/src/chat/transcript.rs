@@ -11,6 +11,7 @@ use crate::explorer::mermaid::{self, Diagrams, Resized};
 use crate::util::now_ms;
 use agents::delegations::Delegation;
 use chat::{Block, Command, Delivered, Delivery, End, Message, Row, Session, ToolKind, ToolStatus, Transcript, Turn};
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::text::TextView;
 use gpui_kit::*;
 use std::cell::Cell;
@@ -669,7 +670,7 @@ fn toggle(id: &str, default: bool, cx: &mut Context<View>) -> impl Fn(&ClickEven
 
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().flex_col().child(self.body(window, cx))
+        div().size_full().flex().flex_col().child(self.body(window, cx)).text_selection_group(cx.entity_id())
     }
 }
 

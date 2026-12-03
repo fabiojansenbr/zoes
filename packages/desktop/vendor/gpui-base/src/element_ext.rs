@@ -1,4 +1,6 @@
-use gpui::{App, Bounds, IntoElement, ParentElement, Pixels, Styled as _, Window, canvas};
+use gpui::{
+    App, Bounds, EntityId, IntoElement, ParentElement, Pixels, Styled as _, Window, canvas,
+};
 
 use crate::TextSelectionScopeId;
 
@@ -10,6 +12,14 @@ pub trait ElementExt: ParentElement + Sized {
         Self: IntoElement,
     {
         crate::text_selection::text_selection_scope(scope, self)
+    }
+
+    /// Keeps a text-selection gesture inside this view's subtree.
+    fn text_selection_group(self, group: EntityId) -> impl IntoElement
+    where
+        Self: IntoElement,
+    {
+        crate::text_selection::text_selection_group(group, self)
     }
 
     /// Invokes `callback` during prepaint with this element's resolved bounds.
