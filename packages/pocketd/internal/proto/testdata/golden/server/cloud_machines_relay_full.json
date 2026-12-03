@@ -1,0 +1,19 @@
+{
+  "type": "cloud.machines",
+  "id": "c4",
+  "machines": [
+    {
+      "hostId": "7f3a",
+      "name": "home-imac",
+      "publicKey": "MFkw",
+      "addresses": [],
+      "updatedAt": 1800000000000,
+      "route": "relay"
+    }
+  ],
+  "relay": {
+    "used": 2,
+    "limit": 2
+  },
+  "refused": "relay_full"
+}

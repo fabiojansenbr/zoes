@@ -65,6 +65,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
+// FIXTURE_CLOUD=in|failed|kicked: signed in, signed out after a sign-in failed, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -380,6 +381,27 @@ const sessions = [
   ...(process.env.FIXTURE_LOOSE ? [{ id: "loose-shell", cmd: "/bin/zsh", args: ["-l"], cwd: join(home, "notes") }] : []),
 ];
 
+const CLOUD_NAME = "Lena's MacBook Pro";
+const CLOUD_OUT = { signedIn: false, apiUrl: "", deviceId: "", deviceName: CLOUD_NAME };
+// 09:12 on the app's clock, which capture.sh sets to 14 o'clock with the real minutes.
+const nineTwelve = Date.now() - ((5 * 60 + new Date().getUTCMinutes() - 12) * 60 + new Date().getUTCSeconds()) * 1000;
+let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
+  ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m", deviceName: CLOUD_NAME, account: { login: "lena-okafor", provider: "github", since: Date.UTC(new Date().getUTCFullYear(), 10, 18) } }
+  : process.env.FIXTURE_CLOUD === "kicked"
+    ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
+    : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
+const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
+const CLOUD_MACHINES = [
+  { hostId: "fixture", name: CLOUD_NAME, publicKey: "MFkw", addresses: ["100.64.0.5", "192.168.1.20"], updatedAt: Date.now(), os: "macOS 15.1", lastSeenAt: Date.now(), route: "network" },
+  { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: "network" },
+  { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "relay" },
+  { hostId: "devbox", name: "build-box", publicKey: "MFky", addresses: [], updatedAt: Date.now() - 86_400_000, route: null },
+];
+let cloudDevices = [
+  { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
+  { id: "d2", kind: "phone", name: "Lena's iPhone", lastSeenAt: Date.now() - 14 * 60_000, current: false },
+  { id: "d3", kind: "desktop", name: "home-imac", lastSeenAt: Date.now() - 120_000, current: false },
+];
 const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
 const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
@@ -1384,7 +1406,8 @@ Bun.serve({
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
@@ -1425,6 +1448,21 @@ Bun.serve({
         } catch (e) {
           ws.send(JSON.stringify({ type: "error", id: f.id, code: "git_failed", message: String(e) }));
         }
+      }
+      if (f.type === "cloud.login") {
+        cloud = { ...CLOUD_OUT, pending: CLOUD_CODE };
+        ws.send(JSON.stringify({ type: "cloud.login", id: f.id, ...CLOUD_CODE }));
+        ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
+      }
+      if (f.type === "cloud.cancel" || f.type === "cloud.logout" || f.type === "cloud.deleteAccount") {
+        cloud = CLOUD_OUT;
+        ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
+      }
+      if (f.type === "cloud.machines") ws.send(JSON.stringify({ type: "cloud.machines", id: f.id, machines: CLOUD_MACHINES, relay: { used: 1, limit: 2 } }));
+      if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
+      if (f.type === "cloud.revoke") {
+        cloudDevices = cloudDevices.filter((d) => d.id !== f.deviceId);
+        ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
       }
       if (f.type === "pair.begin") {
         const code = "abcdefghijklmnopqrstuv";

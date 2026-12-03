@@ -1,0 +1,11 @@
+{
+  "type": "cloud.status",
+  "signedIn": false,
+  "apiUrl": "",
+  "deviceId": "",
+  "deviceName": "Lena's MacBook Pro",
+  "signedOut": {
+    "by": "Lena's iPhone",
+    "at": 1796288400000
+  }
+}

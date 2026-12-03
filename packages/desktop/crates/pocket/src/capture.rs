@@ -42,7 +42,7 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 370] = [
+const STEPS: [(&str, Step); 375] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -675,6 +675,26 @@ const STEPS: [(&str, Step); 370] = [
     ("settings-agents", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Agents, cx))),
     ("settings-automations", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Automations, cx))),
     ("settings-phone", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Phone, cx))),
+    ("settings-cloud", |d, _, cx| {
+        d.settings.update(cx, |s, cx| s.set_section(Section::Cloud, cx));
+        d.refresh_cloud_on_open(cx);
+    }),
+    ("cloud-sign-in", |d, _, cx| d.cloud_ask(agents::cloud::Verb::Login, cx)),
+    ("cloud-delete-confirm", |d, _, cx| d.ask(crate::desktop::chrome::Confirm::DeleteCloudAccount("lena-okafor".into()), cx)),
+    ("cloud-notice-again", |d, _, cx| {
+        d.store.cloud_notice_at = None;
+        d.refresh_cloud_on_open(cx);
+    }),
+    ("design-phones", |d, _, cx| {
+        let device = daemon::Device {
+            id: "p1".into(),
+            name: "Work iPhone".into(),
+            platform: "iOS 17.6".into(),
+            last_seen_at: crate::util::now_ms() - 48 * 3_600_000,
+            legacy: false,
+        };
+        d.settings.update(cx, |s, _| s.host.devices = Some(vec![device]));
+    }),
     ("settings-hosts", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Hosts, cx))),
     ("hosts-pick-devbox", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("devbox", cx))),
     ("settings-scroll-end", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_scroll_end(cx))),

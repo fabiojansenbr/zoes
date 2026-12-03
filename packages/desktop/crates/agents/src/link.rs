@@ -1,10 +1,10 @@
-use crate::caps::{CAPS, DELIVERY_CAP};
+use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP};
 use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
 use crate::resend::{Resend, is_prompt};
 use crate::timelines::Timelines;
-use crate::{Event, Outbox, hosts, queue};
+use crate::{Event, Outbox, cloud, hosts, queue};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -53,11 +53,12 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
     let (tx, rx) = unbounded();
     let (out, queue) = channel();
     let sock = sock.to_path_buf();
+    let hello = hello(token.as_deref(), peer);
     std::thread::spawn(move || {
         let name = sock.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let mut carry = Carry::new(name, log);
         loop {
-            let _ = run(&sock, token.as_deref(), &tx, &queue, &mut carry, peer.stall());
+            let _ = run(&sock, &hello, &tx, &queue, &mut carry, peer.stall());
             carry.dropped(&tx);
             if tx.is_closed() {
                 return;
@@ -68,8 +69,13 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
     (Outbox(out), rx)
 }
 
-fn hello(token: Option<&str>) -> Value {
-    let mut hello = json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": CAPS});
+/// Only this Mac's pocketd is asked for its cloud account: a host's would answer with its own.
+fn hello(token: Option<&str>, peer: Peer) -> Value {
+    let mut caps = CAPS.to_vec();
+    if peer == Peer::ThisMac {
+        caps.push(CLOUD_CAP);
+    }
+    let mut hello = json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": caps});
     if let Some(token) = token {
         hello["ownerToken"] = token.into();
     }
@@ -147,7 +153,7 @@ impl Carry {
     }
 }
 
-fn run(sock: &Path, token: Option<&str>, tx: &UnboundedSender<Event>, queue: &Receiver<Value>, carry: &mut Carry, stall: Option<Duration>) -> Option<()> {
+fn run(sock: &Path, hello: &Value, tx: &UnboundedSender<Event>, queue: &Receiver<Value>, carry: &mut Carry, stall: Option<Duration>) -> Option<()> {
     let stream = UnixStream::connect(sock).ok()?;
     stream.set_read_timeout(stall).ok()?;
     stream.set_write_timeout(stall).ok()?;
@@ -155,7 +161,7 @@ fn run(sock: &Path, token: Option<&str>, tx: &UnboundedSender<Event>, queue: &Re
     // Reads time out so the loop gets to send the queue even while pocketd is quiet; the timeout is as long as a
     // send can wait, so it stays short.
     ws.get_ref().set_read_timeout(Some(Duration::from_millis(10))).ok()?;
-    ws.send(Message::text(hello(token).to_string())).ok()?;
+    ws.send(Message::text(hello.to_string())).ok()?;
     for m in carry.unanswered.iter() {
         ws.send(Message::text(m.to_string())).ok()?;
     }
@@ -216,6 +222,7 @@ fn run(sock: &Path, token: Option<&str>, tx: &UnboundedSender<Event>, queue: &Re
             .or_else(|| registry_event(&f, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
             .or_else(|| hosts::decode(&f.kind, &raw))
+            .or_else(|| cloud::decode(&f.kind, &raw))
             .or_else(|| delegation_event(&f.kind, &raw))
             .or_else(|| queue::decode(&f.kind, &raw).map(|(agent, entries)| Event::Queue { agent, entries }))
         {
@@ -369,8 +376,15 @@ mod tests {
 
     #[test]
     fn the_hello_carries_an_owner_token_only_when_there_is_one() {
-        assert!(hello(None).get("ownerToken").is_none());
-        assert_eq!(hello(Some("t1"))["ownerToken"], "t1");
+        assert!(hello(None, Peer::ThisMac).get("ownerToken").is_none());
+        assert_eq!(hello(Some("t1"), Peer::Host)["ownerToken"], "t1");
+    }
+
+    #[test]
+    fn only_this_macs_pocketd_is_asked_for_the_cloud_account() {
+        let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == CLOUD_CAP);
+        assert!(speaks(Peer::ThisMac));
+        assert!(!speaks(Peer::Host));
     }
 
     #[test]
@@ -379,7 +393,9 @@ mod tests {
         let (tx, _events) = unbounded();
         let (_out, queue) = channel();
         let (done_tx, done) = std::sync::mpsc::channel();
-        std::thread::spawn(move || done_tx.send(run(&sock, None, &tx, &queue, &mut Carry::new(String::new(), None), Some(Duration::from_millis(200)))));
+        std::thread::spawn(move || {
+            done_tx.send(run(&sock, &hello(None, Peer::Host), &tx, &queue, &mut Carry::new(String::new(), None), Some(Duration::from_millis(200))))
+        });
         assert_eq!(done.recv_timeout(Duration::from_secs(2)), Ok(None));
     }
 
@@ -391,7 +407,7 @@ mod tests {
 
         assert_eq!(
             read(&mut ws),
-            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "automations.v1", "board.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1"]})
+            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "automations.v1", "board.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "cloud.v1"]})
         );
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));
@@ -875,7 +891,7 @@ mod tests {
 
         let server = UnixListener::bind(&sock).unwrap();
         let link = sock.clone();
-        std::thread::spawn(move || run(&link, None, &tx, &queue, &mut carry, None));
+        std::thread::spawn(move || run(&link, &hello(None, Peer::ThisMac), &tx, &queue, &mut carry, None));
         let mut ws = accept(&server);
         welcome(&mut ws, true);
         out.send(json!({"type": "agent.seen", "agentIds": ["a1"]})).unwrap();

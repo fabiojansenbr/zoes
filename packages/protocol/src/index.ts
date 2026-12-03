@@ -7,6 +7,7 @@ export * from "./launch.js";
 export * from "./automation.js";
 export * from "./board.js";
 export * from "./hosts.js";
+export * from "./cloud.js";
 export * from "./locals.js";
 export * from "./terminal.js";
 export * from "./workspace.js";

@@ -7,6 +7,32 @@ import (
 	"testing"
 )
 
+var cloudServerGolden = map[string]any{
+	"cloud_status_signed_out": NewCloudStatus("", false, "", "", "Lena's MacBook Pro", nil, "", nil, nil),
+	"cloud_status_pending": NewCloudStatus("", false, "", "", "Lena's MacBook Pro", &CloudPending{UserCode: "WDJ-MJH", VerificationURI: "https://api.zoes.app/device",
+		VerificationURIComplete: "https://api.zoes.app/device?code=WDJ-MJH", ExpiresAt: 1800000600000}, "", nil, nil),
+	"cloud_status_signed_in": NewCloudStatus("c1", true, "https://api.zoes.app", "dev-1", "Lena's MacBook Pro", nil, "",
+		&CloudAccount{Login: "lena-okafor", Provider: "github", Since: 1795478400000}, nil),
+	"cloud_status_failed": NewCloudStatus("", false, "", "", "Lena's MacBook Pro", nil, "the api answered 500", nil, nil),
+	"cloud_status_signed_out_by": NewCloudStatus("", false, "", "", "Lena's MacBook Pro", nil, "", nil,
+		&CloudSignedOut{By: ptr("Lena's iPhone"), At: 1796288400000}),
+	"cloud_status_signed_out_by_itself": NewCloudStatus("", false, "", "", "Lena's MacBook Pro", nil, "", nil, &CloudSignedOut{At: 1796288400000}),
+	"cloud_login": NewCloudLogin("c2", CloudPending{UserCode: "WDJ-MJH", VerificationURI: "https://api.zoes.app/device",
+		VerificationURIComplete: "https://api.zoes.app/device?code=WDJ-MJH", ExpiresAt: 1800000600000}),
+	"cloud_machines": NewCloudMachines("c3", []CloudMachine{
+		{HostID: "7f3a", Name: "home-imac", PublicKey: "MFkw", Addresses: []string{"100.64.0.5", "192.168.1.20"}, UpdatedAt: 1800000000000,
+			OS: "macOS 14.7", LastSeenAt: 1800000100000, Route: ptr("relay")},
+		{HostID: "9b1c", Name: "studio-mini", PublicKey: "MFkx", Addresses: []string{}, UpdatedAt: 1800000000000},
+	}, CloudRelay{Used: 1, Limit: 2}, ""),
+	"cloud_machines_relay_full": NewCloudMachines("c4", []CloudMachine{
+		{HostID: "7f3a", Name: "home-imac", PublicKey: "MFkw", Addresses: []string{}, UpdatedAt: 1800000000000, Route: ptr("relay")},
+	}, CloudRelay{Used: 2, Limit: 2}, RefusedRelayFull),
+	"cloud_devices": NewCloudDevices("c5", []CloudDevice{
+		{ID: "d1", Kind: "desktop", Name: "Lena's MacBook Pro", LastSeenAt: 1800000100000, Current: true},
+		{ID: "d2", Kind: "phone", Name: "Lena's iPhone", LastSeenAt: 1800000000000},
+	}),
+}
+
 func TestCloudServerFramesAreExactlyTheJSONTheDesktopReads(t *testing.T) {
 	route := func(r string) *string { return &r }
 	by := "Work Laptop"

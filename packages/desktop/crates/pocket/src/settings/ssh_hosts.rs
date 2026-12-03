@@ -21,8 +21,8 @@ use hosts::{Host, failure_message};
 use theme::*;
 
 pub(super) const ROWS: &[Setting] = &[
-    Setting::custom("hosts", "Hosts", "Hosts", |d, _, cx| d.host_rows(cx)),
-    Setting::custom("add-host", "Hosts", "Add a host", |d, s, cx| d.add_host_row(s, cx)).hint("A Mac, Linux or Windows machine you can reach over SSH"),
+    Setting::custom("hosts", "Machines", "Machines", |d, _, cx| d.host_rows(cx)),
+    Setting::custom("add-host", "Machines", "Add a machine", |d, s, cx| d.add_host_row(s, cx)).hint("Sign in on a new machine, or add one you reach over SSH"),
 ];
 
 /// The menu that holds a host's actions.
@@ -87,7 +87,7 @@ pub(super) struct Target {
 }
 
 /// What a host's row says while an older pocketd, which doesn't link hosts, runs here.
-const UPDATE_SERVICE: &str = "Update Zoes\u{2019}s background service to manage hosts";
+const UPDATE_SERVICE: &str = "Update Zoes\u{2019}s background service to manage machines";
 
 /// What a host's row says about its link.
 fn link_line(link: Option<&Link>, name: &str) -> String {
@@ -189,7 +189,7 @@ impl Settings {
             if connected { SUCCESS } else { TEXT_4 },
         )
         .children(self.row_meters(THIS_MAC, connected, running(THIS_MAC)))
-        .child(actions_column().text_size(px(12.5)).text_color(TEXT_3).child("Here"));
+        .child(actions_column().child(ui::tag("Here")));
         // The card clips square, so its top row rounds its own highlight to the card's corners.
         let top = |row: Div| row.rounded_t(px(12.));
         if self.side.hosts.read_only {
@@ -244,7 +244,9 @@ impl Settings {
                     let trying = matches!(link, Some(Link::Connecting | Link::Retrying(_)));
                     let reading = (!trying).then(|| self.reading_line(&h.id, online, version)).flatten();
                     let line = notice.clone().or(reading).unwrap_or_else(|| host_line(h, shown, link));
-                    let actions = buttons(button.into_iter().map(IntoElement::into_any_element).chain([more.into_any_element()]));
+                    let actions = buttons(
+                        [ui::tag("SSH").into_any_element()].into_iter().chain(button.map(IntoElement::into_any_element)).chain([more.into_any_element()]),
+                    );
                     let row = host_row(n + usize::from(show_here), tile(glyph, *colour, 28.), shown.clone(), line, link_color(link))
                         .children(self.row_meters(&h.id, online, running(&h.id)))
                         .child(actions_column().child(actions));
@@ -435,7 +437,7 @@ impl Settings {
             return row(setting.label, Some(UPDATE_SERVICE), div());
         }
         if !form.open {
-            let add = ui::button("host-add", ui::Variant::Primary, Some("plus"), "Add host")
+            let add = ui::button("host-add", ui::Variant::Primary, Some("plus"), "Add machine")
                 .h(px(28.))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::OpenAdd))));
             return row(setting.label, setting.hint, add);
@@ -519,7 +521,7 @@ impl Settings {
             .children(suggested)
             .map(|d| match &form.picked {
                 Some(alias) => d
-                    .child(field("Host", &form.address))
+                    .child(field("Address", &form.address))
                     .child(div().flex().gap(px(10.)).child(field("Username", &form.user).flex_1()).child(field("Port", &form.port).w(px(80.))))
                     .child(field("Password", &form.password))
                     .child(div().text_size(px(12.)).text_color(TEXT_3).child(alias_note(alias))),
@@ -563,7 +565,7 @@ fn edit_form(form: &EditSide, target: &agents::hosts::Target, name: &str, cx: &m
         .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(format!("Edit {name}")))
         .map(|d| match alias {
             true => d
-                .child(field("Host", &form.address))
+                .child(field("Address", &form.address))
                 .child(div().flex().gap(px(10.)).child(field("Username", &form.user).flex_1()).child(field("Port", &form.port).w(px(80.)))),
             false => d
                 .child(div().flex().gap(px(10.)).child(field("Address", &form.address).flex_1()).child(field("Port", &form.port).w(px(80.))))
