@@ -1,4 +1,5 @@
-# Applies the api's migrations to Neon, then deploys the zoes-api Worker, on a push to main that touches it.
+# Applies the api's migrations to Neon, then deploys the zoes-api Worker.
+# A push to main that touches it deploys dev. Production deploys only by hand or from a `cloud-v*` tag.
 name: Deploy cloud
 
 on:
@@ -6,21 +7,31 @@ on:
     branches: [main]
     paths:
       - packages/cloud/**
+    tags: ['cloud-v*']
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [dev, production]
+        default: dev
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-cloud
+  group: deploy-cloud-${{ github.ref_type == 'tag' && 'production' || inputs.environment || 'dev' }}
   cancel-in-progress: false
 
 jobs:
   api:
-    # Never in a fork, and not until the Neon database, Hyperdrive config and secrets exist.
+    # Never in a fork, and only once the Neon database, Hyperdrive configs and secrets exist.
     if: github.repository == 'mingo023/zoes' && vars.CLOUD_DEPLOY == 'on'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: cloud
+    environment: cloud-${{ github.ref_type == 'tag' && 'production' || inputs.environment || 'dev' }}
+    env:
+      TARGET: ${{ github.ref_type == 'tag' && 'production' || inputs.environment || 'dev' }}
     defaults:
       run:
         working-directory: packages/cloud
@@ -44,4 +55,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node_modules/.bin/wrangler deploy
+        run: node_modules/.bin/wrangler deploy --env "$TARGET"
