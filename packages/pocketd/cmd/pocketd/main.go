@@ -16,7 +16,7 @@ import (
 	"pocketd/internal/lock"
 )
 
-const usage = "usage: pocketd serve [--home dir] | run <cmd> [args...] | attach <id> | hook | pipe <cmd> [args...] | pair [--host h:p | --json [--name n]] | owner list|revoke <id> | devices [--json | rename <id> <name> | revoke <id>] | status [--json] | upgrade | stats [--since 7d] [--json] | daemon install | daemon uninstall [--force] | service install|uninstall|status [--json] [--label <name>] | --version | version --json | worktree list|create|remove | config set phone.maxAccess <ask|edits|auto> | config set restore.resumeAgents <true|false> | config set listen <auto|loopback> | config set ownerListen <off|ip:port> | config set port <1024-65535> | config set phone.terminals <on|off> | config set push.relay <url> | push status [--json] | skill install"
+const usage = "usage: pocketd serve [--home dir] | run <cmd> [args...] | attach <id> | hook | pipe <cmd> [args...] | pair [--host h:p | --json [--name n]] | owner list|revoke <id> | devices [--json | rename <id> <name> | revoke <id>] | status [--json] | upgrade | stats [--since 7d] [--json] | daemon install | daemon uninstall [--force] | service install|uninstall|status [--json] [--label <name>] | --version | version --json | worktree list|create|remove | config set phone.maxAccess <ask|edits|auto> | config set restore.resumeAgents <true|false> | config set listen <auto|loopback> | config set ownerListen <off|ip:port> | config set port <1024-65535> | config set phone.terminals <on|off> | config set push.relay <url> | push status [--json] | login [--api URL] [--force] | logout | skill install"
 
 // command is the name argv0 runs as, without the .exe Windows adds.
 func command(argv0 string) string {
@@ -87,6 +87,10 @@ func main() {
 		code, err = status(sock, len(os.Args) == 3)
 	case len(os.Args) >= 3 && os.Args[1] == "push" && os.Args[2] == "status":
 		err = pushStatus(config.Home(), os.Args[3:], os.Stdout, time.Now())
+	case os.Args[1] == "login":
+		err = loginCmd(sock, config.Home(), os.Args[2:], os.Stdout)
+	case os.Args[1] == "logout":
+		err = logoutCmd(sock, config.Home(), os.Args[2:], os.Stdout)
 	case slices.Equal(os.Args[1:], []string{"skill", "install"}):
 		err = skillInstall()
 	case os.Args[1] == "stats":

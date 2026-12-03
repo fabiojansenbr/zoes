@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -348,9 +349,25 @@ agents     2 idle, 1 working
 awake      yes
 tailnet    no
 shell env  interactive 490ms
+cloud      not signed in
 `
 	if got := st.Text(); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestStatusTextNamesTheCloudDeviceAndNeverATokenField(t *testing.T) {
+	in := Status{Cloud: &Cloud{SignedIn: true, API: "https://api.zoes.app", DeviceID: "dev-1"}}
+	if got := in.Text(); !strings.Contains(got, "cloud      signed in to https://api.zoes.app as device dev-1\n") {
+		t.Fatal(got)
+	}
+	out := Status{Cloud: &Cloud{API: "https://api.zoes.app", DeviceID: "dev-1"}}
+	if got := out.Text(); !strings.Contains(got, "signed out of https://api.zoes.app (was device dev-1)") {
+		t.Fatal(got)
+	}
+	raw, _ := json.Marshal(in)
+	if strings.Contains(strings.ToLower(string(raw)), "token") {
+		t.Fatalf("status JSON has a token field: %s", raw)
 	}
 }
 

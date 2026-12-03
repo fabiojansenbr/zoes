@@ -48,6 +48,33 @@ func TailnetAddrs(ifaces []Iface) []netip.Addr {
 	return out
 }
 
+// maxReportAddrs is the most addresses the api takes in one report.
+const maxReportAddrs = 32
+
+// ReportAddrs are the addresses this machine tells Zoes Cloud: tailnet addresses and every other address that isn't
+// loopback, link-local, multicast or unspecified, as bare IPs, sorted and without repeats.
+func ReportAddrs(ifaces []Iface) []string {
+	var out []netip.Addr
+	for _, f := range ifaces {
+		for _, a := range f.Addrs {
+			a = a.Unmap().WithZone("")
+			if (IsTailnet(a, f.Name) || a.IsGlobalUnicast() && !a.IsLinkLocalUnicast()) && !a.IsLoopback() && !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	slices.SortFunc(out, netip.Addr.Compare)
+	out = out[:min(len(out), maxReportAddrs)]
+	strs := make([]string, len(out))
+	for i, a := range out {
+		strs[i] = a.String()
+	}
+	return strs
+}
+
+// SystemReportAddrs is ReportAddrs for this machine's interfaces that are up.
+func SystemReportAddrs() []string { return ReportAddrs(systemIfaces()) }
+
 func systemIfaces() []Iface {
 	nics, err := net.Interfaces()
 	if err != nil {

@@ -119,6 +119,15 @@ type ClientMessage struct {
 	Uninstall  bool
 	ArchiveDir string
 
+	// cloud.login's optional api base URL.
+	API string
+
+	// cloud.route's route ("network" or "relay") and the machine whose relay slot moves, which uses HostID for the
+	// machine routed; cloud.revoke's device.
+	Route    string
+	From     string
+	DeviceID string
+
 	// worktree.delete with worktrees.v1: move folders to the Trash, bound each teardown script, or skip it.
 	Trash        bool
 	TeardownSecs int
@@ -272,6 +281,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 		}
 		if handled, good := hostVerb(f, &m); handled {
 			ok = good
+			break
+		}
+		if decode := cloudVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
 			break
 		}
 		decode := phoneVerb(m.Type)

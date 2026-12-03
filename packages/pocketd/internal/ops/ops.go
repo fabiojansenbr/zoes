@@ -45,6 +45,10 @@ type Msg struct {
 	Devices   []devices.Device `json:"devices,omitempty"`
 	Pair      *pairing.Offer   `json:"pair,omitempty"`
 	Status    *Status          `json:"status,omitempty"`
+	// Cloud answers the cloud.* ops. cloud.login takes API, and Force to sign in over a live sign-in.
+	Cloud *Cloud `json:"cloud,omitempty"`
+	API   string `json:"api,omitempty"`
+	Force bool   `json:"force,omitempty"`
 	// Procs asks stats to list the processes too.
 	Procs bool           `json:"procs,omitempty"`
 	Stats *sysstat.Stats `json:"stats,omitempty"`
@@ -200,6 +204,9 @@ type Server struct {
 	Owners *owners.Store
 	// Accounts answers the accounts.* ops; nil refuses them.
 	Accounts func(ctx context.Context, m Msg) Msg
+	// Cloud answers the cloud.* ops; nil refuses them. It is called in the order the ops arrive, so a cancel can't
+	// overtake the login before it, and the func it returns does what may wait on the network.
+	Cloud func(m Msg) func(ctx context.Context) Msg
 	// SubagentWorktrees answers worktree.subagents; nil refuses it.
 	SubagentWorktrees func(path string) ([]Tree, error)
 }
@@ -390,6 +397,15 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			}
 			// Usage and signing out wait on the network.
 			go func() { c.Send(s.Accounts(ctx, m)) }()
+			continue
+		case "cloud.status", "cloud.login", "cloud.logout", "cloud.cancel":
+			if s.Cloud == nil {
+				c.Send(Msg{Ev: "error", Error: "cloud unsupported"})
+				continue
+			}
+			// A login asks the api for its code first.
+			run := s.Cloud(m)
+			go func() { c.Send(run(ctx)) }()
 			continue
 		case "devices", "devices.rename", "devices.revoke":
 			c.Send(s.deviceOp(m))
