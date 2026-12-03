@@ -452,8 +452,8 @@ impl Settings {
             lead: Lead::Icon("server"),
             title: r.shown.clone(),
             detail: r.host.name.clone(),
-            tag: "Host".into(),
-            fields: vec![r.host.name.clone(), "ssh".into()],
+            tag: "Machine".into(),
+            fields: vec![r.host.name.clone(), "ssh".into(), "host".into()],
         }));
         let themes = ::theme::presets().iter().map(|p| (&p.theme, "Theme")).chain(self.side.themes.iter().map(|c| (&c.theme, "Imported theme")));
         out.extend(themes.map(|(t, tag)| Entry {
@@ -477,7 +477,7 @@ impl Settings {
         let n: usize = groups.iter().map(|g| g.hits.len()).sum();
         if n == 0 {
             let empty = format!("Nothing matches \u{201c}{query}\u{201d}.");
-            let scope = "Search covers settings, agents, accounts, projects, hosts, themes and shortcuts.";
+            let scope = "Search covers settings, agents, accounts, projects, machines, themes and shortcuts.";
             return div()
                 .flex()
                 .flex_col()
@@ -774,10 +774,10 @@ mod tests {
 
     #[test]
     fn results_skip_rows_their_page_hides() {
-        let ids = |cloud: &agents::cloud::Account| row_ids(&found_by("your machines", &Store::default(), &[], cloud));
+        let ids = |cloud: &agents::cloud::Account| row_ids(&found_by("delete account", &Store::default(), &[], cloud));
         let (signed_out, signed_in) = (agents::cloud::Account::default(), catalog::tests::signed_in());
-        assert!(!ids(&signed_out).contains(&(Section::Cloud, "cloud-machines")), "signed out, the page has no machines");
-        assert!(ids(&signed_in).contains(&(Section::Cloud, "cloud-machines")));
+        assert!(!ids(&signed_out).contains(&(Section::Cloud, "cloud-delete")), "signed out, there is no account to delete");
+        assert!(ids(&signed_in).contains(&(Section::Cloud, "cloud-delete")));
     }
 
     #[test]

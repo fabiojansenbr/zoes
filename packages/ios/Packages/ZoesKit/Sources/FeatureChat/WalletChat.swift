@@ -121,6 +121,23 @@ enum WalletChat {
             ])
     }
 
+    /// A prompt that names a skill and a file, links an issue, quotes a line and holds code.
+    static let skillPrompt = """
+        /review-pr focus on the retry logic in @src/wallet/connect.ts and check it against github.com/acme/ferry/issues/212
+        > Retries should stop after 3 tries and surface `WalletTimeout` instead of looping.
+        Keep the review short.
+        """
+
+    static var skill: [TimelineItem] {
+        items([
+            user(skillPrompt, at: 0),
+            ["id": "th1", "kind": "thinking", "text": "Read the issue before the diff.", "ts": start + 500],
+            assistant("a1", "Using **review-pr** on #128. I’ll read the issue first, then the diff in `connect.ts`.", at: 2500),
+            tool("t1", "WebFetch", ["kind": "other", "name": "WebFetch", "input": ["url": "github.com/acme/ferry/issues/212"]], output: lines(12), at: 3500),
+            tool("t2", "Read", ["kind": "read", "path": "src/wallet/connect.ts"], output: lines(84), at: 4500),
+        ])
+    }
+
     static func explorer(running: Bool) -> [TimelineItem] {
         items(
             [

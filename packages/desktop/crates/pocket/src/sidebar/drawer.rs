@@ -161,6 +161,7 @@ impl Desktop {
     }
 
     /// Sets the traffic lights; in the drawer they sit as far in from its corner as they do from the window's.
+    #[cfg_attr(not(target_os = "macos"), expect(unused_variables, reason = "only macOS has traffic lights"))]
     pub(crate) fn sync_lights(&mut self, window: &mut Window, cx: &mut App) {
         let sidebar = self.sidebar.read(cx);
         let lights = sidebar.drawer.lights(self.screen == Screen::Settings, sidebar.lead.at(), Instant::now());

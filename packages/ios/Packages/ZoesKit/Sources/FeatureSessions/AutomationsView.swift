@@ -137,7 +137,7 @@ struct RunNowSwipe<Content: View>: View {
         content
             .offset(x: offset)
             #if os(iOS)
-                .gesture(SidewaysPan(moved: { drag = $0 }, ended: { end($0) }, cancelled: { end(0) }))
+                .gesture(SidewaysPan(moved: { drag = $0 }, ended: { x, _ in end(x) }, cancelled: { end(0) }))
             #endif
             .background(alignment: .trailing) {
                 if offset < 0 {

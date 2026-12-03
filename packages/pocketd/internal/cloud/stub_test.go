@@ -28,6 +28,9 @@ type stubAPI struct {
 	token    stubReply
 	put      stubReply
 	list     stubReply
+	account  stubReply
+	route    stubReply
+	devices  stubReply
 	complete string
 	code     *stubReply
 	gate     chan struct{}
@@ -49,9 +52,11 @@ type stubReply struct {
 func newStub(t *testing.T) *stubAPI {
 	t.Helper()
 	s := &stubAPI{
-		token:  stubReply{200, `{"access_token":"access-1","expires_in":900}`},
-		put:    stubReply{200, `{}`},
-		device: []stubReply{{200, `{"refresh_token":"` + secret + `","device_id":"dev-1"}`}},
+		token:   stubReply{200, `{"access_token":"access-1","expires_in":900}`},
+		put:     stubReply{200, `{}`},
+		device:  []stubReply{{200, `{"refresh_token":"` + secret + `","device_id":"dev-1"}`}},
+		account: stubReply{200, `{"login":"mingo023","provider":"github","created_at":"2026-12-01T10:00:00.000Z"}`},
+		devices: stubReply{200, `{"devices":[]}`},
 	}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -83,7 +88,7 @@ func newStub(t *testing.T) *stubAPI {
 				reply = *s.code
 				break
 			}
-			reply = stubReply{200, `{"device_code":"dc-1","user_code":"ABCD-EFGH","verification_uri":"` + s.URL + `/device",` + s.completeField() + `"interval":5,"expires_in":600}`}
+			reply = stubReply{200, `{"device_code":"dc-1","user_code":"WDJ-MJH","verification_uri":"` + s.URL + `/device",` + s.completeField() + `"interval":5,"expires_in":600}`}
 		case "/device/token":
 			reply = s.device[0]
 			if len(s.device) > 1 {
@@ -93,7 +98,18 @@ func newStub(t *testing.T) *stubAPI {
 			reply = s.token
 		case "/machines":
 			reply = s.list
+		case "/account":
+			reply = s.put
+			if r.Method == "GET" {
+				reply = s.account
+			}
+		case "/devices":
+			reply = s.devices
 		default:
+			if strings.HasSuffix(r.URL.Path, "/route") {
+				reply = s.route
+				break
+			}
 			reply = s.put
 		}
 		s.mu.Unlock()
@@ -118,7 +134,7 @@ func (s *stubAPI) enforcedLocked(r *http.Request, raw []byte) stubReply {
 	dev := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer access-")
 	switch {
 	case r.URL.Path == "/device/code":
-		return stubReply{200, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"` + s.URL + `/device","interval":5,"expires_in":600}`}
+		return stubReply{200, `{"device_code":"dc","user_code":"WDJ-MJH","verification_uri":"` + s.URL + `/device","interval":5,"expires_in":600}`}
 	case r.URL.Path == "/device/token":
 		s.issued++
 		return stubReply{200, fmt.Sprintf(`{"refresh_token":"refresh-dev-%d","device_id":"dev-%d"}`, s.issued, s.issued)}

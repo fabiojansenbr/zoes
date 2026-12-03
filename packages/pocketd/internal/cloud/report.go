@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -18,17 +19,20 @@ const (
 
 // Reporter idles while signed out, so a login picks it up without a restart.
 type Reporter struct {
-	Store       *Store
-	HTTP        *http.Client
-	Clock       Clock
-	HostID      string
-	Name        func() string
-	Addrs       func() []string
+	Store  *Store
+	HTTP   *http.Client
+	Clock  Clock
+	HostID string
+	Name   func() string
+	Addrs  func() []string
+	// OS is this machine's system, like "macOS 15.1"; nil or empty when unknown.
+	OS          func() string
 	OnSignedOut func()
 	// OnAccount runs when a report learns an account other than the row held.
 	OnAccount func()
 
-	wake chan struct{}
+	wakeOnce sync.Once
+	wake     chan struct{}
 	// atStart makes the first report of a run go out whatever the row says, until one is answered.
 	atStart bool
 	// blocked is the device the api refused with 403. A new login is a new device, so it reports again.
@@ -36,9 +40,7 @@ type Reporter struct {
 }
 
 func (r *Reporter) init() {
-	if r.wake == nil {
-		r.wake = make(chan struct{}, 1)
-	}
+	r.wakeOnce.Do(func() { r.wake = make(chan struct{}, 1) })
 }
 
 func (r *Reporter) Wake() {
@@ -108,7 +110,7 @@ func (r *Reporter) Step(ctx context.Context) error {
 		return nil
 	case errors.Is(err, ErrSignedOut):
 		log.Printf("cloud: signed out of Zoes Cloud")
-		if err := r.Store.ClearRefresh(row.DeviceID); err != nil {
+		if err := r.Store.DropSignedOut(row.DeviceID, err, r.Clock.now()); err != nil {
 			log.Printf("cloud: clearing the token: %v", err)
 		}
 		if r.OnSignedOut != nil {
@@ -141,7 +143,11 @@ func (r *Reporter) Report(ctx context.Context, row Row, addrs []string) error {
 			r.OnAccount()
 		}
 	}
-	if err := c.PutMachine(ctx, access, r.HostID, CleanName(r.Name()), pub, addrs); err != nil {
+	var osName string
+	if r.OS != nil {
+		osName = cleanName(r.OS())
+	}
+	if err := c.PutMachine(ctx, access, r.HostID, CleanName(r.Name()), pub, addrs, osName); err != nil {
 		return err
 	}
 	return r.Store.SetReported(row.DeviceID, addrs, fp, r.Clock.now())

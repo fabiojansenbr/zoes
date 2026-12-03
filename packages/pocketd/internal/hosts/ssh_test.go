@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -215,7 +216,7 @@ func TestPowershellGetsTheScriptAsUTF16SoCmdsQuotingNeverTouchesIt(t *testing.T)
 	if got := decoded(t, command); got != want {
 		t.Errorf("%s", got)
 	}
-	if !strings.Contains(decoded(t, windowsTunnelCommand()), "ReadToEnd()") {
+	if !strings.Contains(decoded(t, windowsTunnelCommand()), "ReadAsync") {
 		t.Error("the tunnel doesn't hold stdin")
 	}
 }
@@ -322,5 +323,107 @@ func TestEveryFailureTellsTheUserWhichHostItIsAbout(t *testing.T) {
 		if !strings.Contains(f.Message("devbox"), "devbox") {
 			t.Errorf("%s: %s", f, f.Message("devbox"))
 		}
+	}
+}
+
+// runWindowsTunnel runs the tunnel's script under pwsh, the nearest a Linux or Mac test gets to a Windows host.
+func runWindowsTunnel(t *testing.T, quiet time.Duration) (*os.File, <-chan time.Duration) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.Close() })
+	return w, startWindowsTunnel(t, quiet, r)
+}
+
+func startWindowsTunnel(t *testing.T, quiet time.Duration, stdin *os.File) <-chan time.Duration {
+	t.Helper()
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		t.Skip("no pwsh")
+	}
+	command := strings.Fields(powershell(windowsTunnelScript(quiet)))
+	cmd := exec.Command(pwsh, command[1:]...)
+	cmd.Stdin = stdin
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stdin.Close()
+	t.Cleanup(func() { cmd.Process.Kill() })
+	ready := make([]byte, 6)
+	if _, err := io.ReadFull(out, ready); err != nil || string(ready) != "READY\n" {
+		t.Fatalf("%q %v", ready, err)
+	}
+	start := time.Now()
+	exited := make(chan time.Duration, 1)
+	go func() {
+		io.Copy(io.Discard, out)
+		cmd.Wait()
+		exited <- time.Since(start)
+	}()
+	return exited
+}
+
+func TestTheWindowsTunnelEndsOnceItsClientGoesQuiet(t *testing.T) {
+	_, exited := runWindowsTunnel(t, time.Second)
+	select {
+	case took := <-exited:
+		if took < time.Second/2 {
+			t.Errorf("ended after %v, before the quiet window", took)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still running with its client quiet")
+	}
+}
+
+func TestTheWindowsTunnelStaysWhileItsClientBeats(t *testing.T) {
+	stdin, exited := runWindowsTunnel(t, time.Second)
+	go heartbeat(stdin, 200*time.Millisecond)
+	select {
+	case took := <-exited:
+		t.Fatalf("ended after %v with its client beating", took)
+	case <-time.After(3 * time.Second):
+	}
+	stdin.Close()
+	select {
+	case <-exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("still running after its stdin closed")
+	}
+}
+
+func TestTheWindowsTunnelEndsWhenReadingItsStdinFails(t *testing.T) {
+	writeOnly, err := os.OpenFile(filepath.Join(t.TempDir(), "stdin"), os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-startWindowsTunnel(t, time.Minute, writeOnly):
+	case <-time.After(10 * time.Second):
+		t.Fatal("still running after its read failed")
+	}
+}
+
+func TestAHeartbeatStopsOnceItsPipeCloses(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { heartbeat(w, time.Millisecond); close(done) }()
+	beat := make([]byte, 1)
+	if _, err := r.Read(beat); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still beating into a closed pipe")
 	}
 }

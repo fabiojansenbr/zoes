@@ -1,4 +1,5 @@
 import DesignSystem
+import Domain
 import Foundation
 import Wire
 
@@ -36,14 +37,44 @@ public enum PullRequestText {
         }
     }
 
-    /// A failed check and a draft say so elsewhere on the screen.
-    public static func mergeNote(_ pr: PullRequest, busy: String?, resolving: String?) -> String? {
-        if let busy { return busy }
-        if let resolving { return resolving }
-        switch pr.gate {
-        case .ready, .checksFailed, .draft: return nil
-        default: return gate(pr.gate, base: pr.base)
+    /// What the line above the merge button shows: a mark, the tone of its words, and the words, with `code` set in monospace between `text` and `suffix`.
+    public struct MergeStatus: Hashable, Sendable {
+        public enum Mark: Hashable, Sendable {
+            /// The grid spinner.
+            case working
+            /// The red dots.
+            case failed
+            /// The grid at rest.
+            case waiting
         }
+
+        public var mark: Mark
+        public var tone: PrTone
+        public var text: String
+        public var code: String?
+        public var suffix = ""
+    }
+
+    /// Why the merge button waits or failed. A failed merge, then the agent working on the conflict, come before what the PR's
+    /// gate holds back. A ready PR, a failed check and a draft say so elsewhere on the screen.
+    public static func mergeStatus(_ pr: PullRequest, failure: String?, resolving: String?) -> MergeStatus? {
+        let base = baseBranch(pr.base)
+        if let failure { return MergeStatus(mark: .failed, tone: .failed, text: mergeFailure(failure)) }
+        if let resolving { return MergeStatus(mark: .working, tone: .quiet, text: resolving) }
+        return switch pr.gate {
+        case .conflicts: MergeStatus(mark: .failed, tone: .failed, text: "Conflicts with ", code: base)
+        case .checking: MergeStatus(mark: .working, tone: .quiet, text: "Checking for conflicts with ", code: base, suffix: "…")
+        case .checksRunning: MergeStatus(mark: .working, tone: .quiet, text: gate(pr.gate, base: base))
+        case .changesRequested, .reviewRequired, .blocked: MergeStatus(mark: .waiting, tone: .waiting, text: gate(pr.gate, base: base))
+        default: nil
+        }
+    }
+
+    /// "Couldn't merge: main moved while merging. Try again.", from gh's first line.
+    public static func mergeFailure(_ reason: String) -> String {
+        let first = reason.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        guard !first.isEmpty else { return "Couldn't merge. Try again." }
+        return "Couldn't merge: \(first.hasSuffix(".") ? String(first.dropLast()) : first). Try again."
     }
 
     public enum ChecksKind: Hashable, Sendable {
@@ -100,11 +131,36 @@ public enum PullRequestText {
         pr.runs.filter { $0.outcome == "failed" } + pr.runs.filter { $0.outcome != "failed" }
     }
 
-    public static func checksCount(_ pr: PullRequest) -> String? {
-        guard !pr.runs.isEmpty else { return nil }
-        let failed = pr.runs.count { $0.outcome == "failed" }
-        if failed > 0 { return "\(failed) failing" }
-        return "\(pr.runs.count { $0.outcome != "pending" }) of \(pr.runs.count)"
+    /// "1 running, 2 passed": what the Checks row says, worst first; nil when the PR has no checks.
+    /// `runs` counts every run: those `c` leaves out were skipped.
+    public static func checksSummary(_ c: Checks, runs: Int) -> String? {
+        let skipped = runs - c.failed - c.pending - c.passed
+        let parts = [(c.failed, "failed"), (c.pending, "running"), (c.passed, "passed"), (skipped, "skipped")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// What the Status row says of the PR itself.
+    public static func statusLabel(state: String, draft: Bool) -> String {
+        state == "OPEN" && !draft ? "Ready for review" : stateLabel(state: state, draft: draft)
+    }
+
+    /// "ferry#128": the repository's name and the PR's number.
+    public static func reference(url: String, number: Int) -> String {
+        let name = repo(url)?.split(separator: "/").last.map(String.init)
+        return "\(name ?? "")#\(number)"
+    }
+
+    /// "43m ago", "just now", "yesterday"; nil when pocketd didn't say.
+    public static func opened(at seconds: Int?, now: Int) -> String? {
+        guard let seconds, seconds > 0 else { return nil }
+        let ago = TimeText.ago(ms: seconds * 1000, now: now * 1000)
+        return ago == "now" ? "just now" : ago == "yesterday" ? ago : "\(ago) ago"
+    }
+
+    /// Everyone asked to review or who has, once each, in the order pocketd listed them.
+    public static func reviewers(_ pr: PullRequest) -> [String] {
+        var seen = Set<String>()
+        return (pr.reviews.map(\.login) + pr.requested).filter { seen.insert($0).inserted }
     }
 
     public static func commentsValue(_ threads: [ReviewThread]) -> String {
@@ -125,6 +181,18 @@ public enum PullRequestText {
     }
 
     /// "acme/app" from a PR's URL, the repository a merge method is remembered for.
+    /// Where a description's link without a scheme goes: from `/` on GitHub's own host, else a file in the repository at
+    /// the PR's `head` commit.
+    public static func blob(url: String, head: String, path: String, line: Int?) -> URL? {
+        guard let page = URL(string: url), let repo = repo(url), !head.isEmpty else { return nil }
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = page.host()
+        c.path = path.hasPrefix("/") ? path : "/\(repo)/blob/\(head)/\(path)"
+        c.fragment = line.map { "L\($0)" }
+        return c.url
+    }
+
     public static func repo(_ url: String) -> String? {
         guard let path = URL(string: url)?.path.split(separator: "/"), path.count >= 2 else { return nil }
         return "\(path[0])/\(path[1])"

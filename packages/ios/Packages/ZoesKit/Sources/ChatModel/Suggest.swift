@@ -135,6 +135,12 @@ public enum SuggestRows: Sendable {
         case .servers(_, _, _, let pickable): pickable
         }
     }
+
+    /// The row selected as the list opens: a command whose name is the whole query, so Return runs it, else the first.
+    public var lead: Int {
+        guard case .commands(_, let query, let rows) = self else { return 0 }
+        return rows.firstIndex { $0.name.caseInsensitiveCompare(query) == .orderedSame } ?? 0
+    }
 }
 
 extension Suggest {

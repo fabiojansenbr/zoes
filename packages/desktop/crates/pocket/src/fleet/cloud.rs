@@ -63,8 +63,8 @@ impl Plan {
             self.signed_in_as = Some((api, device));
             self.machines.clear();
         }
-        match account.machines() {
-            Some(Ok(list)) => self.machines = list.to_vec(),
+        match account.fleet() {
+            Some(Ok(fleet)) => self.machines = fleet.machines.clone(),
             _ => return switched,
         }
         true
@@ -182,12 +182,21 @@ impl Desktop {
 mod tests {
     use super::super::{Hosts, retarget};
     use super::{CloudRow, Plan, Relink, reach_line};
-    use agents::cloud::{Account, Machine, Reply, Status};
+    use agents::cloud::{Account, Fleet, Machine, Relay, Reply, Status};
     use agents::direct::{Reach, Via};
     use agents::hosts::{Entry, Link, Target};
 
     fn machine(id: &str, key: &str) -> Machine {
-        Machine { host_id: id.into(), name: id.to_uppercase(), public_key: key.into(), addresses: vec!["10.0.0.1:4518".into()], updated_at: 0 }
+        Machine {
+            host_id: id.into(),
+            name: id.to_uppercase(),
+            public_key: key.into(),
+            addresses: vec!["10.0.0.1:4518".into()],
+            updated_at: 0,
+            os: None,
+            last_seen_at: None,
+            route: None,
+        }
     }
 
     fn plan(machines: &[Machine]) -> Plan {
@@ -207,7 +216,7 @@ mod tests {
         let status = Status { signed_in: true, api_url: "https://api.zoes.app".into(), device_id: "d".into(), ..Status::default() };
         a.apply(Reply::Status { status, answers: None });
         a.listing("l1".into());
-        a.apply(Reply::Machines { id: "l1".into(), list: Ok(listed.to_vec()) });
+        a.apply(Reply::Machines { id: "l1".into(), list: Ok(Fleet { machines: listed.to_vec(), relay: Relay::default() }) });
         a
     }
 

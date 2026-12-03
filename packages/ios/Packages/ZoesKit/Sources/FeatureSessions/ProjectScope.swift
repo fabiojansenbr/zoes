@@ -11,7 +11,7 @@ struct ProjectScope: View {
     let menu: [Choice]
     @Binding var making: Making?
     @Binding var action: RowAction?
-    var swiped: [String: HorizontalEdge] = [:]
+    var swiped: Set<String> = []
 
     var body: some View {
         let mine = Set(section.trees.flatMap(\.sessions))
@@ -48,11 +48,11 @@ struct ProjectScope: View {
                 switch item {
                 case .tree(let tree):
                     PushRow(value: TreeRow.route(tree, mac: mac)) { TreeLine(host: host, tree: tree, checkout: checkout(tree)) }
-                        .modifier(TreeActions(tree: tree, project: section.id, canManage: host.workspace.canManage, making: $making, action: $action))
+                        .modifier(TreeActions(tree: tree, project: section.id, canManage: host.workspace.canManage, making: $making, action: $action, open: swiped.contains(tree.id)))
                 case .session(let id):
                     if let session = host.sessions.session(id) {
                         PushRow(value: Route.chat(mac: mac, agentId: id)) { SessionRow(session: session, look: upNext.contains(id), nested: true) }
-                            .modifier(SessionActions(host: host, session: session, action: $action, open: swiped[id]))
+                            .modifier(SessionActions(host: host, session: session, action: $action, open: swiped.contains(id)))
                     }
                 }
             }
@@ -99,7 +99,7 @@ struct TreeLine: View {
             }
         }
         .padding(.horizontal, Space.m)
-        .frame(minHeight: 40)
+        .frame(minHeight: 50)
         .contentShape(Rectangle())
         .onAppear { host.git.show(checkout) }
         .onDisappear { host.git.hide(checkout) }

@@ -3,5 +3,11 @@
   "id": "c1",
   "signedIn": true,
   "apiUrl": "https://api.zoes.app",
-  "deviceId": "dev-1"
+  "deviceId": "dev-1",
+  "deviceName": "Lena's MacBook Pro",
+  "account": {
+    "login": "lena-okafor",
+    "provider": "github",
+    "since": 1795478400000
+  }
 }

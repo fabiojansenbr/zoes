@@ -424,6 +424,9 @@ mod tests {
             public_key: key.into(),
             addresses: addresses.iter().map(ToString::to_string).collect(),
             updated_at: 0,
+            os: None,
+            last_seen_at: None,
+            route: None,
         }
     }
 
@@ -671,7 +674,7 @@ mod tests {
                     owner = scopes.iter().any(|s| s == "owner");
                     out.cloud(crate::cloud::Verb::Machines);
                 }
-                Ok(Event::Cloud(crate::cloud::Reply::Machines { list: Ok(list), .. })) => listed = list.iter().any(|x| x.host_id == host),
+                Ok(Event::Cloud(crate::cloud::Reply::Machines { list: Ok(list), .. })) => listed = list.machines.iter().any(|x| x.host_id == host),
                 _ => std::thread::sleep(Duration::from_millis(10)),
             }
         }
@@ -690,7 +693,16 @@ mod tests {
 
     #[test]
     fn this_mac_and_a_machine_added_over_ssh_are_not_dialed() {
-        let m = |id: &str| Machine { host_id: id.into(), name: String::new(), public_key: String::new(), addresses: Vec::new(), updated_at: 0 };
+        let m = |id: &str| Machine {
+            host_id: id.into(),
+            name: String::new(),
+            public_key: String::new(),
+            addresses: Vec::new(),
+            updated_at: 0,
+            os: None,
+            last_seen_at: None,
+            route: None,
+        };
         let ssh = [("devbox".to_string(), "h2".to_string()), ("new".to_string(), String::new())];
         assert_eq!(via(&m("h1"), "h1", &ssh), Via::ThisMac);
         assert_eq!(via(&m("h2"), "h1", &ssh), Via::Ssh("devbox".into()));

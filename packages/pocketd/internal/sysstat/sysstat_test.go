@@ -45,6 +45,11 @@ func TestWireNamesAndOmissions(t *testing.T) {
 	if _, ok := proc["restricted"]; ok {
 		t.Error("restricted:false is sent")
 	}
+	for _, k := range []string{"energyNj", "footprint", "app"} {
+		if _, ok := proc[k]; ok {
+			t.Errorf("an unknown %s is sent as 0", k)
+		}
+	}
 	if _, ok := m["disk"].(map[string]any)["volumes"].([]any)[0].(map[string]any)["mount"]; !ok {
 		t.Error("volume.mount missing")
 	}
@@ -55,6 +60,31 @@ func TestWireNamesAndOmissions(t *testing.T) {
 	}
 	if _, ok := empty["procs"]; ok {
 		t.Error("procs must be omitted when empty")
+	}
+	for _, k := range []string{"gpu", "battery"} {
+		if _, ok := empty[k]; ok {
+			t.Errorf("%s must be omitted when unknown", k)
+		}
+	}
+	for _, k := range []string{"user", "system"} {
+		if _, ok := empty["cpu"].(map[string]any)[k]; ok {
+			t.Errorf("cpu.%s must be omitted when unknown", k)
+		}
+	}
+}
+
+func TestAProcessBelongsToTheOutermostBundleItsExecutableRunsFrom(t *testing.T) {
+	for exe, want := range map[string]string{
+		"/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)": "Google Chrome",
+		"/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal": "Terminal",
+		"/usr/bin/open":      "",
+		"node":               "",
+		"x/Y.app/Contents/z": "",
+		"/.app/Contents/x":   "",
+	} {
+		if got := bundle(exe); got != want {
+			t.Errorf("bundle(%q) = %q, want %q", exe, got, want)
+		}
 	}
 }
 

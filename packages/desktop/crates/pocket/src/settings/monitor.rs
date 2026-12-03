@@ -8,13 +8,12 @@ mod procs;
 pub(super) use cards::actions_column;
 
 use super::Settings;
-use super::host::uptime;
 use crate::handoff::THIS_MAC;
 use agents::hosts::Link;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use hosts::remote::Client;
-use hosts::stats::{self, Level, Sample, Series, Sort, Stats, Volume};
+use hosts::stats::{self, Battery, Level, Mem, Sample, Series, Sort, Stats, Volume};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -153,8 +152,6 @@ pub(crate) struct HostFacts {
     pub version: Option<String>,
     /// pocketd's own uptime, for when no reading says when the machine booted.
     pub uptime: Option<u64>,
-    /// Its agents at work now.
-    pub agents: usize,
 }
 
 struct Due {
@@ -186,7 +183,6 @@ impl Settings {
     /// This Mac, then each host, as the list shows them.
     pub(super) fn host_facts(&self) -> Vec<HostFacts> {
         let hosts = &self.side.hosts;
-        let running = |id: &str| hosts.agents.get(id).copied().unwrap_or(0);
         let here = HostFacts {
             id: THIS_MAC.into(),
             name: "This Mac".into(),
@@ -194,14 +190,13 @@ impl Settings {
             online: !self.side.link_down,
             version: self.host.status.as_ref().map(|s| s.version.clone()),
             uptime: self.host.status.as_ref().map(|s| s.uptime),
-            agents: running(THIS_MAC),
         };
         let remotes = hosts.rows.iter().map(|r| {
             let (online, version, uptime) = match &r.link {
                 Some(Link::Online { version, uptime }) => (true, Some(version.clone()), Some(*uptime)),
                 _ => (false, None, None),
             };
-            HostFacts { id: r.host.id.clone(), name: r.shown.clone(), address: Some(r.host.address()), online, version, uptime, agents: running(&r.host.id) }
+            HostFacts { id: r.host.id.clone(), name: r.shown.clone(), address: Some(r.host.address()), online, version, uptime }
         });
         std::iter::once(here).chain(remotes).collect()
     }
@@ -277,10 +272,6 @@ impl Settings {
     }
 }
 
-pub(crate) fn agents(n: usize) -> String {
-    if n == 1 { "1 agent".into() } else { format!("{n} agents") }
-}
-
 /// Memory in gigabytes as the OS counts them (2^30 bytes): one decimal under 100, none for a whole amount like a total.
 pub(crate) fn gb(bytes: u64) -> String {
     let g = bytes as f64 / (1u64 << 30) as f64;
@@ -289,8 +280,92 @@ pub(crate) fn gb(bytes: u64) -> String {
 
 /// A size with its unit, three figures at most: `416 GB`, `3.06 TB`, `17 KB`.
 pub(crate) fn size(bytes: u64) -> String {
+    let (value, unit) = size_apart(bytes);
+    format!("{value} {unit}")
+}
+
+/// A size and its unit apart, as the cards set the unit smaller: `("281", "GB")`.
+pub(crate) fn size_apart(bytes: u64) -> (String, &'static str) {
     let (value, unit) = scale(bytes as f64, &["B", "KB", "MB", "GB", "TB", "PB"]);
-    format!("{} {unit}", figures(value, unit == "B"))
+    (figures(value, unit == "B"), unit)
+}
+
+/// Power as Activity Monitor reads it: `427 mW` under a watt, `1.7 W` from one.
+pub(crate) fn power(mw: f64) -> String {
+    if mw < 999.5 { format!("{mw:.0} mW") } else { format!("{:.1} W", mw / 1000.) }
+}
+
+/// `2h 11m`, `45m`.
+pub(crate) fn duration(minutes: u32) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m}m"),
+        (h, m) => format!("{h}h {m}m"),
+    }
+}
+
+pub(crate) fn mean_peak(values: &[f32]) -> Option<(f32, f32)> {
+    let peak = values.iter().copied().reduce(f32::max)?;
+    Some((values.iter().sum::<f32>() / values.len() as f32, peak))
+}
+
+/// The readings `of` has a value for, with each one's age in seconds before the newest sample, so a gap stays a gap.
+pub(crate) fn measured(samples: &[Sample], of: impl Fn(&Sample) -> Option<f32>) -> (Vec<f32>, Vec<f32>) {
+    let newest = samples.last().map_or(0, |s| s.t);
+    samples.iter().filter_map(|s| Some((of(s)?, (newest - s.t) as f32 / 1000.))).unzip()
+}
+
+/// Three per row past four cards, so six fill two rows.
+pub(crate) fn columns(cards: usize) -> usize {
+    if cards > 4 { 3 } else { 2 }
+}
+
+/// What the Disk card says over its figure, and how worried it is: the fullest volume once it's past 80%, else the
+/// space there is.
+pub(crate) fn disk_caption(volumes: &[Volume]) -> (String, Level) {
+    match volumes.iter().max_by(|a, b| a.pct().total_cmp(&b.pct())) {
+        Some(v) if Level::of(v.pct()) > Level::Normal => (format!("{} is {:.0}% full", v.mount, v.pct()), Level::of(v.pct())),
+        Some(_) => (format!("Free of {}", size(volumes.iter().map(|v| v.total).sum())), Level::Normal),
+        None => ("Capacity unknown".into(), Level::Normal),
+    }
+}
+
+/// What the Battery card says the power is doing, and what its time left counts down to.
+pub(crate) fn battery_state(b: &Battery) -> (&'static str, &'static str) {
+    match (b.external, b.charging) {
+        (_, true) => ("Charging", "Until Full"),
+        (true, false) => ("On Power", "Remaining"),
+        (false, false) => ("On Battery", "Remaining"),
+    }
+}
+
+/// What a slice of memory is in Memory by Type: in use, the cache the OS can take back, or free.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Kind {
+    /// The n-th part in use, which picks its colour.
+    Used(usize),
+    Cache,
+    Free,
+}
+
+/// Memory by Type's slices: the OS's own parts, then what none of them hold.
+pub(crate) fn memory_types(m: &Mem) -> Vec<(String, u64, Kind)> {
+    let mut used = 0;
+    let mut out: Vec<(String, u64, Kind)> = m
+        .parts
+        .iter()
+        .map(|p| {
+            let kind = if p.cache {
+                Kind::Cache
+            } else {
+                used += 1;
+                Kind::Used(used - 1)
+            };
+            (p.name.clone(), p.bytes, kind)
+        })
+        .collect();
+    let held: u64 = m.parts.iter().map(|p| p.bytes).sum();
+    out.push(("Free".into(), m.total.saturating_sub(held), Kind::Free));
+    out
 }
 
 /// A rate and its unit apart, as the cards set the unit smaller: `("36.6", "MB/s")`.
@@ -314,46 +389,6 @@ fn figures(v: f64, whole: bool) -> String {
         _ if v >= 9.995 => format!("{v:.1}"),
         _ => format!("{v:.2}"),
     }
-}
-
-pub(crate) fn cpu_line(cpu: f32, agents_running: usize, cores: u32) -> String {
-    match Level::of(cpu) {
-        Level::Normal => "Normal load".into(),
-        Level::Busy => "High CPU \u{2014} agents may respond slower".into(),
-        Level::Critical if agents_running > 0 => format!("CPU saturated \u{2014} {} competing for {cores} cores", agents(agents_running)),
-        Level::Critical => "CPU saturated".into(),
-    }
-}
-
-pub(crate) fn mem_line(s: &Sample, total: u64, agents_running: usize) -> String {
-    let at_work = if agents_running > 0 { format!(" \u{2014} {} at work", agents(agents_running)) } else { String::new() };
-    match Level::of(s.mem_pct) {
-        Level::Normal => format!("{} GB available", gb(total.saturating_sub(s.mem_used))),
-        Level::Busy => format!("Memory pressure high{at_work}"),
-        Level::Critical => format!("Memory almost full{at_work}"),
-    }
-}
-
-/// What the Disk card says under its numbers, and how worried it is: the fullest volume once it's over 80%, else
-/// what's free.
-pub(crate) fn disk_line(volumes: &[Volume]) -> (String, Level) {
-    let fullest = volumes.iter().max_by(|a, b| a.pct().total_cmp(&b.pct()));
-    match fullest {
-        None => (String::new(), Level::Normal),
-        Some(v) if Level::of(v.pct()) > Level::Normal => (format!("{} is {:.0}% full", v.mount, v.pct()), Level::of(v.pct())),
-        Some(_) => {
-            let free = volumes.iter().map(|v| v.total.saturating_sub(v.used)).sum();
-            let on = if volumes.len() == 1 { "on 1 volume".to_string() } else { format!("across {} volumes", volumes.len()) };
-            (format!("{} free {on}", size(free)), Level::Normal)
-        }
-    }
-}
-
-/// The Network card's totals: since boot, which `uptime` says how long ago was.
-pub(crate) fn net_line(s: &Stats) -> String {
-    let up = (s.t / 1000 - s.boot).max(0) as u64;
-    let since = if s.boot > 0 { format!("Since boot ({})", uptime(up)) } else { "Since boot".into() };
-    format!("{since} \u{2193} {} \u{b7} \u{2191} {}", size(s.net.rx), size(s.net.tx))
 }
 
 /// How long ago a host last answered: `2h 14m`, `41d 9h`, `12m`.
@@ -385,13 +420,10 @@ pub(crate) fn ago(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        HostFacts, Level, Reach, Reply, Sample, Stats, THIS_MAC, Volume, Watch, agents, ago, cpu_line, disk_line, gb, live_line, mem_line, net_line, rate,
-        size, too_old,
+        Battery, HostFacts, Kind, Level, Mem, Reach, Reply, Stats, THIS_MAC, Volume, Watch, ago, battery_state, columns, disk_caption, duration, gb, live_line,
+        mean_peak, measured, memory_types, power, rate, size, size_apart, too_old,
     };
-
-    fn vol(mount: &str, used: u64, total: u64) -> Volume {
-        Volume { name: mount.into(), mount: mount.into(), used, total }
-    }
+    use hosts::stats::{Part, Sample};
 
     #[test]
     fn sizes_keep_three_figures_and_climb_a_unit_before_reaching_a_thousand() {
@@ -420,40 +452,73 @@ mod tests {
     }
 
     #[test]
-    fn the_cpu_line_names_agents_only_when_saturated_with_some_running() {
-        assert_eq!(cpu_line(40., 3, 8), "Normal load");
-        assert_eq!(cpu_line(88., 3, 8), "High CPU \u{2014} agents may respond slower");
-        assert_eq!(cpu_line(96., 4, 32), "CPU saturated \u{2014} 4 agents competing for 32 cores");
-        assert_eq!(cpu_line(96., 0, 32), "CPU saturated");
+    fn a_size_splits_its_unit_off_for_the_cards() {
+        assert_eq!(size_apart(281_000_000_000), ("281".into(), "GB"));
+        assert_eq!(size_apart(512), ("512".into(), "B"));
     }
 
     #[test]
-    fn the_memory_line_shows_whats_available_until_it_fills() {
-        let s = |pct: f32, used: u64| Sample { mem_pct: pct, mem_used: used, ..Sample::default() };
-        assert_eq!(mem_line(&s(50., 30 * (1 << 30)), 36 * (1 << 30), 2), "6 GB available");
-        assert_eq!(mem_line(&s(86., 0), 1, 1), "Memory pressure high \u{2014} 1 agent at work");
-        assert_eq!(mem_line(&s(97., 0), 1, 0), "Memory almost full");
+    fn power_reads_in_milliwatts_under_a_watt_and_watts_from_one() {
+        assert_eq!(power(427.2), "427 mW");
+        assert_eq!(power(999.4), "999 mW");
+        assert_eq!(power(999.6), "1.0 W");
+        assert_eq!(power(19_512.), "19.5 W");
     }
 
     #[test]
-    fn the_disk_line_warns_about_the_fullest_volume_else_counts_whats_free() {
-        assert_eq!(disk_line(&[vol("/", 46, 100), vol("/data", 84, 100)]), ("/data is 84% full".into(), Level::Busy));
-        assert_eq!(disk_line(&[vol("/", 46, 100), vol("/data", 97, 100)]).1, Level::Critical);
-        assert_eq!(disk_line(&[vol("/", 213_000_000_000, 467_000_000_000)]).0, "254 GB free on 1 volume");
-        assert_eq!(disk_line(&[vol("/", 1, 2), vol("/b", 1, 2)]).0, "2 B free across 2 volumes");
-        assert_eq!(disk_line(&[]).0, "");
+    fn time_left_reads_in_hours_and_minutes() {
+        assert_eq!(duration(131), "2h 11m");
+        assert_eq!(duration(45), "45m");
+        assert_eq!(duration(0), "0m");
     }
 
     #[test]
-    fn network_totals_say_how_long_since_boot() {
-        let s = Stats {
-            t: 10 * 86_400_000,
-            boot: 86_400 * 3,
-            net: hosts::stats::Net { rx: 416_000_000_000, tx: 96_800_000_000, ..Default::default() },
-            ..Stats::default()
-        };
-        assert_eq!(net_line(&s), "Since boot (7d) \u{2193} 416 GB \u{b7} \u{2191} 96.8 GB");
-        assert!(net_line(&Stats::default()).starts_with("Since boot \u{2193}"));
+    fn the_minutes_mean_and_peak_and_none_for_an_empty_minute() {
+        assert_eq!(mean_peak(&[10., 30., 20.]), Some((20., 30.)));
+        assert_eq!(mean_peak(&[]), None);
+    }
+
+    #[test]
+    fn the_grid_fills_even_rows_of_two_or_three() {
+        assert_eq!([1, 2, 3, 4, 5, 6].map(columns), [2, 2, 2, 2, 3, 3]);
+    }
+
+    #[test]
+    fn the_disk_names_its_fullest_volume_past_80_percent_else_the_space_there_is() {
+        let vol = |mount: &str, used, total| Volume { name: mount.into(), mount: mount.into(), used, total };
+        assert_eq!(disk_caption(&[vol("/", 46, 100), vol("/data", 84, 100)]), ("/data is 84% full".into(), Level::Busy));
+        assert_eq!(disk_caption(&[vol("/data", 97, 100)]).1, Level::Critical);
+        assert_eq!(disk_caption(&[vol("/", 213_000_000_000, 494_000_000_000)]), ("Free of 494 GB".into(), Level::Normal));
+        assert_eq!(disk_caption(&[]), ("Capacity unknown".into(), Level::Normal));
+    }
+
+    #[test]
+    fn a_reading_without_a_value_leaves_a_gap_rather_than_a_zero() {
+        let at = |t, gpu| Sample { t, gpu, ..Sample::default() };
+        let samples = [at(1000, Some(40.)), at(2000, None), at(3000, Some(60.))];
+        assert_eq!(measured(&samples, |s| s.gpu), (vec![40., 60.], vec![2., 0.]));
+        assert_eq!(measured(&[at(1000, None)], |s| s.gpu), (vec![], vec![]));
+    }
+
+    #[test]
+    fn the_battery_says_whether_it_charges_runs_on_power_or_drains() {
+        let b = |external, charging| Battery { external, charging, ..Battery::default() };
+        assert_eq!(battery_state(&b(true, true)), ("Charging", "Until Full"));
+        assert_eq!(battery_state(&b(true, false)), ("On Power", "Remaining"));
+        assert_eq!(battery_state(&b(false, false)), ("On Battery", "Remaining"));
+    }
+
+    #[test]
+    fn memory_by_type_lists_the_parts_then_whats_left_free() {
+        let part = |name: &str, bytes, cache| Part { name: name.into(), bytes, cache };
+        let m = Mem { total: 100, parts: vec![part("App", 40, false), part("Cached", 30, true), part("Wired", 10, false)], ..Mem::default() };
+        let kinds: Vec<(String, u64, Kind)> = memory_types(&m);
+        assert_eq!(
+            kinds,
+            [("App".into(), 40, Kind::Used(0)), ("Cached".into(), 30, Kind::Cache), ("Wired".into(), 10, Kind::Used(1)), ("Free".into(), 20, Kind::Free)]
+        );
+        let over = Mem { total: 10, parts: vec![part("App", 40, false)], ..Mem::default() };
+        assert_eq!(memory_types(&over).last().map(|f| f.1), Some(0));
     }
 
     #[test]
@@ -485,14 +550,8 @@ mod tests {
         assert_eq!(too_old(Some("")), "Connected \u{b7} pocketd is too old to report metrics");
     }
 
-    #[test]
-    fn agents_count_in_words() {
-        assert_eq!(agents(1), "1 agent");
-        assert_eq!(agents(0), "0 agents");
-    }
-
     fn host(id: &str, online: bool, version: &str) -> HostFacts {
-        HostFacts { id: id.into(), name: id.into(), address: None, online, version: Some(version.into()), uptime: None, agents: 0 }
+        HostFacts { id: id.into(), name: id.into(), address: None, online, version: Some(version.into()), uptime: None }
     }
 
     fn answer(w: &mut Watch, id: &str, t: i64, stats: bool) {

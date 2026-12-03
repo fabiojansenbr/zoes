@@ -1,0 +1,20 @@
+{
+  "type": "cloud.devices",
+  "id": "c5",
+  "devices": [
+    {
+      "id": "d1",
+      "kind": "desktop",
+      "name": "Lena's MacBook Pro",
+      "lastSeenAt": 1800000100000,
+      "current": true
+    },
+    {
+      "id": "d2",
+      "kind": "phone",
+      "name": "Lena's iPhone",
+      "lastSeenAt": 1800000000000,
+      "current": false
+    }
+  ]
+}

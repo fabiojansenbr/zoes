@@ -85,6 +85,21 @@
           }
         ]
       }
+    ],
+    "body": "Restores a version.\n\n- [x] tests",
+    "author": "bagtoad",
+    "createdAt": 1790965800,
+    "additions": 45,
+    "deletions": 2,
+    "labels": [
+      "stack",
+      "docs"
+    ],
+    "closingIssues": [
+      {
+        "number": 14575,
+        "title": "Restore an artifact version"
+      }
     ]
   }
 }

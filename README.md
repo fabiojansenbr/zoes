@@ -2,12 +2,12 @@
 
 # Zoes
 
-Watch and drive many coding agents (Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, and more) in one app. Runs on macOS and Linux, with an iPhone app to answer agents away from your desk.
+Watch and drive many coding agents (Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, and more) in one app. Runs on macOS, Linux, and Windows, with an iPhone app to answer agents away from your desk.
 
 <p>
-  <a href="https://getanywhere.dev">Website</a> ·
+  <a href="https://zoes.dev">Website</a> ·
   <a href="https://zoes.dev/download/mac">Download</a> ·
-  <a href="https://getanywhere.dev/docs">Docs</a> ·
+  <a href="https://zoes.dev/docs">Docs</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -20,11 +20,11 @@ Watch and drive many coding agents (Claude Code, Codex, Cursor CLI, Grok Build, 
 - Review diffs next to the session that made the change.
 - Create a worktree from a branch or a pull request and start an agent in it.
 - Sessions keep running after you close the window.
-- Connect another Mac, Linux, or Windows machine; its projects and sessions show up in the same sidebar. See [hosts docs](https://getanywhere.dev/docs/hosts).
-- The `zoes` CLI starts sessions, sends prompts and manages work from a shell (`anywhere` still works). See [CLI docs](https://getanywhere.dev/docs/cli).
-- Answer agents from your iPhone. See [iPhone docs](https://getanywhere.dev/docs/iphone) for pairing.
+- Connect another Mac, Linux, or Windows machine; its projects and sessions show up in the same sidebar. See [hosts docs](https://zoes.dev/docs/hosts).
+- The `zoes` CLI starts sessions, sends prompts and manages work from a shell (`anywhere` still works). See [CLI docs](https://zoes.dev/docs/cli).
+- Answer agents from your iPhone. See [iPhone docs](https://zoes.dev/docs/iphone) for pairing.
 
-Supported agents and how to install them: [getanywhere.dev/docs/agents](https://getanywhere.dev/docs/agents).
+Supported agents and how to install them: [zoes.dev/docs/agents](https://zoes.dev/docs/agents).
 
 ## Install
 
@@ -32,7 +32,9 @@ Supported agents and how to install them: [getanywhere.dev/docs/agents](https://
 
 **Linux** (x86_64): download [Zoes-linux-amd64.tar.gz](https://zoes.dev/download/linux).
 
-See the [install docs](https://getanywhere.dev/docs/install) to unpack the Linux archive and to install the `zoes` command.
+**Windows** (x86_64): download [Zoes-windows-amd64.zip](https://zoes.dev/download/windows).
+
+See the [install docs](https://zoes.dev/docs/install) to unpack the Linux or Windows archive and to install the `zoes` command.
 
 ## Contributing
 

@@ -35,6 +35,31 @@ struct ServerMessageTests {
         #expect(throws: DecodingError.self) { try decode(#"<html>"#) }
     }
 
+    private func pr(_ extra: String = "") throws -> PullRequest {
+        let json = #"{"type":"gh.pr","id":"p","tree":"/w","pr":{"number":7,"title":"t","url":"https://github.com/a/b/pull/7","state":"OPEN","draft":false,"base":"main","head":"abc","checks":{"passed":1,"failed":0,"pending":0},"runs":[],"reviews":[],"requested":[],"gate":"ready","threads":[]"# + extra + "}}"
+        guard case .ghPr(let answer) = try decode(json).message, let pr = answer.pr else { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "no PR")) }
+        return pr
+    }
+
+    @Test("a PR from a pocketd that sends its description, author, size, labels and closing issues carries them")
+    func pullRequestDetails() throws {
+        let pr = try pr(###","body":"## Why","author":"mira-t","createdAt":1790965800,"additions":45,"deletions":2,"labels":["bug"],"closingIssues":[{"number":212,"title":"Loops"},{"number":213}]"###)
+        #expect(pr.body == "## Why")
+        #expect(pr.author == "mira-t")
+        #expect(pr.createdAt == 1_790_965_800)
+        #expect([pr.additions, pr.deletions] == [45, 2])
+        #expect(pr.labels == ["bug"])
+        #expect(pr.closingIssues == [ClosingIssue(number: 212, title: "Loops"), ClosingIssue(number: 213)])
+    }
+
+    @Test("a PR from an older pocketd still decodes, without those details")
+    func pullRequestFromOlderPocketd() throws {
+        let pr = try pr()
+        #expect(pr.number == 7)
+        #expect([pr.body, pr.author] == [nil, nil])
+        #expect(pr.createdAt == nil && pr.additions == nil && pr.labels == nil && pr.closingIssues == nil)
+    }
+
     @Test("an agent status a newer pocketd adds still decodes")
     func openStatus() throws {
         let json = #"{"type":"agent.update","agent":{"id":"a1","terminalId":"t1","title":"x","cwd":"/w","provider":"claude","status":"dreaming","attached":true,"epoch":1,"maxSeq":0,"createdAt":1,"updatedAt":2}}"#

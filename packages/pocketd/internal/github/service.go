@@ -219,8 +219,8 @@ func (s *Service) changed(tree string, everyTree bool) {
 	}
 }
 
-// ask runs view in tree, then the review threads of an open PR. Threads that
-// fail to load keep the ones already shown rather than emptying the list.
+// ask runs view in tree, then the review threads and closing issues of an open PR.
+// Ones that fail to load keep those already shown rather than emptying the list.
 // A queued ask refused as busy says so and asks nothing.
 func (s *Service) ask(ctx context.Context, queued bool, tree string) (*PR, Problem, error) {
 	out, _, err := s.gh(ctx, queued, tree, view, "", ghTurn)
@@ -233,14 +233,15 @@ func (s *Service) ask(ctx context.Context, queued bool, tree string) (*PR, Probl
 	}
 	out, _, err = s.gh(ctx, false, tree, threadsArgv(pr.Number), "", ghTurn)
 	threads, ok := threadsResult(out)
+	issues := closingIssues(out)
 	if err != nil || !ok {
 		s.mu.Lock()
-		if old, _ := s.cache.get(tree); old != nil {
-			threads = old.Threads
+		if old, _ := s.cache.get(tree); old != nil && old.Number == pr.Number {
+			threads, issues = old.Threads, old.ClosingIssues
 		}
 		s.mu.Unlock()
 	}
-	pr.Threads = threads
+	pr.Threads, pr.ClosingIssues = threads, issues
 	return pr, "", nil
 }
 

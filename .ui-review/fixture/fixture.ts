@@ -40,7 +40,7 @@
 // FIXTURE_EXTRA_HOSTS=n adds n more hosts, box-1…box-n, all retrying.
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
-// past 80%, /data 84% full). FIXTURE_STATS_OLD=1 leaves stats.v1 out of devbox's caps, as a pocketd too old to report metrics.
+// past 80%, /data 84% full); This Mac alone has a GPU, a battery and apps' energy. FIXTURE_STATS_OLD=1 leaves stats.v1 out of devbox's caps, as a pocketd too old to report metrics.
 // FIXTURE_FIRST_LAUNCH=<unix seconds> saves that first launch in desktop.json; three days back makes the sidebar ask for a star.
 // FIXTURE_BACKGROUND=<image path> saves it as the background image in desktop.json.
 // FIXTURE_REGISTRY=1 speaks registry.v2: pocketd sends registry.list with the scenario's repos plus app-extra, a clone desktop.json doesn't
@@ -65,7 +65,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
-// FIXTURE_CLOUD=in|failed: signed in, or signed out after a code expired.
+// FIXTURE_CLOUD=in|failed|kicked: signed in, signed out after a sign-in failed, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -381,14 +381,26 @@ const sessions = [
   ...(process.env.FIXTURE_LOOSE ? [{ id: "loose-shell", cmd: "/bin/zsh", args: ["-l"], cwd: join(home, "notes") }] : []),
 ];
 
-let cloud: { signedIn: boolean; apiUrl: string; deviceId: string; pending?: typeof CLOUD_CODE; error?: string } = process.env.FIXTURE_CLOUD === "in"
-  ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m" }
-  : { signedIn: false, apiUrl: "", deviceId: "", ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the code expired before it was approved; run login again" }) };
-const CLOUD_CODE = { userCode: "WDJB-MJHT", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJB-MJHT", expiresAt: Date.now() + 600_000 };
+const CLOUD_NAME = "Lena's MacBook Pro";
+const CLOUD_OUT = { signedIn: false, apiUrl: "", deviceId: "", deviceName: CLOUD_NAME };
+// 09:12 on the app's clock, which capture.sh sets to 14 o'clock with the real minutes.
+const nineTwelve = Date.now() - ((5 * 60 + new Date().getUTCMinutes() - 12) * 60 + new Date().getUTCSeconds()) * 1000;
+let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
+  ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m", deviceName: CLOUD_NAME, account: { login: "lena-okafor", provider: "github", since: Date.UTC(new Date().getUTCFullYear(), 10, 18) } }
+  : process.env.FIXTURE_CLOUD === "kicked"
+    ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
+    : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
+const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
 const CLOUD_MACHINES = [
-  { hostId: "fixture", name: "Fixture's MacBook Pro", publicKey: "MFkw", addresses: ["100.64.0.5", "192.168.1.20"], updatedAt: Date.now() },
-  { hostId: "studio", name: "Studio", publicKey: "MFkx", addresses: ["100.64.0.9"], updatedAt: Date.now() - 3_600_000 },
-  { hostId: "devbox", name: "devbox", publicKey: "MFky", addresses: [], updatedAt: Date.now() - 86_400_000 },
+  { hostId: "fixture", name: CLOUD_NAME, publicKey: "MFkw", addresses: ["100.64.0.5", "192.168.1.20"], updatedAt: Date.now(), os: "macOS 15.1", lastSeenAt: Date.now(), route: "network" },
+  { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: "network" },
+  { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "relay" },
+  { hostId: "devbox", name: "build-box", publicKey: "MFky", addresses: [], updatedAt: Date.now() - 86_400_000, route: null },
+];
+let cloudDevices = [
+  { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
+  { id: "d2", kind: "phone", name: "Lena's iPhone", lastSeenAt: Date.now() - 14 * 60_000, current: false },
+  { id: "d3", kind: "desktop", name: "home-imac", lastSeenAt: Date.now() - 120_000, current: false },
 ];
 const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
 const port = 45000 + Math.floor(Math.random() * 5000);
@@ -632,7 +644,7 @@ const LOADS: Record<string, Load> = {
   here: { cores: 12, cpu: 31, swing: 6, memTotal: 36 * GIB, mem: 0.51, system: "macOS 15.6", machine: "Apple M3 Max", iface: "en0", volumes: [{ name: "root", mount: "/", used: 213 * GB, total: 494 * GB }], down: 1.2e6, up: 0.3e6, read: 8e6, write: 4e6 },
   devbox: { cores: 32, cpu: 89, swing: 5, memTotal: 128 * GIB, mem: 0.86, system: "Ubuntu 22.04.4 LTS", machine: "AMD EPYC 7543 32-Core Processor", iface: "enp5s0", volumes: [{ name: "root", mount: "/", used: 213 * GB, total: 467 * GB }, { name: "data", mount: "/data", used: 3060 * GB, total: 3651 * GB }], down: 45e6, up: 11e6, read: 150e6, write: 110e6 },
 };
-const readings: Record<string, { k: number; busy: number; total: number; rx: number; tx: number; rd: number; wr: number; cpu: Record<number, number> }> = {};
+const readings: Record<string, { k: number; busy: number; user: number; total: number; rx: number; tx: number; rd: number; wr: number; cpu: Record<number, number>; nj: Record<number, number> }> = {};
 const wave = (k: number, seed: number) => Math.sin(k / 4 + seed) * 0.6 + Math.sin(k / 1.7 + seed * 3) * 0.4;
 const PROCS: [number, number, string, string, string, number][] = [
   [1, 0, "root", "systemd", "/sbin/init", 0.1], [212, 1, "root", "sshd", "sshd: /usr/sbin/sshd -D", 0], [480, 1, "dev", "pocketd", "/home/dev/.zoes/bin/pocketd serve", 1.2],
@@ -642,32 +654,56 @@ const PROCS: [number, number, string, string, string, number][] = [
   [1200, 1, "dev", "python3", "python3 train.py --epochs 40 --batch 512", 1150], [1310, 1, "root", "dockerd", "/usr/bin/dockerd -H fd://", 2], [1402, 1, "messagebus", "dbus-daemon", "/usr/bin/dbus-daemon --system --address=systemd:", 0.1],
   [2554, 2, "root", "kworker/15:0", "", 0.1], [3051, 2, "root", "migration/19", "", 0.1],
 ];
+// This Mac's: apps from their bundles, so Memory by App and Power by App group the helpers under them. The last column is mW.
+const MAC_PROCS: [number, number, string, string, string, number, number][] = [
+  [1, 0, "root", "launchd", "/sbin/launchd", 0.2, 0],
+  [610, 1, "dev", "Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 40, 210],
+  [611, 610, "dev", "Google Chrome He", "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer) --type=renderer", 90, 157],
+  [720, 1, "dev", "Code", "/Applications/Visual Studio Code.app/Contents/MacOS/Electron", 55, 64],
+  [721, 720, "dev", "Code Helper", "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)", 32, 41],
+  [801, 1, "dev", "Terminal", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", 22, 86],
+  [802, 801, "dev", "zsh", "-zsh", 0.1, 2],
+  [880, 1, "dev", "Safari", "/Applications/Safari.app/Contents/MacOS/Safari", 18, 31],
+  [905, 1, "dev", "zoom.us", "/Applications/zoom.us.app/Contents/MacOS/zoom.us", 12, 145],
+  [960, 1, "dev", "pocketd", "/Users/dev/.zoes/bin/pocketd serve", 1.2, 9],
+  [961, 960, "dev", "claude", "claude --resume data-pipeline", 14, 22],
+  [1300, 1, "root", "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon", 0, 0],
+];
 function statsReading(host: string, procs: boolean) {
   const l = LOADS[host];
-  const r = (readings[host] ??= { k: 0, busy: 0, total: 0, rx: 0, tx: 0, rd: 0, wr: 0, cpu: {} });
+  const r = (readings[host] ??= { k: 0, busy: 0, user: 0, total: 0, rx: 0, tx: 0, rd: 0, wr: 0, cpu: {}, nj: {} });
   r.k++;
   const seed = host === "here" ? 1 : 2;
   const cpu = Math.min(99, Math.max(1, l.cpu + l.swing * wave(r.k, seed)));
   r.total += 100 * l.cores;
   r.busy += cpu * l.cores;
+  r.user += cpu * l.cores * 0.7;
   r.rx += l.down * (1 + 0.5 * wave(r.k, seed + 1));
   r.tx += l.up * (1 + 0.4 * wave(r.k, seed + 2));
   r.rd += l.read * (1 + 0.6 * wave(r.k, seed + 3));
   r.wr += l.write * (1 + 0.6 * wave(r.k, seed + 4));
   const used = Math.round(l.memTotal * (l.mem + 0.005 * wave(r.k, seed)));
   const t = now + r.k * 1000;
+  const here = host === "here";
+  const table: [number, number, string, string, string, number, number][] = here ? MAC_PROCS : PROCS.map((p) => [...p, 0]);
   const list = procs
-    ? PROCS.map(([pid, ppid, user, name, cmd, load]) => {
+    ? table.map(([pid, ppid, user, name, cmd, load, mw]) => {
         r.cpu[pid] = (r.cpu[pid] ?? 0) + load * 10 * (1 + 0.2 * wave(r.k, pid));
-        return { pid, ppid, user, name, cmd: cmd || `[${name}]`, cpuMs: Math.round(r.cpu[pid]), rss: Math.round(load * 4e7 + pid * 1e5), start: now - pid * 1000 };
+        r.nj[pid] = (r.nj[pid] ?? 0) + mw * 1e6 * (1 + 0.1 * wave(r.k, pid));
+        const restricted = here && user === "root";
+        const rss = restricted ? 0 : Math.round(load * (here ? 6e7 : 4e7) + pid * 1e5);
+        const app = here && cmd.startsWith("/") ? /([^/]+)\.app\/Contents\//.exec(cmd)?.[1] : undefined;
+        return { pid, ppid, user, name, cmd: cmd || `[${name}]`, cpuMs: restricted ? 0 : Math.round(r.cpu[pid]), rss, start: now - pid * 1000, ...(mw && { energyNj: Math.round(r.nj[pid]) }), ...(here && rss && { footprint: Math.round(rss * 0.8) }), ...(app && { app }), ...(restricted && { restricted }) };
       })
     : undefined;
   return {
     t, boot: Math.floor(now / 1000) - 41 * 86400 - 9 * 3600, machine: l.machine, system: l.system, cores: l.cores,
-    cpu: { busy: Math.round(r.busy), total: r.total }, load: [cpu / 10, cpu / 11, cpu / 12],
+    cpu: { busy: Math.round(r.busy), total: r.total, user: Math.round(r.user), system: Math.round(r.busy) - Math.round(r.user) }, load: [cpu / 10, cpu / 11, cpu / 12],
     mem: { total: l.memTotal, parts: [{ name: "App", bytes: Math.round(used * 0.66) }, { name: host === "here" ? "Wired" : "Kernel", bytes: Math.round(used * 0.17) }, { name: "Compressed", bytes: Math.round(used * 0.17) }, { name: "Cached", bytes: Math.round(l.memTotal * 0.07), cache: true }], swapUsed: host === "here" ? 0 : Math.round(3.1 * GIB), swapTotal: host === "here" ? 0 : 16 * GIB, pressure: host === "here" ? "normal" : "high" },
     disk: { read: Math.round(r.rd), written: Math.round(r.wr), volumes: l.volumes },
     net: { iface: l.iface, rx: Math.round(r.rx + 416 * GB), tx: Math.round(r.tx + 96.8 * GB), ...(host === "devbox" && { tailnet: "100.71.30.9" }) },
+    ...(here && { gpu: { name: "Apple M3 Max", util: Math.round(50 + 30 * wave(r.k, 5)), mem: Math.round(1.69 * GIB) } }),
+    ...(here && { battery: { pct: 61, external: false, charging: false, minutes: 131, powerMw: Math.round(19500 + 1500 * wave(r.k, 6)), health: 76 } }),
     ...(list && { procs: list }),
   };
 }
@@ -1414,15 +1450,20 @@ Bun.serve({
         }
       }
       if (f.type === "cloud.login") {
-        cloud = { signedIn: false, apiUrl: "", deviceId: "", pending: CLOUD_CODE };
+        cloud = { ...CLOUD_OUT, pending: CLOUD_CODE };
         ws.send(JSON.stringify({ type: "cloud.login", id: f.id, ...CLOUD_CODE }));
         ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
       }
-      if (f.type === "cloud.cancel" || f.type === "cloud.logout") {
-        cloud = { signedIn: false, apiUrl: "", deviceId: "" };
+      if (f.type === "cloud.cancel" || f.type === "cloud.logout" || f.type === "cloud.deleteAccount") {
+        cloud = CLOUD_OUT;
         ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
       }
-      if (f.type === "cloud.machines") ws.send(JSON.stringify({ type: "cloud.machines", id: f.id, machines: CLOUD_MACHINES }));
+      if (f.type === "cloud.machines") ws.send(JSON.stringify({ type: "cloud.machines", id: f.id, machines: CLOUD_MACHINES, relay: { used: 1, limit: 2 } }));
+      if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
+      if (f.type === "cloud.revoke") {
+        cloudDevices = cloudDevices.filter((d) => d.id !== f.deviceId);
+        ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
+      }
       if (f.type === "pair.begin") {
         const code = "abcdefghijklmnopqrstuv";
         ws.send(JSON.stringify({ type: "pair.offer", id: f.id, url: `anywhere://pair?v=1&h=100.64.0.1:4517&c=${code}`, code, expiresAt: Date.now() + 300_000 }));

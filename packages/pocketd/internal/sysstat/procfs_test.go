@@ -21,7 +21,7 @@ func TestCPUBusyIsEverythingButIdleAndIowait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c != (CPU{Busy: 8125, Total: 8009325}) {
+	if c != (CPU{Busy: 8125, Total: 8009325, User: 4855, System: 3240}) {
 		t.Fatalf("%+v", c)
 	}
 }

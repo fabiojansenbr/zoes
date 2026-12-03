@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/github/ghtest"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/statedb"
@@ -60,7 +61,7 @@ func (f *fake) called(prefix string) bool {
 // env hands each run a new token, as daemon.GhEnv asks gh for one each time.
 func (f *fake) env(withGh bool) Env {
 	bin, _ := filepath.Abs(filepath.Join("testdata", "fakegh"))
-	path := "/usr/bin:/bin"
+	path := ghtest.SystemPath(f.t)
 	if withGh {
 		path = bin + ":" + path
 	}
@@ -115,6 +116,9 @@ func TestATreesPRIsAskedOfGhThereWithItsThreads(t *testing.T) {
 	if problem != "" || pr == nil || pr.Number != 14580 || pr.Gate != "checksRunning" || len(pr.Threads) != 2 {
 		t.Fatalf("%q %+v", problem, pr)
 	}
+	if len(pr.ClosingIssues) != 1 || pr.ClosingIssues[0].Title != "Restore an artifact version" {
+		t.Fatalf("%+v", pr.ClosingIssues)
+	}
 	if !f.called("pr view --json number,title") || !f.called("api graphql -F owner={owner}") {
 		t.Fatal(f.calls())
 	}
@@ -130,7 +134,7 @@ func TestAClosedPRIsNotAskedForItsThreads(t *testing.T) {
 	}
 }
 
-func TestThreadsThatFailToLoadKeepTheOnesShown(t *testing.T) {
+func TestThreadsAndIssuesThatFailToLoadKeepTheOnesShown(t *testing.T) {
 	f := newFake(t)
 	f.put("view.json", fixture(t, "cli.json"))
 	f.put("threads.json", fixture(t, "threads.json"))
@@ -141,8 +145,8 @@ func TestThreadsThatFailToLoadKeepTheOnesShown(t *testing.T) {
 	s.mu.Lock()
 	s.cache.expire(tree, s.now())
 	s.mu.Unlock()
-	if pr, _ := s.PR(ctx(t), tree); len(pr.Threads) != 2 {
-		t.Fatalf("%+v", pr.Threads)
+	if pr, _ := s.PR(ctx(t), tree); len(pr.Threads) != 2 || len(pr.ClosingIssues) != 1 || pr.ClosingIssues[0].Title == "" {
+		t.Fatalf("%+v %+v", pr.Threads, pr.ClosingIssues)
 	}
 }
 

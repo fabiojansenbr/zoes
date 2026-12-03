@@ -88,6 +88,8 @@ var phoneServerGolden = map[string]any{
 		Mergeable: "MERGEABLE", Gate: "checksFailed",
 		Threads: []Thread{{ID: "PRRT_kwDOA1", Path: "src/main.rs", Line: 2, Outdated: false, Resolved: false,
 			Comments: []ThreadComment{{Author: "ana", Body: "Say hello", At: 1790000000, Hunk: "@@ -1,2 +1,2 @@\n-    println!(\"hi\");"}}}},
+		Body: "Fixes the login loop.\n\n- [x] tests", Author: "ana", CreatedAt: 1789990000, Additions: 45, Deletions: 2,
+		Labels: []string{"bug"}, ClosingIssues: []ClosingIssue{{Number: 212, Title: "Login loops"}, {Number: 213}},
 	}, false),
 	"gh_pr_none":      NewGhPR("hp", "/Users/me/dev/pocket", "", nil, false),
 	"gh_pr_problem":   NewGhPR("hp", "/Users/me/dev/pocket", "signedOut", nil, false),

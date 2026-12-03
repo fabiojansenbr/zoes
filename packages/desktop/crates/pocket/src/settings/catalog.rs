@@ -565,14 +565,14 @@ pub(super) mod tests {
     #[test]
     fn a_search_skips_rows_their_page_hides() {
         let ids = |cloud: &Account| {
-            search(&words("your machines"), &Store::default(), &agents::Agents::default(), cloud)
+            search(&words("delete account"), &Store::default(), &agents::Agents::default(), cloud)
                 .into_iter()
                 .flat_map(|(_, rows)| rows)
                 .map(|r| r.id)
                 .collect::<Vec<_>>()
         };
-        assert!(!ids(&Account::default()).contains(&"cloud-machines"), "signed out, the page has no machines");
-        assert!(ids(&signed_in()).contains(&"cloud-machines"));
+        assert!(!ids(&Account::default()).contains(&"cloud-delete"), "signed out, there is no account to delete");
+        assert!(ids(&signed_in()).contains(&"cloud-delete"));
     }
 
     #[test]

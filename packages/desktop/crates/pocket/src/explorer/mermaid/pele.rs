@@ -7,9 +7,10 @@ use std::cell::RefCell;
 
 const PELE: &str = include_str!("../../../assets/pele/pele.global.js");
 /// The system font, as markdown-preview draws labels. resvg draws nothing in the system's own variable SF, so this
-/// is SF Pro where it's installed, else the closest the system has.
-const SANS: [&str; 3] = ["SF Pro Text", "SF Pro", "Helvetica Neue"];
-const MONO: [&str; 2] = ["SF Mono", "Menlo"];
+/// is SF Pro where it's installed, else the closest the system has, else the bundled Geist (`theme::FONTS`), as
+/// Linux and Windows have none of these.
+const SANS: [&str; 4] = ["SF Pro Text", "SF Pro", "Helvetica Neue", "Geist"];
+const MONO: [&str; 3] = ["SF Mono", "Menlo", "Geist Mono"];
 /// markdown-preview's body size: Pele draws flowchart labels at it, other text a little smaller.
 const FONT_SIZE: f64 = 15.;
 const RADIUS: &str = "6";

@@ -49,6 +49,7 @@ impl Desktop {
         if closed == Some(Overlay::Confirm) {
             self.reopen_handoff(window, cx);
         }
+        self.tell_cloud_signed_out(cx);
     }
 
     pub(crate) fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {

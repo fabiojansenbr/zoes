@@ -353,6 +353,12 @@ impl Outbox {
         id
     }
 
+    pub fn cloud_revoke(&self, device: &str) -> String {
+        let id = cloud_id(crate::cloud::Verb::Revoke);
+        self.send(json!({"type": "cloud.revoke", "id": id, "deviceId": device}));
+        id
+    }
+
     fn send(&self, m: Value) {
         let _ = self.0.send(m);
     }

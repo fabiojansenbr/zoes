@@ -2,5 +2,6 @@
   "type": "cloud.status",
   "signedIn": false,
   "apiUrl": "",
-  "deviceId": ""
+  "deviceId": "",
+  "deviceName": "Lena's MacBook Pro"
 }
