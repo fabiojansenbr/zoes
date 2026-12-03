@@ -207,6 +207,11 @@ pub fn device_of<'a>(machine: &str, devices: &'a [Device]) -> Option<&'a Device>
     named.next().is_none().then_some(one)
 }
 
+/// `device_of`, unless another of `machines` has the same name: a machine renamed to another's would sign that one out.
+pub fn device_of_machine<'a>(machine: &str, machines: &[&str], devices: &'a [Device]) -> Option<&'a Device> {
+    (machines.iter().filter(|m| **m == machine).count() == 1).then(|| device_of(machine, devices)).flatten()
+}
+
 /// The first machine in `fleet` that isn't one of the `known` host ids: one that joined since they were read.
 pub fn joined<'a>(known: &[String], fleet: &'a Fleet) -> Option<&'a Machine> {
     fleet.machines.iter().find(|m| !known.contains(&m.host_id))
@@ -335,6 +340,12 @@ mod tests {
         assert_eq!(device_of("home-imac", &devices), None, "a phone is never a machine");
         assert_eq!(device_of("twin", &devices), None, "two of the name could sign out the wrong one");
         assert_eq!(device_of("nobody", &devices), None);
+        assert_eq!(device_of_machine("studio-mini", &["studio-mini", "home-imac"], &devices).map(|d| d.id.as_str()), Some("d1"));
+        assert_eq!(
+            device_of_machine("studio-mini", &["studio-mini", "studio-mini"], &devices),
+            None,
+            "a machine renamed to another's name could sign the other out"
+        );
     }
 
     #[test]

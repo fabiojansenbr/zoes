@@ -5,7 +5,7 @@ use crate::fleet::cloud::CloudRow;
 use crate::handoff::THIS_MAC;
 use crate::spaces::header::tile;
 use crate::util::now_ms;
-use agents::cloud::relay::{Dot, device_of, machine_line, relay_header};
+use agents::cloud::relay::{Dot, device_of_machine, machine_line, relay_header};
 use agents::cloud::{Machine, Relay};
 use agents::direct::Via;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -51,12 +51,12 @@ impl MachineAction {
     }
 }
 
-/// The actions of an account machine this Mac dials, given its signed-in devices.
-pub(super) fn machine_actions(row: &CloudRow, devices: &[agents::cloud::Device]) -> Vec<MachineAction> {
+/// The actions of an account machine this Mac dials, given every machine's name and the signed-in devices.
+pub(super) fn machine_actions(row: &CloudRow, names: &[&str], devices: &[agents::cloud::Device]) -> Vec<MachineAction> {
     let m = &row.machine;
     let reconnect = (m.route.is_some()).then_some(MachineAction::Reconnect);
     let address = m.addresses.first().map(|a| MachineAction::CopyAddress(a.clone()));
-    let sign_out = device_of(&m.name, devices).map(|d| MachineAction::SignOut { device: d.id.clone() });
+    let sign_out = device_of_machine(&m.name, names, devices).map(|d| MachineAction::SignOut { device: d.id.clone() });
     reconnect.into_iter().chain([MachineAction::ChangeRoute]).chain(address).chain(sign_out).collect()
 }
 
@@ -84,7 +84,8 @@ impl Settings {
         let m = &row.machine;
         let line = machine_line(m, row.reach.as_ref(), row.sessions, now_ms());
         let devices = self.cloud.devices().and_then(Result::ok).unwrap_or_default();
-        let actions = machine_actions(row, devices);
+        let names: Vec<&str> = self.side.cloud_hosts.iter().map(|r| r.machine.name.as_str()).collect();
+        let actions = machine_actions(row, &names, devices);
         let controls = buttons([
             self.route_button(i, &m.host_id, m.route, self.relay(), cx).into_any_element(),
             self.machine_menu(i, &m.host_id, &m.name, &actions, cx).into_any_element(),
@@ -193,7 +194,7 @@ mod tests {
     fn a_machine_menu_offers_what_applies_to_it() {
         let devices = [Device { id: "d7".into(), kind: "desktop".into(), name: "studio-mini".into(), last_seen_at: 0, current: false }];
         assert_eq!(
-            machine_actions(&row(Some(Route::Network), &["100.64.0.9:4518"]), &devices),
+            machine_actions(&row(Some(Route::Network), &["100.64.0.9:4518"]), &["studio-mini"], &devices),
             [
                 MachineAction::Reconnect,
                 MachineAction::ChangeRoute,
@@ -201,6 +202,6 @@ mod tests {
                 MachineAction::SignOut { device: "d7".into() }
             ]
         );
-        assert_eq!(machine_actions(&row(None, &[]), &[]), [MachineAction::ChangeRoute], "a machine not dialed has nothing to reconnect");
+        assert_eq!(machine_actions(&row(None, &[]), &["studio-mini"], &[]), [MachineAction::ChangeRoute], "a machine not dialed has nothing to reconnect");
     }
 }

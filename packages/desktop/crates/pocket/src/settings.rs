@@ -700,7 +700,12 @@ impl Settings {
 
     /// The menu, then a recording, then the search close before Settings does.
     pub(crate) fn innermost(&self, cx: &App) -> Layer {
-        innermost(self.menu.is_some() || self.swatch.is_some(), self.keyboard.recording.is_some(), !self.search.read(cx).value().is_empty())
+        innermost(
+            self.menu.is_some() || self.swatch.is_some(),
+            self.relay_full.is_some() || self.add_machine.is_some(),
+            self.keyboard.recording.is_some(),
+            !self.search.read(cx).value().is_empty(),
+        )
     }
 
     pub(crate) fn installed(&self, provider: &str) -> bool {
@@ -736,14 +741,17 @@ impl Settings {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Layer {
     Menu,
+    /// The relay dialog or the Add machine sheet.
+    Sheet,
     Recording,
     Search,
     Settings,
 }
 
-fn innermost(menu: bool, recording: bool, searching: bool) -> Layer {
+fn innermost(menu: bool, sheet: bool, recording: bool, searching: bool) -> Layer {
     match () {
         _ if menu => Layer::Menu,
+        _ if sheet => Layer::Sheet,
         _ if recording => Layer::Recording,
         _ if searching => Layer::Search,
         _ => Layer::Settings,
@@ -1533,6 +1541,8 @@ impl Desktop {
     }
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
+        // The sheet reads the machines while it's open.
+        self.settings.update(cx, |s, cx| s.close_sheets(cx));
         self.screen = self.settings.read(cx).back_to();
         cx.notify();
     }
@@ -1547,6 +1557,7 @@ impl Desktop {
                 (s.menu, s.account_menu, s.swatch) = (None, None, None);
                 cx.notify();
             }),
+            Layer::Sheet => self.settings.update(cx, |s, cx| s.close_sheets(cx)),
             Layer::Recording => self.settings.update(cx, |s, cx| {
                 s.keyboard.stop();
                 cx.notify();
@@ -1770,11 +1781,12 @@ mod tests {
     }
 
     #[test]
-    fn esc_closes_a_menu_then_a_recording_then_the_search_then_settings() {
-        assert_eq!(innermost(true, true, true), Layer::Menu);
-        assert_eq!(innermost(false, true, true), Layer::Recording);
-        assert_eq!(innermost(false, false, true), Layer::Search);
-        assert_eq!(innermost(false, false, false), Layer::Settings);
+    fn esc_closes_a_menu_then_a_sheet_then_a_recording_then_the_search_then_settings() {
+        assert_eq!(innermost(true, true, true, true), Layer::Menu);
+        assert_eq!(innermost(false, true, true, true), Layer::Sheet);
+        assert_eq!(innermost(false, false, true, true), Layer::Recording);
+        assert_eq!(innermost(false, false, false, true), Layer::Search);
+        assert_eq!(innermost(false, false, false, false), Layer::Settings);
     }
 
     #[test]

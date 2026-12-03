@@ -90,9 +90,9 @@ impl Plan {
         before != Some(after)
     }
 
-    /// A session the machine started or changed; returns whether the count changed.
-    pub(crate) fn session(&mut self, host_id: &str, id: String) -> bool {
-        self.sessions.get_mut(host_id).is_some_and(|s| s.insert(id))
+    /// A session the machine started, changed or closed; returns whether the count changed.
+    pub(crate) fn session(&mut self, host_id: &str, id: String, closed: bool) -> bool {
+        self.sessions.get_mut(host_id).is_some_and(|s| if closed { s.remove(&id) } else { s.insert(id) })
     }
 
     pub(crate) fn rows(&self) -> Vec<CloudRow> {
@@ -197,7 +197,7 @@ impl Desktop {
                                     true
                                 }
                                 agents::Event::Agents(list) => plan.sessions(&host, list.into_iter().map(|a| a.id)),
-                                agents::Event::Agent(a) => plan.session(&host, a.id),
+                                agents::Event::Agent(a) => plan.session(&host, a.id, a.status == "closed"),
                                 _ => false,
                             };
                             if changed {
@@ -400,9 +400,11 @@ mod tests {
         assert_eq!(p.rows()[1].sessions, None, "none until its link lists them");
         assert!(p.sessions("b", ["s1".to_string(), "s2".to_string()]));
         assert!(!p.sessions("b", ["s2".to_string(), "s1".to_string()]), "the same count redraws nothing");
-        assert!(p.session("b", "s3".into()));
-        assert!(!p.session("b", "s3".into()));
+        assert!(p.session("b", "s3".into(), false));
+        assert!(!p.session("b", "s3".into(), false));
         assert_eq!(p.rows()[1].sessions, Some(3));
+        assert!(p.session("b", "s1".into(), true), "a closed session leaves the count");
+        assert_eq!(p.rows()[1].sessions, Some(2));
         p.machines[1].route = None;
         p.relink();
         assert_eq!(p.rows()[1].sessions, None, "a dropped link's count goes with it");

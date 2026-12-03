@@ -91,6 +91,12 @@ impl Settings {
         cx.notify();
     }
 
+    /// Shuts the relay dialog and the Add machine sheet.
+    pub(crate) fn close_sheets(&mut self, cx: &mut Context<Self>) {
+        self.relay_full = None;
+        self.close_add_machine(cx);
+    }
+
     pub(super) fn close_add_machine(&mut self, cx: &mut Context<Self>) {
         self.add_machine = None;
         cx.notify();
