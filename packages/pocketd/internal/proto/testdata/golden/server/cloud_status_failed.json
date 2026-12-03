@@ -3,5 +3,6 @@
   "signedIn": false,
   "apiUrl": "",
   "deviceId": "",
-  "error": "the code expired before it was approved; run login again"
+  "deviceName": "Lena's MacBook Pro",
+  "error": "the api answered 500"
 }

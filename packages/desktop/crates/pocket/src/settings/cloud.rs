@@ -80,7 +80,7 @@ impl Settings {
 
     fn cloud_machines_rows(&mut self) -> Div {
         let empty = |text: &str| div().px(px(14.)).py(px(12.)).child(note(text.to_string()));
-        let list = match self.cloud.machines() {
+        let list = match self.cloud.fleet().map(|f| f.map(|f| f.machines.as_slice())) {
             None => return empty("Loading\u{2026}"),
             Some(Err(e)) => return div().px(px(14.)).py(px(12.)).child(error_line(e)),
             Some(Ok([])) => return empty("No machines yet."),
@@ -104,10 +104,14 @@ impl Settings {
 
 impl Desktop {
     pub(crate) fn on_cloud(&mut self, reply: Reply, cx: &mut Context<Self>) {
-        if self.settings.update(cx, |s, cx| {
-            cx.notify();
-            s.cloud.apply(reply)
-        }) {
+        if self
+            .settings
+            .update(cx, |s, cx| {
+                cx.notify();
+                s.cloud.apply(reply)
+            })
+            .list
+        {
             self.list_cloud_machines(cx);
         }
     }
@@ -149,6 +153,9 @@ mod tests {
             name: "Studio".into(),
             addresses: addresses.iter().map(|a| a.to_string()).collect(),
             updated_at: 0,
+            os: None,
+            last_seen_at: None,
+            route: None,
         };
         assert_eq!(addresses(&m(&["100.64.0.5", "192.168.1.20"])), "100.64.0.5 \u{b7} 192.168.1.20");
         assert_eq!(addresses(&m(&[])), "No addresses reported yet");

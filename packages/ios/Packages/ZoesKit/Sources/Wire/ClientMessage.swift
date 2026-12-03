@@ -103,6 +103,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case cloudCancel
     case cloudLogout
     case cloudMachines
+    case cloudRoute(ClientMessage.CloudRouteSet)
+    case cloudDeleteAccount
+    case cloudDevices
+    case cloudRevoke(ClientMessage.CloudRevoke)
 
     public init(from decoder: any Decoder) throws {
         switch try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type) {
@@ -209,6 +213,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "cloud.cancel": self = .cloudCancel
         case "cloud.logout": self = .cloudLogout
         case "cloud.machines": self = .cloudMachines
+        case "cloud.route": self = .cloudRoute(try ClientMessage.CloudRouteSet(from: decoder))
+        case "cloud.deleteAccount": self = .cloudDeleteAccount
+        case "cloud.devices": self = .cloudDevices
+        case "cloud.revoke": self = .cloudRevoke(try ClientMessage.CloudRevoke(from: decoder))
         case let type: throw malformed(decoder, "unknown message type \(type)")
         }
     }
@@ -314,7 +322,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostInstall(let m): try m.encode(to: encoder)
         case .hostSignIn(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
-        case .cloudStatus, .cloudCancel, .cloudLogout, .cloudMachines: break
+        case .cloudRoute(let m): try m.encode(to: encoder)
+        case .cloudRevoke(let m): try m.encode(to: encoder)
+        case .cloudStatus, .cloudCancel, .cloudLogout, .cloudMachines, .cloudDeleteAccount, .cloudDevices: break
         }
     }
 
@@ -423,6 +433,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .cloudCancel: "cloud.cancel"
         case .cloudLogout: "cloud.logout"
         case .cloudMachines: "cloud.machines"
+        case .cloudRoute: "cloud.route"
+        case .cloudDeleteAccount: "cloud.deleteAccount"
+        case .cloudDevices: "cloud.devices"
+        case .cloudRevoke: "cloud.revoke"
         }
     }
 }
