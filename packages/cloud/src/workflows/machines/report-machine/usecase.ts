@@ -11,7 +11,7 @@ type Output = ReportMachineUseCaseTypes.Output;
 export class ReportMachineUseCase {
 	constructor(private readonly d: Deps) {}
 
-	async execute({ claims, hostId, name, publicKey, addresses }: Input): Promise<Output> {
+	async execute({ claims, hostId, name, publicKey, addresses, os }: Input): Promise<Output> {
 		if (hostId === API_AUDIENCE) throw new Refusal(400, "invalid_host_id");
 		if (claims.kind !== "desktop") throw new Refusal(403, "desktop_only");
 		const bound = await this.d.db.transaction(async (tx) => {
@@ -24,7 +24,7 @@ export class ReportMachineUseCase {
 			if (!live) throw new Refusal(401, "invalid_token");
 			return tx
 				.insert(machines)
-				.values({ userId: claims.sub, hostId, deviceId: claims.dev, name, publicKey, addresses, updatedAt: this.d.now() })
+				.values({ userId: claims.sub, hostId, deviceId: claims.dev, name, publicKey, addresses, os, updatedAt: this.d.now() })
 				.onConflictDoUpdate({
 					target: [machines.userId, machines.hostId],
 					set: {
@@ -32,9 +32,10 @@ export class ReportMachineUseCase {
 						name,
 						publicKey,
 						addresses,
+						os,
 						updatedAt: sql`CASE
-							WHEN (machines.device_id, machines.name, machines.public_key, machines.addresses)
-								IS DISTINCT FROM (excluded.device_id, excluded.name, excluded.public_key, excluded.addresses)
+							WHEN (machines.device_id, machines.name, machines.public_key, machines.addresses, machines.os)
+								IS DISTINCT FROM (excluded.device_id, excluded.name, excluded.public_key, excluded.addresses, excluded.os)
 							THEN excluded.updated_at ELSE machines.updated_at END`,
 					},
 					setWhere: sql`machines.device_id = excluded.device_id`,

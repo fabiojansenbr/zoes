@@ -15,7 +15,7 @@ export class RevokeDeviceUseCase {
 		const revoked = await this.d.db.transaction(async (tx) => {
 			const [row] = await tx
 				.update(devices)
-				.set({ revokedAt: this.d.now() })
+				.set({ revokedAt: this.d.now(), revokedBy: claims.dev === deviceId ? null : claims.dev })
 				.where(and(eq(devices.id, deviceId), eq(devices.userId, claims.sub), isNull(devices.revokedAt)))
 				.returning({ id: devices.id });
 			if (!row) return false;

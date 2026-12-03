@@ -1,4 +1,6 @@
+import type { TryingClient } from "../../shared/concerns/code-tries.concern.ts";
+
 export namespace ApproveDeviceUseCaseTypes {
-	export type Input = { userId: string; code: string | undefined };
-	export type Output = { name: string } | null;
+	export type Input = TryingClient & { code: string | undefined };
+	export type Output = { state: "approved"; name: string } | { state: "expired" | "wrong" };
 }

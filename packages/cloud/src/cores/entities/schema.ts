@@ -1,17 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
-export const users = pgTable(
-	"users",
-	{
-		id: uuid("id").primaryKey().defaultRandom(),
-		plan: text("plan", { enum: ["free", "relay"] }).notNull().default("free"),
-		createdAt: at("created_at").notNull(),
-	},
-	(t) => [check("users_plan", sql`${t.plan} IN ('free', 'relay')`)],
-);
+export const users = pgTable("users", {
+	id: uuid("id").primaryKey().defaultRandom(),
+	createdAt: at("created_at").notNull(),
+});
 
 export const identities = pgTable(
 	"identities",
@@ -40,6 +35,7 @@ export const devices = pgTable(
 		createdAt: at("created_at").notNull(),
 		lastSeenAt: at("last_seen_at").notNull(),
 		revokedAt: at("revoked_at"),
+		revokedBy: uuid("revoked_by").references((): AnyPgColumn => devices.id, { onDelete: "set null" }),
 	},
 	(t) => [check("devices_kind", sql`${t.kind} IN ('desktop', 'phone')`), index("devices_user_id").on(t.userId)],
 );
@@ -57,6 +53,7 @@ export const machines = pgTable(
 		name: text("name").notNull(),
 		publicKey: text("public_key").notNull(),
 		addresses: jsonb("addresses").$type<string[]>().notNull(),
+		os: text("os"),
 		updatedAt: at("updated_at").notNull(),
 	},
 	(t) => [primaryKey({ columns: [t.userId, t.hostId] }), index("machines_device_id").on(t.deviceId)],
@@ -86,6 +83,17 @@ export const deviceCodes = pgTable(
 		name: text("name").notNull(),
 		userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
 		expiresAt: at("expires_at").notNull(),
+		usedAt: at("used_at"),
 	},
 	(t) => [check("device_codes_kind", sql`${t.kind} IN ('desktop', 'phone')`)],
+);
+
+export const codeTries = pgTable(
+	"code_tries",
+	{
+		key: text("key").notNull(),
+		windowStart: at("window_start").notNull(),
+		count: integer("count").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.key, t.windowStart] }), index("code_tries_window_start").on(t.windowStart)],
 );

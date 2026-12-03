@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { machines } from "../../../cores/entities/schema.ts";
+import { devices, machines } from "../../../cores/entities/schema.ts";
 import type { Deps } from "../../../shared/deps.ts";
 import type { ListMachinesUseCaseTypes } from "./types.ts";
 
@@ -10,7 +10,21 @@ export class ListMachinesUseCase {
 	constructor(private readonly d: Deps) {}
 
 	async execute({ claims }: Input): Promise<Output> {
-		const rows = await this.d.db.select().from(machines).where(eq(machines.userId, claims.sub)).orderBy(asc(machines.name), asc(machines.hostId));
-		return rows.map((m) => ({ host_id: m.hostId, device_id: m.deviceId, name: m.name, public_key: m.publicKey, addresses: m.addresses, updated_at: m.updatedAt }));
+		const rows = await this.d.db
+			.select({ machine: machines, lastSeenAt: devices.lastSeenAt })
+			.from(machines)
+			.innerJoin(devices, eq(devices.id, machines.deviceId))
+			.where(eq(machines.userId, claims.sub))
+			.orderBy(asc(machines.name), asc(machines.hostId));
+		return rows.map(({ machine: m, lastSeenAt }) => ({
+			host_id: m.hostId,
+			device_id: m.deviceId,
+			name: m.name,
+			public_key: m.publicKey,
+			addresses: m.addresses,
+			updated_at: m.updatedAt,
+			os: m.os,
+			last_seen_at: lastSeenAt,
+		}));
 	}
 }

@@ -1,4 +1,6 @@
+import type { TryingClient } from "../../shared/concerns/code-tries.concern.ts";
+
 export namespace FindPendingDeviceUseCaseTypes {
-	export type Input = { code: string };
-	export type Output = { name: string; kind: string; userCode: string; displayCode: string } | null;
+	export type Input = TryingClient & { code: string };
+	export type Output = { state: "pending"; name: string; kind: string; userCode: string; displayCode: string } | { state: "expired" | "wrong" };
 }

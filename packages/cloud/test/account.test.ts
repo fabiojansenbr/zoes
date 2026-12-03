@@ -69,7 +69,7 @@ describe("machines", () => {
 		const token = await w.access(pocketd.refresh);
 		expect((await w.putMachine(token, "host-1")).status).toBe(204);
 		expect(await machines(w, token)).toEqual([
-			{ host_id: "host-1", device_id: pocketd.deviceId, name: "studio", public_key: "pk-1", addresses: ["100.64.0.1", "192.168.1.5"], updated_at: expect.any(String) },
+			{ host_id: "host-1", device_id: pocketd.deviceId, name: "studio", public_key: "pk-1", addresses: ["100.64.0.1", "192.168.1.5"], updated_at: expect.any(String), os: null, last_seen_at: expect.any(String) },
 		]);
 	});
 
@@ -163,5 +163,117 @@ describe("machines", () => {
 		const token = await w.access((await w.signIn("ada")).refresh);
 		expect((await w.putMachine(token, "host-1", { name: "studio", addresses: [] })).status).toBe(400);
 		expect((await w.putMachine(token, "host-1", { name: "studio", public_key: "pk", addresses: [1] })).status).toBe(400);
+	});
+});
+
+describe("machine details", () => {
+	it("keeps the os a report sends and lists it with the reporting device's last seen time", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const pocketd = await w.signIn("ada");
+		await w.putMachine(await w.access(pocketd.refresh), "host-1", { name: "studio", public_key: "pk-1", addresses: [], os: "macOS 15.1" });
+		w.advance(3600);
+		const token = await w.access(pocketd.refresh);
+		const [m] = await machines(w, token);
+		expect(m).toMatchObject({ os: "macOS 15.1", last_seen_at: "2026-12-02T09:00:00.000Z" });
+		await w.putMachine(token, "host-1", { name: "studio", public_key: "pk-1", addresses: [] });
+		expect((await machines(w, token))[0]!.os).toBeNull();
+	});
+
+	it("refuses an os that is empty, longer than 64 characters or has control characters", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const token = await w.access((await w.signIn("ada")).refresh);
+		for (const os of ["", "x".repeat(65), "mac\nOS", "mac‮OS", 7]) {
+			expect((await w.putMachine(token, "host-1", { name: "studio", public_key: "pk-1", addresses: [], os })).status).toBe(400);
+		}
+		expect((await w.putMachine(token, "host-1", { name: "studio", public_key: "pk-1", addresses: [], os: "x".repeat(64) })).status).toBe(204);
+	});
+
+	it("reports an unchanged machine as unchanged when only the os repeats", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const token = await w.access((await w.signIn("ada")).refresh);
+		const body = { name: "studio", public_key: "pk-1", addresses: [], os: "Ubuntu 24.04" };
+		await w.putMachine(token, "host-1", body);
+		const before = await machines(w, token);
+		w.advance(60);
+		await w.putMachine(token, "host-1", body);
+		expect((await machines(w, token))[0]!.updated_at).toBe(before[0]!.updated_at);
+		await w.putMachine(token, "host-1", { ...body, os: "Ubuntu 26.04" });
+		expect((await machines(w, token))[0]!.updated_at).not.toBe(before[0]!.updated_at);
+	});
+});
+
+describe("account", () => {
+	it("reads the login, provider and creation time", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const token = await w.access((await w.signIn("ada")).refresh);
+		const res = await w.call("GET", "/account", { token });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ login: "ada", provider: "github", created_at: "2026-12-02T08:00:00.000Z" });
+	});
+
+	it("needs an api access token", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const pocketd = await w.signIn("ada");
+		const api = await w.access(pocketd.refresh);
+		await w.putMachine(api, "host-1");
+		const hostToken = await w.access(pocketd.refresh, "host-1");
+		for (const token of [undefined, hostToken, "junk"]) {
+			expect((await w.call("GET", "/account", { token })).status).toBe(401);
+			expect((await w.call("DELETE", "/account", { token })).status).toBe(401);
+		}
+		expect((await w.pg.query("SELECT 1 FROM users")).rows).toHaveLength(1);
+	});
+
+	it("deletes the user with its devices, machines and identities, and only that user", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		w.github.add("bob", 2);
+		const ada = await w.signIn("ada");
+		const phone = await w.signIn("ada", "phone", "iPhone");
+		const bob = await w.signIn("bob");
+		const token = await w.access(ada.refresh);
+		await w.putMachine(token, "host-1");
+		await w.putMachine(await w.access(bob.refresh), "host-2");
+		expect((await w.call("DELETE", "/account", { token: await w.access(phone.refresh) })).status).toBe(204);
+		for (const t of ["users", "identities", "devices", "machines"]) expect((await w.pg.query(`SELECT 1 FROM ${t}`)).rows).toHaveLength(1);
+		expect((await w.call("POST", "/token", { body: { refresh_token: ada.refresh, audience: "api" } })).status).toBe(401);
+		expect((await w.call("GET", "/account", { token })).status).toBe(401);
+		expect((await w.call("GET", "/account", { token: await w.access(bob.refresh) })).status).toBe(200);
+	});
+});
+
+describe("a signed-out device", () => {
+	const refresh = (w: World, refresh_token: string) => w.call("POST", "/token", { body: { refresh_token, audience: "api" } });
+
+	it("is told which device signed it out, and when", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const mac = await w.signIn("ada", "desktop", "Ada's Mac");
+		const studio = await w.signIn("ada", "desktop", "studio");
+		w.advance(90);
+		await w.call("DELETE", `/devices/${studio.deviceId}`, { token: await w.access(mac.refresh) });
+		const res = await refresh(w, studio.refresh);
+		expect(res.status).toBe(401);
+		expect(await res.json()).toEqual({ error: "signed_out", by: "Ada's Mac", at: "2026-12-02T08:01:30.000Z" });
+	});
+
+	it("is told by null when it signed itself out", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		const mac = await w.signIn("ada");
+		await w.call("DELETE", `/devices/${mac.deviceId}`, { token: await w.access(mac.refresh) });
+		expect(await (await refresh(w, mac.refresh)).json()).toEqual({ error: "signed_out", by: null, at: "2026-12-02T08:00:00.000Z" });
+	});
+
+	it("still gets invalid_grant for a token nobody issued", async () => {
+		const w = await world();
+		const res = await refresh(w, "nobody");
+		expect(res.status).toBe(401);
+		expect(await res.json()).toEqual({ error: "invalid_grant" });
 	});
 });

@@ -88,7 +88,7 @@ check("a token for a host the account doesn't own is refused", (await access(app
 
 const dcRes = await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-server" } });
 const dc = (await dcRes.json()) as { device_code: string; user_code: string; verification_uri: string };
-check("POST /device/code gives a device code and user code", dcRes.status === 200 && /^[A-Z]{4}-[A-Z]{4}$/.test(dc.user_code), dc);
+check("POST /device/code gives a device code and user code", dcRes.status === 200 && /^[A-Z]{3}-[A-Z]{3}$/.test(dc.user_code), dc);
 const poll = async () => {
 	const res = await call("POST", "/device/token", { body: { device_code: dc.device_code } });
 	return { status: res.status, body: (await res.json()) as { error?: string; refresh_token?: string; device_id?: string } };
