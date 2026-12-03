@@ -192,6 +192,7 @@ var serverGolden = map[string]any{
 func helloOKHost() HelloOK {
 	ok := NewHelloOK("h1", "mac", 3, []string{CapHost})
 	ok.Host = &HostState{Tailnet: true, Terminals: true}
+	ok.HostID = "9f86d081884c7d659a2feaa0c55ad015"
 	return ok
 }
 

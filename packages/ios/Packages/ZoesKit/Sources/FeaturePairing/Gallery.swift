@@ -18,6 +18,8 @@ public enum PairingGallery {
             }
         } + [
             GalleryScene("d1.1") { AnyView(PairingView(model: model())) },
+            GalleryScene("onboarding-cloud") { AnyView(stack { OnboardingView(model: model(), at: OnboardingSlide.allCases.last!, signIn: {}) }) },
+            GalleryScene("cloud-sign-in", dark: true) { AnyView(stack { WelcomeView(model: model(), cloud: .preview(machines: nil)) }) },
             GalleryScene("d1.2", dark: true) { AnyView(stack { ScanView(model: model(), fixed: .scanning) }) },
             GalleryScene("d1.13", dark: true) { AnyView(stack { ScanView(model: model(), fixed: .notOurs) }) },
             GalleryScene("d1.14", dark: true) { AnyView(stack { ScanView(model: model(), fixed: .denied) }) },

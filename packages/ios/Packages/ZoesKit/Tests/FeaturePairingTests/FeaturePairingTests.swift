@@ -155,3 +155,20 @@ struct OnboardingPagerTests {
         #expect(pager.slide == .privateLink)
     }
 }
+
+@Suite("Pairing view")
+@MainActor
+struct PairingViewTests {
+    final class Hit {
+        var count = 0
+    }
+
+    @Test("a trailing closure on PairingView is what a successful pairing calls, not the Zoes Cloud entry")
+    func trailingClosureIsOnPaired() {
+        let hit = Hit()
+        let view = PairingView(app: AppModel(), knownHost: "100.64.0.1:4517") { hit.count += 1 }
+        view.onPaired?()
+        #expect(hit.count == 1)
+        #expect(view.cloud == nil)
+    }
+}

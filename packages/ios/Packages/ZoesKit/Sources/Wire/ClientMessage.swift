@@ -85,6 +85,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case pushPrefs(ClientMessage.PushPrefsUpdate)
     case pushUnregister
     case pushTest
+    case cloudToken(ClientMessage.CloudToken)
     case agentDelegations(ClientMessage.AgentRef)
     case queueList(ClientMessage.AgentRef)
     case queueCancel(ClientMessage.QueueEntryRef)
@@ -195,6 +196,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "push.prefs": self = .pushPrefs(try ClientMessage.PushPrefsUpdate(from: decoder))
         case "push.unregister": self = .pushUnregister
         case "push.test": self = .pushTest
+        case "cloud.token": self = .cloudToken(try ClientMessage.CloudToken(from: decoder))
         case "agent.delegations": self = .agentDelegations(try ClientMessage.AgentRef(from: decoder))
         case "queue.list": self = .queueList(try ClientMessage.AgentRef(from: decoder))
         case "queue.cancel": self = .queueCancel(try ClientMessage.QueueEntryRef(from: decoder))
@@ -310,6 +312,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .pushPrefs(let m): try m.encode(to: encoder)
         case .pushUnregister: break
         case .pushTest: break
+        case .cloudToken(let m): try m.encode(to: encoder)
         case .agentDelegations(let m), .queueList(let m): try m.encode(to: encoder)
         case .queueCancel(let m), .queueSendNow(let m): try m.encode(to: encoder)
         case .queueEdit(let m): try m.encode(to: encoder)
@@ -415,6 +418,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .pushPrefs: "push.prefs"
         case .pushUnregister: "push.unregister"
         case .pushTest: "push.test"
+        case .cloudToken: "cloud.token"
         case .agentDelegations: "agent.delegations"
         case .queueList: "queue.list"
         case .queueCancel: "queue.cancel"

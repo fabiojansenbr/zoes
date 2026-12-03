@@ -153,3 +153,32 @@ No new table. `identities` is already keyed by `(provider, subject)`, and `provi
 - **Apple Developer.** An App ID with Sign in with Apple, a Services ID that is the web client (its identifier is `APPLE_CLIENT_ID`) with the api's domain and the return URL `https://<api host>/auth/apple/callback`, and a key with Sign in with Apple, whose `.p8` file Apple lets the user download once. The team id and the key id come from the same account.
 - **Secrets**, set on the Worker like GitHub's: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (the whole `.p8`, newlines as they are or as `\n`). Apple turns on only when all four of its secrets are set.
 - If Apple asks to verify the api's domain with a file at `/.well-known/apple-developer-domain-association.txt`, the `api` doesn't serve one yet.
+
+## PR 5, iOS half: the phone signs in
+
+The iPhone app signs in to the `api` as a `phone` with GitHub, Google or Apple, lists the account's machines, and dials each one's TLS port the way the desktop does (decisions 4, 7, 8, 14 and 15). Pairing by QR code stays as it is (decision 2).
+
+### Data
+
+- The refresh token and the phone's `device_id` sit in one Keychain item, this device only, never synced. Nothing else of the account is kept: the machines come from `GET /machines` at each launch, and access tokens live in memory.
+- A machine is known by its `hostId` (decision 16). `hello.ok` gains an optional `hostId`, so a Mac paired by QR code says which machine it is, and the phone keeps it beside that Mac's credentials. A cloud machine whose `hostId` a paired Mac already has isn't shown twice: the paired one stays.
+- Cloud machines never go into the paired Macs' Keychain items.
+
+### Flow
+
+- **Sign in.** Settings, and the welcome screen before any Mac, offer GitHub, Google and Apple. The app makes a PKCE verifier, opens `GET /auth/<provider>?kind=phone&name=<device name>&challenge=<S256>` in `ASWebAuthenticationSession` with the callback scheme `zoes`, takes the code from `zoes://auth?code=…`, and posts it with the verifier to `POST /auth/exchange`.
+- **Tokens.** `POST /token` gives an access token for `api` or for a `hostId`. The app reuses one until a minute before its `exp`. A 401 from `/token`, or a 401 `invalid_token` from the `api` after a fresh token, means this phone was signed out: the app deletes the Keychain item and shows Signed out. A 403 for a `hostId` means the machine is gone.
+- **Machines.** Each machine becomes a Mac in the app. The phone dials its addresses in the order the `api` lists them, over TLS 1.3 only, and accepts only a leaf certificate whose SPKI equals the machine's `publicKey`. On a mismatch it fetches the list once more, then skips that address. It never speaks plain text to a cloud address. Every dial carries a freshly minted token in `Authorization: Bearer` on the WebSocket upgrade, and a minute before the token's `exp` the phone sends `cloud.token {token}` on the open socket.
+- **Sign out.** Settings shows the account with Sign out, which sends `DELETE /devices/<this phone>` and then deletes the Keychain item, whether or not the `api` answered.
+
+### Done when
+
+- `swift test` covers PKCE, the sign-in URL and callback, the refresh schedule, the SPKI pin, the address order and the dedupe by `hostId`.
+- End to end against the `api` under `wrangler dev` and a scratch pocketd signed in to the same account: ZoesKit signs in as a phone through the stub provider, lists the machine, mints a token for it, and gets `hello.ok` with a phone's scopes over the pinned TLS port. A wrong pin is refused.
+- The app builds for the simulator, and the sign-in and machine list have gallery scenes.
+
+### Needs the user before it serves anyone
+
+- The App ID needs Sign in with Apple only if the app ever uses the native Apple button; the web flow in `ASWebAuthenticationSession` doesn't. The `zoes` URL scheme is already in `Info.plist`.
+- The `api` deployed at `https://api.zoes.app`, with the Google and Apple setup from the `api` half.
+- App Store review: the app offers Sign in with Apple beside GitHub and Google (decision 4), and its privacy answers gain the account's identifier and the provider's email.

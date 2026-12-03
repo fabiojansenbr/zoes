@@ -47,7 +47,7 @@ public struct EndedView: View {
         .screenBackground()
         .hidesNavigationBar()
         .sheet(isPresented: $pairing) {
-            PairingView(app: app, knownHost: host.credentials.host) { pairing = false }
+            PairingView(app: app, knownHost: host.credentials.host, onPaired: { pairing = false })
         }
         .confirmationDialog("Forget \(host.name)?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Forget \(host.name)", role: .destructive) { app.forget(host.id) }

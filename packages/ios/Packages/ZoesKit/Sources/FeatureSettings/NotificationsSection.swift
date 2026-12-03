@@ -122,6 +122,7 @@ public struct NotificationsSection: View {
     nonisolated static func status(_ state: PushStore.State, permission: PushCenter.Permission) -> String {
         switch state {
         case .unsupported: "Update Zoes on this Mac to get notifications"
+        case .cloud: "No push over Zoes Cloud yet"
         case .waiting: permission == .denied ? "Notifications are off" : "Not registered yet"
         case .registering: "Registering…"
         case .registered: "Delivering"
@@ -138,7 +139,7 @@ public struct NotificationsSection: View {
         case .registered: Palette.greenBar
         case .waiting, .registering: Palette.amberDot
         case .failed: Palette.redBar
-        case .unsupported: Palette.text3
+        case .unsupported, .cloud: Palette.text3
         }
     }
 }

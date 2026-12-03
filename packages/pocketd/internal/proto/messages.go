@@ -308,11 +308,13 @@ type HelloOK struct {
 	Host            *HostState `json:"host,omitempty"`
 	// Version is the pocketd build (the release tag, or a VCS stamp), not the protocol version.
 	Version string `json:"version,omitempty"`
+	// HostID is the machine's id in pocketd.db, the one the cloud lists it by, so a phone paired by QR code knows it.
+	HostID string `json:"hostId,omitempty"`
 }
 
 // NewHelloOK answers with the negotiated version and caps (see Negotiate) and this server's range.
 func NewHelloOK(id, hostname string, version int, caps []string) HelloOK {
-	return HelloOK{"hello.ok", id, hostname, hostname, version, caps, Range{MinVersion, MaxVersion}, nil, nil, ""}
+	return HelloOK{"hello.ok", id, hostname, hostname, version, caps, Range{MinVersion, MaxVersion}, nil, nil, "", ""}
 }
 
 type PairOK struct {

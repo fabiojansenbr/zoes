@@ -33,6 +33,16 @@ private func center(_ calls: Calls = Calls()) -> PushCenter {
 @Suite("Push")
 @MainActor
 struct PushStoreTests {
+    @Test("a Zoes Cloud link, which carries no push yet, reads as that rather than as a Mac to update")
+    func cloudLink() {
+        let store = PushStore(center: center())
+        store.connected(HelloOk(serverId: "s", hostname: "Studio", protocolVersion: 3, caps: [Caps.cloud]))
+        #expect(store.state == .cloud)
+        let old = PushStore(center: center())
+        old.connected(HelloOk(serverId: "s", hostname: "Studio", protocolVersion: 3, caps: []))
+        #expect(old.state == .unsupported)
+    }
+
     @Test("nothing registers until notifications are allowed and the token has come")
     func waits() async throws {
         let c = center()

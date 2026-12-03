@@ -54,6 +54,8 @@ export const ClientMessage = Schema.Union(
     caps: Schema.optional(Schema.Array(Schema.String)),
     protocol: Schema.optional(Range),
   }),
+  // A cloud device's fresh access token on pocketd's TLS port.
+  Schema.Struct({ type: Schema.Literal("cloud.token"), id: Schema.String, token: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("pair"),
     id: Schema.String,
@@ -204,6 +206,7 @@ export const ServerMessage = Schema.Union(
     scopes: Schema.optional(Schema.Array(Scope)),
     host: Schema.optional(HostState),
     version: Schema.optional(Schema.String),
+    hostId: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("pair.ok"), id: Schema.String, deviceId: Schema.String, token: Schema.String }),
   Schema.Struct({

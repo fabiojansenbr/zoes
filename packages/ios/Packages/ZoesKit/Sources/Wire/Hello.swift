@@ -45,10 +45,12 @@ public struct HelloOk: Codable, Hashable, Sendable {
     public var scopes: [Scope]?
     public var host: HostState?
     public var version: String?
+    /// The machine's id, as the cloud lists it; absent from a pocketd older than the cloud.
+    public var hostId: String?
 
     public init(
         serverId: String, hostname: String, protocolVersion: Int, caps: [String]? = nil, protocol: VersionRange? = nil,
-        scopes: [Scope]? = nil, host: HostState? = nil, version: String? = nil
+        scopes: [Scope]? = nil, host: HostState? = nil, version: String? = nil, hostId: String? = nil
     ) {
         self.serverId = serverId
         self.hostname = hostname
@@ -58,6 +60,7 @@ public struct HelloOk: Codable, Hashable, Sendable {
         self.scopes = scopes
         self.host = host
         self.version = version
+        self.hostId = hostId
     }
 
     public func has(_ cap: String) -> Bool { caps?.contains(cap) ?? false }
@@ -132,5 +135,15 @@ extension ClientMessage {
             self.platform = platform
             self.protocol = `protocol`
         }
+    }
+}
+
+extension ClientMessage {
+    /// `cloud.token {token}` on a cloud machine's TLS port: a fresh access token, so pocketd keeps the link open past
+    /// the one it dialed with.
+    public struct CloudToken: Codable, Hashable, Sendable, CustomStringConvertible {
+        public var token: String
+        public init(token: String) { self.token = token }
+        public var description: String { "CloudToken" }
     }
 }

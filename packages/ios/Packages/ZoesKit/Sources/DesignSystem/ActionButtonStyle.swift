@@ -3,6 +3,8 @@ import SwiftUI
 public struct ActionButtonStyle: ButtonStyle {
     public enum Kind: Hashable, Sendable {
         case primary, secondary, destructive, accent
+        /// Accent text alone, as a sheet's Cancel under its primary.
+        case link
     }
 
     public enum Size: Hashable, Sendable {
@@ -63,6 +65,7 @@ public struct ActionButtonStyle: ButtonStyle {
         case .secondary: (Palette.text, Palette.surface, Palette.line)
         case .destructive: (Palette.red, Palette.surface, Palette.line)
         case .accent: (Token(0xFFFFFFFF, 0x111111FF), Palette.accent, nil)
+        case .link: (Palette.accent, Token.fixed(0), nil)
         }
     }
 }
