@@ -8,11 +8,17 @@ publish.workspace = true
 path = "src/agents.rs"
 
 [dependencies]
+base64.workspace = true
 chrono.workspace = true
 futures.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tungstenite.workspace = true
+webpki.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 uds_windows.workspace = true

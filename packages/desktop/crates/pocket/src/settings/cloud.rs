@@ -3,7 +3,8 @@ use super::{Section, Settings, SettingsEvent, card, footnote, row};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Confirm;
 use crate::util::now_ms;
-use agents::cloud::{self, Account, Reply, Stage, Verb};
+use agents::cloud::relay::{self, Choice};
+use agents::cloud::{self, Account, Reply, Route, Stage, Verb};
 use gpui_kit::*;
 use std::time::Duration;
 use theme::*;
@@ -260,18 +261,53 @@ impl Desktop {
     pub(crate) fn on_cloud(&mut self, reply: Reply, cx: &mut Context<Self>) {
         let then = self.settings.update(cx, |s, cx| {
             cx.notify();
-            s.cloud.apply(reply)
+            let then = s.cloud.apply(reply);
+            if let Some((sheet, _)) = &mut s.add_machine {
+                sheet.saw(s.cloud.fleet().and_then(Result::ok));
+            }
+            if then.full.is_some() {
+                s.relay_full.clone_from(&then.full);
+            }
+            then
         });
         if then.list {
             self.list_cloud(cx);
         }
+        self.cloud_machines_changed(cx);
         if let Some(url) = then.open {
             self.open_link(&url, cx);
         }
         self.tell_cloud_signed_out(cx);
     }
 
-    fn list_cloud(&mut self, cx: &mut Context<Self>) {
+    /// Picking how `host` is reached: the relay with both slots taken asks which machine gives one up first.
+    pub(crate) fn cloud_route(&mut self, host: &str, route: Route, cx: &mut Context<Self>) {
+        let choice = match self.settings.read(cx).cloud.fleet() {
+            Some(Ok(fleet)) => relay::choose(fleet, host, route),
+            _ => return,
+        };
+        match choice {
+            Choice::Same => {}
+            Choice::Send(ask) => self.cloud_send(&ask, cx),
+            Choice::Full(full) => self.settings.update(cx, |s, cx| {
+                s.relay_full = Some(full);
+                cx.notify();
+            }),
+        }
+    }
+
+    pub(crate) fn cloud_send(&mut self, ask: &relay::RouteAsk, cx: &mut Context<Self>) {
+        if !self.settings.read(cx).cloud.can_route() {
+            return;
+        }
+        let id = self.outbox.local.cloud_route(ask);
+        self.settings.update(cx, |s, cx| {
+            s.cloud.route(id, ask.clone());
+            cx.notify();
+        });
+    }
+
+    pub(crate) fn list_cloud(&mut self, cx: &mut Context<Self>) {
         let machines = self.outbox.local.cloud(Verb::Machines);
         let devices = self.outbox.local.cloud(Verb::Devices);
         self.settings.update(cx, |s, _| {

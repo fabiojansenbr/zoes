@@ -117,6 +117,11 @@ pub enum Confirm {
         id: String,
         name: String,
     },
+    /// Signs the account machine `name` out of Zoes Cloud, through the device it signed in as.
+    SignOutMachine {
+        device: String,
+        name: String,
+    },
     UpdateHost {
         id: String,
         name: String,

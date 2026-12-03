@@ -8,13 +8,13 @@ use crate::{Event, Outbox, cloud, hosts, queue};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
-use tungstenite::Message;
+use tungstenite::{Message, WebSocket};
 #[cfg(windows)]
 use uds_windows::UnixStream;
 
@@ -31,13 +31,14 @@ pub enum Peer {
     ThisMac,
     /// A host's pocketd behind an SSH forward, which can go quiet with the socket still open: a handshake or write that takes over `STALL` loses the link.
     Host,
+    Cloud,
 }
 
 impl Peer {
     fn stall(self) -> Option<Duration> {
         match self {
             Peer::ThisMac => None,
-            Peer::Host => Some(STALL),
+            Peer::Host | Peer::Cloud => Some(STALL),
         }
     }
 }
@@ -69,10 +70,9 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
     (Outbox(out), rx)
 }
 
-/// Only this Mac's pocketd is asked for its cloud account: a host's would answer with its own.
-fn hello(token: Option<&str>, peer: Peer) -> Value {
+pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
     let mut caps = CAPS.to_vec();
-    if peer == Peer::ThisMac {
+    if peer != Peer::Host {
         caps.push(CLOUD_CAP);
     }
     let mut hello = json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": caps});
@@ -83,7 +83,7 @@ fn hello(token: Option<&str>, peer: Peer) -> Value {
 }
 
 /// What the link thread keeps from one connection to the next.
-struct Carry {
+pub(crate) struct Carry {
     unanswered: Vec<Value>,
     requests: Requests,
     resend: Resend,
@@ -93,10 +93,11 @@ struct Carry {
     up: bool,
     name: String,
     log: Option<LinkLog>,
+    pub(crate) closed: Option<u16>,
 }
 
 impl Carry {
-    fn new(name: String, log: Option<LinkLog>) -> Self {
+    pub(crate) fn new(name: String, log: Option<LinkLog>) -> Self {
         Carry {
             unanswered: Vec::new(),
             requests: Requests::default(),
@@ -106,6 +107,7 @@ impl Carry {
             up: false,
             name,
             log,
+            closed: None,
         }
     }
 
@@ -122,7 +124,7 @@ impl Carry {
         events.into_iter().try_for_each(|ev| tx.unbounded_send(ev).ok())
     }
 
-    fn dropped(&mut self, tx: &UnboundedSender<Event>) {
+    pub(crate) fn dropped(&mut self, tx: &UnboundedSender<Event>) {
         if std::mem::take(&mut self.up) {
             self.note("link down");
         }
@@ -131,7 +133,7 @@ impl Carry {
         let _ = self.report(tx, events);
     }
 
-    fn wait_out(&mut self, queue: &Receiver<Value>, tx: &UnboundedSender<Event>, span: Duration) {
+    pub(crate) fn wait_out(&mut self, queue: &Receiver<Value>, tx: &UnboundedSender<Event>, span: Duration) {
         let until = Instant::now() + span;
         loop {
             let left = until.saturating_duration_since(Instant::now());
@@ -153,11 +155,32 @@ impl Carry {
     }
 }
 
+pub(crate) trait Socket: Read + Write {
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()>;
+}
+
+impl Socket for UnixStream {
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+        UnixStream::set_read_timeout(self, timeout)
+    }
+}
+
 fn run(sock: &Path, hello: &Value, tx: &UnboundedSender<Event>, queue: &Receiver<Value>, carry: &mut Carry, stall: Option<Duration>) -> Option<()> {
     let stream = UnixStream::connect(sock).ok()?;
     stream.set_read_timeout(stall).ok()?;
     stream.set_write_timeout(stall).ok()?;
-    let (mut ws, _) = tungstenite::client("ws://localhost/", stream).ok()?;
+    let (ws, _) = tungstenite::client("ws://localhost/", stream).ok()?;
+    serve(ws, hello, tx, queue, carry, &mut |_| Some(()))
+}
+
+pub(crate) fn serve<S: Socket>(
+    mut ws: WebSocket<S>,
+    hello: &Value,
+    tx: &UnboundedSender<Event>,
+    queue: &Receiver<Value>,
+    carry: &mut Carry,
+    tick: &mut dyn FnMut(&mut WebSocket<S>) -> Option<()>,
+) -> Option<()> {
     // Reads time out so the loop gets to send the queue even while pocketd is quiet; the timeout is as long as a
     // send can wait, so it stays short.
     ws.get_ref().set_read_timeout(Some(Duration::from_millis(10))).ok()?;
@@ -171,6 +194,7 @@ fn run(sock: &Path, hello: &Value, tx: &UnboundedSender<Event>, queue: &Receiver
     // Prompts the drop left in doubt go first, once `hello.ok` says whether resending them is safe.
     let mut ready = !carry.resend.waiting();
     loop {
+        tick(&mut ws)?;
         let expired = carry.resend.expire(Instant::now());
         carry.report(tx, expired)?;
         let resend = &carry.resend;
@@ -193,6 +217,10 @@ fn run(sock: &Path, hello: &Value, tx: &UnboundedSender<Event>, queue: &Receiver
         }
         let raw = match ws.read() {
             Ok(Message::Text(raw)) => raw,
+            Ok(Message::Close(frame)) => {
+                carry.closed = frame.map(|f| f.code.into());
+                continue;
+            }
             Ok(_) => continue,
             Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
             Err(_) => return None,
@@ -385,6 +413,7 @@ mod tests {
         let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == CLOUD_CAP);
         assert!(speaks(Peer::ThisMac));
         assert!(!speaks(Peer::Host));
+        assert!(speaks(Peer::Cloud), "a cloud machine takes a fresh token as a cloud verb");
     }
 
     #[test]
