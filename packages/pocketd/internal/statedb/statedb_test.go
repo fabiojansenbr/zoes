@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
@@ -24,6 +25,7 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/push"
 	"pocketd/internal/registry"
+	"pocketd/internal/sqlmigrate"
 	"pocketd/internal/state"
 )
 
@@ -701,5 +703,32 @@ func TestAConfigWhoseListenIsAnObjectImportsWholeAndIsRefused(t *testing.T) {
 	}
 	if _, err := config.Load(db, func(string) error { return nil }); err == nil {
 		t.Fatal("an object listen loaded")
+	}
+}
+
+func TestADatabaseFromBeforeTheUserColumnGainsItAndEveryLaterColumn(t *testing.T) {
+	before := fstest.MapFS{}
+	for _, name := range []string{"001_init.sql", "002_push_records_follow_devices.sql", "003_automation_webhook_token.sql", "004_cloud.sql", "006_cloud_account.sql"} {
+		raw, err := fs.ReadFile(migrations, "migrations/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before["migrations/"+name] = &fstest.MapFile{Data: raw}
+	}
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "pocketd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := sqlmigrate.Run(db, before); err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlmigrate.Run(db, migrations); err != nil {
+		t.Fatal(err)
+	}
+	var user, login string
+	if err := db.QueryRow(`SELECT COALESCE(MIN(user_id), ''), COALESCE(MIN(account_login), '') FROM cloud`).Scan(&user, &login); err != nil {
+		t.Fatal(err)
 	}
 }
