@@ -22,6 +22,10 @@ type Row struct {
 	API          string
 	DeviceID     string
 	RefreshToken string
+	// Account is the signed-in account, empty when the api hasn't been asked yet.
+	Account Account
+	// SignedOut is who signed this device out, empty when it wasn't signed out by another device.
+	SignedOut SignedOut
 	// Addresses and Fingerprint are what the api last accepted for this device.
 	Addresses   []string
 	Fingerprint string
@@ -39,8 +43,8 @@ func (s *Store) Get() (Row, error) {
 	var r Row
 	var addrs string
 	var at int64
-	err := s.db.QueryRow(`SELECT api_url, device_id, refresh_token, reported_addresses, reported_fingerprint, reported_at FROM cloud WHERE id = 1`).
-		Scan(&r.API, &r.DeviceID, &r.RefreshToken, &addrs, &r.Fingerprint, &at)
+	err := s.db.QueryRow(`SELECT api_url, device_id, refresh_token, account_login, account_provider, account_since, signed_out_by, signed_out_at, reported_addresses, reported_fingerprint, reported_at FROM cloud WHERE id = 1`).
+		Scan(&r.API, &r.DeviceID, &r.RefreshToken, &r.Account.Login, &r.Account.Provider, &r.Account.Since, &r.SignedOut.By, &r.SignedOut.At, &addrs, &r.Fingerprint, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Row{}, nil
 	}
@@ -58,7 +62,7 @@ func (s *Store) SaveLogin(api, deviceID, refreshToken string) error {
 	if _, _, err := s.Identity(); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`UPDATE cloud SET api_url = ?, device_id = ?, refresh_token = ?, reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1`,
+	_, err := s.db.Exec(`UPDATE cloud SET api_url = ?, device_id = ?, refresh_token = ?, account_login = '', account_provider = '', account_since = 0, signed_out_by = '', signed_out_at = 0, reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1`,
 		api, deviceID, refreshToken)
 	return err
 }
@@ -66,14 +70,39 @@ func (s *Store) SaveLogin(api, deviceID, refreshToken string) error {
 // Logout keeps the machine key: the key and the host id survive or go together. It forgets only deviceID, the one
 // the caller read, so a login that stored a newer device meanwhile stays.
 func (s *Store) Logout(deviceID string) error {
-	_, err := s.db.Exec(`UPDATE cloud SET api_url = '', device_id = '', refresh_token = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
+	_, err := s.db.Exec(`UPDATE cloud SET api_url = '', device_id = '', refresh_token = '', account_login = '', account_provider = '', account_since = 0, signed_out_by = '', signed_out_at = 0, reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
 	return err
 }
 
 // ClearRefresh drops the token of deviceID once the api has signed it out. A newer login's token stays.
 func (s *Store) ClearRefresh(deviceID string) error {
-	_, err := s.db.Exec(`UPDATE cloud SET refresh_token = '', reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
+	_, err := s.db.Exec(`UPDATE cloud SET refresh_token = '', account_login = '', account_provider = '', account_since = 0, reported_addresses = '[]', reported_fingerprint = '', reported_at = 0 WHERE id = 1 AND device_id = ?`, deviceID)
 	return err
+}
+
+// SetAccount keeps the account of deviceID, so a newer login's row stays as it is.
+func (s *Store) SetAccount(deviceID string, a Account) error {
+	_, err := s.db.Exec(`UPDATE cloud SET account_login = ?, account_provider = ?, account_since = ? WHERE id = 1 AND device_id = ?`,
+		a.Login, a.Provider, a.Since, deviceID)
+	return err
+}
+
+// DropSignedOut is ClearRefresh for a device the api signed out, which keeps who did it when err says so. now stands
+// in for a time the api didn't give.
+func (s *Store) DropSignedOut(deviceID string, err error, now time.Time) error {
+	if err := s.ClearRefresh(deviceID); err != nil {
+		return err
+	}
+	var notice *SignedOutError
+	if !errors.As(err, &notice) {
+		return nil
+	}
+	at := notice.At
+	if at == 0 {
+		at = now.UnixMilli()
+	}
+	_, xerr := s.db.Exec(`UPDATE cloud SET signed_out_by = ?, signed_out_at = ? WHERE id = 1 AND device_id = ?`, notice.By, at, deviceID)
+	return xerr
 }
 
 func (s *Store) SetReported(deviceID string, addrs []string, fingerprint string, at time.Time) error {

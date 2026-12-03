@@ -263,7 +263,7 @@ func serve(sock, handed string) error {
 	}
 	cloudStore := cloud.NewStore(db)
 	cloudName := func() string { return computerName(hostname) }
-	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: reach.SystemReportAddrs}
+	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: reach.SystemReportAddrs, OS: cloud.SystemOS}
 	cloudSvc := &cloud.Service{Store: cloudStore, HTTP: push.NewHTTP(), API: cloudAPI(), Name: cloudName, Ctx: ctx, OnSignIn: reporter.Wake}
 	reporter.OnSignedOut = cloudSvc.Poke
 	go reporter.Run(ctx)

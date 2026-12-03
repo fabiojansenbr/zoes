@@ -122,6 +122,12 @@ type ClientMessage struct {
 	// cloud.login's optional api base URL.
 	API string
 
+	// cloud.route's route ("network" or "relay") and the machine whose relay slot moves, which uses HostID for the
+	// machine routed; cloud.revoke's device.
+	Route    string
+	From     string
+	DeviceID string
+
 	// worktree.delete with worktrees.v1: move folders to the Trash, bound each teardown script, or skip it.
 	Trash        bool
 	TeardownSecs int
