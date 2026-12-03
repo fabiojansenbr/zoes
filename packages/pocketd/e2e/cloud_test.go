@@ -35,7 +35,7 @@ func newZoesAPI(t *testing.T) *zoesAPI {
 		a.mu.Unlock()
 		switch r.URL.Path {
 		case "/device/code":
-			io.WriteString(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"`+a.URL+`/device","verification_uri_complete":"`+a.URL+`/device?code=ABCD-EFGH","interval":1,"expires_in":600}`)
+			io.WriteString(w, `{"device_code":"dc","user_code":"WDJ-MJH","verification_uri":"`+a.URL+`/device","verification_uri_complete":"`+a.URL+`/device?code=WDJ-MJH","interval":1,"expires_in":600}`)
 		case "/device/token":
 			io.WriteString(w, `{"refresh_token":"`+e2eSecret+`","device_id":"dev-1"}`)
 		case "/token":
@@ -92,7 +92,7 @@ func TestPocketdLoginSignsInAReportsAndStatusNeverShowsTheToken(t *testing.T) {
 	api := newZoesAPI(t)
 	h := Start(t, withZoesAPI(api))
 	out, code := h.Pocketd("login")
-	if code != 0 || !strings.Contains(out, "ABCD-EFGH") || !strings.Contains(out, "Signed in to "+api.URL+" as device dev-1") {
+	if code != 0 || !strings.Contains(out, "WDJ-MJH") || !strings.Contains(out, "Signed in to "+api.URL+" as device ") || strings.Contains(out, "as device dev-1") {
 		t.Fatalf("login exited %d:\n%s", code, out)
 	}
 	h.eventually("the machine report", func() bool { return api.reported() > 0 })
@@ -141,7 +141,7 @@ func TestTheDesktopSignsInThroughPocketdAndAPhoneCantTouchIt(t *testing.T) {
 	m := owner.WaitFor("the code", func(m Message) bool { return m.Type == "cloud.login" && m.ID == "l1" })
 	var login struct{ UserCode, VerificationURI string }
 	json.Unmarshal([]byte(m.Raw), &login)
-	if login.UserCode != "ABCD-EFGH" || login.VerificationURI != api.URL+"/device" {
+	if login.UserCode != "WDJ-MJH" || login.VerificationURI != api.URL+"/device" {
 		t.Fatalf("%s", m.Raw)
 	}
 	owner.WaitFor("the pushed sign-in", func(m Message) bool {

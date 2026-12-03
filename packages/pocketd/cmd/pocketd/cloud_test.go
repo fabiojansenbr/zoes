@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -42,7 +43,7 @@ func newCLIAPI(t *testing.T) *cliAPI {
 			if gate := a.codeGate.Load(); gate != nil {
 				<-*gate
 			}
-			io.WriteString(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"`+a.URL+`/device",`+a.complete()+`"interval":1,"expires_in":600}`)
+			io.WriteString(w, `{"device_code":"dc","user_code":"WDJ-MJH","verification_uri":"`+a.URL+`/device",`+a.complete()+`"interval":1,"expires_in":600}`)
 		case r.URL.Path == "/device/token" && a.expired.Load():
 			w.WriteHeader(400)
 			io.WriteString(w, `{"error":"expired_token"}`)
@@ -53,6 +54,8 @@ func newCLIAPI(t *testing.T) *cliAPI {
 			io.WriteString(w, `{"refresh_token":"`+cliSecret+`","device_id":"dev-1"}`)
 		case r.URL.Path == "/token":
 			io.WriteString(w, `{"access_token":"access-1","expires_in":900}`)
+		case r.URL.Path == "/account":
+			io.WriteString(w, `{"login":"mingo023","provider":"github","created_at":"2026-12-01T10:00:00.000Z"}`)
 		default:
 			a.mu.Lock()
 			a.puts = append(a.puts, r.Method+" "+r.URL.Path+" "+string(body))
@@ -67,7 +70,7 @@ func (a *cliAPI) complete() string {
 	if a.noLink.Load() {
 		return ""
 	}
-	return `"verification_uri_complete":"` + a.URL + `/device?code=ABCD-EFGH",`
+	return `"verification_uri_complete":"` + a.URL + `/device?code=WDJ-MJH",`
 }
 
 func (a *cliAPI) reports() []string {
@@ -81,6 +84,11 @@ func fast(t *testing.T) {
 	loginTick = 5 * time.Millisecond
 	loginClock = cloud.Clock{After: func(time.Duration) <-chan time.Time { return time.After(5 * time.Millisecond) }}
 	t.Cleanup(func() { loginTick, loginClock = time.Second, cloud.Clock{} })
+}
+
+func cliName() string {
+	host, _ := os.Hostname()
+	return cloud.CleanName(computerName(host))
 }
 
 func noDaemon(t *testing.T) string { return filepath.Join(t.TempDir(), "none.sock") }
@@ -107,7 +115,7 @@ func TestLoginPrintsTheLinkAndCodeStoresTheDeviceAndReportsOnce(t *testing.T) {
 	if err := loginCmd(noDaemon(t), home, []string{"--api", api.URL}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{api.URL + "/device", "ABCD-EFGH", api.URL + "/device?code=ABCD-EFGH", "Signed in to " + api.URL + " as device dev-1", "Reported this machine"} {
+	for _, want := range []string{api.URL + "/device", "WDJ-MJH", api.URL + "/device?code=WDJ-MJH", "Signed in to " + api.URL + " as device " + cliName(), "Reported this machine"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}
@@ -155,6 +163,20 @@ func TestLoginWithAnExpiredCodeFailsAndStoresNothing(t *testing.T) {
 	}
 }
 
+func TestLoginThroughARunningPocketdWithAnExpiredCodeFailsAndSaysSo(t *testing.T) {
+	fast(t)
+	api := newCLIAPI(t)
+	api.expired.Store(true)
+	sock, svc := aDaemon(t, api)
+	err := loginCmd(sock, t.TempDir(), []string{"--api", api.URL}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Fatalf("err %v", err)
+	}
+	if st, _ := svc.Status(); st.Error != "" || st.SignedIn {
+		t.Fatalf("status %+v", st)
+	}
+}
+
 func TestLoginWhileSignedInSaysSoAndExitsCleanUnlessForced(t *testing.T) {
 	fast(t)
 	api, home := newCLIAPI(t), t.TempDir()
@@ -165,11 +187,11 @@ func TestLoginWhileSignedInSaysSoAndExitsCleanUnlessForced(t *testing.T) {
 	if err := loginCmd(noDaemon(t), home, []string{"--api", api.URL}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Already signed in to "+api.URL+" as device dev-1") || strings.Contains(out.String(), "ABCD") {
+	if !strings.Contains(out.String(), "Already signed in to "+api.URL+" as device "+cliName()) || strings.Contains(out.String(), "WDJ") {
 		t.Fatalf("output:\n%s", out.String())
 	}
 	out.Reset()
-	if err := loginCmd(noDaemon(t), home, []string{"--api", api.URL, "--force"}, &out); err != nil || !strings.Contains(out.String(), "ABCD-EFGH") {
+	if err := loginCmd(noDaemon(t), home, []string{"--api", api.URL, "--force"}, &out); err != nil || !strings.Contains(out.String(), "WDJ-MJH") {
 		t.Fatalf("err %v, output:\n%s", err, out.String())
 	}
 }
@@ -259,7 +281,7 @@ func TestLoginThroughARunningPocketdLetsTheDaemonStoreIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, _ := svc.Store.Get()
-	if row.DeviceID != "dev-1" || row.RefreshToken != cliSecret || !strings.Contains(out.String(), "ABCD-EFGH") {
+	if row.DeviceID != "dev-1" || row.RefreshToken != cliSecret || !strings.Contains(out.String(), "WDJ-MJH") {
 		t.Fatalf("row %+v\n%s", row, out.String())
 	}
 	if strings.Contains(out.String(), cliSecret) {
@@ -281,7 +303,7 @@ func TestCloudOpsSecondLoginGetsTheSameCodeAndCancelEndsIt(t *testing.T) {
 	api := newCLIAPI(t)
 	api.pending.Store(1 << 20)
 	_, svc := aDaemon(t, api)
-	do := cloudOps(svc)
+	do := func(ctx context.Context, m ops.Msg) ops.Msg { return cloudOps(svc)(m)(ctx) }
 	a := do(context.Background(), ops.Msg{Op: "cloud.login"})
 	b := do(context.Background(), ops.Msg{Op: "cloud.login"})
 	if a.Cloud == nil || a.Cloud.Pending == nil || b.Cloud.Pending == nil || *a.Cloud.Pending != *b.Cloud.Pending {
@@ -304,16 +326,16 @@ func TestLoginWithoutACompleteLinkPrintsTheLinkAndTheCode(t *testing.T) {
 	if err := loginCmd(noDaemon(t), t.TempDir(), []string{"--api", api.URL}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), api.URL+"/device\n") || !strings.Contains(out.String(), "enter the code ABCD-EFGH") || strings.Contains(out.String(), "?code=") {
+	if !strings.Contains(out.String(), api.URL+"/device\n") || !strings.Contains(out.String(), "enter the code WDJ-MJH") || strings.Contains(out.String(), "?code=") {
 		t.Fatalf("output:\n%s", out.String())
 	}
 }
 
 func TestALoginReplyKeepsTheCodeTheLoginReturnedWhenTheStatusHasMovedOn(t *testing.T) {
 	signedIn := cloud.Status{SignedIn: true, API: "https://api.zoes.app", DeviceID: "dev-1"}
-	code := cloud.Pending{UserCode: "ABCD-EFGH", VerificationURI: "https://api.zoes.app/device", ExpiresAt: 1800000600000}
+	code := cloud.Pending{UserCode: "WDJ-MJH", VerificationURI: "https://api.zoes.app/device", ExpiresAt: 1800000600000}
 	got := loginReply(signedIn, code)
-	if got.Pending == nil || got.Pending.UserCode != "ABCD-EFGH" || got.Pending.ExpiresAt != code.ExpiresAt || !got.SignedIn || got.DeviceID != "dev-1" {
+	if got.Pending == nil || got.Pending.UserCode != "WDJ-MJH" || got.Pending.ExpiresAt != code.ExpiresAt || !got.SignedIn || got.DeviceID != "dev-1" {
 		t.Fatalf("%+v %+v", got, got.Pending)
 	}
 }
@@ -343,5 +365,79 @@ func TestCtrlCWhileTheDaemonWaitsOnTheApiCancelsAtOnce(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if st, _ := svc.Status(); st.Pending != nil || st.SignedIn {
 		t.Fatalf("the daemon went on with the login: %+v", st)
+	}
+}
+
+func TestACLIThatLeavesBeforeTheCodeComesBackEndsTheLogin(t *testing.T) {
+	api := newCLIAPI(t)
+	gate := make(chan struct{})
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	api.codeGate.Store(&gate)
+	sock, svc := aDaemon(t, api)
+	c, err := dial(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Send(ops.Msg{Op: "cloud.login", API: api.URL}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	c.Close()
+	time.Sleep(100 * time.Millisecond)
+	release.Do(func() { close(gate) })
+	time.Sleep(100 * time.Millisecond)
+	if st, _ := svc.Status(); st.Pending != nil || st.SignedIn {
+		t.Fatalf("the daemon went on with a login nobody waits for: %+v", st)
+	}
+}
+
+func TestACancelSentRightAfterALoginOnOneOpsConnEndsIt(t *testing.T) {
+	for i := range 30 {
+		api := newCLIAPI(t)
+		api.pending.Store(1 << 20)
+		sock, svc := aDaemon(t, api)
+		c, err := dial(sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Send(ops.Msg{Op: "cloud.login", ID: "l1"})
+		c.Send(ops.Msg{Op: "cloud.cancel", ID: "c1"})
+		for range 2 {
+			if _, err := c.Recv(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c.Close()
+		// The login may get its code before the cancel lands; either way the cancel ends it.
+		if st, _ := svc.Status(); st.Pending != nil {
+			t.Fatalf("run %d: the login outlived the cancel sent after it: %+v", i, st.Pending)
+		}
+	}
+}
+
+func TestTheGeneralStatusNeverCarriesAPendingCode(t *testing.T) {
+	st := cloud.Status{SignedIn: true, API: "https://api.zoes.app", DeviceID: "dev-1", Pending: &cloud.Pending{UserCode: "WDJ-MJH", VerificationURI: "https://api.zoes.app/device"}}
+	got := statusCloud(st)
+	if got == nil || got.Pending != nil || !got.SignedIn || got.DeviceID != "dev-1" {
+		t.Fatalf("%+v", got)
+	}
+	if statusCloud(cloud.Status{}) != nil {
+		t.Fatal("a machine that never signed in shows a cloud line")
+	}
+}
+
+func TestALoginSentAfterALogoutIsNotCancelledByIt(t *testing.T) {
+	api := newCLIAPI(t)
+	api.pending.Store(1 << 20)
+	_, svc := aDaemon(t, api)
+	do := cloudOps(svc)
+	logout := do(ops.Msg{Op: "cloud.logout", ID: "o1"})
+	login := do(ops.Msg{Op: "cloud.login", ID: "l1"})
+	if m := logout(context.Background()); m.Ev != "cloud" {
+		t.Fatalf("%+v", m)
+	}
+	if m := login(context.Background()); m.Ev != "cloud" || m.Cloud.Pending == nil {
+		t.Fatalf("the logout before it cancelled the login: %+v", m)
 	}
 }

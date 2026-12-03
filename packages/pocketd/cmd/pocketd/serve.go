@@ -263,7 +263,7 @@ func serve(sock, handed string) error {
 	}
 	cloudStore := cloud.NewStore(db)
 	cloudName := func() string { return computerName(hostname) }
-	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: reach.SystemReportAddrs}
+	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: reach.SystemReportAddrs, OS: cloud.SystemOS}
 	cloudSvc := &cloud.Service{Store: cloudStore, HTTP: push.NewHTTP(), API: cloudAPI(), Name: cloudName, Ctx: ctx, OnSignIn: reporter.Wake}
 	reporter.OnSignedOut = cloudSvc.Poke
 	go reporter.Run(ctx)
@@ -505,8 +505,8 @@ func serve(sock, handed string) error {
 		}
 		h := mon.State()
 		var cloudInfo *ops.Cloud
-		if st, err := cloudSvc.Status(); err == nil && (st.SignedIn || st.DeviceID != "") {
-			cloudInfo = opsCloud(st)
+		if st, err := cloudSvc.Status(); err == nil {
+			cloudInfo = statusCloud(st)
 		}
 		return ops.Status{Cloud: cloudInfo, PID: os.Getpid(), Version: versionString(), Home: home, Sock: sock, Log: logPath,
 			Uptime: int64(time.Since(started).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),

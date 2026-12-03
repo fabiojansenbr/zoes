@@ -42,11 +42,15 @@ type Status struct {
 }
 
 type Cloud struct {
-	SignedIn bool                `json:"signedIn"`
-	API      string              `json:"api,omitempty"`
-	DeviceID string              `json:"deviceId,omitempty"`
-	Pending  *proto.CloudPending `json:"pending,omitempty"`
-	Error    string              `json:"error,omitempty"`
+	SignedIn bool   `json:"signedIn"`
+	API      string `json:"api,omitempty"`
+	DeviceID string `json:"deviceId,omitempty"`
+	// DeviceName is what this device is called on the account; Expired says the last login's code ran out, which is no
+	// Error.
+	DeviceName string              `json:"deviceName,omitempty"`
+	Pending    *proto.CloudPending `json:"pending,omitempty"`
+	Error      string              `json:"error,omitempty"`
+	Expired    bool                `json:"expired,omitempty"`
 }
 
 // HostCaps are the ops a desktop may use on a project that lives on this host.

@@ -49,7 +49,7 @@ func TestBothOfTheApisSignedOutCodesClearTheToken(t *testing.T) {
 
 func TestAHugeIntervalOrExpiryIsClampedToSixtySecondsAndAnHour(t *testing.T) {
 	api := newStub(t)
-	api.code = &stubReply{200, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"` + api.URL + `/device","interval":9223372036854775807,"expires_in":9223372036854775807}`}
+	api.code = &stubReply{200, `{"device_code":"dc","user_code":"WDJ-MJH","verification_uri":"` + api.URL + `/device","interval":9223372036854775807,"expires_in":9223372036854775807}`}
 	api.device = []stubReply{{400, `{"error":"authorization_pending"}`}}
 	s, _, clk := newService(t, api)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -78,7 +78,7 @@ func TestAHugeIntervalOrExpiryIsClampedToSixtySecondsAndAnHour(t *testing.T) {
 
 func TestAZeroOrNegativeIntervalPollsEverySecondAndExpiryNeverUnderASecond(t *testing.T) {
 	api := newStub(t)
-	api.code = &stubReply{200, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"` + api.URL + `/device","interval":-5,"expires_in":0}`}
+	api.code = &stubReply{200, `{"device_code":"dc","user_code":"WDJ-MJH","verification_uri":"` + api.URL + `/device","interval":-5,"expires_in":0}`}
 	api.device = []stubReply{{400, `{"error":"authorization_pending"}`}}
 	s, _, clk := newService(t, api)
 	s.Clock = clk.Clock()
@@ -107,21 +107,22 @@ func TestALoginWhoseLinksOrCodeTheApiGotWrongFailsWithoutPrintingThem(t *testing
 		return &stubReply{200, `{"device_code":"dc","user_code":"` + user + `","verification_uri":"` + uri + `",` + extra + `"interval":5,"expires_in":600}`}
 	}
 	for name, mk := range map[string]func(*stubAPI) *stubReply{
-		"another host": func(a *stubAPI) *stubReply { return good(a, "https://evil.example/device", "", "ABCD-EFGH") },
+		"another host": func(a *stubAPI) *stubReply { return good(a, "https://evil.example/device", "", "WDJ-MJH") },
 		"another host, complete": func(a *stubAPI) *stubReply {
-			return good(a, a.URL+"/device", "https://evil.example/device?code=ABCD-EFGH", "ABCD-EFGH")
+			return good(a, a.URL+"/device", "https://evil.example/device?code=WDJ-MJH", "WDJ-MJH")
 		},
 		"another scheme": func(a *stubAPI) *stubReply {
-			return good(a, "https://"+a.Listener.Addr().String()+"/device", "", "ABCD-EFGH")
+			return good(a, "https://"+a.Listener.Addr().String()+"/device", "", "WDJ-MJH")
 		},
-		"no host": func(a *stubAPI) *stubReply { return good(a, "/device", "", "ABCD-EFGH") },
+		"no host": func(a *stubAPI) *stubReply { return good(a, "/device", "", "WDJ-MJH") },
 		"credentials in the link": func(a *stubAPI) *stubReply {
-			return good(a, "http://evil@"+a.Listener.Addr().String()+"/device", "", "ABCD-EFGH")
+			return good(a, "http://evil@"+a.Listener.Addr().String()+"/device", "", "WDJ-MJH")
 		},
-		"a lowercase code":        func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", "abcd-efgh") },
-		"a code with no dash":     func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", "ABCDEFGH") },
-		"a code with an escape":   func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", `ABCD-EF\u001b[`) },
-		"a code that is too long": func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", "ABCD-EFGHI") },
+		"a lowercase code":        func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", "wdj-mjh") },
+		"a code with no dash":     func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", "WDJMJH") },
+		"a code with an escape":   func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", `WDJ-MJ\u001b[`) },
+		"a code that is too long": func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", "WDJ-MJHX") },
+		"an 8-letter code":        func(a *stubAPI) *stubReply { return good(a, a.URL+"/device", "", "ABCD-EFGH") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := newStub(t)
@@ -143,7 +144,7 @@ func TestALoginWhoseLinksOrCodeTheApiGotWrongFailsWithoutPrintingThem(t *testing
 
 func TestALoginKeepsTheLinksOnTheApisHost(t *testing.T) {
 	api := newStub(t)
-	api.complete = "/device?code=ABCD-EFGH"
+	api.complete = "/device?code=WDJ-MJH"
 	s, _, _ := newService(t, api)
 	p, err := s.Login(context.Background(), "", false)
 	if err != nil || p.VerificationURIComplete == "" {
@@ -321,8 +322,12 @@ func TestALoginThatLandsWhileLogoutWaitsOnTheApiIsNotErasedByIt(t *testing.T) {
 	if _, err := s.Login(context.Background(), "", true); err != nil {
 		t.Fatal(err)
 	}
-	waitStatus(t, s, func(st Status) bool { return st.SignedIn && st.DeviceID == "dev-1" })
+	time.Sleep(100 * time.Millisecond)
+	if st, _ := s.Status(); st.SignedIn {
+		t.Fatalf("status %+v: the login was stored while the api still bound the machine to the old device", st)
+	}
 	release.Do(func() { close(gate) })
+	waitStatus(t, s, func(st Status) bool { return st.SignedIn && st.DeviceID == "dev-1" })
 	if err := <-loggedOut; err != nil {
 		t.Fatal(err)
 	}
@@ -366,5 +371,33 @@ func TestALoginQueuedBehindOneWaitingForItsCodeIsCancelledWithIt(t *testing.T) {
 	}
 	if n := api.count("/device/code"); n != 1 {
 		t.Fatalf("%d code requests", n)
+	}
+}
+
+func TestACancelWhileTheLoginReadsTheDatabaseEndsIt(t *testing.T) {
+	api := newStub(t)
+	s, store, _ := newService(t, api)
+	held, err := store.db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 1)
+	go func() { _, err := s.Login(context.Background(), "", false); errs <- err }()
+	time.Sleep(100 * time.Millisecond)
+	s.Cancel()
+	held.Close()
+	select {
+	case err := <-errs:
+		if err == nil {
+			t.Fatal("the login went on after the cancel")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the login never ended")
+	}
+	if st, _ := s.Status(); st.Pending != nil {
+		t.Fatalf("status %+v", st)
+	}
+	if n := api.count("/device/code"); n != 0 {
+		t.Fatalf("%d code requests after the cancel", n)
 	}
 }
