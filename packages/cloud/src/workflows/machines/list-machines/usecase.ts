@@ -1,5 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { devices, machines } from "../../../cores/entities/schema.ts";
+import { RELAY_SLOTS } from "../../shared/concerns/relay-slots.concern.ts";
 import type { Deps } from "../../../shared/deps.ts";
 import type { ListMachinesUseCaseTypes } from "./types.ts";
 
@@ -16,7 +17,7 @@ export class ListMachinesUseCase {
 			.innerJoin(devices, eq(devices.id, machines.deviceId))
 			.where(eq(machines.userId, claims.sub))
 			.orderBy(asc(machines.name), asc(machines.hostId));
-		return rows.map(({ machine: m, lastSeenAt }) => ({
+		const list = rows.map(({ machine: m, lastSeenAt }) => ({
 			host_id: m.hostId,
 			device_id: m.deviceId,
 			name: m.name,
@@ -25,6 +26,8 @@ export class ListMachinesUseCase {
 			updated_at: m.updatedAt,
 			os: m.os,
 			last_seen_at: lastSeenAt,
+			route: m.route,
 		}));
+		return { machines: list, relay: { used: rows.filter(({ machine }) => machine.route === "relay").length, limit: RELAY_SLOTS.length } };
 	}
 }

@@ -69,7 +69,7 @@ describe("machines", () => {
 		const token = await w.access(pocketd.refresh);
 		expect((await w.putMachine(token, "host-1")).status).toBe(204);
 		expect(await machines(w, token)).toEqual([
-			{ host_id: "host-1", device_id: pocketd.deviceId, name: "studio", public_key: "pk-1", addresses: ["100.64.0.1", "192.168.1.5"], updated_at: expect.any(String), os: null, last_seen_at: expect.any(String) },
+			{ host_id: "host-1", device_id: pocketd.deviceId, name: "studio", public_key: "pk-1", addresses: ["100.64.0.1", "192.168.1.5"], updated_at: expect.any(String), os: null, last_seen_at: expect.any(String), route: null },
 		]);
 	});
 
