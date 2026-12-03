@@ -47,6 +47,8 @@ pub(super) struct Frame {
     pub(super) commands: Vec<Command>,
     pub(super) provider: String,
     pub(super) project: String,
+    /// An agent's account id; `cloud.status` carries an object here, which is the cloud's to read.
+    #[serde(deserialize_with = "text_or_empty")]
     pub(super) account: String,
     pub(super) servers: Vec<McpServer>,
     pub(super) auth_url: String,
@@ -60,6 +62,13 @@ pub(super) struct Frame {
     pub(super) limit: Option<usize>,
     pub(super) state: String,
     pub(super) error: String,
+}
+
+fn text_or_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde::Deserialize::deserialize(d)? {
+        serde_json::Value::String(s) => s,
+        _ => String::new(),
+    })
 }
 
 /// What pocketd reports about the Mac it runs on.

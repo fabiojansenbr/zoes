@@ -576,6 +576,19 @@ mod tests {
     }
 
     #[test]
+    fn every_cloud_frame_gets_past_the_links_own_read() {
+        for raw in [
+            golden_text!("server/cloud_status_signed_in.json"),
+            golden_text!("server/cloud_status_signed_out_by.json"),
+            golden_text!("server/cloud_machines.json"),
+            golden_text!("server/cloud_devices.json"),
+            golden_text!("server/cloud_login.json"),
+        ] {
+            assert!(serde_json::from_str::<crate::event::Frame>(raw).is_ok(), "{raw}");
+        }
+    }
+
+    #[test]
     fn a_status_or_refusal_names_the_verb_it_answers_and_other_errors_are_not_ours() {
         let answered = r#"{"type":"cloud.status","id":"cloud-logout-4","signedIn":false,"apiUrl":"","deviceId":""}"#;
         assert!(matches!(reply(answered), Reply::Status { answers: Some(Verb::Logout), .. }));
