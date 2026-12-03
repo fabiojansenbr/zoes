@@ -68,6 +68,7 @@ The dark window is glass: the desktop shows through it as far as **Window opacit
 |---|---|
 | `window`, `window.solid` | The window; `window.solid` where nothing may show through |
 | `surface`, `surface.solid` | Cards; `surface.solid` where nothing may show through |
+| `card` | The PR panel's cards and bars |
 | `surface.sunken` | The terminal, the diff and other recessed panes |
 | `page`, `canvas` | The page behind a diff, a commit or the git graph, and behind the Board and Activity |
 | `well` | A recessed block inside a page, such as a chat's code block |
