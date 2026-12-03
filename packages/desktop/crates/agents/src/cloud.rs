@@ -313,6 +313,11 @@ impl Account {
         self.revoking.as_ref().map(|(_, device)| device.as_str())
     }
 
+    /// One phone signs out at a time: the account tracks a single sign-out.
+    pub fn can_revoke(&self) -> bool {
+        self.revoking.is_none()
+    }
+
     pub fn signed_in(&self) -> bool {
         matches!(self.stage(), Stage::SignedIn { .. })
     }
@@ -770,6 +775,16 @@ mod tests {
         a.apply(Reply::Devices { id: "cloud-revoke-8".into(), list: Ok(Vec::new()) });
         a.apply(Reply::Devices { id: "c6".into(), list: reply_devices() });
         assert_eq!(a.devices(), Some(Ok(&[][..])));
+    }
+
+    #[test]
+    fn a_second_phone_waits_for_the_first_to_sign_out() {
+        let mut a = signed_in();
+        assert!(a.can_revoke());
+        a.revoke("cloud-revoke-8".into(), "d2".into());
+        assert!(!a.can_revoke());
+        a.apply(Reply::Refused { verb: Verb::Revoke, id: "cloud-revoke-8".into(), message: "api said 503".into() });
+        assert!(a.can_revoke());
     }
 
     #[test]

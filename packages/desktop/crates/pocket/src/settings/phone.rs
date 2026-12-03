@@ -75,7 +75,8 @@ impl Settings {
                     let id = d.id.clone();
                     ui::button(("settings-cloud-phone-out", i), ui::Variant::Secondary, None, "Sign out")
                         .h(px(28.))
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CloudRevoke(id.clone()))))
+                        .when(revoking.is_some(), |b| b.opacity(0.45).cursor_default())
+                        .when(revoking.is_none(), |b| b.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CloudRevoke(id.clone())))))
                         .into_any_element()
                 };
                 tiled_row(

@@ -293,6 +293,9 @@ impl Desktop {
     }
 
     pub(crate) fn cloud_revoke(&mut self, device: &str, cx: &mut Context<Self>) {
+        if !self.settings.read(cx).cloud.can_revoke() {
+            return;
+        }
         let id = self.outbox.local.cloud_revoke(device);
         self.settings.update(cx, |s, cx| {
             s.cloud.revoke(id, device.to_string());
