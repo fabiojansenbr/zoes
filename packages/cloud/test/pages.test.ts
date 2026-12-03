@@ -24,7 +24,7 @@ describe("the provider pick", () => {
 		const { status, html } = await text(await w.call("GET", `/device?code=${dc.user_code}`));
 		expect(status).toBe(200);
 		expect(html).toContain("To sign in Studio Mac");
-		expect(html).toContain("<h1>Sign in <span>to Zoes</span></h1>");
+		expect(html).toContain("<h1 class=\"xl\">Sign in <span>to Zoes</span></h1>");
 		for (const p of ["GitHub", "Google", "Apple"]) expect(html).toContain(`Continue with ${p}`);
 		expect(html).toContain("New here? Continuing creates your account.");
 		expect(html).toContain("Zoes Cloud keeps your account and machine list. Never projects, sessions or code.");
@@ -77,7 +77,7 @@ describe("Is this your device?", () => {
 		const { status, html } = await text(await w.call("GET", `/device?code=${dc.user_code}`, { cookie }));
 		expect(status).toBe(200);
 		expect(html).toContain("Confirm device");
-		expect(html).toContain("<h1>Is this <span>your device?</span></h1>");
+		expect(html).toContain("<h1 class=\"l\">Is this <span>your device?</span></h1>");
 		expect(html).toContain("Signed in as <strong>@ada</strong>");
 		expect(html).toContain("Not you? Switch account");
 		expect(html).toContain("Studio Mac · Desktop");
@@ -196,7 +196,7 @@ describe("signed in", () => {
 		const { status, html } = await text(await w.call("POST", "/device", { cookie, form: { user_code: dc.user_code, csrf: form.csrf! } }));
 		expect(status).toBe(200);
 		expect(html).toContain("signed in · @ada");
-		expect(html).toContain("<h1>Studio Mac <span>is signed in.</span></h1>");
+		expect(html).toContain("<h1 class=\"xl\">Studio Mac <span>is signed in.</span></h1>");
 		expect(html).toContain("You can close this tab and go back to Zoes.");
 	});
 
@@ -235,7 +235,7 @@ describe("Nothing was signed in", () => {
 		const res = await text(await w.call("GET", `/auth/github/callback?${new URLSearchParams({ error: "access_denied", state })}`, { cookie: `zoes_oauth=${nonce}` }));
 		expect(res.status).toBe(400);
 		expect(res.html).toContain("Sign-in didn't finish");
-		expect(res.html).toContain("<h1>Nothing was <span>signed in</span></h1>");
+		expect(res.html).toContain("<h1 class=\"xl\">Nothing was <span>signed in</span></h1>");
 		expect(res.html).toContain("Sign-in with GitHub was cancelled, or GitHub didn't answer. Studio Mac is still waiting — try again to finish.");
 		expect(res.html).toContain(`<a class="btn primary" href="/device?code=${dc.user_code.replace("-", "")}">Try again</a>`);
 		expect(res.html).toContain("github · access_denied");

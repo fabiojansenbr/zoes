@@ -24,14 +24,16 @@ body{background:#0f0f0f;color:#ececec;font:16px/1.5 Inter,-apple-system,BlinkMac
 header{position:relative;display:flex;justify-content:space-between;align-items:center;padding:20px 60px}
 .brand{display:flex;align-items:center;gap:10px;color:#ececec;font-weight:600;text-decoration:none}
 .docs{color:#9a9a9a;text-decoration:none;font-size:14px}
-main{position:relative;width:min(428px,100% - 40px);margin:0 auto;padding:96px 0 64px;text-align:center}
+main{position:relative;width:min(428px,100% - 40px);margin:0 auto;padding:88px 0 64px;text-align:center}
 .eyebrow{display:flex;justify-content:center;align-items:center;gap:7px;margin:0 0 20px;font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:#a0a0a0}
 .eyebrow.plain{text-transform:none;letter-spacing:.04em;font-size:12px}
 .dot{width:6px;height:6px;border-radius:50%;background:#777}
 .dot.green{background:#4ade80}
 .dot.amber{background:#f5b942}
 .dot.red{background:#f0525a}
-h1{margin:0 0 20px;font-size:clamp(34px,9vw,50px);line-height:1.05;letter-spacing:-.045em;font-weight:700;color:#f1f1f1;text-wrap:balance}
+h1{margin:0 -60px 28px;font-size:clamp(30px,9vw,44px);line-height:1.08;letter-spacing:-.045em;font-weight:700;color:#f1f1f1;text-wrap:balance}
+h1.l{font-size:clamp(34px,10vw,50px)}
+h1.xl{margin-bottom:32px;font-size:clamp(36px,11vw,58px)}
 h1 span{color:#777}
 .lead{margin:0 0 28px;color:#9a9a9a}
 .lead.tight{margin-bottom:22px}
@@ -69,7 +71,7 @@ form.inline{display:inline;margin:0}
 .or{display:flex;align-items:center;gap:14px;margin:22px 0;font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;color:#777}
 .or::before,.or::after{content:"";flex:1;height:1px;background:#262626}
 .reason{margin:4px 0 0;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#7d7d7d}
-@media(max-width:520px){header{padding:16px 20px}main{padding:56px 0 40px}}
+@media(max-width:560px){header{padding:16px 20px}main{padding:56px 0 40px}h1{margin-inline:0}}
 `;
 
 const SCRIPT = `
@@ -157,7 +159,7 @@ function shell(nonce: string, body: string): string {
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Zoes</title><style nonce="${nonce}">${CSS}</style><script nonce="${nonce}">${SCRIPT}</script></head><body><div class="bg"></div><header><a class="brand" href="https://zoes.dev/">${LOGO}<span>Zoes</span></a><a class="docs" href="https://zoes.dev/docs/">Docs</a></header><main>${body}</main></body></html>`;
 }
 
-const headline = (first: string, rest: string) => `<h1>${first} <span>${rest}</span></h1>`;
+const headline = (first: string, rest: string, size = "") => `<h1${size ? ` class="${size}"` : ""}>${first} <span>${rest}</span></h1>`;
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
 
@@ -200,7 +202,7 @@ export function providerPickPage(nonce: string, o: { providers: ProviderName[]; 
 	const eyebrow = o.device ? `<p class="eyebrow plain"><span class="dot green"></span>To sign in ${escapeHtml(o.device)}</p>` : "";
 	return shell(
 		nonce,
-		`${eyebrow}${headline("Sign in", "to Zoes")}${buttons}<p class="note">New here? Continuing creates your account.</p><p class="fine">Zoes Cloud keeps your account and machine list. Never projects, sessions or code. <a href="https://zoes.dev/privacy">Privacy</a></p>`,
+		`${eyebrow}${headline("Sign in", "to Zoes", "xl")}${buttons}<p class="note">New here? Continuing creates your account.</p><p class="fine">Zoes Cloud keeps your account and machine list. Never projects, sessions or code. <a href="https://zoes.dev/privacy">Privacy</a></p>`,
 	);
 }
 
@@ -213,8 +215,8 @@ export function approvalPage(nonce: string, s: Signed, p: { name: string; kind: 
 	const kind = p.kind.charAt(0).toUpperCase() + p.kind.slice(1);
 	return shell(
 		nonce,
-		`<p class="eyebrow">Confirm device</p>${headline("Is this", "your device?")}
-		<p class="who">Signed in as <strong>${escapeHtml(handle(s.login))}</strong> · ${switchAccount(s, p.userCode, "Not you? Switch account")}</p>
+		`<p class="eyebrow">Confirm device</p>${headline("Is this", "your device?", "l")}
+		<div class="who">Signed in as <strong>${escapeHtml(handle(s.login))}</strong> · ${switchAccount(s, p.userCode, "Not you? Switch account")}</div>
 		<div class="card">${LAPTOP}<div><b>${escapeHtml(p.name)} · ${escapeHtml(kind)}</b><small><span class="dot amber"></span>waiting · requested ${p.requested}</small></div></div>
 		<p class="label">Code shown in Zoes</p>${displayBoxes(p.userCode)}
 		<form method="post" action="/device">${hidden("user_code", p.userCode)}${hidden("csrf", s.csrf)}<button class="btn primary gap" type="submit">Sign in this device</button></form>
@@ -234,7 +236,7 @@ export function enterCodePage(nonce: string, s: Signed, o: { code?: string; prob
 			${hidden("entered", "1")}${codeBoxes(o.code ?? "", bad)}${err}
 			<button class="btn primary" type="submit">Continue</button>
 		</form>
-		<p class="foot">Signed in as <strong>${escapeHtml(handle(s.login))}</strong> · ${switchAccount(s, null, "Switch account")}</p>`,
+		<div class="foot">Signed in as <strong>${escapeHtml(handle(s.login))}</strong> · ${switchAccount(s, null, "Switch account")}</div>`,
 	);
 }
 
@@ -250,14 +252,14 @@ export function expiredCodePage(nonce: string, s: Signed): string {
 			${hidden("entered", "1")}${codeBoxes("", false)}
 			<button class="btn primary" type="submit">Continue</button>
 		</form>
-		<p class="foot">Signed in as <strong>${escapeHtml(handle(s.login))}</strong> · ${switchAccount(s, null, "Switch account")}</p>`,
+		<div class="foot">Signed in as <strong>${escapeHtml(handle(s.login))}</strong> · ${switchAccount(s, null, "Switch account")}</div>`,
 	);
 }
 
 export function donePage(nonce: string, o: { login: string; device: string }): string {
 	return shell(
 		nonce,
-		`<p class="eyebrow plain"><span class="dot green"></span>signed in · ${escapeHtml(handle(o.login))}</p>${headline(`${escapeHtml(o.device)}`, "is signed in.")}
+		`<p class="eyebrow plain"><span class="dot green"></span>signed in · ${escapeHtml(handle(o.login))}</p>${headline(escapeHtml(o.device), "is signed in.", "xl")}
 		<p class="lead">You can close this tab and go back to Zoes.</p>`,
 	);
 }
@@ -265,7 +267,7 @@ export function donePage(nonce: string, o: { login: string; device: string }): s
 export function deniedPage(nonce: string): string {
 	return shell(
 		nonce,
-		`<p class="eyebrow plain"><span class="dot amber"></span>request cancelled</p>${headline("Nothing was", "signed in")}
+		`<p class="eyebrow plain"><span class="dot amber"></span>request cancelled</p>${headline("Nothing was", "signed in", "xl")}
 		<p class="lead">You said that isn't your device. You can close this tab.</p>`,
 	);
 }
@@ -275,7 +277,7 @@ export function signInFailedPage(nonce: string, o: { provider: ProviderName; dev
 	const waiting = o.device ? ` ${escapeHtml(o.device)} is still waiting — try again to finish.` : " Try again to finish.";
 	return shell(
 		nonce,
-		`<p class="eyebrow"><span class="dot red"></span>Sign-in didn't finish</p>${headline("Nothing was", "signed in")}
+		`<p class="eyebrow"><span class="dot red"></span>Sign-in didn't finish</p>${headline("Nothing was", "signed in", "xl")}
 		<p class="lead">Sign-in with ${label} was cancelled, or ${label} didn't answer.${waiting}</p>
 		<a class="btn primary" href="${escapeHtml(o.retry)}">Try again</a>
 		<p class="reason">${o.provider} · ${escapeHtml(o.reason)}</p>`,
@@ -283,5 +285,5 @@ export function signInFailedPage(nonce: string, o: { provider: ProviderName; dev
 }
 
 export function expiredSessionPage(nonce: string): string {
-	return shell(nonce, `<p class="eyebrow"><span class="dot amber"></span>Page expired</p>${headline("This page", "expired")}<p class="lead">Open the link again.</p>`);
+	return shell(nonce, `<p class="eyebrow"><span class="dot amber"></span>Page expired</p>${headline("This page", "expired", "xl")}<p class="lead">Open the link again.</p>`);
 }
