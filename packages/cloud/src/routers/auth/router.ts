@@ -6,29 +6,37 @@ import { ExchangeCodeUseCase } from "../../workflows/auth/exchange-code/usecase.
 import { HandleSignInCallbackUseCase } from "../../workflows/auth/handle-sign-in-callback/usecase.ts";
 import { StartAppSignInUseCase } from "../../workflows/auth/start-app-sign-in/usecase.ts";
 import { SESSION_TTL_SECONDS } from "../../workflows/shared/concerns/session.concern.ts";
+import { signInFailedPage } from "../device-login/pages.ts";
+import { html, waitingDevice } from "../shared/html-page.ts";
 import { origin } from "../shared/origin.ts";
 import type { AppEnv } from "../shared/require-api-token.ts";
 import { requireProvider } from "../shared/require-provider.ts";
 import { cookieOptions, NONCE_COOKIE, nonceCookieOptions, SESSION_COOKIE } from "../shared/session.ts";
 import { kind, name, secret, valid } from "../shared/validate.ts";
 
-const callbackFields = { code: z.string().min(1), state: z.string().min(1) };
+const callbackFields = { code: z.string().min(1).optional(), error: z.string().max(200).optional(), state: z.string().min(1) };
 
 export function authRouter(d: Deps) {
 	const router = new Hono<AppEnv>();
 
 	/** `redirect` is 303 after a POST, so the browser follows it with a GET. */
-	async function land(c: Context<AppEnv>, fields: { code: string; state: string; user?: string }, redirect: 302 | 303) {
+	async function land(c: Context<AppEnv>, fields: { code?: string; error?: string; state: string; user?: string }, redirect: 302 | 303) {
 		const provider = c.get("provider");
 		const landing = await new HandleSignInCallbackUseCase(d).execute({
 			provider,
 			origin: origin(c.req.url),
 			code: fields.code,
+			error: fields.error,
 			state: fields.state,
 			nonce: getCookie(c, NONCE_COOKIE),
 			profile: fields.user,
 		});
 		if (landing.flow === "app") return c.redirect(landing.location, redirect);
+		if (landing.flow === "failed") {
+			setCookie(c, NONCE_COOKIE, "", nonceCookieOptions(d, provider, 0));
+			const device = landing.code ? await waitingDevice(d, c, landing.code) : null;
+			return html(c, (nonce) => signInFailedPage(nonce, { provider, device, reason: landing.reason, retry: landing.code ? `/device?code=${landing.code}` : "/device" }), 400);
+		}
 		setCookie(c, SESSION_COOKIE, landing.session, cookieOptions("/device", SESSION_TTL_SECONDS));
 		setCookie(c, NONCE_COOKIE, "", nonceCookieOptions(d, provider, 0));
 		return c.redirect(landing.code ? `/device?code=${landing.code}` : "/device", redirect);
