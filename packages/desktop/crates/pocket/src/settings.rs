@@ -1,10 +1,12 @@
 pub(crate) mod accounts;
+mod add_machine;
 mod agents;
 mod appearance;
 mod automations;
 mod browser;
 pub(crate) mod catalog;
 mod cloud;
+mod cloud_machines;
 mod deferred;
 mod diff;
 pub(crate) mod dropdown;
@@ -23,6 +25,8 @@ mod privacy;
 mod projects;
 pub(crate) mod provider;
 mod related;
+mod relay_full;
+mod route_menu;
 mod search;
 mod side;
 mod sidebar;
@@ -319,6 +323,17 @@ pub(crate) enum SettingsEvent {
     Cloud(::agents::cloud::Verb),
     /// Signs a phone out of the account.
     CloudRevoke(String),
+    /// The user picked how a machine is reached.
+    CloudRoute {
+        host: String,
+        route: ::agents::cloud::Route,
+    },
+    /// Sends a route the relay dialog settled.
+    CloudSend(::agents::cloud::relay::RouteAsk),
+    /// Reads the account's machines and devices again.
+    ListCloud,
+    /// Dials an account machine again.
+    ReconnectCloud(String),
     /// Opens a link in the browser.
     OpenUrl(String),
     /// Retry after `desktop.json` couldn't be written.
@@ -381,6 +396,10 @@ pub struct Settings {
     pub(crate) cloud: ::agents::cloud::Account,
     /// Redraws the sign-in's countdown each second, for the code that expires at this time.
     pub(crate) cloud_tick: Option<(i64, Task<()>)>,
+    /// The dialog asking which machine gives up its relay slot.
+    pub(crate) relay_full: Option<::agents::cloud::relay::Full>,
+    /// The Add machine sheet, and the task that reads the machines while it's open.
+    pub(crate) add_machine: Option<(add_machine::AddMachine, Task<()>)>,
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
     pub(crate) banners_denied: bool,
@@ -477,6 +496,8 @@ impl Settings {
             host,
             cloud: Default::default(),
             cloud_tick: None,
+            relay_full: None,
+            add_machine: None,
             monitor,
             projects,
             banners_denied: false,
@@ -851,11 +872,26 @@ fn group(title: &str, rows: Vec<Div>) -> Div {
 }
 
 fn titled(title: &str, body: Div) -> Div {
+    titled_with(title, None, body)
+}
+
+/// `titled`, with `aside` at the title's right end.
+fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
     div()
         .flex()
         .flex_col()
         .child(
-            div().mb(px(7.)).ml(px(2.)).text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(title.to_string()),
+            div()
+                .mb(px(7.))
+                .ml(px(2.))
+                .flex()
+                .items_center()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(TEXT_2)
+                .child(div().flex_1().child(title.to_string()))
+                .children(aside),
         )
         .child(body)
 }
@@ -1249,7 +1285,8 @@ impl Settings {
         let rows: Vec<Div> = shown.into_iter().map(|r| self.setting_row(r, cx)).collect();
         let related = related::of(section, title);
         (!rows.is_empty()).then(|| {
-            let card = if bare { titled(title, div().flex().flex_col().children(rows)) } else { group(title, rows) };
+            let aside = (section == Section::Hosts).then(|| self.relay_head()).flatten();
+            let card = if bare { titled(title, div().flex().flex_col().children(rows)) } else { titled_with(title, aside, card(rows)) };
             match related {
                 Some(r) => card.child(self.related_line(r, cx)),
                 None => card,
@@ -1402,7 +1439,12 @@ impl Render for Settings {
         if matches!(self.section, Section::Projects | Section::Hosts) {
             self.sync_filter_hints(window, cx);
         }
-        self.settings_page(cx)
+        let page = self.settings_page(cx);
+        let relay_full = self.relay_full.clone().map(|f| self.relay_full_dialog(&f, cx));
+        let add = self.add_machine.take();
+        let sheet = add.as_ref().map(|(a, _)| self.add_machine_sheet(a, cx));
+        self.add_machine = add;
+        div().size_full().relative().child(page).children(sheet).children(relay_full)
     }
 }
 
@@ -1485,7 +1527,7 @@ impl Desktop {
         if section == Section::Accounts {
             self.refresh_accounts(cx);
         }
-        if matches!(section, Section::Cloud | Section::Phone) {
+        if matches!(section, Section::Cloud | Section::Phone | Section::Hosts) {
             self.refresh_cloud_on_open(cx);
         }
     }
@@ -1591,6 +1633,10 @@ impl Desktop {
             SettingsEvent::Accounts(act) => self.on_accounts_act(act, window, cx),
             SettingsEvent::Cloud(verb) => self.cloud_ask(*verb, cx),
             SettingsEvent::CloudRevoke(device) => self.cloud_revoke(device, cx),
+            SettingsEvent::CloudRoute { host, route } => self.cloud_route(host, *route, cx),
+            SettingsEvent::CloudSend(ask) => self.cloud_send(ask, cx),
+            SettingsEvent::ListCloud => self.list_cloud(cx),
+            SettingsEvent::ReconnectCloud(host) => self.reconnect_cloud(host, cx),
             SettingsEvent::OpenUrl(url) => self.open_link(url, cx),
         }
     }

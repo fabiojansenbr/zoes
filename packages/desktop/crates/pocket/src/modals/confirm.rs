@@ -161,6 +161,20 @@ impl ConfirmText {
     }
 
     /// "Uninstall and remove" sits beside the action.
+    fn sign_out_machine(name: &str) -> Self {
+        Self {
+            title: format!("Sign out {name} from Zoes Cloud?"),
+            action: "Sign out",
+            facts: vec![
+                "It leaves this account, so your phone and other machines stop finding it until someone signs in on it again".into(),
+                "Its sessions keep running".into(),
+            ],
+            dirty: 0,
+            lost: 0,
+            danger: true,
+        }
+    }
+
     fn remove_host(name: &str, projects: usize) -> Self {
         let space = match projects {
             0 => "Its space leaves the sidebar".to_string(),
@@ -507,6 +521,7 @@ impl Desktop {
                 ConfirmText::remove_host(name, projects)
             }
             Confirm::UpdateHost { name, windows, .. } => ConfirmText::update_host(name, *windows),
+            Confirm::SignOutMachine { name, .. } => ConfirmText::sign_out_machine(name),
             Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, &self.machine_name(&key.host)),
             Confirm::SignOutAccount { name, .. } => ConfirmText::sign_out_account(name),
             Confirm::SwitchAgent { agent, provider, .. } => {
@@ -579,6 +594,7 @@ impl Desktop {
             Confirm::CloudSignedOut { .. } => {}
             Confirm::RemoveHost { id, .. } => self.remove_host(&id, false, cx),
             Confirm::UpdateHost { id, .. } => self.install_host(&id, true, cx),
+            Confirm::SignOutMachine { device, .. } => self.cloud_revoke(&device, cx),
             Confirm::RemoveAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.remove"), cx),
             Confirm::SignOutAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.signout"), cx),
         }
@@ -629,6 +645,15 @@ mod tests {
         assert_eq!(ConfirmText::remove_account("Work", "devbox"), text("Remove Work?", "Remove", &["Deletes its folder and its sign-in on devbox"], 0));
         let out = ConfirmText::sign_out_account("Work");
         assert_eq!((out.title.as_str(), out.action, out.danger), ("Sign out of Work?", "Sign out", false));
+    }
+
+    #[test]
+    fn signing_a_machine_out_says_what_it_leaves_as_the_design_does() {
+        assert_eq!(
+            ConfirmText::sign_out_machine("studio-mini").detail().as_deref(),
+            Some("It leaves this account, so your phone and other machines stop finding it until someone signs in on it again. Its sessions keep running.")
+        );
+        assert_eq!(ConfirmText::sign_out_machine("studio-mini").title, "Sign out studio-mini from Zoes Cloud?");
     }
 
     #[test]
