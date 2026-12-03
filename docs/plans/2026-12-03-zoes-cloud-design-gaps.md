@@ -94,3 +94,27 @@ The stack is three chains, not one line. Fixes flow down them by merging the par
 
 - **Relay transport.** The Durable Objects relay that carries end-to-end encrypted traffic. Machines on `relay` show their choice, and the desktop and phone still dial them directly.
 - **Light theme.** Parked in the design.
+
+## Wire details
+
+The api speaks snake_case JSON with ISO timestamps. pocketd's wire is camelCase with milliseconds.
+
+| api | Shape |
+|---|---|
+| `GET /machines` | `{machines:[{host_id, device_id, name, public_key, addresses, updated_at, os: string\|null, last_seen_at, route: "network"\|"relay"\|null}], relay:{used, limit}}` |
+| `PUT /machines/:hostId` | `{name, public_key, addresses, os?}` |
+| `PUT /machines/:hostId/route` | `{route: "network"\|"relay", from?: hostId}` → 200 with the `GET /machines` body, `409 {error:"relay_full", relay:[host_id…]}`, or `404 {error:"not_found"}` |
+| `GET /account` | `{login, provider, created_at}` |
+| `DELETE /account` | 204 |
+| `POST /token` for a signed-out device | `401 {error:"signed_out", by: string\|null, at}` |
+
+| pocketd | Shape |
+|---|---|
+| `cloud.status` | `{type, id?, signedIn, apiUrl, deviceId, deviceName, pending?, error?, account?:{login, provider, since}, signedOut?:{by, at}}` |
+| `cloud.machines` | `{type, id?, machines:[{hostId, name, publicKey, addresses, updatedAt, os?, lastSeenAt?, route}], relay:{used, limit}, refused?: "relay_full"}` |
+| `cloud.route {hostId, route, from?}` | Replies with `cloud.machines`. On a 409, `refused` is `"relay_full"` and the list is the fresh one. |
+| `cloud.deleteAccount` | Replies with `cloud.status`, now signed out. |
+| `cloud.devices` | Replies `{type:"cloud.devices", id?, devices:[{id, kind, name, lastSeenAt, current}]}`. |
+| `cloud.revoke {deviceId}` | Replies with `cloud.devices`. |
+
+pocketd sends its OS as `macOS 15.1`, `Ubuntu 24.04` or `Windows 11`, and sends `null` when it can't tell.
