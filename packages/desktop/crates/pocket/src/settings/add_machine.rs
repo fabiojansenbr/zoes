@@ -31,7 +31,6 @@ impl AddMachine {
     }
 
     /// Treats `host` as one that joined after the sheet opened.
-    #[cfg(feature = "capture")]
     pub(crate) fn forget(&mut self, host: &str) {
         if let Some(known) = &mut self.known {
             known.retain(|h| h != host);
