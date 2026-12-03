@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { afterEach } from "vitest";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { createApp } from "../src/app.ts";
@@ -18,9 +19,18 @@ export async function migratedDatabase(): Promise<PGlite> {
 	return pg;
 }
 
+const open: PGlite[] = [];
+
+// Each clone holds a whole Postgres in memory; left open, a run grows past what a CI runner has.
+afterEach(async () => {
+	await Promise.all(open.splice(0).map((pg) => pg.close()));
+});
+
 async function freshDatabase() {
 	migrated ??= migratedDatabase();
-	return (await (await migrated).clone()) as PGlite;
+	const pg = (await (await migrated).clone()) as PGlite;
+	open.push(pg);
+	return pg;
 }
 
 export async function privateJwk(kid: string): Promise<JsonWebKey & { kid: string }> {
