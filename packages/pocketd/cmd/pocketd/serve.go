@@ -266,7 +266,7 @@ func serve(sock, handed string) error {
 	var live atomic.Pointer[reach.Listener]
 	tlsPortOpen := func() bool { return live.Load() != nil && live.Load().Mode() == "auto" }
 	direct := &cloud.Direct{Store: cloudStore, Addrs: systemAddrs, Port: settings.CloudPort, Enabled: tlsPortOpen}
-	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: direct.ReportAddrs}
+	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: direct.ReportAddrs, OS: cloud.SystemOS}
 	cloudSvc := &cloud.Service{Store: cloudStore, HTTP: push.NewHTTP(), API: cloudAPI(), Name: cloudName, Ctx: ctx, OnSignIn: reporter.Wake}
 	reporter.OnSignedOut = cloudSvc.Poke
 	reporter.OnAccount = cloudSvc.Poke

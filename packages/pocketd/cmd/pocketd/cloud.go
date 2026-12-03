@@ -47,7 +47,7 @@ func systemAddrs() []netip.Addr {
 }
 
 func opsCloud(st cloud.Status) *ops.Cloud {
-	out := &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID, Error: st.Error}
+	out := &ops.Cloud{SignedIn: st.SignedIn, API: st.API, DeviceID: st.DeviceID, DeviceName: st.DeviceName, Error: st.Error, Expired: st.Expired}
 	if st.Pending != nil {
 		p := proto.CloudPendingOf(*st.Pending)
 		out.Pending = &p
@@ -228,7 +228,7 @@ func loginCmd(sock, home string, args []string, out io.Writer) error {
 		if err != nil || !row.SignedIn() {
 			return err
 		}
-		r := &cloud.Reporter{Store: store, HostID: hostID, Name: func() string { return name }, Addrs: func() []string { return nil }}
+		r := &cloud.Reporter{Store: store, HostID: hostID, Name: func() string { return name }, Addrs: func() []string { return nil }, OS: cloud.SystemOS}
 		switch err := r.Report(ctx, row, nil); {
 		case errors.Is(err, cloud.ErrForbidden):
 			fmt.Fprintln(out, "Signed in, but another device of your account owns this machine, so it isn't reported. Sign that device out first.")
@@ -247,7 +247,7 @@ func login(ctx context.Context, side loginSide, api string, force bool, out io.W
 		return err
 	}
 	if before.SignedIn && !force {
-		fmt.Fprintf(out, "Already signed in to %s as device %s. Use --force to sign in again.\n", before.API, before.DeviceID)
+		fmt.Fprintf(out, "Already signed in to %s as device %s. Use --force to sign in again.\n", before.API, deviceLabel(before))
 		return nil
 	}
 	st, err := side.Login(ctx, api, force)
@@ -284,12 +284,23 @@ func login(ctx context.Context, side loginSide, api string, force bool, out io.W
 		if now.Error != "" {
 			return errors.New(now.Error)
 		}
+		if now.Expired {
+			return cloud.ErrCodeExpired
+		}
 		if now.SignedIn {
-			fmt.Fprintf(out, "Signed in to %s as device %s.\n", now.API, now.DeviceID)
+			fmt.Fprintf(out, "Signed in to %s as device %s.\n", now.API, deviceLabel(now))
 			return nil
 		}
 		return errors.New("login ended without signing in")
 	}
+}
+
+// deviceLabel is the device's name, or its id when the status has no name.
+func deviceLabel(c *ops.Cloud) string {
+	if c.DeviceName != "" {
+		return c.DeviceName
+	}
+	return c.DeviceID
 }
 
 // logoutCmd keeps the machine key and host id, so a later login is the same machine.

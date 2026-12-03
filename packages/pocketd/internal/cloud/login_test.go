@@ -41,7 +41,7 @@ func TestALoginApprovedOnTheFirstPollStoresTheDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.UserCode != "ABCD-EFGH" || !strings.HasSuffix(p.VerificationURI, "/device") {
+	if p.UserCode != "WDJ-MJH" || !strings.HasSuffix(p.VerificationURI, "/device") {
 		t.Fatalf("pending %+v", p)
 	}
 	waitStatus(t, s, func(st Status) bool { return st.SignedIn })
@@ -83,11 +83,39 @@ func TestALoginWhoseCodeExpiredFailsAndStoresNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := waitStatus(t, s, func(st Status) bool { return st.Pending == nil })
-	if st.SignedIn || !strings.Contains(st.Error, "expired") {
+	if st.SignedIn || st.Error != "" || !st.Expired {
 		t.Fatalf("status %+v", st)
 	}
 	if row, _ := store.Get(); row.DeviceID != "" || row.RefreshToken != "" {
 		t.Fatalf("row %+v", row)
+	}
+}
+
+func TestACodeThatPassesItsOwnDeadlineEndsQuietlyToo(t *testing.T) {
+	api := newStub(t)
+	api.device = []stubReply{{400, `{"error":"authorization_pending"}`}}
+	s, _, _ := newService(t, api)
+	if _, err := s.Login(context.Background(), "", false); err != nil {
+		t.Fatal(err)
+	}
+	st := waitStatus(t, s, func(st Status) bool { return st.Pending == nil })
+	if st.SignedIn || st.Error != "" || !st.Expired {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+func TestTheNextLoginForgetsThatTheLastCodeExpired(t *testing.T) {
+	api := newStub(t)
+	api.device = []stubReply{{400, `{"error":"expired_token"}`}}
+	s, _, _ := newService(t, api)
+	s.Login(context.Background(), "", false)
+	waitStatus(t, s, func(st Status) bool { return st.Expired })
+	api.set(func() { api.device = []stubReply{{400, `{"error":"authorization_pending"}`}} })
+	if _, err := s.Login(context.Background(), "", false); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.Status(); st.Expired || st.Pending == nil {
+		t.Fatalf("status %+v", st)
 	}
 }
 
@@ -244,10 +272,11 @@ func TestMachinesReadTheApisList(t *testing.T) {
 	api.list = stubReply{200, `{"machines":[{"host_id":"h1","device_id":"d1","name":"A","public_key":"k1","addresses":["100.1.1.1"],"updated_at":"2026-12-02T10:00:00.000Z"},{"host_id":"h2","device_id":"d1","name":"B","public_key":"k2","addresses":[],"updated_at":"2026-12-02T10:00:01.500Z"}]}`}
 	s, store, _ := newService(t, api)
 	store.SaveLogin(api.URL, "dev-1", secret)
-	ms, err := s.Machines(context.Background())
+	list, err := s.Machines(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
+	ms := list.Machines
 	if len(ms) != 2 || ms[0].HostID != "h1" || ms[0].PublicKey != "k1" || ms[0].UpdatedAt != 1796205600000 || ms[1].HostID != "h2" || ms[1].UpdatedAt != 1796205601500 {
 		t.Fatalf("machines %+v", ms)
 	}
@@ -285,11 +314,11 @@ func TestMachinesFromADeviceTheApiSignedOutClearTheToken(t *testing.T) {
 
 func TestAPendingLoginCarriesTheLinkWithTheCodeWhenTheApiSendsOne(t *testing.T) {
 	api := newStub(t)
-	api.complete = "/device?code=ABCD-EFGH"
+	api.complete = "/device?code=WDJ-MJH"
 	api.device = []stubReply{{400, `{"error":"authorization_pending"}`}}
 	s, _, _ := newService(t, api)
 	p, err := s.Login(context.Background(), "", false)
-	if err != nil || p.VerificationURIComplete != api.URL+"/device?code=ABCD-EFGH" || p.VerificationURI != api.URL+"/device" {
+	if err != nil || p.VerificationURIComplete != api.URL+"/device?code=WDJ-MJH" || p.VerificationURI != api.URL+"/device" {
 		t.Fatalf("%+v, %v", p, err)
 	}
 	s.Cancel()
