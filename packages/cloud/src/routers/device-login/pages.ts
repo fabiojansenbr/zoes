@@ -155,8 +155,8 @@ export function escapeHtml(s: string): string {
 export const contentSecurityPolicy = (nonce: string) =>
 	`default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
-function shell(nonce: string, body: string): string {
-	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Zoes</title><style nonce="${nonce}">${CSS}</style><script nonce="${nonce}">${SCRIPT}</script></head><body><div class="bg"></div><header><a class="brand" href="https://zoes.dev/">${LOGO}<span>Zoes</span></a><a class="docs" href="https://zoes.dev/docs/">Docs</a></header><main>${body}</main></body></html>`;
+function shell(nonce: string, body: string, head = ""): string {
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Zoes</title>${head}<style nonce="${nonce}">${CSS}</style><script nonce="${nonce}">${SCRIPT}</script></head><body><div class="bg"></div><header><a class="brand" href="https://zoes.dev/">${LOGO}<span>Zoes</span></a><a class="docs" href="https://zoes.dev/docs/">Docs</a></header><main>${body}</main></body></html>`;
 }
 
 const headline = (first: string, rest: string, size = "") => `<h1${size ? ` class="${size}"` : ""}>${first} <span>${rest}</span></h1>`;
@@ -194,8 +194,8 @@ const PROBLEM_TEXT: Record<CodeProblem, string> = {
 	limited: "Too many wrong tries. Wait 10 minutes, then try again.",
 };
 
-export function providerPickPage(nonce: string, o: { providers: ProviderName[]; code: string | undefined; device: string | null }): string {
-	const suffix = o.code === undefined ? "" : `&code=${encodeURIComponent(o.code)}`;
+export function providerPickPage(nonce: string, o: { providers: ProviderName[]; code: string | undefined; device: string | null; switching: boolean }): string {
+	const suffix = `${o.code === undefined ? "" : `&code=${encodeURIComponent(o.code)}`}${o.switching ? "&switch=1" : ""}`;
 	const buttons = o.providers
 		.map((p) => `<a class="btn" href="/device?provider=${p}${suffix}">${PROVIDER_ICON[p]}Continue with ${PROVIDER_LABEL[p]}</a>`)
 		.join("");
@@ -286,4 +286,12 @@ export function signInFailedPage(nonce: string, o: { provider: ProviderName; dev
 
 export function expiredSessionPage(nonce: string): string {
 	return shell(nonce, `<p class="eyebrow"><span class="dot amber"></span>Page expired</p>${headline("This page", "expired", "xl")}<p class="lead">Open the link again.</p>`);
+}
+
+export function switchingPage(nonce: string, next: string): string {
+	return shell(
+		nonce,
+		`<p class="eyebrow"><span class="dot amber"></span>Switching account</p>${headline("Pick another", "account", "xl")}<a class="btn primary" href="${next}">Continue</a>`,
+		`<meta http-equiv="refresh" content="0;url=${next}">`,
+	);
 }

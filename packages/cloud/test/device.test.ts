@@ -1,4 +1,7 @@
+import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
+import type { Deps } from "../src/shared/deps.ts";
+import { giveBackTry, takeTry } from "../src/workflows/shared/concerns/code-tries.concern.ts";
 import { type World, world } from "./harness.ts";
 
 describe("pocketd login", () => {
@@ -323,6 +326,17 @@ describe("wrong tries", () => {
 		expect((await w.call("POST", "/device/token", { body: { device_code: dc.device_code } })).status).toBe(200);
 	});
 
+	it("gives back a try it refuses, so overlapping right codes can't use up the last ones", async () => {
+		const w = await world();
+		const d = { db: drizzle(w.pg), now: () => w.clock.t } as unknown as Deps;
+		const client = { ip: "198.51.100.1", userId: "00000000-0000-0000-0000-000000000001" };
+		for (let i = 0; i < LIMIT - 1; i++) await takeTry(d, client);
+		const first = await takeTry(d, client);
+		await expect(takeTry(d, client)).rejects.toMatchObject({ status: 429 });
+		await giveBackTry(d, first);
+		await expect(takeTry(d, client)).resolves.toBeDefined();
+	});
+
 	it("doesn't count right codes", async () => {
 		const w = await world();
 		w.github.add("ada", 1);
@@ -418,16 +432,20 @@ describe("This isn't my device", () => {
 });
 
 describe("Switch account", () => {
-	it("clears the web session and sends the browser back to the same code", async () => {
+	it("clears the web session and, without a redirect a form-action policy could block, offers the same code again", async () => {
 		const w = await world();
 		w.github.add("ada", 1);
 		const dc = await w.deviceCode();
 		const cookie = await w.browserSession("ada");
 		const form = await w.approvalForm(cookie, dc.user_code);
 		const res = await w.call("POST", "/device/switch", { cookie, form: { user_code: dc.user_code, csrf: form.csrf! } });
-		expect(res.status).toBe(303);
-		expect(res.headers.get("Location")).toBe(`/device?code=${dc.user_code.replace("-", "")}`);
+		const next = `/device?code=${dc.user_code.replace("-", "")}&switch=1`;
+		expect(res.status).toBe(200);
+		expect(res.headers.get("Location")).toBeNull();
 		expect(res.headers.get("Set-Cookie")).toMatch(/^zoes_session=;.*(Max-Age=0|Expires=)/);
+		const html = await res.text();
+		expect(html).toContain(`<meta http-equiv="refresh" content="0;url=${next}">`);
+		expect(html).toContain(`href="${next}"`);
 		expect((await w.pg.query("SELECT 1 FROM device_codes")).rows).toHaveLength(1);
 	});
 
@@ -436,8 +454,16 @@ describe("Switch account", () => {
 		w.github.add("ada", 1);
 		const cookie = await w.browserSession("ada");
 		const res = await w.call("POST", "/device/switch", { cookie, form: { csrf: await csrfOf(w, cookie) } });
-		expect(res.headers.get("Location")).toBe("/device");
+		expect(await res.text()).toContain('href="/device?switch=1"');
 		expect((await w.call("POST", "/device/switch", { cookie, form: {} })).status).toBe(403);
+	});
+
+	it("asks GitHub to let the person pick an account, and only after a switch", async () => {
+		const w = await world();
+		const plain = new URL((await w.call("GET", "/device")).headers.get("Location")!);
+		expect(plain.searchParams.get("prompt")).toBeNull();
+		const switched = new URL((await w.call("GET", "/device?switch=1")).headers.get("Location")!);
+		expect(switched.searchParams.get("prompt")).toBe("select_account");
 	});
 });
 

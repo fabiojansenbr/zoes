@@ -210,7 +210,7 @@ const webLanding = webApple.posted?.headers.get("Location") ?? "";
 check("the Apple form post signs the /device browser in, carrying the nonce cookie", webApple.posted?.status === 303 && !!webSession && webLanding.startsWith("/device?code="), [webApple.posted?.status, webLanding]);
 const webPage = await (await call("GET", webLanding, { cookie: webSession ?? undefined })).text();
 const webCsrf = /name="csrf" value="([^"]+)"/.exec(webPage)?.[1] ?? "";
-check("the page names the Apple account by the name Apple gave on its first sign-in", webPage.includes("Signed in with Apple as <strong>Ada Lovelace</strong>") && !!webCsrf, webPage.slice(0, 300));
+check("the page names the Apple account by the name Apple gave on its first sign-in", webPage.includes("Signed in as <strong>Ada Lovelace</strong>") && !!webCsrf, webPage.slice(0, 300));
 const webPoll = () => call("POST", "/device/token", { body: { device_code: dc4.device_code } });
 const bare = await follow("/device?provider=apple");
 const bareForm = readForm(await bare.res.text());

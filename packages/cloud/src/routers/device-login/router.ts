@@ -16,7 +16,7 @@ import { origin } from "../shared/origin.ts";
 import type { AppEnv } from "../shared/require-api-token.ts";
 import { cookieOptions, NONCE_COOKIE, nonceCookieOptions, readSession, SESSION_COOKIE } from "../shared/session.ts";
 import { name, secret, valid } from "../shared/validate.ts";
-import { approvalPage, type CodeProblem, deniedPage, donePage, enterCodePage, expiredCodePage, expiredSessionPage, providerPickPage, requestedAgo, type Signed } from "./pages.ts";
+import { approvalPage, type CodeProblem, deniedPage, donePage, enterCodePage, expiredCodePage, expiredSessionPage, providerPickPage, requestedAgo, type Signed, switchingPage } from "./pages.ts";
 
 const PROBLEM_STATUS = { wrong: 404, expired: 410, limited: 429 } as const satisfies Record<CodeProblem, PageStatus>;
 
@@ -50,10 +50,10 @@ export function deviceLoginRouter(d: Deps) {
 		const signedIn = await readSession(d, c);
 		const raw = c.req.query("code");
 		if (!signedIn) {
-			const started = await new StartWebSignInUseCase(d).execute({ provider: c.req.valid("query").provider, origin: origin(c.req.url), code: raw });
+			const started = await new StartWebSignInUseCase(d).execute({ provider: c.req.valid("query").provider, origin: origin(c.req.url), code: raw, selectAccount: c.req.query("switch") !== undefined });
 			if ("choose" in started) {
 				const device = raw === undefined ? null : await waitingDevice(d, c, raw);
-				return html(c, (nonce) => providerPickPage(nonce, { providers: started.choose, code: raw, device }));
+				return html(c, (nonce) => providerPickPage(nonce, { providers: started.choose, code: raw, device, switching: c.req.query("switch") !== undefined }));
 			}
 			setCookie(c, NONCE_COOKIE, started.nonce, nonceCookieOptions(d, started.provider, CODE_TTL_SECONDS));
 			return c.redirect(started.url, 302);
@@ -91,7 +91,9 @@ export function deviceLoginRouter(d: Deps) {
 		if (!posted) return html(c, expiredSessionPage, 403);
 		setCookie(c, SESSION_COOKIE, "", cookieOptions("/device", 0));
 		const code = normalizeUserCode(posted.code);
-		return c.redirect(code ? `/device?code=${code}` : "/device", 303);
+		// The same login would sign the same account straight back in, so the next sign-in asks which one.
+		// A redirect chain that began at a form post must stay within form-action 'self', and the next hop leaves for the provider, so this answers with a page.
+		return html(c, (nonce) => switchingPage(nonce, code ? `/device?code=${code}&switch=1` : "/device?switch=1"));
 	});
 
 	return router;

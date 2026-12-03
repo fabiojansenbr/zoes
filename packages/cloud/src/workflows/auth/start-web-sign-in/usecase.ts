@@ -14,7 +14,7 @@ export class StartWebSignInUseCase {
 	constructor(private readonly d: Deps) {}
 
 	/** The nonce, kept in a cookie, ties the callback to the browser that started it. */
-	async execute({ provider: chosen, origin, code }: Input): Promise<Output> {
+	async execute({ provider: chosen, origin, code, selectAccount }: Input): Promise<Output> {
 		const enabled = enabledProviders(this.d);
 		const provider = chosen ?? (enabled.length === 1 ? enabled[0] : undefined);
 		if (!provider && enabled.length === 0) throw new Refusal(404, "not_found");
@@ -22,6 +22,6 @@ export class StartWebSignInUseCase {
 		const { provider: idp } = identityProvider(this.d, provider);
 		const nonce = randomSecret();
 		const state = await this.d.sealer.seal("state", { provider, flow: "web", nonce, code: normalizeUserCode(code), exp: seconds(this.d.now()) + CODE_TTL_SECONDS } satisfies SignInState);
-		return { provider, url: idp.authorizeUrl({ redirectUri: callbackUrl(origin, provider), state, nonce }), nonce };
+		return { provider, url: idp.authorizeUrl({ redirectUri: callbackUrl(origin, provider), state, nonce, selectAccount }), nonce };
 	}
 }

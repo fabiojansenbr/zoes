@@ -15,7 +15,8 @@ export interface Identity {
 export interface IdentityProvider {
 	/** Apple answers with a form post, which a browser sends as a cross-site request; the others redirect with a query. */
 	readonly callbackMethod: "GET" | "POST";
-	authorizeUrl(a: { redirectUri: string; state: string; nonce: string }): string;
+	/** `selectAccount` asks the provider to offer a choice of account, where it has a way to ask. */
+	authorizeUrl(a: { redirectUri: string; state: string; nonce: string; selectAccount?: boolean }): string;
 	/**
 	 * Returns null when the provider refuses the code or its ID token fails a check.
 	 */

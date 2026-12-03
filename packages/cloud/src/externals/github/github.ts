@@ -7,7 +7,7 @@ export interface GitHubUser {
 }
 
 export interface GitHub {
-	authorizeUrl(redirectUri: string, state: string): string;
+	authorizeUrl(redirectUri: string, state: string, selectAccount?: boolean): string;
 	/** Returns null when GitHub refuses the code. */
 	exchange(code: string, redirectUri: string): Promise<string | null>;
 	user(accessToken: string): Promise<GitHubUser>;
@@ -24,8 +24,9 @@ const headers = { Accept: "application/json", "User-Agent": "zoes-api" };
 
 export function gitHub({ clientId, clientSecret, oauthBase = "https://github.com", apiBase = "https://api.github.com" }: GitHubConfig): GitHub {
 	return {
-		authorizeUrl(redirectUri, state) {
+		authorizeUrl(redirectUri, state, selectAccount) {
 			const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state });
+			if (selectAccount) q.set("prompt", "select_account");
 			return `${oauthBase}/login/oauth/authorize?${q}`;
 		},
 		async exchange(code, redirectUri) {
@@ -50,7 +51,7 @@ export function gitHub({ clientId, clientSecret, oauthBase = "https://github.com
 export function gitHubProvider(github: GitHub): IdentityProvider {
 	return {
 		callbackMethod: "GET",
-		authorizeUrl: ({ redirectUri, state }) => github.authorizeUrl(redirectUri, state),
+		authorizeUrl: ({ redirectUri, state, selectAccount }) => github.authorizeUrl(redirectUri, state, selectAccount),
 		async identify({ code, redirectUri }) {
 			const token = await github.exchange(code, redirectUri);
 			if (!token) return null;

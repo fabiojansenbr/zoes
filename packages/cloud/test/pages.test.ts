@@ -47,6 +47,19 @@ describe("the provider pick", () => {
 	});
 });
 
+describe("Switch account with several providers", () => {
+	it("keeps asking for a choice of account through the provider pick, and only after a switch", async () => {
+		const w = await world({ providers: ["google", "apple"] });
+		const pick = await (await w.call("GET", "/device?switch=1&code=BCD-FGH")).text();
+		for (const p of ["github", "google", "apple"]) expect(pick).toContain(`href="/device?provider=${p}&code=BCD-FGH&switch=1"`);
+		const prompt = async (path: string) => new URL((await w.call("GET", path)).headers.get("Location")!).searchParams.get("prompt");
+		expect(await prompt("/device?provider=google&switch=1")).toBe("select_account");
+		expect(await prompt("/device?provider=github&switch=1")).toBe("select_account");
+		expect(await prompt("/device?provider=apple&switch=1")).toBeNull();
+		expect(await prompt("/device?provider=google")).toBeNull();
+	});
+});
+
 describe("the pages' security headers and markup", () => {
 	it("allows only this response's inline style and script, and no framing", async () => {
 		const w = await world();
