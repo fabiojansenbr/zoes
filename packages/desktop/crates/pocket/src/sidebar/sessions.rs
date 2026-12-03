@@ -80,6 +80,7 @@ impl SessionList {
             &r.id,
             menu.clone(),
             f.menu.as_ref(),
+            false,
             Self::send,
             cx,
         ));

@@ -321,7 +321,7 @@ impl Sidebar {
         };
         let label = with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key));
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on(key);
-        let button = menu_button(key, menu.clone(), rf.menu.as_ref(), Self::send, cx);
+        let button = menu_button(key, menu.clone(), rf.menu.as_ref(), f.renames, Self::send, cx);
         let trail = if worktree {
             let diff = f.diff.map(|(added, removed)| {
                 ui::meta_diff(added, removed, 11.)
@@ -382,7 +382,7 @@ impl Sidebar {
                     .into_any_element(),
             );
         }
-        buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), Self::send, cx));
+        buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx));
         let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), "Setting up…").into_any_element());
         let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
@@ -475,7 +475,7 @@ impl Sidebar {
                 None => g.name.clone().into_any_element(),
             };
             let menu = RowMenu::Group(gid);
-            let more = menu_button(&format!("group:{gid}"), menu.clone(), rf.menu.as_ref(), Self::send, cx);
+            let more = menu_button(&format!("group:{gid}"), menu.clone(), rf.menu.as_ref(), false, Self::send, cx);
             let head = ui::section_head(
                 ("aside-group", gid as usize),
                 div().children(g.icon.clone().map(emoji_mark)),
@@ -657,7 +657,7 @@ impl Sidebar {
         };
         let menu = RowMenu::Scratch(path.to_string());
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path);
-        let trail = ui::row_trail(None, vec![menu_button(path, menu.clone(), rf.menu.as_ref(), Self::send, cx)], open);
+        let trail = ui::row_trail(None, vec![menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx)], open);
         let key = path.to_string();
         let row = ui::worktree_row(id(format!("aside-tree:{path}")), "folder", label, selected, mark)
             .pl(px(6.))

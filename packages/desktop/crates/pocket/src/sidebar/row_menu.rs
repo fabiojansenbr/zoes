@@ -129,14 +129,35 @@ pub(crate) fn open_on_right_click<V: 'static>(menu: RowMenu, send: Send<V>, cx: 
     cx.listener(move |this, e: &MouseDownEvent, window, cx| send(this, MenuEvent::Context(menu.clone(), e.position), window, cx))
 }
 
-pub(crate) fn menu_button<V: 'static>(key: &str, menu: RowMenu, shown: Option<&MenuFrame>, send: Send<V>, cx: &mut Context<V>) -> AnyElement {
+pub(crate) fn menu_button<V: 'static>(
+    key: &str,
+    menu: RowMenu,
+    shown: Option<&MenuFrame>,
+    local_deletable: bool,
+    send: Send<V>,
+    cx: &mut Context<V>,
+) -> AnyElement {
     let frame = shown.filter(|f| f.menu == menu);
-    let opens = menu;
-    let button = ui::popover_trigger(
-        icon_button_sized(id(format!("aside-more:{key}")), "more", 22., TEXT_3).rounded(px(6.)),
-        frame.is_some(),
-        cx.listener(move |this, _: &MouseDownEvent, window, cx| send(this, MenuEvent::Button(opens.clone()), window, cx)),
-    );
+    let delete = match &menu {
+        RowMenu::Tree { project, tree } => Some(("Delete worktree…", MenuAction::DeleteWorktree { project: project.clone(), tree: tree.clone() })),
+        RowMenu::Local { local, .. } if local_deletable && is_local(local) => Some(("Delete Local…", MenuAction::DeleteLocal(local.clone()))),
+        _ => None,
+    };
+    let button = if let Some((tip, action)) = delete {
+        crate::sidebar::rail::tipped(icon_button_sized(id(format!("aside-delete:{key}")), "x", 22., TEXT_3).rounded(px(6.)), tip)
+            .mr(px(-3.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                send(this, MenuEvent::Pick(action.clone()), window, cx);
+            }))
+    } else {
+        ui::popover_trigger(
+            icon_button_sized(id(format!("aside-more:{key}")), "more", 22., TEXT_3).rounded(px(6.)),
+            frame.is_some(),
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| send(this, MenuEvent::Button(menu.clone()), window, cx)),
+        )
+    };
     div().relative().child(button).when_some(frame, |d, f| d.child(menu_pop(f, send, cx))).into_any_element()
 }
 
