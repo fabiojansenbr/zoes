@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.78
+
+- feat(desktop): add sidebar delete buttons (#558): (07a117f7)
+- fix(desktop): align PR checks and use tick badges (#557): (03f9ca27)
+- fix(desktop): ask Claude for its models again when its answer lacks the older ones (#555): (bd98158f)
+- fix(pocketd): end Codex commands left running in an ended turn at resume (#553): (63ce49ba)
+- feat(desktop): rebuild the PR panel after the new design (#548): (0271a2b8)
+- Activity panel's close button centres its x (#550): (559194c2)
+
 ## 0.1.77
 
 - fix(pocketd): end a Windows tunnel's powershell once pocketd stops beating (#547): (274288e9)
