@@ -129,6 +129,11 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 	case "cloud.logout":
 		logout := c.s.Cloud.StartLogout()
 		go func() { reply(logout(c.ctx)) }()
+	case "cloud.token":
+		if m.Token != "" {
+			return c.refreshToken(m)
+		}
+		return c.mintToken(m)
 	case "cloud.machines":
 		go c.cloudSend(m.ID, func() (any, error) {
 			list, err := c.s.Cloud.Machines(c.ctx)

@@ -7,7 +7,8 @@ import (
 )
 
 // CapCloud: the owner's cloud.status, cloud.login, cloud.cancel, cloud.logout, cloud.machines, cloud.route,
-// cloud.deleteAccount, cloud.devices and cloud.revoke verbs, and the cloud.status push.
+// cloud.deleteAccount, cloud.devices, cloud.revoke and cloud.token verbs, the cloud.status push, and a cloud device's
+// cloud.token refresh on the TLS port.
 const CapCloud = "cloud.v1"
 
 // CloudPending is a login waiting for the user to approve its code. ExpiresAt is Unix milliseconds.
@@ -137,12 +138,40 @@ func NewCloudDevices(id string, devices []CloudDevice) CloudDevices {
 	return CloudDevices{"cloud.devices", id, devices}
 }
 
+// CloudToken answers cloud.token. A mint, cloud.token {hostId} from the owner, carries the access token and when it
+// expires; a refresh, cloud.token {token} on the TLS port, carries only the new expiry. ExpiresAt is Unix milliseconds.
+type CloudToken struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Token     string `json:"token,omitempty"`
+	ExpiresAt int64  `json:"expiresAt"`
+}
+
+func NewCloudToken(id, token string, expiresAt int64) CloudToken {
+	return CloudToken{"cloud.token", id, token, expiresAt}
+}
+
+func NewCloudTokenRefreshed(id string, expiresAt int64) CloudToken {
+	return CloudToken{"cloud.token", id, "", expiresAt}
+}
+
+const (
+	maxHostID = 128
+	maxToken  = 4096
+)
+
+func decodeCloudToken(f fields, m *ClientMessage) bool {
+	return f.optionalString("hostId", &m.HostID) && f.optionalString("token", &m.Token) &&
+		(m.HostID == "") != (m.Token == "") && len(m.HostID) <= maxHostID && len(m.Token) <= maxToken
+}
+
 var cloudVerbs = map[string]verbDecoder{
 	"cloud.status":   func(fields, *ClientMessage) bool { return true },
 	"cloud.login":    func(f fields, m *ClientMessage) bool { return f.optionalString("api", &m.API) },
 	"cloud.cancel":   func(fields, *ClientMessage) bool { return true },
 	"cloud.logout":   func(fields, *ClientMessage) bool { return true },
 	"cloud.machines": func(fields, *ClientMessage) bool { return true },
+	"cloud.token":    decodeCloudToken,
 	"cloud.route": func(f fields, m *ClientMessage) bool {
 		return f.text("hostId", &m.HostID) && f.text("route", &m.Route) && (m.Route == "network" || m.Route == "relay") && f.optionalString("from", &m.From)
 	},

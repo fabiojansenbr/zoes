@@ -28,6 +28,8 @@ type Reporter struct {
 	// OS is this machine's system, like "macOS 15.1"; nil or empty when unknown.
 	OS          func() string
 	OnSignedOut func()
+	// OnAccount runs when a report learns an account other than the row held.
+	OnAccount func()
 
 	wakeOnce sync.Once
 	wake     chan struct{}
@@ -133,6 +135,13 @@ func (r *Reporter) Report(ctx context.Context, row Row, addrs []string) error {
 	access, err := c.AccessToken(ctx, row.RefreshToken)
 	if err != nil {
 		return err
+	}
+	if sub := unverifiedSub(access); sub != "" {
+		if err := r.Store.SetUser(row.DeviceID, sub); err != nil {
+			log.Printf("cloud: keeping the account: %v", err)
+		} else if sub != row.UserID && r.OnAccount != nil {
+			r.OnAccount()
+		}
 	}
 	var osName string
 	if r.OS != nil {

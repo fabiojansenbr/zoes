@@ -28,6 +28,10 @@ func (c Clock) now() time.Time {
 	return c.Now()
 }
 
+func (c Clock) Time() time.Time { return c.now() }
+
+func (c Clock) Wait(d time.Duration) <-chan time.Time { return c.after(d) }
+
 func (c Clock) after(d time.Duration) <-chan time.Time {
 	if c.After == nil {
 		return time.After(d)
@@ -383,9 +387,9 @@ func (s *Service) StartLogout() func(ctx context.Context) error {
 	}
 }
 
-// access is an access token from this device's refresh token. A device the api signed out loses its token here too,
-// and keeps who signed it out.
-func (s *Service) access(ctx context.Context) (*Client, string, Row, error) {
+// access is an access token for audience, from this device's refresh token. A device the api signed out loses its
+// token here too, and keeps who signed it out.
+func (s *Service) access(ctx context.Context, audience string) (*Client, string, Row, error) {
 	row, err := s.Store.Get()
 	if err != nil {
 		return nil, "", row, err
@@ -394,7 +398,7 @@ func (s *Service) access(ctx context.Context) (*Client, string, Row, error) {
 		return nil, "", row, ErrNotSignedIn
 	}
 	c := NewClient(row.API, s.HTTP)
-	access, err := c.AccessToken(ctx, row.RefreshToken)
+	access, err := c.AccessFor(ctx, row.RefreshToken, audience)
 	if errors.Is(err, ErrSignedOut) {
 		if serr := s.Store.DropSignedOut(row.DeviceID, err, s.Clock.now()); serr != nil {
 			log.Printf("cloud: clearing the token: %v", serr)
@@ -405,17 +409,34 @@ func (s *Service) access(ctx context.Context) (*Client, string, Row, error) {
 }
 
 func (s *Service) Machines(ctx context.Context) (MachineList, error) {
-	c, access, _, err := s.access(ctx)
+	c, access, _, err := s.access(ctx, "api")
 	if err != nil {
 		return MachineList{}, err
 	}
 	return c.Machines(ctx, access)
 }
 
+// MintToken is an access token for hostID, a machine of this account, for the desktop to present to that machine.
+// It is the one place this device's refresh token turns into something a client holds.
+func (s *Service) MintToken(ctx context.Context, hostID string) (string, time.Time, error) {
+	if hostID == "" || hostID == "api" {
+		return "", time.Time{}, ErrUnknownMachine
+	}
+	_, token, _, err := s.access(ctx, hostID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	expires, ok := unverifiedExp(token)
+	if !ok {
+		return "", time.Time{}, errors.New("POST token: the api gave something that isn't an access token")
+	}
+	return token, expires, nil
+}
+
 // Route answers with the machine list after the change. refused is a relay with no free slot: the list is then the
 // api's current one, so the caller can show who holds the slots.
 func (s *Service) Route(ctx context.Context, hostID, route, from string) (list MachineList, refused bool, err error) {
-	c, access, _, err := s.access(ctx)
+	c, access, _, err := s.access(ctx, "api")
 	if err != nil {
 		return MachineList{}, false, err
 	}
@@ -428,7 +449,7 @@ func (s *Service) Route(ctx context.Context, hostID, route, from string) (list M
 }
 
 func (s *Service) Devices(ctx context.Context) ([]Device, error) {
-	c, access, _, err := s.access(ctx)
+	c, access, _, err := s.access(ctx, "api")
 	if err != nil {
 		return nil, err
 	}
@@ -438,7 +459,7 @@ func (s *Service) Devices(ctx context.Context) ([]Device, error) {
 // Revoke signs a device of the account out. self says it was this one, which is then signed out here too: asking the
 // api for anything more would only find it signed out.
 func (s *Service) Revoke(ctx context.Context, deviceID string) (self bool, err error) {
-	c, access, row, err := s.access(ctx)
+	c, access, row, err := s.access(ctx, "api")
 	if err != nil {
 		return false, err
 	}
@@ -453,7 +474,7 @@ func (s *Service) Revoke(ctx context.Context, deviceID string) (self bool, err e
 
 // DeleteAccount deletes the account, then signs this device out here only: its device went with the account.
 func (s *Service) DeleteAccount(ctx context.Context) error {
-	c, access, row, err := s.access(ctx)
+	c, access, row, err := s.access(ctx, "api")
 	if err != nil {
 		return err
 	}

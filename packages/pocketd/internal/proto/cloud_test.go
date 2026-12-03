@@ -3,6 +3,7 @@ package proto
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -37,7 +38,9 @@ func TestCloudServerFramesAreExactlyTheJSONTheDesktopReads(t *testing.T) {
 		"relay refused": {NewCloudMachines("c7", nil, CloudRelay{Used: 2, Limit: 2}, "relay_full"), `{"type":"cloud.machines","id":"c7","machines":[],"relay":{"used":2,"limit":2},"refused":"relay_full"}`},
 		"devices": {NewCloudDevices("c8", []CloudDevice{{ID: "d1", Kind: "desktop", Name: "Mingo's Mac", LastSeenAt: 1800000100000, Current: true}, {ID: "d2", Kind: "phone", Name: "iPhone", LastSeenAt: 1800000000000}}),
 			`{"type":"cloud.devices","id":"c8","devices":[{"id":"d1","kind":"desktop","name":"Mingo's Mac","lastSeenAt":1800000100000,"current":true},{"id":"d2","kind":"phone","name":"iPhone","lastSeenAt":1800000000000,"current":false}]}`},
-		"no devices": {NewCloudDevices("c9", nil), `{"type":"cloud.devices","id":"c9","devices":[]}`},
+		"no devices":      {NewCloudDevices("c9", nil), `{"type":"cloud.devices","id":"c9","devices":[]}`},
+		"minted token":    {NewCloudToken("c7", "a.b.c", 1800000900000), `{"type":"cloud.token","id":"c7","token":"a.b.c","expiresAt":1800000900000}`},
+		"refreshed token": {NewCloudTokenRefreshed("c8", 1800000900000), `{"type":"cloud.token","id":"c8","expiresAt":1800000900000}`},
 	} {
 		got, err := json.Marshal(c.msg)
 		if err != nil || string(got) != c.want {
@@ -54,6 +57,8 @@ func TestTheDesktopsCloudVerbsDecode(t *testing.T) {
 		`{"type":"cloud.logout","id":"c4"}`,
 		`{"type":"cloud.machines","id":"c5"}`,
 		`{"type":"cloud.cancel","id":"c6"}`,
+		`{"type":"cloud.token","id":"c13","hostId":"7f3a"}`,
+		`{"type":"cloud.token","id":"c14","token":"a.b.c"}`,
 		`{"type":"cloud.route","id":"c7","hostId":"7f3a","route":"relay"}`,
 		`{"type":"cloud.route","id":"c8","hostId":"7f3a","route":"relay","from":"9b2c"}`,
 		`{"type":"cloud.route","id":"c9","hostId":"7f3a","route":"network"}`,
@@ -82,6 +87,13 @@ func TestACloudVerbWithAWrongShapeIsMalformed(t *testing.T) {
 		`{"type":"cloud.logout"}`,
 		`{"type":"cloud.machines","id":null}`,
 		`{"type":"cloud.cancel"}`,
+		`{"type":"cloud.token","id":"1"}`,
+		`{"type":"cloud.token","id":"1","hostId":"h","token":"a.b.c"}`,
+		`{"type":"cloud.token","id":"1","hostId":""}`,
+		`{"type":"cloud.token","id":"1","token":""}`,
+		`{"type":"cloud.token","id":"1","hostId":5}`,
+		`{"type":"cloud.token","id":"1","hostId":"` + strings.Repeat("h", 129) + `"}`,
+		`{"type":"cloud.token","id":"1","token":"` + strings.Repeat("t", 4097) + `"}`,
 		`{"type":"cloud.route","id":"1","route":"relay"}`,
 		`{"type":"cloud.route","id":"1","hostId":"","route":"relay"}`,
 		`{"type":"cloud.route","id":"1","hostId":"h"}`,
