@@ -1,6 +1,8 @@
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 import type { Deps } from "../src/shared/deps.ts";
+import { DeleteAccountUseCase } from "../src/workflows/account/delete/usecase.ts";
+import { RevokeDeviceUseCase } from "../src/workflows/devices/revoke-device/usecase.ts";
 import { SetRouteUseCase } from "../src/workflows/machines/set-route/usecase.ts";
 import { type World, world } from "./harness.ts";
 
@@ -114,20 +116,29 @@ describe("how each machine is reached", () => {
 		expect((await list(w, desktopToken)).relay.used).toBe(2);
 	});
 
-	it("tries again when the database refuses a slot another request just took, and gives up with relay_full only when none is left", async () => {
+	it("takes the account's lock before it touches a machine, in every workflow that changes several of an account's machines", async () => {
 		const w = await world();
-		const { desktopToken } = await account(w);
-		const db = drizzle(w.pg);
-		const claims = { sub: (await w.pg.query<{ id: string }>("SELECT id FROM users")).rows[0]!.id } as Parameters<SetRouteUseCase["execute"]>[0]["claims"];
-		const clash = () => Object.assign(new Error("duplicate key"), { cause: { code: "23505" } });
-		const failing = (times: number) => {
-			let left = times;
-			return new SetRouteUseCase({ db: new Proxy(db, { get: (t, k) => (k === "transaction" && left-- > 0 ? () => Promise.reject(clash()) : Reflect.get(t, k)) }) } as unknown as Deps);
+		const { desktop } = await account(w);
+		const userId = (await w.pg.query<{ id: string }>("SELECT id FROM users")).rows[0]!.id;
+		const firstStatement = async (run: (deps: Deps) => Promise<unknown>) => {
+			const db = drizzle(w.pg);
+			const seen: string[] = [];
+			const spy = new Proxy(db, {
+				get: (target, key) =>
+					key === "transaction"
+						? (cb: (tx: object) => Promise<unknown>) =>
+								target.transaction((tx) =>
+									cb(new Proxy(tx, { get: (t, k) => (k === "execute" ? (q: unknown) => (seen.push(JSON.stringify(q)), t.execute(q as never)) : Reflect.get(t, k)) })),
+								)
+						: Reflect.get(target, key),
+			});
+			await run({ db: spy, now: () => w.clock.t } as unknown as Deps);
+			return seen[0] ?? "";
 		};
-		await failing(2).execute({ claims, hostId: "a", route: "relay", from: undefined });
-		expect(routes(await list(w, desktopToken)).a).toBe("relay");
-		await expect(failing(10).execute({ claims, hostId: "b", route: "relay", from: undefined })).rejects.toMatchObject({ status: 409, code: "relay_full", extra: { relay: ["a"] } });
-		expect(routes(await list(w, desktopToken)).b).toBeNull();
+		const claims = { sub: userId, dev: desktop.deviceId, kind: "desktop" } as Parameters<SetRouteUseCase["execute"]>[0]["claims"];
+		expect(await firstStatement((deps) => new SetRouteUseCase(deps).execute({ claims, hostId: "a", route: "relay", from: undefined }))).toContain("pg_advisory_xact_lock");
+		expect(await firstStatement((deps) => new RevokeDeviceUseCase(deps).execute({ claims, deviceId: desktop.deviceId }))).toContain("pg_advisory_xact_lock");
+		expect(await firstStatement((deps) => new DeleteAccountUseCase(deps).execute({ claims }))).toContain("pg_advisory_xact_lock");
 	});
 
 	it("lets the database refuse two machines on one slot, and a slot that doesn't match the route", async () => {

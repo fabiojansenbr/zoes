@@ -153,6 +153,29 @@ const moved = await call("PUT", `/machines/${idle}/route`, { token: apiToken.tok
 const afterMove = (await moved.json()) as Listed;
 check("a move hands one machine's slot to another in one step", moved.status === 200 && afterMove.relay.used === 2 && afterMove.machines.find((m) => m.host_id === holders[0])?.route === null && afterMove.machines.find((m) => m.host_id === idle)?.route === "relay", afterMove);
 
+async function desktopDevice(name: string) {
+	const code = (await (await call("POST", "/device/code", { body: { kind: "desktop", name } })).json()) as { device_code: string; user_code: string; verification_uri_complete: string };
+	const landed = await follow(`${code.verification_uri_complete}&provider=github`);
+	const csrf = /name="csrf" value="([^"]+)"/.exec(await landed.res.text())?.[1] ?? "";
+	await call("POST", "/device", { cookie: landed.cookies.find((c) => c.startsWith("zoes_session=")), form: { user_code: code.user_code, csrf } });
+	const got = (await (await call("POST", "/device/token", { body: { device_code: code.device_code } })).json()) as { refresh_token: string; device_id: string };
+	return { id: got.device_id, token: (await access(got.refresh_token, "api")).token };
+}
+for (const h of relayHosts) await call("PUT", `/machines/${h}/route`, { token: apiToken.token, body: { route: "network" } });
+const statuses: number[] = [];
+for (let round = 0; round < 12; round++) {
+	const reporter = await desktopDevice(`proof-lock-${round}`);
+	const hosts = [0, 1, 2].map((i) => `lock-${round}-${i}`);
+	for (const h of hosts) await call("PUT", `/machines/${h}`, { token: reporter.token, body: { ...machine, name: h } });
+	await call("PUT", `/machines/${hosts[0]}/route`, { token: apiToken.token, body: { route: "relay" } });
+	const raced = await Promise.all([
+		call("DELETE", `/devices/${reporter.id}`, { token: apiToken.token }),
+		...hosts.slice(1).map((h) => call("PUT", `/machines/${h}/route`, { token: apiToken.token, body: { route: "relay", from: hosts[0] } })),
+	]);
+	statuses.push(...raced.map((r) => r.status));
+}
+check("sign-outs racing route changes on the same machines never fail with a server error", statuses.every((s) => s < 500), [...new Set(statuses)]);
+
 const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => access(i % 2 ? pocketd.refresh_token : app.refresh_token, "api")));
 check("20 concurrent /token requests all succeed", burst.every((r) => r.status === 200), burst.map((r) => r.status));
 check("every concurrent token verifies with jose", (await Promise.all(burst.map((r) => verify(r.token, "api").then(() => true, () => false)))).every(Boolean));
