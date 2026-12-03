@@ -225,11 +225,27 @@ func TestDevicesAreReadWithTheCurrentOneMarked(t *testing.T) {
 func TestRevokingADeviceDeletesIt(t *testing.T) {
 	api := newStub(t)
 	api.put = stubReply{204, ""}
-	if err := signedInService(t, api).Revoke(context.Background(), "d2"); err != nil {
-		t.Fatal(err)
+	if self, err := signedInService(t, api).Revoke(context.Background(), "d2"); err != nil || self {
+		t.Fatalf("%v, %v", self, err)
 	}
 	if c := api.last("/devices/d2"); c.Method != "DELETE" || c.Auth != "Bearer access-1" {
 		t.Fatalf("call %+v", c)
+	}
+}
+
+func TestRevokingThisDeviceSignsOutHereWithoutAskingTheApiAgain(t *testing.T) {
+	api := newStub(t)
+	api.put = stubReply{204, ""}
+	s := signedInService(t, api)
+	self, err := s.Revoke(context.Background(), "dev-1")
+	if err != nil || !self {
+		t.Fatalf("%v, %v", self, err)
+	}
+	if api.count("/token") != 1 {
+		t.Fatalf("calls %v", api.paths())
+	}
+	if st, _ := s.Status(); st.SignedIn || st.SignedOut != nil {
+		t.Fatalf("status %+v", st)
 	}
 }
 
@@ -269,7 +285,8 @@ func TestEveryNewVerbNeedsASignIn(t *testing.T) {
 	ctx := context.Background()
 	_, _, rerr := s.Route(ctx, "h", "relay", "")
 	_, derr := s.Devices(ctx)
-	for name, err := range map[string]error{"route": rerr, "devices": derr, "revoke": s.Revoke(ctx, "d"), "delete": s.DeleteAccount(ctx)} {
+	_, rvErr := s.Revoke(ctx, "d")
+	for name, err := range map[string]error{"route": rerr, "devices": derr, "revoke": rvErr, "delete": s.DeleteAccount(ctx)} {
 		if !errors.Is(err, ErrNotSignedIn) {
 			t.Errorf("%s: %v", name, err)
 		}

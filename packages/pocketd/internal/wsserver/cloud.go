@@ -150,8 +150,9 @@ func (c *conn) cloudVerb(m proto.ClientMessage) error {
 		})
 	case "cloud.revoke":
 		go c.cloudSend(m.ID, func() (any, error) {
-			if err := c.s.Cloud.Revoke(c.ctx, m.DeviceID); err != nil {
-				return nil, err
+			self, err := c.s.Cloud.Revoke(c.ctx, m.DeviceID)
+			if err != nil || self {
+				return wireCloudDevices(m.ID, nil), err
 			}
 			devices, err := c.s.Cloud.Devices(c.ctx)
 			return wireCloudDevices(m.ID, devices), err

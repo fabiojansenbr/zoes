@@ -565,3 +565,17 @@ func TestCloudDeleteAccountDeletesItAndRepliesSignedOut(t *testing.T) {
 	}
 	t.Fatal("no answer")
 }
+
+func TestCloudRevokeOfThisDeviceSignsOutHereAndRepliesWithNoDevices(t *testing.T) {
+	api := newCloudStub(t)
+	p, svc := ownerOnCloud(t, api)
+	svc.Store.SaveLogin(api.URL, "dev-9", cloudSecret)
+	p.send(`{"type":"cloud.revoke","id":"v1","deviceId":"dev-9"}`)
+	m := p.recvType("cloud.devices")
+	if m["id"] != "v1" || len(m["devices"].([]any)) != 0 || api.deleted.Load() != 1 {
+		t.Fatalf("%v, deleted %d", m, api.deleted.Load())
+	}
+	if row, _ := svc.Store.Get(); row.SignedIn() {
+		t.Fatal("still signed in here")
+	}
+}

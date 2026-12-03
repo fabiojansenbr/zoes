@@ -435,12 +435,20 @@ func (s *Service) Devices(ctx context.Context) ([]Device, error) {
 	return c.Devices(ctx, access)
 }
 
-func (s *Service) Revoke(ctx context.Context, deviceID string) error {
-	c, access, _, err := s.access(ctx)
+// Revoke signs a device of the account out. self says it was this one, which is then signed out here too: asking the
+// api for anything more would only find it signed out.
+func (s *Service) Revoke(ctx context.Context, deviceID string) (self bool, err error) {
+	c, access, row, err := s.access(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return c.DeleteDevice(ctx, access, deviceID)
+	if err := c.DeleteDevice(ctx, access, deviceID); err != nil {
+		return false, err
+	}
+	if deviceID != row.DeviceID {
+		return false, nil
+	}
+	return true, s.signOutLocal(row)
 }
 
 // DeleteAccount deletes the account, then signs this device out here only: its device went with the account.
@@ -452,10 +460,15 @@ func (s *Service) DeleteAccount(ctx context.Context) error {
 	if err := c.DeleteAccount(ctx, access); err != nil {
 		return err
 	}
+	return s.signOutLocal(row)
+}
+
+// signOutLocal drops row's device's sign-in here and ends a pending login, without telling the api.
+func (s *Service) signOutLocal(row Row) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cancelLocked()
-	err = s.Store.Logout(row.DeviceID)
+	err := s.Store.Logout(row.DeviceID)
 	s.lastErr, s.expired = "", false
 	s.notifyLocked()
 	return err
