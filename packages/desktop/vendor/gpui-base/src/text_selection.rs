@@ -219,6 +219,7 @@ pub struct TextSelectionRegistration {
     bounds: Bounds<Pixels>,
     scroll_offset: Point<Pixels>,
     scope: TextSelectionScopeId,
+    group: Option<EntityId>,
     document_order: u64,
     paint_order: bool,
     text_bounds: Vec<Bounds<Pixels>>,
@@ -235,6 +236,7 @@ impl TextSelectionRegistration {
             bounds,
             scroll_offset: Point::default(),
             scope: TextSelectionScopeId::default(),
+            group: None,
             document_order: 0,
             paint_order: false,
             text_bounds: Vec::new(),
@@ -242,6 +244,12 @@ impl TextSelectionRegistration {
             selection_edges: None,
             rendered: None,
         }
+    }
+
+    /// Limits gestures to participants belonging to this view.
+    pub fn with_group(mut self, group: EntityId) -> Self {
+        self.group = Some(group);
+        self
     }
 
     /// Ties this registration to the retained state of the element reporting
@@ -973,6 +981,9 @@ impl TextSelectionHandle {
     ) {
         if let Some(scope) = current_text_selection_scope(window.window_handle().window_id(), cx) {
             registration.scope = scope;
+        }
+        if let Some(group) = current_text_selection_group(window.window_handle().window_id(), cx) {
+            registration.group = Some(group);
         }
         let Some(state) = WindowSelectionState::existing(window, cx) else {
             return;
@@ -2415,6 +2426,11 @@ impl WindowSelectionState {
             .inside
             .then(|| endpoint.participant.clone())
             .flatten();
+        let previous_anchor = previous_anchor
+            .filter(|anchor| self.endpoint_group(anchor) == self.endpoint_group(&endpoint));
+        if previous_anchor.is_none() {
+            self.unit = None;
+        }
         let anchor = previous_anchor.unwrap_or_else(|| endpoint.clone());
         self.anchor = Some(anchor.clone());
         self.cursor = Some(endpoint.clone());
@@ -2450,6 +2466,13 @@ impl WindowSelectionState {
         self.publish_snapshots(cx);
     }
 
+    fn endpoint_group(&self, endpoint: &SelectionEndpoint) -> Option<Option<EntityId>> {
+        self.participants
+            .borrow()
+            .get(&endpoint.entity_id()?)
+            .map(|p| p.registration.group)
+    }
+
     fn endpoint(
         &mut self,
         position: Point<Pixels>,
@@ -2460,9 +2483,18 @@ impl WindowSelectionState {
         let mut hit: Option<(ParticipantRegistration, f32)> = None;
         let mut predecessor: Option<ParticipantRegistration> = None;
         let mut first: Option<ParticipantRegistration> = None;
+        let group = self
+            .is_selecting
+            .then(|| {
+                self.anchor
+                    .as_ref()
+                    .and_then(|anchor| self.endpoint_group(anchor))
+            })
+            .flatten();
 
         for registration in self.participants.borrow().values() {
             if registration.registration.scope != self.active_scope
+                || group.is_some_and(|group| registration.registration.group != group)
                 || registration.participant.upgrade().is_none()
             {
                 continue;
@@ -2618,6 +2650,9 @@ impl WindowSelectionState {
         let Some(anchor_registration) = self.participants.borrow().get(&anchor).cloned() else {
             return false;
         };
+        if registration.registration.group != anchor_registration.registration.group {
+            return false;
+        }
         let Some(cursor_registration) = self.participants.borrow().get(&cursor).cloned() else {
             return false;
         };
@@ -2785,19 +2820,33 @@ struct PendingTextSelectionScopes(HashMap<gpui::WindowId, TextSelectionScopeId>)
 impl Global for PendingTextSelectionScopes {}
 
 #[derive(Default)]
-struct TextSelectionScopeStacks(HashMap<gpui::WindowId, Vec<TextSelectionScopeId>>);
+struct TextSelectionScopeStacks(
+    HashMap<gpui::WindowId, Vec<(Option<TextSelectionScopeId>, Option<EntityId>)>>,
+);
+
+#[derive(Clone, Copy)]
+enum SelectionSubtree {
+    Scope(TextSelectionScopeId),
+    Group(EntityId),
+}
 
 impl Global for TextSelectionScopeStacks {}
 
-fn push_text_selection_scope(window_id: gpui::WindowId, scope: TextSelectionScopeId, cx: &mut App) {
+fn push_text_selection_scope(window_id: gpui::WindowId, subtree: SelectionSubtree, cx: &mut App) {
     if !cx.has_global::<TextSelectionScopeStacks>() {
         cx.set_global(TextSelectionScopeStacks::default());
     }
-    cx.global_mut::<TextSelectionScopeStacks>()
+    let stack = cx
+        .global_mut::<TextSelectionScopeStacks>()
         .0
         .entry(window_id)
-        .or_default()
-        .push(scope);
+        .or_default();
+    let (mut scope, mut group) = stack.last().copied().unwrap_or_default();
+    match subtree {
+        SelectionSubtree::Scope(value) => scope = Some(value),
+        SelectionSubtree::Group(value) => group = Some(value),
+    }
+    stack.push((scope, group));
 }
 
 fn pop_text_selection_scope(window_id: gpui::WindowId, cx: &mut App) {
@@ -2820,18 +2869,39 @@ fn current_text_selection_scope(
             cx.global::<TextSelectionScopeStacks>()
                 .0
                 .get(&window_id)
-                .and_then(|stack| stack.last().copied())
+                .and_then(|stack| stack.last().and_then(|(scope, _)| *scope))
         })
         .flatten()
 }
 
+fn current_text_selection_group(window_id: gpui::WindowId, cx: &App) -> Option<EntityId> {
+    cx.has_global::<TextSelectionScopeStacks>()
+        .then(|| {
+            cx.global::<TextSelectionScopeStacks>()
+                .0
+                .get(&window_id)
+                .and_then(|stack| stack.last().and_then(|(_, group)| *group))
+        })
+        .flatten()
+}
+
+#[cfg(test)]
 fn with_text_selection_scope<T>(
     window_id: gpui::WindowId,
     scope: TextSelectionScopeId,
     cx: &mut App,
     callback: impl FnOnce(&mut App) -> T,
 ) -> T {
-    push_text_selection_scope(window_id, scope, cx);
+    with_selection_subtree(window_id, SelectionSubtree::Scope(scope), cx, callback)
+}
+
+fn with_selection_subtree<T>(
+    window_id: gpui::WindowId,
+    subtree: SelectionSubtree,
+    cx: &mut App,
+    callback: impl FnOnce(&mut App) -> T,
+) -> T {
+    push_text_selection_scope(window_id, subtree, cx);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(cx)));
     pop_text_selection_scope(window_id, cx);
     match result {
@@ -3004,13 +3074,20 @@ pub(crate) fn text_selection_scope(
     element: impl IntoElement,
 ) -> impl IntoElement {
     TextSelectionScopeMarker {
-        scope,
+        subtree: SelectionSubtree::Scope(scope),
+        element: element.into_element(),
+    }
+}
+
+pub(crate) fn text_selection_group(group: EntityId, element: impl IntoElement) -> impl IntoElement {
+    TextSelectionScopeMarker {
+        subtree: SelectionSubtree::Group(group),
         element: element.into_element(),
     }
 }
 
 struct TextSelectionScopeMarker<E> {
-    scope: TextSelectionScopeId,
+    subtree: SelectionSubtree,
     element: E,
 }
 
@@ -3042,7 +3119,7 @@ impl<E: Element> Element for TextSelectionScopeMarker<E> {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let window_id = window.window_handle().window_id();
-        with_text_selection_scope(window_id, self.scope, cx, |cx| {
+        with_selection_subtree(window_id, self.subtree, cx, |cx| {
             self.element.request_layout(id, inspector_id, window, cx)
         })
     }
@@ -3057,7 +3134,7 @@ impl<E: Element> Element for TextSelectionScopeMarker<E> {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let window_id = window.window_handle().window_id();
-        with_text_selection_scope(window_id, self.scope, cx, |cx| {
+        with_selection_subtree(window_id, self.subtree, cx, |cx| {
             self.element
                 .prepaint(id, inspector_id, bounds, request_layout, window, cx)
         })
@@ -3074,7 +3151,7 @@ impl<E: Element> Element for TextSelectionScopeMarker<E> {
         cx: &mut App,
     ) {
         let window_id = window.window_handle().window_id();
-        with_text_selection_scope(window_id, self.scope, cx, |cx| {
+        with_selection_subtree(window_id, self.subtree, cx, |cx| {
             self.element.paint(
                 id,
                 inspector_id,
@@ -3885,7 +3962,7 @@ mod tests {
             snapshot.window_points(),
             Some(TextSelectionWindowPoints {
                 anchor: bounds.origin,
-                cursor: bounds.bottom_right(),
+                cursor: bounds.bottom_right()
             })
         );
         assert_eq!(registration.bounds(), bounds);
@@ -4521,6 +4598,66 @@ mod tests {
 
             assert_eq!(selection_state.selected_text(cx), "first\nsecond");
             assert!(third.selection.snapshot(cx).is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn selection_does_not_cross_between_chat_and_side_panel(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut state = WindowSelectionState::default();
+            let chat = FakeParticipant::new("chat first", cx);
+            let next = FakeParticipant::new("chat next", cx);
+            let panel = FakeParticipant::new("PR description", cx);
+            let chat_group = chat.selection.entity_id();
+            for (participant, x, y, order, group) in [
+                (&chat, 0., 0., 0, chat_group),
+                (&next, 0., 40., 1, chat_group),
+                (&panel, 150., 20., 2, panel.selection.entity_id()),
+            ] {
+                let bounds = Bounds::new(point(px(x), px(y)), size(px(100.), px(10.)));
+                state.register_participant(
+                    participant.selection.clone(),
+                    TextSelectionRegistration::new(
+                        Hitbox {
+                            id: HitboxId::placeholder(),
+                            bounds,
+                            content_mask: ContentMask { bounds },
+                            behavior: HitboxBehavior::Normal,
+                        },
+                        bounds,
+                    )
+                    .with_group(group)
+                    .with_document_order(order)
+                    .with_text_bounds(vec![bounds]),
+                    cx,
+                );
+            }
+
+            state.begin(point(px(1.), px(1.)), false, cx);
+            state.update(point(px(1.), px(35.)), cx);
+            assert!(
+                panel.selection.snapshot(cx).is_none(),
+                "a gap in chat must not select PR text"
+            );
+            state.update(point(px(151.), px(21.)), cx);
+            state.end(cx);
+            assert!(
+                panel.selection.snapshot(cx).is_none(),
+                "dragging into the panel must stay in chat"
+            );
+            assert_eq!(state.selected_text(cx), "chat first");
+
+            state.begin(point(px(1.), px(1.)), false, cx);
+            state.update(point(px(1.), px(45.)), cx);
+            state.end(cx);
+            assert_eq!(state.selected_text(cx), "chat first\nchat next");
+
+            state.begin(point(px(151.), px(21.)), false, cx);
+            state.update(point(px(1.), px(45.)), cx);
+            state.end(cx);
+            assert!(chat.selection.snapshot(cx).is_none());
+            assert!(next.selection.snapshot(cx).is_none());
+            assert_eq!(state.selected_text(cx), "PR description");
         });
     }
 

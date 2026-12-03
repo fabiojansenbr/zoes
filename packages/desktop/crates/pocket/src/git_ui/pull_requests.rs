@@ -312,8 +312,10 @@ impl Desktop {
                 if let (true, Ok(Some(pr))) = (lost, &mut result) {
                     pr.threads = d.prs.get(&tree).map(|p| p.threads.clone()).unwrap_or_default();
                 }
-                if d.prs.apply(tree.clone(), started, result, Instant::now()) {
-                    d.fetch_avatars(&tree, cx);
+                let changed = d.prs.apply(tree.clone(), started, result, Instant::now());
+                // Also unchanged, so an image that failed offline is tried again on a later refresh.
+                d.fetch_avatars(&tree, cx);
+                if changed {
                     d.refresh_pr_diffs(cx);
                     d.activity_changed(cx);
                     cx.notify();

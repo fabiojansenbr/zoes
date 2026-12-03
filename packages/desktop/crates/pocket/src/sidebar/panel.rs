@@ -31,7 +31,7 @@ pub(crate) fn rail_pick(side: Side, open: bool, clicked: Side) -> (Side, bool) {
 
 /// The panel's width with its edge dragged `wide` from the rail, or `None` once that's narrow enough to collapse it.
 fn edge_width(wide: f32) -> Option<f32> {
-    (wide >= MIN * 0.55).then(|| wide.clamp(MIN, MAX))
+    (wide >= 196.).then(|| wide.clamp(MIN, MAX))
 }
 
 impl Desktop {
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_dragged_edge_holds_between_the_narrowest_and_widest_and_collapses_the_panel_well_short_of_the_narrowest() {
-        assert_eq!([100., 160., 384., 900.].map(edge_width), [None, Some(MIN), Some(384.), Some(MAX)]);
+        assert_eq!([100., 195., 196., 384., 900.].map(edge_width), [None, None, Some(MIN), Some(384.), Some(MAX)]);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use crate::explorer::menu::{Arrow, TreeMenu};
 use crate::explorer::toast::Notice;
 use crate::git_ui::diff::At;
 use crate::git_ui::graph::Graph;
-use crate::git_ui::pull_request::PrTab;
+use crate::git_ui::pull_request::PrView;
 use crate::modals::new_session::picker::Picker;
 use crate::settings::Section;
 use crate::sidebar::header::HeaderMenu;
@@ -20,7 +20,7 @@ use crate::updates::Update;
 use agents::providers;
 use chat::{Block, Command, Row, ToolKind};
 use git::Kind;
-use git::github::{Check, Checks, Comment, Label, Mergeable, Note, Outcome, Pr, PrCommit, PrFile, PrState, Review, Submitted, Thread};
+use git::github::{Check, Checks, Comment, Label, Mergeable, Note, Outcome, Pr, PrCommit, PrState, Review, Submitted, Thread};
 use gpui_kit::component::Root;
 use gpui_kit::*;
 use serde_json::json;
@@ -42,7 +42,7 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 357] = [
+const STEPS: [(&str, Step); 370] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1260,7 +1260,6 @@ const STEPS: [(&str, Step); 357] = [
             at: ago(mins),
         };
         let commit = |oid: &str, subject: &str, mins: u64| PrCommit { oid: oid.into(), subject: subject.into(), author: "minhngo".into(), at: ago(mins) };
-        let file = |path: &str, additions: u32, deletions: u32| PrFile { path: path.into(), additions, deletions };
         let run = |name: &str, outcome: Outcome| Check { name: name.into(), outcome, url: "https://github.com/acme/app/actions/runs/1".into() };
         let pr = Pr {
             number: 128,
@@ -1286,7 +1285,6 @@ const STEPS: [(&str, Step); 357] = [
             additions: 42,
             deletions: 17,
             commits: vec![commit("a1b2c3d4e5", "Reveal the terminal once the session restores", 170), commit("b2c3d4e5f6", "Drop the fixed reveal timeout", 12)],
-            files: vec![file("hooks/use-restore-preview.ts", 30, 12), file("components/terminal-pane.tsx", 12, 5)],
             notes: vec![Note { id: "c1".into(), author: "linh".into(), body: "Does this also cover a session restored from another machine?".into(), at: ago(60), url: "https://github.com/acme/app/pull/128#issuecomment-1".into() }],
             submitted: vec![review("r1", "linh", Review::None, "", 90), review("r2", "hoang", Review::ChangesRequested, "Close, but the first frame is still stale on a cold start.", 40)],
             ..Pr::default()
@@ -1316,6 +1314,37 @@ const STEPS: [(&str, Step); 357] = [
             });
             t.comments.splice(1..1, said);
         }
+        let now = Instant::now();
+        d.prs.start(&tree, now);
+        d.prs.apply(tree, now, Ok(Some(pr)), now);
+    }),
+    ("pr-images", |d, _, cx| {
+        let Some((tree, pr)) = d.shown_pr(cx) else { return };
+        let mut pr = pr.clone();
+        let dir = d.store.home().join("pr-images");
+        let shots = [("restored-session", 1600, 1000, [64u8, 110, 190]), ("cold-start", 900, 1400, [190, 96, 70])];
+        let mut saved = Vec::new();
+        for (name, w, h, [r, g, b]) in shots {
+            let path = dir.join(format!("{name}.png"));
+            let picture = image::RgbImage::from_fn(w, h, |x, y| {
+                let line = x % 100 < 3 || y % 100 < 3;
+                let shade = |c: u8| if line { 245 } else { (c as u32 * (w + h - x - y) / (w + h)) as u8 + 30 };
+                image::Rgb([shade(r), shade(g), shade(b)])
+            });
+            if std::fs::create_dir_all(&dir).is_err() || picture.save(&path).is_err() {
+                return;
+            }
+            let url = format!("https://github.com/user-attachments/assets/{name}.png");
+            saved.push((url, crate::git_ui::pull_request::Saved { path: path.clone(), still: path, size: (w as f32, h as f32), gif: false }));
+        }
+        let links: Vec<String> = saved.iter().map(|(url, _)| format!("![{}]({url})", url.rsplit('/').next().unwrap_or_default())).collect();
+        pr.body = format!("## Screenshots\n{}\n<img alt=\"CI badge\" src=\"https://img.shields.io/badge/ci-green.svg\">\n\n{}", links.join("\n"), pr.body);
+        d.pr.update(cx, |p, cx| {
+            for (url, s) in saved {
+                p.images.insert(url, s);
+            }
+            p.fetch_images(&pr, dir, cx);
+        });
         let now = Instant::now();
         d.prs.start(&tree, now);
         d.prs.apply(tree, now, Ok(Some(pr)), now);
@@ -1360,22 +1389,61 @@ const STEPS: [(&str, Step); 357] = [
         d.prs.start(&tree, now);
         d.prs.apply(tree, now, Ok(None), now);
     }),
+    ("pr-unavailable", |d, _, cx| {
+        let tree = d.cwd(cx).expect("PR fallback requires a worktree");
+        let now = Instant::now();
+        d.prs.forget(&tree);
+        d.prs.start(&tree, now);
+        d.prs.apply(tree, now, Err(git::github::GhProblem::Failed), now);
+        d.store.git.ai = false;
+    }),
+    ("pr-assert-composer", |d, _, cx| {
+        let pr = d.pr.read(cx);
+        assert_eq!(pr.composing, d.cwd(cx));
+        assert!(pr.frame.branch.as_ref().is_some_and(|branch| branch.base.is_some()));
+    }),
     ("pr-side", |d, _, cx| d.show_pr_side(cx)),
+    ("pr-assert-main", |d, _, cx| assert_eq!(d.pr.read(cx).track.view, PrView::Main)),
+    ("selection-chat-only", |_, window, cx| {
+        let selected = gpui_kit::base::TextSelection::selected_text(window, cx);
+        assert!(!selected.is_empty(), "the drag must select chat text");
+        assert!(!selected.contains("first frame") && !selected.contains("Testing"), "chat selection includes PR text: {selected}");
+    }),
+    ("pr-menu-overlap", |d, _, cx| {
+        reshape_shown_pr(d, cx, |pr| pr.body = "A longer description to place the conversation behind the merge menu.\n\n".repeat(12));
+        d.pr.update(cx, |p, cx| {
+            p.main_scroll.scroll_to_bottom();
+            cx.notify();
+        });
+    }),
+    ("pr-scroll-end", |d, _, cx| {
+        d.pr.update(cx, |p, cx| {
+            p.main_scroll.scroll_to_bottom();
+            cx.notify();
+        })
+    }),
     ("pr-checks", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Checks;
+            p.track.toggle_checks();
             cx.notify();
         })
     }),
-    ("pr-commits", |d, _, cx| {
+    ("pr-conversation", |d, _, cx| d.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx))),
+    ("pr-reviewers", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Commits;
+            p.reviewers_menu = true;
             cx.notify();
         })
     }),
-    ("pr-files", |d, _, cx| {
+    ("pr-methods", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Files;
+            p.merge_menu = true;
+            cx.notify();
+        })
+    }),
+    ("pr-status-menu", |d, _, cx| {
+        d.pr.update(cx, |p, cx| {
+            p.status_menu = true;
             cx.notify();
         })
     }),
@@ -1388,6 +1456,24 @@ const STEPS: [(&str, Step); 357] = [
     ("pr-comment", |d, window, cx| {
         d.sync_pr_side(cx);
         d.pr.update(cx, |p, cx| p.open_comment(window, cx));
+    }),
+    ("pr-comment-draft", |d, window, cx| {
+        d.pr.update(cx, |p, cx| p.comment.update(cx, |s, cx| s.set_value("**Preview** with `code` and a [link](https://example.com)", window, cx)));
+    }),
+    ("pr-assert-preview", |d, _, cx| {
+        let p = d.pr.read(cx);
+        assert!(p.comment_preview);
+        assert_eq!(p.comment.read(cx).value().as_str(), "**Preview** with `code` and a [link](https://example.com)");
+    }),
+    ("pr-assert-write", |d, _, cx| {
+        let p = d.pr.read(cx);
+        assert!(!p.comment_preview);
+        assert_eq!(p.comment.read(cx).value().as_str(), "**Preview** with `code` and a [link](https://example.com)");
+    }),
+    ("pr-loading", |d, _, cx| {
+        let tree = d.cwd(cx).expect("PR loading requires a worktree");
+        d.prs.forget(&tree);
+        d.prs.start(&tree, Instant::now());
     }),
     // Downloads from GitHub, so only the captures that show the pictures ask for it.
     ("pr-avatars", |d, _, cx| {
@@ -2135,8 +2221,8 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.creates.update(cx, |c, _| c.list.clear());
     d.graph.update(cx, |g, _| *g = Graph::default());
     d.pr.update(cx, |p, cx| {
-        p.track.tab = PrTab::default();
-        p.track.all = false;
+        (p.track.view, p.track.all, p.track.checks_open) = (PrView::Main, false, false);
+        p.lightbox = None;
         cx.notify();
     });
     d.agents.names.clear();
