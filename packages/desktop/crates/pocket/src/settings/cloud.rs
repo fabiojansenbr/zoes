@@ -308,7 +308,7 @@ impl Desktop {
     }
 
     /// Another device signed this Mac out: say so once for each time it happened, over whatever is on screen.
-    fn tell_cloud_signed_out(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn tell_cloud_signed_out(&mut self, cx: &mut Context<Self>) {
         if self.overlay.is_some() {
             return;
         }

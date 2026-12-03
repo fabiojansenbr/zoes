@@ -347,7 +347,6 @@ impl Account {
 
     pub fn revoke(&mut self, id: String, device: String) {
         self.revoking = Some((id, device));
-        self.listing_devices = None;
         self.refused = None;
     }
 
@@ -397,6 +396,7 @@ impl Account {
             Reply::Devices { id, list } => {
                 if self.revoking.as_ref().is_some_and(|(r, _)| *r == id) {
                     self.revoking = None;
+                    self.listing_devices = None;
                     self.devices = Some(list);
                 } else if self.listing_devices.as_ref() == Some(&id) {
                     self.devices = Some(list);
@@ -757,6 +757,16 @@ mod tests {
         a.apply(reply(golden_text!("server/cloud_devices.json")));
         a.listing_devices("c6".into());
         a.revoke("cloud-revoke-8".into(), "d2".into());
+        a.apply(Reply::Devices { id: "cloud-revoke-8".into(), list: Ok(Vec::new()) });
+        a.apply(Reply::Devices { id: "c6".into(), list: reply_devices() });
+        assert_eq!(a.devices(), Some(Ok(&[][..])));
+    }
+
+    #[test]
+    fn a_listing_sent_while_a_phone_signs_out_cannot_bring_it_back() {
+        let mut a = signed_in();
+        a.revoke("cloud-revoke-8".into(), "d2".into());
+        a.listing_devices("c6".into());
         a.apply(Reply::Devices { id: "cloud-revoke-8".into(), list: Ok(Vec::new()) });
         a.apply(Reply::Devices { id: "c6".into(), list: reply_devices() });
         assert_eq!(a.devices(), Some(Ok(&[][..])));
