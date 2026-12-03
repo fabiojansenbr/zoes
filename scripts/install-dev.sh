@@ -47,12 +47,12 @@ fi
 mkdir -p "$APPS"
 rm -rf "$APPS/Zoes Dev.app"
 ditto "$app" "$APPS/Zoes Dev.app"
-xattr -cr "$APPS/Zoes Dev.app"
+find "$APPS/Zoes Dev.app" -exec xattr -c {} +
 echo "install-dev: $APPS/Zoes Dev.app"
 
 mkdir -p "$BIN"
 chmod +x "$pocketd"
-xattr -cr "$pocketd"
+xattr -c "$pocketd"
 cp "$pocketd" "$BIN/pocketd.new"
 mv -f "$BIN/pocketd.new" "$BIN/pocketd"
 echo "install-dev: $BIN/pocketd"
