@@ -91,7 +91,7 @@ extension WelcomeView {
                         }
                     }
                 } label: {
-                    Label { Text("Continue with \(provider.title)") } icon: { ProviderMark(provider) }
+                    Label { Text("Continue with \(provider.title)") } icon: { BrandLogo(provider.rawValue) }
                 }
                 .buttonStyle(.action(.secondary, fullWidth: true))
                 .disabled(cloud.state == .signingIn)
@@ -112,22 +112,6 @@ private struct WelcomeDither: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         if on { content.ditherBackground(.welcome, height: 420) } else { content }
-    }
-}
-
-private struct ProviderMark: View {
-    let provider: CloudProvider
-
-    init(_ provider: CloudProvider) {
-        self.provider = provider
-    }
-
-    var body: some View {
-        switch provider {
-        case .apple: Image(systemName: "apple.logo").font(.system(size: 17, weight: .medium))
-        case .google: Text("G").font(.system(size: 17, weight: .bold)).foregroundStyle(Color(red: 0.26, green: 0.52, blue: 0.96))
-        case .github: Image(systemName: "cat.fill").font(.system(size: 16, weight: .medium))
-        }
     }
 }
 

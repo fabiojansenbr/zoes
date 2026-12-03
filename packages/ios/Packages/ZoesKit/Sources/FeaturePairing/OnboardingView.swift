@@ -148,6 +148,7 @@ struct OnboardingView: View {
                     .frame(height: 20)
                 if let signIn {
                     Button("Sign in to Zoes Cloud") { signIn() }
+                        .buttonStyle(.plain)
                         .font(Typography.meta).foregroundStyle(Palette.accent.color).frame(height: 20)
                 }
             }

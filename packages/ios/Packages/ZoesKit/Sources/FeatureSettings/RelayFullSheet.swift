@@ -36,8 +36,7 @@ struct RelayFullSheet: View {
             Button("Move relay here") { prompt.from.map(move) }
                 .buttonStyle(.action(.primary, fullWidth: true))
                 .disabled(!prompt.canMove)
-            Button("Cancel", action: cancel).buttonStyle(.plain).font(Typography.rowTitle).foregroundStyle(Palette.accent.color)
-                .frame(maxWidth: .infinity, minHeight: HitTarget.minimum)
+            Button("Cancel", action: cancel).buttonStyle(.action(.link, fullWidth: true))
         }
         .padding(.horizontal, Space.l)
         .padding(.bottom, Space.s)

@@ -127,7 +127,7 @@ public struct CloudSignIn: View {
                         }
                     }
                 } label: {
-                    Text("Continue with \(provider.title)")
+                    Label { Text("Continue with \(provider.title)") } icon: { BrandLogo(provider.rawValue) }
                 }
                 .buttonStyle(.action(.secondary, fullWidth: true))
                 .disabled(account.state == .signingIn)
