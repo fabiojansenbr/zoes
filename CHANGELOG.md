@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.77
+
+- fix(pocketd): end a Windows tunnel's powershell once pocketd stops beating (#547): (274288e9)
+- fix(desktop): round the Hosts card's top row to the card's corners (#546): (bf4b8064)
+- docs: add Windows download, move links to zoes.dev (#545): (2dce304b)
+- Reorder hosts on the rail by dragging, with sliding (#541): (c2e766d0)
+- feat(ios): swipe home rows one way to show every action (#543): (e69e0bf9)
+
 ## 0.1.76
 
 - feat(desktop): host metric cards with GPU, battery, and memory and power by app (#539): (413f91b9)
