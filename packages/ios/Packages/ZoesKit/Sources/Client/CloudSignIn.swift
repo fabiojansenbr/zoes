@@ -37,6 +37,12 @@ public struct CloudAPI: Hashable, Sendable {
 
     public let base: URL
 
+    /// The api the app's `ZoesAPI` Info.plist key names, set per build configuration in `project.yml`.
+    public static func bundled(_ info: [String: Any]?) -> CloudAPI {
+        guard let base = (info?["ZoesAPI"] as? String).flatMap(URL.init(string:)), base.scheme == "https" else { return .production }
+        return CloudAPI(base: base)
+    }
+
     public init(base: URL) {
         self.base = base
     }

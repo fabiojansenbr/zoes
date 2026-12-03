@@ -15,8 +15,6 @@ import (
 	"time"
 )
 
-const DefaultAPI = "https://api.zoes.app"
-
 const (
 	minInterval  = 1
 	maxInterval  = 60
