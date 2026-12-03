@@ -463,12 +463,18 @@ func (s *Service) DeleteAccount(ctx context.Context) error {
 	return s.signOutLocal(row)
 }
 
-// signOutLocal drops row's device's sign-in here and ends a pending login, without telling the api.
+// signOutLocal drops row's device's sign-in here and ends a pending login, without telling the api. It does nothing
+// when another sign-in or logout has replaced the device since row was read: a slow answer from the api must not end
+// what came after it.
 func (s *Service) signOutLocal(row Row) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	cur, err := s.Store.Get()
+	if err != nil || cur.DeviceID != row.DeviceID {
+		return err
+	}
 	s.cancelLocked()
-	err := s.Store.Logout(row.DeviceID)
+	err = s.Store.Logout(row.DeviceID)
 	s.lastErr, s.expired = "", false
 	s.notifyLocked()
 	return err

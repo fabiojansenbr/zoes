@@ -249,6 +249,33 @@ func TestRevokingThisDeviceSignsOutHereWithoutAskingTheApiAgain(t *testing.T) {
 	}
 }
 
+func TestARevocationThatLandsAfterANewLoginStartedDoesNotCancelIt(t *testing.T) {
+	api := newStub(t)
+	api.put = stubReply{204, ""}
+	api.device = []stubReply{{400, `{"error":"authorization_pending"}`}}
+	s := signedInService(t, api)
+	held := make(chan struct{})
+	api.set(func() { api.signOut = held })
+	done := make(chan error, 1)
+	go func() { _, err := s.Revoke(context.Background(), "dev-1"); done <- err }()
+	for api.count("/devices/dev-1") == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := s.Logout(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Login(context.Background(), "", false); err != nil {
+		t.Fatal(err)
+	}
+	close(held)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.Status(); st.Pending == nil {
+		t.Fatalf("status %+v", st)
+	}
+}
+
 func TestDeletingTheAccountDeletesItThenSignsOutHere(t *testing.T) {
 	api := newStub(t)
 	api.put = stubReply{204, ""}
