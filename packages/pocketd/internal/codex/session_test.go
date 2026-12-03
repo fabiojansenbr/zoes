@@ -294,6 +294,29 @@ func TestReplayedInProgressToolEndsOnce(t *testing.T) {
 	snk.wait(t, "tool_start:shell:shell:make", "tool_start:apply_patch:edit:/w/c.go", "tool_end:c4:true", "result:true:0:")
 }
 
+func TestACommandLeftRunningInAnEndedTurnEndsFailedAtResume(t *testing.T) {
+	_, _, snk, _ := open(t, func(method string, _ json.RawMessage) (any, string) {
+		if method == "thread/resume" {
+			return json.RawMessage(`{"thread":{"turns":[{"id":"t1","status":"interrupted","items":[
+ {"type":"commandExecution","id":"c1","command":"make","status":"inProgress"}]}]}}`), ""
+		}
+		return map[string]any{}, ""
+	})
+	snk.wait(t, "tool_start:shell:shell:make", "tool_end:c1:false", "result:false:0:interrupted")
+}
+
+func TestACommandStillRunningInACompletedTurnEndsWhenCodexSaysSo(t *testing.T) {
+	srv, _, snk, _ := open(t, func(method string, _ json.RawMessage) (any, string) {
+		if method == "thread/resume" {
+			return json.RawMessage(`{"thread":{"turns":[{"id":"t1","status":"completed","items":[
+ {"type":"commandExecution","id":"c1","command":"make","status":"inProgress"}]}]}}`), ""
+		}
+		return map[string]any{}, ""
+	})
+	srv.Push("item/completed", nil, `{"threadId":"th1","turnId":"t1","item":{"type":"commandExecution","id":"c1","command":"make","status":"completed","exitCode":0}}`)
+	snk.wait(t, "tool_start:shell:shell:make", "result:true:0:", "tool_end:c1:true")
+}
+
 func TestFileApprovalForReplayedItemShowsDiff(t *testing.T) {
 	srv, _, _, b := open(t, resumeInProgress)
 	srv.Push("item/fileChange/requestApproval", "r4", `{"threadId":"th1","turnId":"t4","itemId":"f4","startedAtMs":1}`)

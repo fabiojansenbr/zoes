@@ -250,7 +250,7 @@ func (s *Session) replay(r resumed) {
 func (s *Session) replayItems(t turn, parent string) {
 	for _, it := range t.Items {
 		s.started(it, parent)
-		if it.Status != "inProgress" {
+		if it.Status != "inProgress" || t.Status == "interrupted" || t.Status == "failed" {
 			s.completed(it, parent)
 		}
 	}
