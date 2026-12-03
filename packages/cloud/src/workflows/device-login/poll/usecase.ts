@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
 import { deviceCodes, devices } from "../../../cores/entities/schema.ts";
 import type { Deps } from "../../../shared/deps.ts";
 import { Refusal } from "../../../shared/errors.ts";
@@ -17,8 +17,9 @@ export class PollDeviceLoginUseCase {
 		const now = this.d.now();
 		const device = await this.d.db.transaction(async (tx) => {
 			const [approved] = await tx
-				.delete(deviceCodes)
-				.where(and(eq(deviceCodes.deviceHash, deviceHash), isNotNull(deviceCodes.userId), gt(deviceCodes.expiresAt, now)))
+				.update(deviceCodes)
+				.set({ usedAt: now })
+				.where(and(eq(deviceCodes.deviceHash, deviceHash), isNotNull(deviceCodes.userId), isNull(deviceCodes.usedAt), gt(deviceCodes.expiresAt, now)))
 				.returning();
 			if (!approved) return null;
 			const [row] = await tx
@@ -32,8 +33,8 @@ export class PollDeviceLoginUseCase {
 	}
 
 	async #whyPending(deviceHash: string, now: Date): Promise<Refusal> {
-		const [pending] = await this.d.db.select({ expiresAt: deviceCodes.expiresAt }).from(deviceCodes).where(eq(deviceCodes.deviceHash, deviceHash));
-		if (!pending) return new Refusal(400, "invalid_grant");
+		const [pending] = await this.d.db.select({ expiresAt: deviceCodes.expiresAt, usedAt: deviceCodes.usedAt }).from(deviceCodes).where(eq(deviceCodes.deviceHash, deviceHash));
+		if (!pending || pending.usedAt) return new Refusal(400, "invalid_grant");
 		return new Refusal(400, pending.expiresAt > now ? "authorization_pending" : "expired_token");
 	}
 }

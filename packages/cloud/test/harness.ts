@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { afterEach } from "vitest";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { createApp } from "../src/app.ts";
@@ -22,9 +23,18 @@ export async function migratedDatabase(): Promise<PGlite> {
 	return pg;
 }
 
+const open: PGlite[] = [];
+
+// Each clone holds a whole Postgres in memory; left open, a run grows past what a CI runner has.
+afterEach(async () => {
+	await Promise.all(open.splice(0).map((pg) => pg.close()));
+});
+
 async function freshDatabase() {
 	migrated ??= migratedDatabase();
-	return (await (await migrated).clone()) as PGlite;
+	const pg = (await (await migrated).clone()) as PGlite;
+	open.push(pg);
+	return pg;
 }
 
 export async function privateJwk(kid: string): Promise<JsonWebKey & { kid: string }> {
@@ -39,8 +49,10 @@ export class StubGitHub implements GitHub {
 		this.users.set(login, { id, login, email });
 		return login;
 	}
-	authorizeUrl(redirectUri: string, state: string): string {
-		return `https://github.test/login/oauth/authorize?${new URLSearchParams({ redirect_uri: redirectUri, state })}`;
+	authorizeUrl(redirectUri: string, state: string, selectAccount?: boolean): string {
+		const q = new URLSearchParams({ redirect_uri: redirectUri, state });
+		if (selectAccount) q.set("prompt", "select_account");
+		return `https://github.test/login/oauth/authorize?${q}`;
 	}
 	async exchange(code: string): Promise<string | null> {
 		return this.users.has(code) ? `token-${code}` : null;
@@ -56,6 +68,7 @@ export interface Call {
 	form?: Record<string, string>;
 	token?: string;
 	cookie?: string;
+	ip?: string;
 }
 
 export type World = Awaited<ReturnType<typeof world>>;
@@ -97,6 +110,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		}
 		if (c.token) headers.set("Authorization", `Bearer ${c.token}`);
 		if (c.cookie) headers.set("Cookie", c.cookie);
+		if (c.ip) headers.set("CF-Connecting-IP", c.ip);
 		return app.request(BASE + path, { method, headers, body });
 	}
 
@@ -137,8 +151,8 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		return /zoes_session=([^;]+)/.exec(back.headers.get("Set-Cookie") ?? "")![0];
 	}
 
-	async function approvalForm(cookie: string, userCode: string): Promise<{ status: number; html: string; csrf: string | undefined }> {
-		const res = await call("GET", `/device?code=${encodeURIComponent(userCode)}`, { cookie });
+	async function approvalForm(cookie: string, userCode: string, ip?: string): Promise<{ status: number; html: string; csrf: string | undefined }> {
+		const res = await call("GET", `/device?code=${encodeURIComponent(userCode)}`, { cookie, ip });
 		const html = await res.text();
 		return { status: res.status, html, csrf: /name="csrf" value="([^"]+)"/.exec(html)?.[1] };
 	}

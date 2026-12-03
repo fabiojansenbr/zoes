@@ -17,8 +17,9 @@ export function google({ clientId, clientSecret, base, now = () => new Date(), f
 		: { authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", jwks: "https://www.googleapis.com/oauth2/v3/certs" };
 	return {
 		callbackMethod: "GET",
-		authorizeUrl({ redirectUri, state, nonce }) {
+		authorizeUrl({ redirectUri, state, nonce, selectAccount }) {
 			const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: "code", scope: "openid email profile", state, nonce });
+			if (selectAccount) q.set("prompt", "select_account");
 			return `${url.authorize}?${q}`;
 		},
 		async identify({ code, redirectUri, nonce }) {

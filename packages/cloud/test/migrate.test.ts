@@ -7,12 +7,17 @@ import { migratedDatabase } from "./harness.ts";
 it("records each migration it applies, so running again does nothing", async () => {
 	const pg = await migratedDatabase();
 	await migrate(drizzle(pg), { migrationsFolder });
-	expect((await pg.query("SELECT hash FROM drizzle.__drizzle_migrations")).rows).toHaveLength(1);
+	expect((await pg.query("SELECT hash FROM drizzle.__drizzle_migrations")).rows).toHaveLength(3);
 });
 
-it("refuses a plan or a kind outside the known ones", async () => {
+it("sells no plan", async () => {
 	const pg = await migratedDatabase();
-	await expect(pg.query("INSERT INTO users (plan, created_at) VALUES ('gold', now())")).rejects.toThrow(/check/);
+	const cols = (await pg.query<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_name = 'users'")).rows;
+	expect(cols.map((c) => c.column_name).sort()).toEqual(["created_at", "id"]);
+});
+
+it("refuses a kind outside the known ones", async () => {
+	const pg = await migratedDatabase();
 	const [u] = (await pg.query<{ id: string }>("INSERT INTO users (created_at) VALUES (now()) RETURNING id")).rows;
 	await expect(pg.query("INSERT INTO devices (user_id, kind, name, refresh_hash, created_at, last_seen_at) VALUES ($1, 'tablet', 'x', 'h', now(), now())", [u!.id])).rejects.toThrow(/check/);
 });

@@ -29,7 +29,6 @@ async function appSignIn(w: World, p: P, sub: string, o?: IdTokenOptions & { use
 const rows = async (w: World, sql: string) => (await w.pg.query<Record<string, unknown>>(sql)).rows;
 
 describe.each<P>(["google", "apple"])("%s sign-in", (p) => {
-	const label = p === "google" ? "Google" : "Apple";
 
 	it("sends the browser to the provider with the api's own callback, a signed state and a nonce", async () => {
 		const w = await world({ providers: [p] });
@@ -163,7 +162,7 @@ describe.each<P>(["google", "apple"])("%s sign-in", (p) => {
 		const session = /zoes_session=[^;]+/.exec(set)![0];
 
 		const form = await w.approvalForm(session, device.user_code);
-		expect(form.html).toContain(`Signed in with ${label} as <strong>ada@example.com</strong>`);
+		expect(form.html).toContain("Signed in as <strong>ada@example.com</strong>");
 		expect(form.csrf).toBeTruthy();
 		const poll = () => w.call("POST", "/device/token", { body: { device_code: device.device_code } });
 		expect(await (await poll()).json()).toEqual({ error: "authorization_pending" });
@@ -336,11 +335,11 @@ describe("several providers", () => {
 
 	it("offers the enabled providers on /device and carries the code through the choice", async () => {
 		const w = await world({ providers: ["google", "apple"] });
-		const res = await w.call("GET", "/device?code=BCDF-GHJK");
+		const res = await w.call("GET", "/device?code=BCD-FGH");
 		expect(res.status).toBe(200);
 		expect(res.headers.get("Set-Cookie")).toBeNull();
 		const html = await res.text();
-		for (const p of ["github", "google", "apple"]) expect(html).toContain(`href="/device?provider=${p}&code=BCDF-GHJK"`);
+		for (const p of ["github", "google", "apple"]) expect(html).toContain(`href="/device?provider=${p}&code=BCD-FGH"`);
 	});
 
 	it("answers 404 on /device when no provider is on", async () => {

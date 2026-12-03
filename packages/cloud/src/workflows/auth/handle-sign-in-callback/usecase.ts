@@ -1,3 +1,4 @@
+import { lte } from "drizzle-orm";
 import { signIns } from "../../../cores/entities/schema.ts";
 import { Refusal } from "../../../shared/errors.ts";
 import type { Deps } from "../../../shared/deps.ts";
@@ -14,16 +15,26 @@ type Output = HandleSignInCallbackUseCaseTypes.Output;
 
 const APP_REDIRECT = "zoes://auth";
 
+/** The provider's own error code goes on the page, so only a plain one does. */
+function reasonOf(error: string | undefined, code: string | undefined): string {
+	if (error === undefined) return code ? "refused" : "no_code";
+	return /^[A-Za-z0-9_.-]{1,64}$/.test(error) ? error : "failed";
+}
+
 export class HandleSignInCallbackUseCase {
 	constructor(private readonly d: Deps) {}
 
-	async execute({ provider, origin, code, state: sealed, nonce, profile }: Input): Promise<Output> {
+	async execute({ provider, origin, code, error, state: sealed, nonce, profile }: Input): Promise<Output> {
 		const { provider: idp } = identityProvider(this.d, provider);
 		const state = await this.d.sealer.open<SignInState>("state", sealed, this.d.now());
 		if (!state || state.provider !== provider) throw new Refusal(400, "invalid_state");
 		if (state.flow === "web" && nonce !== state.nonce) throw new Refusal(400, "invalid_state");
-		const identity = await idp.identify({ code, redirectUri: callbackUrl(origin, provider), nonce: state.nonce, profile });
-		if (!identity) throw new Refusal(400, `${provider}_refused`);
+		const identity = error === undefined && code ? await idp.identify({ code, redirectUri: callbackUrl(origin, provider), nonce: state.nonce, profile }) : null;
+		if (!identity) {
+			// An app flow has no page to show, so it keeps answering with the refusal.
+			if (state.flow === "app") throw new Refusal(400, `${provider}_refused`);
+			return { flow: "failed", provider, code: state.code, reason: reasonOf(error, code) };
+		}
 		const now = this.d.now();
 		const { userId, login } = await findOrCreateUser(this.d.db, provider, identity, now);
 		if (state.flow === "web") {
@@ -34,6 +45,7 @@ export class HandleSignInCallbackUseCase {
 
 	async #issueAppCode(state: Extract<SignInState, { flow: "app" }>, userId: string, now: Date): Promise<string> {
 		const oneTime = randomSecret();
+		await this.d.db.delete(signIns).where(lte(signIns.expiresAt, now));
 		await this.d.db.insert(signIns).values({
 			codeHash: await sha256Hex(oneTime),
 			challenge: state.challenge,

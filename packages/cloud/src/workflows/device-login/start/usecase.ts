@@ -1,3 +1,4 @@
+import { lt } from "drizzle-orm";
 import { deviceCodes } from "../../../cores/entities/schema.ts";
 import type { Deps } from "../../../shared/deps.ts";
 import { Refusal } from "../../../shared/errors.ts";
@@ -10,6 +11,8 @@ type Input = StartDeviceLoginUseCaseTypes.Input;
 type Output = StartDeviceLoginUseCaseTypes.Output;
 
 const POLL_INTERVAL_SECONDS = 5;
+/** Expired and used codes stay this long, so a page can say a code expired rather than that it never existed. */
+const KEEP_SPENT_CODES_SECONDS = 60 * 60;
 
 export class StartDeviceLoginUseCase {
 	constructor(private readonly d: Deps) {}
@@ -17,6 +20,7 @@ export class StartDeviceLoginUseCase {
 	async execute({ origin, name }: Input): Promise<Output> {
 		const deviceCode = randomSecret();
 		const deviceHash = await sha256Hex(deviceCode);
+		await this.d.db.delete(deviceCodes).where(lt(deviceCodes.expiresAt, later(this.d.now(), -KEEP_SPENT_CODES_SECONDS)));
 		for (let attempt = 0; attempt < 3; attempt++) {
 			const userCode = newUserCode();
 			if (await this.#reserve(deviceHash, userCode, name)) {

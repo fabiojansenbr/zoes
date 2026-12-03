@@ -158,3 +158,14 @@ describe("app sign-in", () => {
 		expect((await w.call("POST", "/auth/exchange", { body: { code, code_verifier: verifier } })).status).toBe(200);
 	});
 });
+
+describe("app sign-in codes nobody exchanged", () => {
+	it("are forgotten once they expire, when the next one is issued", async () => {
+		const w = await world();
+		w.github.add("ada", 1);
+		await w.appCode("ada");
+		w.advance(10 * 60);
+		await w.appCode("ada");
+		expect((await w.pg.query("SELECT 1 FROM sign_ins")).rows).toHaveLength(1);
+	});
+});

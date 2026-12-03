@@ -88,7 +88,7 @@ check("a token for a host the account doesn't own is refused", (await access(app
 
 const dcRes = await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-server" } });
 const dc = (await dcRes.json()) as { device_code: string; user_code: string; verification_uri: string };
-check("POST /device/code gives a device code and user code", dcRes.status === 200 && /^[A-Z]{4}-[A-Z]{4}$/.test(dc.user_code), dc);
+check("POST /device/code gives a device code and user code", dcRes.status === 200 && /^[A-Z]{3}-[A-Z]{3}$/.test(dc.user_code), dc);
 const poll = async () => {
 	const res = await call("POST", "/device/token", { body: { device_code: dc.device_code } });
 	return { status: res.status, body: (await res.json()) as { error?: string; refresh_token?: string; device_id?: string } };
@@ -139,6 +139,42 @@ await Promise.all([...reports, revoke]);
 const afterRace = (await (await call("GET", "/machines", { token: apiToken.token })).json()) as { machines: { host_id: string }[] };
 const stale = afterRace.machines.filter((m) => m.host_id.startsWith("race-")).length;
 check("no machine outlives a sign-out that raced its reports", stale === 0, `${stale} stale`);
+
+const relayHosts = Array.from({ length: 6 }, (_, i) => `relay-${i}`);
+for (const h of relayHosts) await call("PUT", `/machines/${h}`, { token: apiToken.token, body: { ...machine, name: h } });
+const takes = await Promise.all(relayHosts.map((h) => call("PUT", `/machines/${h}/route`, { token: apiToken.token, body: { route: "relay" } })));
+check("of 6 concurrent requests for 2 relay slots, exactly 2 win and 4 get relay_full", takes.filter((r) => r.status === 200).length === 2 && takes.filter((r) => r.status === 409).length === 4, takes.map((r) => r.status));
+type Listed = { machines: { host_id: string; route: string | null }[]; relay: { used: number; limit: number } };
+const relayState = (await (await call("GET", "/machines", { token: apiToken.token })).json()) as Listed;
+const holders = relayState.machines.filter((m) => m.route === "relay").map((m) => m.host_id);
+check("exactly two machines hold the slots", relayState.relay.used === 2 && relayState.relay.limit === 2 && holders.length === 2, relayState);
+const idle = relayHosts.find((h) => !holders.includes(h))!;
+const moved = await call("PUT", `/machines/${idle}/route`, { token: apiToken.token, body: { route: "relay", from: holders[0] } });
+const afterMove = (await moved.json()) as Listed;
+check("a move hands one machine's slot to another in one step", moved.status === 200 && afterMove.relay.used === 2 && afterMove.machines.find((m) => m.host_id === holders[0])?.route === null && afterMove.machines.find((m) => m.host_id === idle)?.route === "relay", afterMove);
+
+async function desktopDevice(name: string) {
+	const code = (await (await call("POST", "/device/code", { body: { kind: "desktop", name } })).json()) as { device_code: string; user_code: string; verification_uri_complete: string };
+	const landed = await follow(`${code.verification_uri_complete}&provider=github`);
+	const csrf = /name="csrf" value="([^"]+)"/.exec(await landed.res.text())?.[1] ?? "";
+	await call("POST", "/device", { cookie: landed.cookies.find((c) => c.startsWith("zoes_session=")), form: { user_code: code.user_code, csrf } });
+	const got = (await (await call("POST", "/device/token", { body: { device_code: code.device_code } })).json()) as { refresh_token: string; device_id: string };
+	return { id: got.device_id, token: (await access(got.refresh_token, "api")).token };
+}
+for (const h of relayHosts) await call("PUT", `/machines/${h}/route`, { token: apiToken.token, body: { route: "network" } });
+const statuses: number[] = [];
+for (let round = 0; round < 12; round++) {
+	const reporter = await desktopDevice(`proof-lock-${round}`);
+	const hosts = [0, 1, 2].map((i) => `lock-${round}-${i}`);
+	for (const h of hosts) await call("PUT", `/machines/${h}`, { token: reporter.token, body: { ...machine, name: h } });
+	await call("PUT", `/machines/${hosts[0]}/route`, { token: apiToken.token, body: { route: "relay" } });
+	const raced = await Promise.all([
+		call("DELETE", `/devices/${reporter.id}`, { token: apiToken.token }),
+		...hosts.slice(1).map((h) => call("PUT", `/machines/${h}/route`, { token: apiToken.token, body: { route: "relay", from: hosts[0] } })),
+	]);
+	statuses.push(...raced.map((r) => r.status));
+}
+check("sign-outs racing route changes on the same machines never fail with a server error", statuses.every((s) => s < 500), [...new Set(statuses)]);
 
 const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => access(i % 2 ? pocketd.refresh_token : app.refresh_token, "api")));
 check("20 concurrent /token requests all succeed", burst.every((r) => r.status === 200), burst.map((r) => r.status));
@@ -200,8 +236,8 @@ const appleNonce = appleStart.headers.getSetCookie().find((c) => c.startsWith("z
 check("Apple's nonce cookie is SameSite=None, Secure and scoped to its callback", /Path=\/auth\/apple\/callback/.test(appleNonce) && /SameSite=None/.test(appleNonce) && /Secure/.test(appleNonce), appleNonce);
 const googleStart = await call("GET", "/device?provider=google");
 check("Google's nonce cookie stays SameSite=Lax", /SameSite=Lax/.test(googleStart.headers.getSetCookie().find((c) => c.startsWith("zoes_oauth=")) ?? ""));
-const chooser = await (await call("GET", "/device?code=BCDF-GHJK")).text();
-check("/device offers the three providers", ["github", "google", "apple"].every((p) => chooser.includes(`href="/device?provider=${p}&code=BCDF-GHJK"`)), chooser.slice(-300));
+const chooser = await (await call("GET", "/device?code=BCD-FGH")).text();
+check("/device offers the three providers", ["github", "google", "apple"].every((p) => chooser.includes(`href="/device?provider=${p}&code=BCD-FGH"`)), chooser.slice(-300));
 
 const dc4 = (await (await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-apple-server" } })).json()) as { device_code: string; user_code: string };
 const webApple = await through(`/device?provider=apple&code=${dc4.user_code}`);
@@ -210,7 +246,7 @@ const webLanding = webApple.posted?.headers.get("Location") ?? "";
 check("the Apple form post signs the /device browser in, carrying the nonce cookie", webApple.posted?.status === 303 && !!webSession && webLanding.startsWith("/device?code="), [webApple.posted?.status, webLanding]);
 const webPage = await (await call("GET", webLanding, { cookie: webSession ?? undefined })).text();
 const webCsrf = /name="csrf" value="([^"]+)"/.exec(webPage)?.[1] ?? "";
-check("the page names the Apple account by the name Apple gave on its first sign-in", webPage.includes("Signed in with Apple as <strong>Ada Lovelace</strong>") && !!webCsrf, webPage.slice(0, 300));
+check("the page names the Apple account by the name Apple gave on its first sign-in", webPage.includes("Signed in as <strong>Ada Lovelace</strong>") && !!webCsrf, webPage.slice(0, 300));
 const webPoll = () => call("POST", "/device/token", { body: { device_code: dc4.device_code } });
 const bare = await follow("/device?provider=apple");
 const bareForm = readForm(await bare.res.text());
