@@ -13,7 +13,7 @@ public struct CloudPending: Codable, Hashable, Sendable {
 }
 
 /// Who is signed in.
-public struct CloudAccount: Codable, Hashable, Sendable {
+public struct DaemonCloudAccount: Codable, Hashable, Sendable {
     public var login: String
     public var provider: String
     /// Unix milliseconds.
@@ -55,11 +55,11 @@ public struct CloudStatus: Codable, Hashable, Sendable {
     public var pending: CloudPending?
     /// Why the last sign-in ended without signing in; an expired code is none.
     public var error: String?
-    public var account: CloudAccount?
+    public var account: DaemonCloudAccount?
     public var signedOut: CloudSignedOut?
     public init(
         signedIn: Bool, apiUrl: String, deviceId: String, deviceName: String, pending: CloudPending? = nil, error: String? = nil,
-        account: CloudAccount? = nil, signedOut: CloudSignedOut? = nil
+        account: DaemonCloudAccount? = nil, signedOut: CloudSignedOut? = nil
     ) {
         self.signedIn = signedIn
         self.apiUrl = apiUrl
@@ -72,11 +72,11 @@ public struct CloudStatus: Codable, Hashable, Sendable {
     }
 }
 
-public enum CloudRoute: String, Codable, Hashable, Sendable {
+public enum DaemonCloudRoute: String, Codable, Hashable, Sendable {
     case network, relay
 }
 
-public struct CloudMachine: Codable, Hashable, Sendable {
+public struct DaemonCloudMachine: Codable, Hashable, Sendable {
     public var hostId: String
     public var name: String
     public var publicKey: String
@@ -87,10 +87,10 @@ public struct CloudMachine: Codable, Hashable, Sendable {
     /// Unix milliseconds.
     public var lastSeenAt: Int?
     /// Nil until one is chosen.
-    public var route: CloudRoute?
+    public var route: DaemonCloudRoute?
     public init(
         hostId: String, name: String, publicKey: String, addresses: [String], updatedAt: Int, os: String? = nil, lastSeenAt: Int? = nil,
-        route: CloudRoute? = nil
+        route: DaemonCloudRoute? = nil
     ) {
         self.hostId = hostId
         self.name = name
@@ -128,11 +128,11 @@ public struct CloudRelay: Codable, Hashable, Sendable {
 }
 
 /// Answers cloud.machines and cloud.route; `refused` is "relay_full" when a route asked for a slot none was free for.
-public struct CloudMachines: Codable, Hashable, Sendable {
-    public var machines: [CloudMachine]
+public struct DaemonCloudMachines: Codable, Hashable, Sendable {
+    public var machines: [DaemonCloudMachine]
     public var relay: CloudRelay
     public var refused: String?
-    public init(machines: [CloudMachine], relay: CloudRelay, refused: String? = nil) {
+    public init(machines: [DaemonCloudMachine], relay: CloudRelay, refused: String? = nil) {
         self.machines = machines
         self.relay = relay
         self.refused = refused
@@ -171,10 +171,10 @@ extension ClientMessage {
 
     public struct CloudRouteSet: Codable, Hashable, Sendable {
         public var hostId: String
-        public var route: CloudRoute
+        public var route: DaemonCloudRoute
         /// The machine whose relay slot moves here.
         public var from: String?
-        public init(hostId: String, route: CloudRoute, from: String? = nil) {
+        public init(hostId: String, route: DaemonCloudRoute, from: String? = nil) {
             self.hostId = hostId
             self.route = route
             self.from = from

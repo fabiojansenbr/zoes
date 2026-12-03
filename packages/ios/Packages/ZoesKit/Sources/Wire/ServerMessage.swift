@@ -66,7 +66,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case hostProgress(HostProgress)
     case cloudStatus(CloudStatus)
     case cloudLogin(CloudPending)
-    case cloudMachines(CloudMachines)
+    case cloudMachines(DaemonCloudMachines)
     case cloudDevices(CloudDevices)
     /// A message this build doesn't know, from a newer pocketd; ignored.
     case unknown(String)
@@ -138,7 +138,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "host.progress": self = .hostProgress(try HostProgress(from: decoder))
         case "cloud.status": self = .cloudStatus(try CloudStatus(from: decoder))
         case "cloud.login": self = .cloudLogin(try CloudPending(from: decoder))
-        case "cloud.machines": self = .cloudMachines(try CloudMachines(from: decoder))
+        case "cloud.machines": self = .cloudMachines(try DaemonCloudMachines(from: decoder))
         case "cloud.devices": self = .cloudDevices(try CloudDevices(from: decoder))
         case let type: self = .unknown(type)
         }
