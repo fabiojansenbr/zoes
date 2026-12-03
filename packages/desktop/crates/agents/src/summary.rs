@@ -158,6 +158,8 @@ pub struct ListedModel {
     /// Who serves it, as the agent names them: "amazon-bedrock" or "ChatGPT or Codex Subscription". It tells apart two
     /// models of one name; "" for an agent's own.
     pub upstream: String,
+    /// One the agent keeps under "more models", as Claude Code's older ones.
+    pub overflow: bool,
     pub settings: Vec<ModelSetting>,
 }
 

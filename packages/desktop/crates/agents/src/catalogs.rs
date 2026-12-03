@@ -119,6 +119,8 @@ pub fn claude(output: &str) -> Vec<ListedModel> {
         resolved_model: String,
         #[serde(default)]
         supported_effort_levels: Vec<String>,
+        #[serde(default)]
+        overflow: bool,
     }
     #[derive(Deserialize)]
     struct Init {
@@ -138,10 +140,16 @@ pub fn claude(output: &str) -> Vec<ListedModel> {
                     name: m.display_name,
                     resolved: m.resolved_model,
                     efforts: m.supported_effort_levels,
+                    overflow: m.overflow,
                     ..ListedModel::default()
                 })
                 .collect()
         })
+}
+
+/// Whether `models` lack Claude Code's older ones, which it leaves out when its own fetch of the catalog failed.
+pub fn claude_partial(models: &[ListedModel]) -> bool {
+    !models.iter().any(|m| m.overflow)
 }
 
 /// The models Cursor's ACP server answers `cursor/list_available_models` with. It keeps one model for all its variants:
@@ -383,6 +391,14 @@ mod tests {
             ]
         );
         assert!(claude("Error: not logged in").is_empty());
+    }
+
+    #[test]
+    fn claude_without_its_older_models_is_partial() {
+        let row = |value: &str, overflow: bool| format!(r#"{{"value":"{value}","resolvedModel":"{value}","displayName":"{value}","overflow":{overflow}}}"#);
+        let out = |rows: &[String]| format!(r#"{{"type":"control_response","response":{{"response":{{"models":[{}]}}}}}}"#, rows.join(","));
+        assert!(claude_partial(&claude(&out(&[row("opus", false), row("sonnet", false)]))));
+        assert!(!claude_partial(&claude(&out(&[row("opus", false), row("claude-opus-4-8", true)]))));
     }
 
     #[test]

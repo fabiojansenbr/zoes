@@ -51,15 +51,21 @@ pub struct Catalog {
     parse: fn(&str) -> Vec<crate::ListedModel>,
     /// Offered, as they are, until the CLI answers or when it can't.
     pub fallback: &'static [&'static str],
+    /// Whether a list is short of what the CLI offers when it can, so a picker asks again.
+    partial: fn(&[crate::ListedModel]) -> bool,
 }
 
 impl Catalog {
-    const NONE: Self = Self { args: &[], input: "", answer: None, parse: |_| Vec::new(), fallback: &[] };
+    const NONE: Self = Self { args: &[], input: "", answer: None, parse: |_| Vec::new(), fallback: &[], partial: |_| false };
 
     /// The models `output` lists, or what a server answered instead of a list, as "Authentication required".
     pub fn read(&self, output: &str) -> Result<Vec<crate::ListedModel>, String> {
         let refused = self.answer.and_then(|answer| output.lines().find(|l| answer(l))).and_then(catalogs::refusal);
         refused.map_or_else(|| Ok((self.parse)(output)), Err)
+    }
+
+    pub fn is_partial(&self, models: &[crate::ListedModel]) -> bool {
+        (self.partial)(models)
     }
 
     /// `input` for a CLI run in `cwd`.
@@ -322,6 +328,7 @@ pub const ALL: [Builtin; 10] = [
             input: r#"{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}"#,
             parse: catalogs::claude,
             fallback: &["haiku", "sonnet", "opus"],
+            partial: catalogs::claude_partial,
             ..Catalog::NONE
         },
         prompt_args: "--",
@@ -376,6 +383,7 @@ pub const ALL: [Builtin; 10] = [
             answer: Some(catalogs::acp_answered),
             parse: catalogs::cursor,
             fallback: &["composer-2.5", "gpt-5.4", "claude-sonnet-4-6", "grok-4.6"],
+            ..Catalog::NONE
         },
         plan: true,
         resume_args: "--resume",
