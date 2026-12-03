@@ -4,11 +4,11 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.dev.mingo.anywhere</string>
+		<string>$(ZOES_APP_GROUP)</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)dev.mingo.anywhere</string>
+		<string>$(AppIdentifierPrefix)$(ZOES_APP_ID)</string>
 	</array>
 </dict>
 </plist>
