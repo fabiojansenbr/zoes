@@ -336,11 +336,11 @@ describe("several providers", () => {
 
 	it("offers the enabled providers on /device and carries the code through the choice", async () => {
 		const w = await world({ providers: ["google", "apple"] });
-		const res = await w.call("GET", "/device?code=BCDF-GHJK");
+		const res = await w.call("GET", "/device?code=BCD-FGH");
 		expect(res.status).toBe(200);
 		expect(res.headers.get("Set-Cookie")).toBeNull();
 		const html = await res.text();
-		for (const p of ["github", "google", "apple"]) expect(html).toContain(`href="/device?provider=${p}&code=BCDF-GHJK"`);
+		for (const p of ["github", "google", "apple"]) expect(html).toContain(`href="/device?provider=${p}&code=BCD-FGH"`);
 	});
 
 	it("answers 404 on /device when no provider is on", async () => {

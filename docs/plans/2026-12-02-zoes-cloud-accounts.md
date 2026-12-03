@@ -18,20 +18,23 @@ The code lives in `packages/cloud`, a TypeScript Worker named `zoes-api`, built 
 
 | Table | Holds |
 |---|---|
-| `users` | `id`, `plan` (`free` or `relay`, decision 23), `created_at` |
+| `users` | `id`, `created_at`. Nothing is sold, so there is no plan. |
 | `identities` | `(provider, subject)` → `user_id`, plus the login and email the provider gave. `subject` is the provider's stable id (GitHub's numeric user id), never a login or an email, which can change hands. |
-| `devices` | `id`, `user_id`, `kind` (`desktop` or `phone`), `name`, `refresh_hash`, `created_at`, `last_seen_at`, `revoked_at` |
-| `machines` | `(user_id, host_id)` → `device_id` (the pocketd that reports it), `name`, `public_key`, `addresses`, `updated_at` |
+| `devices` | `id`, `user_id`, `kind` (`desktop` or `phone`), `name`, `refresh_hash`, `created_at`, `last_seen_at`, `revoked_at`, `revoked_by` (the device that signed it out, `null` when it signed itself out) |
+| `machines` | `(user_id, host_id)` → `device_id` (the pocketd that reports it), `name`, `public_key`, `addresses`, `os` (optional), `updated_at` |
 | `sign_ins` | One-time codes for the app flow: `code_hash`, `challenge`, `kind`, `name`, `user_id`, `expires_at` |
-| `device_codes` | Codes for `pocketd login`: `device_hash`, `user_code`, `kind`, `name`, `user_id` once approved, `expires_at` |
+| `device_codes` | Codes for `pocketd login`: `device_hash`, `user_code`, `kind`, `name`, `user_id` once approved, `expires_at`, `used_at` once pocketd collected its token. Expired and used rows stay an hour, so a page can say a code expired rather than that it never existed. |
+| `code_tries` | Wrong tries on a user code: `(key, window_start)` → `count`. The key is a SHA-256 of the IP, or the account's id. A window is 10 minutes. |
 
 Every secret the `api` hands out (refresh tokens, sign-in codes, device codes) is 32 random bytes. The table keeps only its SHA-256.
 
 ### Sign-in
 
 - **App.** The app opens `GET /auth/github?kind=…&name=…&challenge=…`. The `api` sends the browser to GitHub with a signed `state` that carries the kind, the name, the challenge and an expiry. On the way back it finds or creates the user, stores a one-time code bound to the PKCE `challenge`, and redirects to `zoes://auth?code=…`. The redirect is fixed. A request can't name another one. The app posts the code and its verifier to `POST /auth/exchange` and gets a refresh token and its device id.
-- **`pocketd login`.** pocketd posts `POST /device/code` and prints the link and the short `user_code`, or `verification_uri_complete`, which carries the code through the GitHub sign-in. The user opens `/device` on any device, signs in with GitHub, and sees the code's device name and kind. Only a form POST from that page approves it. A link alone never does. pocketd polls `POST /device/token` and gets its refresh token once.
+- **`pocketd login`.** pocketd posts `POST /device/code` and prints the link and the short `user_code`, or `verification_uri_complete`, which carries the code through the GitHub sign-in. The user opens `/device` on any device, signs in with GitHub, and sees the code's device name and kind. Only a form POST from that page approves it. A link alone never does. The page also has "This isn't my device" (`POST /device/deny`, which deletes the pending code) and "Switch account" (`POST /device/switch`, which clears the web session and goes back to the same code). Both need the session's csrf token. pocketd polls `POST /device/token` and gets its refresh token once.
 - A code works once and for 10 minutes. The exchange deletes it in the same statement that reads it, so two exchanges of one code can't both win.
+- A user code is 6 letters, shown `WDJ-MJH`, with 20 letters to choose from. A code that exists but expired or was already used reads as expired (410); one that was never issued, or isn't 6 letters, reads as wrong (404).
+- Wrong tries are counted on `GET /device?code=` and on `POST /device`, and on a deny, in two windows of 10 minutes: 10 per IP (`CF-Connecting-IP`, and requests without it share one bucket) and 10 per signed-in account. The 11th gets 429 `too_many_tries` and a page. A right code never counts, and the limit is per client, so one client can't use up what guards another user's pending code. `/device` needs a sign-in, so the account limit stands in for a limit per code.
 - A device name can't hold control or bidi characters, so the approval page shows the name pocketd sent.
 - A wrong PKCE verifier leaves the code usable, so a guess can't burn the real app's sign-in.
 - `kind` is fixed when the device is created (decision 7). The desktop app and pocketd sign in as `desktop`, the iOS app as `phone`.
@@ -40,13 +43,14 @@ Every secret the `api` hands out (refresh tokens, sign-in codes, device codes) i
 
 - `POST /token` takes a refresh token and an audience: `api`, or a `hostId` the account owns. It returns an access token that lives 15 minutes (decision 10).
 - An access token is a JWT signed with Ed25519 by `hono/jwt`. Its claims are `sub` (user), `dev` (device), `kind`, `aud`, `iat` and `exp`. `GET /.well-known/jwks.json` publishes the public keys. The private keys come from the `SIGNING_KEYS` secret. The first key signs, and all of them are published, so a key can rotate.
-- A revoked device's refresh token stops working at once. Its access tokens expire within 15 minutes, which decision 15 accepts.
+- A revoked device's refresh token stops working at once. Its `POST /token` answers `401 {error:"signed_out", by, at}`: `by` is the name of the device that signed it out (`null` when it signed itself out) and `at` is when. A token nobody issued gets `invalid_grant`. Its access tokens expire within 15 minutes, which decision 15 accepts.
 
 ### Devices and machines
 
 - `GET /devices` and `DELETE /devices/:id` (decision 9). Any device of the account can sign out any other. Every query on a device or a machine names the caller's `user_id`, so another account's id reads as not found.
 - `GET /machines` lists the account's machines with their addresses and keys (decision 13).
-- `PUT /machines/:hostId` comes from a machine's own pocketd, a `desktop` device. The first report binds the machine to that device. A later report from any other device gets 403, so only the machine's own pocketd sets its key (decision 13). Repeating a report changes nothing. Signing a device out deletes the machines it reported in the same statement, so the machine's next `pocketd login` binds it again. A phone can't report a machine.
+- `PUT /machines/:hostId` comes from a machine's own pocketd, a `desktop` device. The first report binds the machine to that device. A later report from any other device gets 403, so only the machine's own pocketd sets its key (decision 13). Repeating a report changes nothing. Signing a device out deletes the machines it reported in the same statement, so the machine's next `pocketd login` binds it again. A phone can't report a machine. A report may carry an `os` of at most 64 printable characters. `GET /machines` lists it, with the `last_seen_at` of the device that reports the machine.
+- `GET /account` returns `{login, provider, created_at}` and `DELETE /account` deletes the user with everything it owns. Both need an `api` token.
 
 ### Deploy
 

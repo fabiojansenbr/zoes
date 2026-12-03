@@ -4,6 +4,7 @@ import type { ProviderName } from "../../externals/identity-provider/identity-pr
 import type { Deps } from "../../shared/deps.ts";
 import { identityProvider } from "../../workflows/shared/concerns/identity-provider.concern.ts";
 import { callbackPath } from "../../workflows/shared/concerns/sign-in-state.concern.ts";
+import { userExists } from "../../workflows/shared/concerns/user-exists.concern.ts";
 import type { Session } from "../../workflows/shared/concerns/session.concern.ts";
 import type { AppEnv } from "./require-api-token.ts";
 
@@ -21,5 +22,5 @@ export const nonceCookieOptions = (d: Deps, provider: ProviderName, maxAge: numb
 export const readSession = async (d: Deps, c: Context<AppEnv>): Promise<{ session: Session; raw: string } | null> => {
 	const cookie = getCookie(c, SESSION_COOKIE);
 	const s = cookie ? await d.sealer.open<Session>("session", cookie, d.now()) : null;
-	return s && cookie ? { session: s, raw: cookie } : null;
+	return s && cookie && (await userExists(d, s.uid)) ? { session: s, raw: cookie } : null;
 };

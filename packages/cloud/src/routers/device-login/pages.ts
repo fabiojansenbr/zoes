@@ -1,6 +1,9 @@
 import type { ProviderName } from "../../externals/identity-provider/identity-provider.ts";
 
-export const NO_SUCH_CODE = `<p>No device is waiting for that code. It may have expired.</p>`;
+export const WRONG_CODE = `<p>That code doesn't match. Check it and try again.</p>`;
+export const EXPIRED_CODE = `<p>That code expired. Start sign-in again in Zoes.</p>`;
+export const TOO_MANY_TRIES = `<p>Too many wrong tries. Wait 10 minutes, then try again.</p>`;
+export const DENIED = `<p>Nothing was signed in. You can close this page.</p>`;
 
 export function codeForm(): string {
 	return `<form method="get" action="/device">
@@ -16,7 +19,20 @@ export function approvalForm(pending: { name: string; kind: string; userCode: st
 			<input type="hidden" name="user_code" value="${pending.userCode}">
 			<input type="hidden" name="csrf" value="${csrf}">
 			<button type="submit">Approve</button>
+		</form>
+		<form method="post" action="/device/deny">
+			<input type="hidden" name="user_code" value="${pending.userCode}">
+			<input type="hidden" name="csrf" value="${csrf}">
+			<button type="submit">This isn't my device</button>
 		</form>`;
+}
+
+export function switchForm(userCode: string | null, csrf: string): string {
+	return `<form method="post" action="/device/switch">
+		<input type="hidden" name="user_code" value="${userCode ?? ""}">
+		<input type="hidden" name="csrf" value="${csrf}">
+		<button type="submit">Switch account</button>
+	</form>`;
 }
 
 const PROVIDER_LABEL: Record<ProviderName, string> = { github: "GitHub", google: "Google", apple: "Apple" };

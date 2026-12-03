@@ -54,9 +54,7 @@ CREATE TABLE "sign_ins" (
 --> statement-breakpoint
 CREATE TABLE "users" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"plan" text DEFAULT 'free' NOT NULL,
-	"created_at" timestamp with time zone NOT NULL,
-	CONSTRAINT "users_plan" CHECK ("users"."plan" IN ('free', 'relay'))
+	"created_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint
 ALTER TABLE "device_codes" ADD CONSTRAINT "device_codes_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

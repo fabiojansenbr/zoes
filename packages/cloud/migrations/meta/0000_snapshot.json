@@ -1,5 +1,5 @@
 {
-  "id": "de423433-f8b8-4f73-8292-ee6055c405aa",
+  "id": "f137aaeb-6487-4255-a824-eea4068e1ae1",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -451,13 +451,6 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "plan": {
-          "name": "plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'free'"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -470,12 +463,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "users_plan": {
-          "name": "users_plan",
-          "value": "\"users\".\"plan\" IN ('free', 'relay')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

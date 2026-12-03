@@ -56,6 +56,7 @@ export interface Call {
 	form?: Record<string, string>;
 	token?: string;
 	cookie?: string;
+	ip?: string;
 }
 
 export type World = Awaited<ReturnType<typeof world>>;
@@ -97,6 +98,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		}
 		if (c.token) headers.set("Authorization", `Bearer ${c.token}`);
 		if (c.cookie) headers.set("Cookie", c.cookie);
+		if (c.ip) headers.set("CF-Connecting-IP", c.ip);
 		return app.request(BASE + path, { method, headers, body });
 	}
 
@@ -137,8 +139,8 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		return /zoes_session=([^;]+)/.exec(back.headers.get("Set-Cookie") ?? "")![0];
 	}
 
-	async function approvalForm(cookie: string, userCode: string): Promise<{ status: number; html: string; csrf: string | undefined }> {
-		const res = await call("GET", `/device?code=${encodeURIComponent(userCode)}`, { cookie });
+	async function approvalForm(cookie: string, userCode: string, ip?: string): Promise<{ status: number; html: string; csrf: string | undefined }> {
+		const res = await call("GET", `/device?code=${encodeURIComponent(userCode)}`, { cookie, ip });
 		const html = await res.text();
 		return { status: res.status, html, csrf: /name="csrf" value="([^"]+)"/.exec(html)?.[1] };
 	}

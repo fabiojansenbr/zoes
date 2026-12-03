@@ -88,7 +88,7 @@ check("a token for a host the account doesn't own is refused", (await access(app
 
 const dcRes = await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-server" } });
 const dc = (await dcRes.json()) as { device_code: string; user_code: string; verification_uri: string };
-check("POST /device/code gives a device code and user code", dcRes.status === 200 && /^[A-Z]{4}-[A-Z]{4}$/.test(dc.user_code), dc);
+check("POST /device/code gives a device code and user code", dcRes.status === 200 && /^[A-Z]{3}-[A-Z]{3}$/.test(dc.user_code), dc);
 const poll = async () => {
 	const res = await call("POST", "/device/token", { body: { device_code: dc.device_code } });
 	return { status: res.status, body: (await res.json()) as { error?: string; refresh_token?: string; device_id?: string } };
@@ -200,8 +200,8 @@ const appleNonce = appleStart.headers.getSetCookie().find((c) => c.startsWith("z
 check("Apple's nonce cookie is SameSite=None, Secure and scoped to its callback", /Path=\/auth\/apple\/callback/.test(appleNonce) && /SameSite=None/.test(appleNonce) && /Secure/.test(appleNonce), appleNonce);
 const googleStart = await call("GET", "/device?provider=google");
 check("Google's nonce cookie stays SameSite=Lax", /SameSite=Lax/.test(googleStart.headers.getSetCookie().find((c) => c.startsWith("zoes_oauth=")) ?? ""));
-const chooser = await (await call("GET", "/device?code=BCDF-GHJK")).text();
-check("/device offers the three providers", ["github", "google", "apple"].every((p) => chooser.includes(`href="/device?provider=${p}&code=BCDF-GHJK"`)), chooser.slice(-300));
+const chooser = await (await call("GET", "/device?code=BCD-FGH")).text();
+check("/device offers the three providers", ["github", "google", "apple"].every((p) => chooser.includes(`href="/device?provider=${p}&code=BCD-FGH"`)), chooser.slice(-300));
 
 const dc4 = (await (await call("POST", "/device/code", { body: { kind: "desktop", name: "proof-apple-server" } })).json()) as { device_code: string; user_code: string };
 const webApple = await through(`/device?provider=apple&code=${dc4.user_code}`);
