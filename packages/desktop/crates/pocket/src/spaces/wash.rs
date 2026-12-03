@@ -136,6 +136,11 @@ pub(crate) fn field_glass<E: Styled>(e: E, reduce_transparency: bool) -> E {
     }
 }
 
+/// A held row takes the sidebar's fill, or on a washed sidebar the glass a field there uses, so what it passes doesn't show through.
+pub(crate) fn lift_fill<E: Styled>(e: E, washed: bool, cx: &App) -> E {
+    if washed { field_glass(e, cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0)) } else { e.bg(nav_fill()) }
+}
+
 /// The page, and the column and workspace panel either side of it, lifted onto the wash as one card. It sits in from
 /// the left too once what's beside it, `beside` wide (the lead column, or Settings' nav), narrows past the rail.
 pub(crate) fn lifted(column: Option<AnyElement>, page: Option<AnyElement>, workspace: Option<Div>, beside: f32) -> Div {

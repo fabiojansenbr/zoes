@@ -5,6 +5,7 @@ use crate::region;
 use crate::settings::ssh_hosts::link_color;
 use crate::sidebar::rail::{NAV_SLOT, slot};
 use crate::slide::Slide;
+use crate::spaces::wash::lift_fill;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -45,14 +46,16 @@ pub(crate) struct Switcher {
     scroll: ScrollHandle,
     /// The host button held in the rail, as an index among the hosts, and the hosts' ids as the hold began.
     drag: Option<(Slide, Vec<String>)>,
+    washed: bool,
 }
 
 impl EventEmitter<SwitcherEvent> for Switcher {}
 
 impl Switcher {
-    pub(crate) fn set(&mut self, buttons: Vec<Button>, cx: &mut Context<Self>) {
-        if self.buttons != buttons {
+    pub(crate) fn set(&mut self, buttons: Vec<Button>, washed: bool, cx: &mut Context<Self>) {
+        if self.buttons != buttons || self.washed != washed {
             self.buttons = buttons;
+            self.washed = washed;
             region::notify_after_draw(cx);
         }
     }
@@ -129,7 +132,11 @@ impl Switcher {
             });
         // The slot keeps the button's place so the rail can measure where buttons sit while they slide; deferred, the held one draws over the rest.
         let visual = div().relative().top(px(offset)).child(button);
-        let visual = if held { deferred(visual.rounded(px(9.)).bg(nav_fill()).shadow(ui::row_shadow())).into_any_element() } else { visual.into_any_element() };
+        let visual = if held {
+            deferred(lift_fill(visual.rounded(px(9.)), self.washed, cx).shadow(ui::row_shadow())).into_any_element()
+        } else {
+            visual.into_any_element()
+        };
         div().size(px(NAV_SLOT)).flex_none().child(visual)
     }
 }
@@ -196,7 +203,8 @@ impl Desktop {
                 }
             })
             .collect();
-        switcher.update(cx, |s, cx| s.set(buttons, cx));
+        let washed = self.wash().is_some();
+        switcher.update(cx, |s, cx| s.set(buttons, washed, cx));
     }
 
     pub(crate) fn on_switcher_event(&mut self, _: &Entity<Switcher>, ev: &SwitcherEvent, window: &mut Window, cx: &mut Context<Self>) {

@@ -407,7 +407,8 @@ impl Sidebar {
         let (section, manual) = (p.section, p.manual);
         let row = self.holds(row, List::Projects(section), at, path.to_string(), manual && section != Section::Pinned, cx);
         let trees = List::Trees(path.to_string());
-        let out: Vec<AnyElement> = p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), rf, cx), &trees, ix)).collect();
+        let out: Vec<AnyElement> =
+            p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), rf, cx), &trees, ix, rf.washed, cx)).collect();
         let bottom = if ends_box { 0. } else { 6. };
         // The rows are fixed-height, so the open height is known without measuring: top pad, rows, gaps between them, bottom pad.
         let height = if out.is_empty() { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; out.len()], 1.) + bottom };
@@ -424,7 +425,7 @@ impl Sidebar {
                 cx.emit(SidebarEvent::DropProject { path: d.key.clone(), onto: to.clone(), section });
             }
         }));
-        (self.placed(block.into_any_element(), &List::Projects(section), at), ui::SIDEBAR_ROW_H + if p.open { height } else { 0. })
+        (self.placed(block.into_any_element(), &List::Projects(section), at, rf.washed, cx), ui::SIDEBAR_ROW_H + if p.open { height } else { 0. })
     }
 
     /// Takes a project from another section dropped anywhere on `el` into `to`.
@@ -596,7 +597,7 @@ impl Sidebar {
                 }
                 ScratchRow::Folder { ix, path, name, selected, state, was, renames } => {
                     let row = self.scratch_row(*ix, path, name, *selected, *state, was.as_ref(), *renames, rf, cx);
-                    folders.push(self.placed(row, &List::Threads, *ix));
+                    folders.push(self.placed(row, &List::Threads, *ix, rf.washed, cx));
                 }
             }
         }
