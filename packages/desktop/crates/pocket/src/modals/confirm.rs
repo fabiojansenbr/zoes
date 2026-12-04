@@ -210,21 +210,21 @@ impl ConfirmText {
         Self { title: format!("Update {name}?"), action: "Update", facts: vec![fact], dirty: 0, lost: 0, danger: windows }
     }
 
-    fn remove_account(name: &str, machine: &str) -> Self {
+    fn remove_account(name: &str, provider: &str, machine: &str) -> Self {
         Self {
             title: format!("Remove {name}?"),
             action: "Remove",
-            facts: vec![format!("Deletes its folder and its sign-in on {machine}")],
+            facts: vec![format!("It leaves {provider} on {machine}"), format!("Deletes its folder and its sign-in on {machine}")],
             dirty: 0,
             lost: 0,
             danger: true,
         }
     }
 
-    fn sign_out_account(name: &str) -> Self {
+    fn sign_out_account(name: &str, provider: &str, machine: &str) -> Self {
         let facts = vec![
+            format!("{provider} on {machine} keeps the account listed, signed out, until you sign in again"),
             "Its open sessions keep going until they need to refresh their sign-in".into(),
-            "History stays, so signing back in picks up where you were".into(),
         ];
         Self { title: format!("Sign out of {name}?"), action: "Sign out", facts, dirty: 0, lost: 0, danger: false }
     }
@@ -549,8 +549,8 @@ impl Desktop {
             }
             Confirm::UpdateHost { name, windows, .. } => ConfirmText::update_host(name, *windows),
             Confirm::SignOutMachine { name, .. } => ConfirmText::sign_out_machine(name),
-            Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, &self.machine_name(&key.host)),
-            Confirm::SignOutAccount { name, .. } => ConfirmText::sign_out_account(name),
+            Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
+            Confirm::SignOutAccount { key, name } => ConfirmText::sign_out_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SwitchAgent { agent, provider, .. } => {
                 let from = self.agents.get(agent).map_or_else(String::new, |a| self.agent_name(&a.provider));
                 ConfirmText::switch_agent(&self.agent_name(provider), &from)
@@ -683,9 +683,13 @@ mod tests {
     }
 
     #[test]
-    fn removing_an_account_names_the_machine_it_leaves_and_signing_out_keeps_its_history() {
-        assert_eq!(ConfirmText::remove_account("Work", "devbox"), text("Remove Work?", "Remove", &["Deletes its folder and its sign-in on devbox"], 0));
-        let out = ConfirmText::sign_out_account("Work");
+    fn removing_an_account_names_the_machine_it_leaves_and_signing_out_keeps_it_listed() {
+        assert_eq!(
+            ConfirmText::remove_account("Work", "Claude Code", "devbox"),
+            text("Remove Work?", "Remove", &["It leaves Claude Code on devbox", "Deletes its folder and its sign-in on devbox"], 0)
+        );
+        let out = ConfirmText::sign_out_account("Work", "Claude Code", "devbox");
+        assert_eq!(out.facts[0], "Claude Code on devbox keeps the account listed, signed out, until you sign in again");
         assert_eq!((out.title.as_str(), out.action, out.danger), ("Sign out of Work?", "Sign out", false));
     }
 

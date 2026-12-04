@@ -323,6 +323,8 @@ fn limited(a: &Account) -> Option<i64> {
 pub(crate) enum Tone {
     /// A ringed tag, as Built-in is.
     Tag,
+    /// Usage as of an earlier time.
+    Stale,
     Plain,
     Accent,
     Warn,
@@ -340,7 +342,7 @@ where
     let limited = limited(a).map(|_| ("Limited".to_string(), Tone::Bad));
     let out = (!a.signed_in && !never_signed_in(a)).then(|| ("Signed out".to_string(), Tone::Plain));
     let expired = (a.signed_in && a.expired).then(|| ("Token expired".to_string(), Tone::Warn));
-    let stale = a.usage.as_ref().filter(|u| a.signed_in && u.stale).map(|u| (format!("As of {}", when(u.at, now, tz)), Tone::Warn));
+    let stale = a.usage.as_ref().filter(|u| a.signed_in && u.stale).map(|u| (format!("As of {}", when(u.at, now, tz)), Tone::Stale));
     [built_in, same, default, limited, out, expired, stale].into_iter().flatten().collect()
 }
 
@@ -723,7 +725,7 @@ mod tests {
         let a = Account { usage: Some(full), ..account("codex", "a") };
         assert_eq!(tags(&a, false, NOW, &Utc), [("Limited".to_string(), Tone::Bad)]);
         let stale = Account { usage: Some(Usage { stale: true, at: NOW - 60_000, ..a.usage.clone().unwrap() }), ..a };
-        assert_eq!(tags(&stale, false, NOW, &Utc), [("As of 08:52".to_string(), Tone::Warn)]);
+        assert_eq!(tags(&stale, false, NOW, &Utc), [("As of 08:52".to_string(), Tone::Stale)]);
     }
 
     #[test]
@@ -731,7 +733,7 @@ mod tests {
         let never = Account { expired: true, ..account("claude", "a") };
         assert_eq!(tags(&never, false, NOW, &Utc), [("Token expired".to_string(), Tone::Warn)]);
         let read = Account { usage: Some(Usage { session: window(30., 0), at: NOW - 60_000, stale: true, ..Default::default() }), ..never };
-        assert_eq!(tags(&read, false, NOW, &Utc), [("Token expired".to_string(), Tone::Warn), ("As of 08:52".to_string(), Tone::Warn)]);
+        assert_eq!(tags(&read, false, NOW, &Utc), [("Token expired".to_string(), Tone::Warn), ("As of 08:52".to_string(), Tone::Stale)]);
         assert_eq!(subline(&read, "Claude Code", "This Mac"), "Usage returns after its next session");
     }
 

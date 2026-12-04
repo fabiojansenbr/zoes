@@ -51,7 +51,7 @@ impl Settings {
         let sheet = ui::sheet(div().w(px(520.)).flex().flex_col())
             .rounded(px(R_DIALOG))
             .occlude()
-            .child(div().px(px(20.)).pt(px(16.)).pb(px(18.)).flex().flex_col().gap(px(12.)).child(head).child(body))
+            .child(div().px(px(20.)).pt(px(16.)).pb(px(18.)).flex().flex_col().gap(px(14.)).child(head).child(body))
             .child(foot);
         Some(
             div()
@@ -129,7 +129,7 @@ impl Settings {
                     }))
             });
             let field = div().flex_1().min_w_0().child(Input::new(&code_input).appearance(false).p_0().font_family(MONO).text_size(px(12.)));
-            field_box().w(px(250.)).pr(px(3.)).child(field).children(enter.map(super::super::focus_ring))
+            field_box().w(px(250.)).h(px(30.)).pr(px(3.)).child(field).children(enter.map(super::super::focus_ring))
         });
         let actions = div().flex().flex_wrap().items_center().gap(px(6.)).children(links.into_iter().flatten()).children(paste);
         let (open_host, open_provider) = (host.clone(), provider.clone());
@@ -158,7 +158,7 @@ impl Settings {
                 .text_color(TEXT_BODY)
                 .children(lines.into_iter().map(|l| div().min_h(px(18.)).child(l)))
         });
-        div().flex().flex_col().gap(px(12.)).child(status).children(device).child(actions).child(div().flex().child(toggle)).children(output)
+        div().flex().flex_col().gap(px(16.)).child(status).children(device).child(actions).child(div().flex().child(toggle)).children(output)
     }
 }
 
