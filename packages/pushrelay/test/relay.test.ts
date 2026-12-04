@@ -90,6 +90,20 @@ describe("relay", () => {
 		expect(h.apns.pushes[0]!.body).toBe('{"aps":{"alert":"\\u003cb\\u003e 1.0"},"n":1.50}');
 	});
 
+	it("a body over 16 KiB is refused without being read whole, even with no Content-Length", async () => {
+		const h = await harness();
+		let pulled = 0;
+		const body = new ReadableStream<Uint8Array>({
+			pull(c) {
+				if (++pulled > 64) return c.close();
+				c.enqueue(new Uint8Array(1024).fill(32));
+			},
+		});
+		const res = await h.app.request("/v1/register", { method: "POST", body, duplex: "half" } as RequestInit);
+		expect([res.status, await res.json()]).toEqual([413, { reason: "BodyTooLarge" }]);
+		expect(pulled).toBeLessThan(20);
+	});
+
 	it("activity and start handles push as live activities without collapse", async () => {
 		const h = await harness();
 		const activity = await h.register(token, "activity", "production");

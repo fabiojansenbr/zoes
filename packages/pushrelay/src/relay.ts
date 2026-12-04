@@ -2,7 +2,7 @@
 // token sealed, and only rate counters are kept. It logs ids, kinds, statuses and sizes, never payloads.
 import { Hono } from "hono";
 import type { APNs, Request as Push } from "./apns.ts";
-import { type Kind, type Sealer, b64url, verify } from "./handle.ts";
+import { type Kind, type Sealer, b64url, concat, verify } from "./handle.ts";
 import { compact, rawField } from "./json.ts";
 import type { Limits } from "./limit.ts";
 
@@ -35,10 +35,22 @@ const refuse = (status: number, reason: string) => reply(status, { reason });
 const limited = (resetsAt: number) =>
 	reply(429, { reason: "RateLimited", resetsAt: new Date(Math.floor(resetsAt / 1000) * 1000).toISOString().replace(".000Z", "Z") });
 
+/** The body, or null once it passes maxBody: read as it streams in, so an oversized one is never held whole. */
 async function read(req: Request): Promise<Uint8Array | null> {
+	if (!req.body) return new Uint8Array();
 	if (Number(req.headers.get("content-length")) > maxBody) return null;
-	const body = new Uint8Array(await req.arrayBuffer());
-	return body.length > maxBody ? null : body;
+	const reader = req.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for (let r = await reader.read(); !r.done; r = await reader.read()) {
+		size += r.value.length;
+		if (size > maxBody) {
+			await reader.cancel().catch(() => {});
+			return null;
+		}
+		chunks.push(r.value);
+	}
+	return concat(...chunks);
 }
 
 /** The body as Go's json.Unmarshal into a struct would take it: an object (or null) whose fields have their types. */
