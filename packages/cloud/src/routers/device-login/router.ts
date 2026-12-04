@@ -35,7 +35,7 @@ export function deviceLoginRouter(d: Deps) {
 	/** What a code that isn't waiting looks like: a link to an old code gets the full page, a typed code the red boxes. */
 	const notWaiting = (c: Context<AppEnv>, who: Signed, problem: CodeProblem, code: string | undefined, typed: boolean) =>
 		problem === "expired" && !typed
-			? html(c, (nonce) => expiredCodePage(nonce, who), 410)
+			? html(c, (nonce) => expiredCodePage(nonce, who, d.appScheme), 410)
 			: html(c, (nonce) => enterCodePage(nonce, who, { code, problem }), PROBLEM_STATUS[problem]);
 
 	router.post("/device/code", valid("json", z.object({ kind: z.literal("desktop"), name })), async (c) =>

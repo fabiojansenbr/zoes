@@ -199,6 +199,17 @@ describe("No device is waiting for this code", () => {
 		expect(html.match(/<input class="box"/g)).toHaveLength(6);
 	});
 
+	it("sends an expired link's app button to the app this api serves", async () => {
+		for (const [appScheme, href] of [["zoes", 'href="zoes://"'], ["zoes-dev", 'href="zoes-dev://"']] as const) {
+			const w = await world({ appScheme });
+			const dc = await w.deviceCode();
+			const cookie = await signedIn(w);
+			w.advance(10 * 60);
+			const { html } = await text(await w.call("GET", `/device?code=${dc.user_code}`, { cookie }));
+			expect(html).toContain(`${href}>Start again from the app`);
+		}
+	});
+
 	it("shows the same page when approving a code that expired meanwhile", async () => {
 		const w = await world();
 		const dc = await w.deviceCode();

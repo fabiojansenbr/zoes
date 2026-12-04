@@ -7,6 +7,7 @@ import { apple } from "../src/externals/apple/apple.ts";
 import { type GitHub, type GitHubUser, gitHubProvider } from "../src/externals/github/github.ts";
 import { google } from "../src/externals/google/google.ts";
 import type { ProviderName } from "../src/externals/identity-provider/identity-provider.ts";
+import { type AppScheme } from "../src/shared/app-scheme.ts";
 import { loadSigningKeys } from "../src/shared/jwt.ts";
 import { b64url, pkceChallenge, randomSecret, sealer } from "../src/shared/secrets.ts";
 import { migrationsFolder } from "../scripts/migrate.ts";
@@ -73,7 +74,7 @@ export interface Call {
 
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean } = {}) {
+export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean; appScheme?: AppScheme } = {}) {
 	const pg = await freshDatabase();
 	const clock = { t: new Date("2026-12-02T08:00:00Z") };
 	const github = new StubGitHub();
@@ -91,6 +92,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		},
 		keys: loadSigningKeys(JSON.stringify(jwks)),
 		sealer: await sealer(STATE_KEY),
+		appScheme: opts.appScheme ?? "zoes",
 	});
 
 	async function call(method: string, path: string, c: Call = {}): Promise<Response> {
@@ -118,7 +120,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		clock.t = new Date(clock.t.getTime() + seconds * 1000);
 	}
 
-	/** Runs the app sign-in up to `zoes://auth`, returning the one-time code and the verifier that goes with it. */
+	/** Runs the app sign-in up to the app link `<scheme>://auth`, returning the one-time code and the verifier that goes with it. */
 	async function appCode(login: string, kind = "desktop", name = "Mac") {
 		const verifier = randomSecret();
 		const q = new URLSearchParams({ kind, name, challenge: await pkceChallenge(verifier) });

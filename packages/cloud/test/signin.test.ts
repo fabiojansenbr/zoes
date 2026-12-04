@@ -23,6 +23,13 @@ describe("app sign-in", () => {
 		expect(back.headers.get("Location")).toMatch(/^zoes:\/\/auth\?code=[A-Za-z0-9_-]{43}$/);
 	});
 
+	it("returns to zoes-dev://auth when it serves the dev app", async () => {
+		const w = await world({ appScheme: "zoes-dev" });
+		w.github.add("ada", 1);
+		const { location } = await w.appCode("ada");
+		expect(location).toMatch(/^zoes-dev:\/\/auth\?code=[A-Za-z0-9_-]{43}$/);
+	});
+
 	it("exchanges the code and its verifier for a refresh token and the device id", async () => {
 		const w = await world();
 		w.github.add("ada", 1);

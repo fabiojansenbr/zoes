@@ -13,15 +13,19 @@
 			"localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/postgres"
 		}
 	],
-	// Hyperdrive and routes aren't inherited, so each environment repeats them. Both Hyperdrive configs have caching off.
+	// APP_SCHEME is where an app sign-in returns: the dev api serves the Zoes Dev app, which registers `zoes-dev`, so it can't open the release app.
+	"vars": { "APP_SCHEME": "zoes" },
+	// Hyperdrive, routes and vars aren't inherited, so each environment repeats them. Both Hyperdrive configs have caching off.
 	"env": {
 		"dev": {
 			"name": "zoes-api-dev",
+			"vars": { "APP_SCHEME": "zoes-dev" },
 			"routes": [{ "pattern": "api-dev.zoes.app", "custom_domain": true }],
 			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "dae20ca61b574192acf2061257f0d3ec" }]
 		},
 		"production": {
 			"name": "zoes-api",
+			"vars": { "APP_SCHEME": "zoes" },
 			"routes": [{ "pattern": "api.zoes.app", "custom_domain": true }],
 			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "8ed8adbbad2e40c4abf2e518253bab89" }]
 		}
