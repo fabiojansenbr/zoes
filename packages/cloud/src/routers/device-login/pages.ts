@@ -1,3 +1,4 @@
+import type { AppScheme } from "../../shared/app-scheme.ts";
 import type { ProviderName } from "../../externals/identity-provider/identity-provider.ts";
 
 export const PROVIDER_LABEL: Record<ProviderName, string> = { github: "GitHub", google: "Google", apple: "Apple" };
@@ -240,12 +241,12 @@ export function enterCodePage(nonce: string, s: Signed, o: { code?: string; prob
 	);
 }
 
-export function expiredCodePage(nonce: string, s: Signed): string {
+export function expiredCodePage(nonce: string, s: Signed, appScheme: AppScheme): string {
 	return shell(
 		nonce,
 		`<p class="eyebrow"><span class="dot amber"></span>Code expired</p>${headline("No device is waiting", "for this code")}
 		<p class="lead">It expired or was already used. Codes last 10 minutes. Nothing was signed in.</p>
-		<a class="btn" href="zoes://">Start again from the app</a>
+		<a class="btn" href="${appScheme}://">Start again from the app</a>
 		<div class="or">OR</div>
 		<form method="get" action="/device" data-code-form data-no-focus>
 			<p class="label"><label for="code">Enter the new 6-character code shown on the machine</label></p>

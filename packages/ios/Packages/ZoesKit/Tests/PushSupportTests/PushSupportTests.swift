@@ -115,17 +115,27 @@ struct PushSupportTests {
         #expect(cache.handle(token: "t", kind: .alert, env: .production, now: now.addingTimeInterval(24 * 86400)) == nil)
     }
 
-    @Test("a token is registered as hex with its kind and env, and the handle comes back")
+    @Test("a token is registered as hex with its kind, env and the app's bundle id, and the handle comes back")
     func registers() async throws {
         let session = RelayStub.session { request in
             let body = try JSONDecoder().decode([String: String].self, from: RelayStub.body(request))
             #expect(request.url?.path == "/v1/register" && request.httpMethod == "POST")
-            #expect(body == ["token": "00ff10", "kind": "start", "env": "development"])
+            #expect(body == ["token": "00ff10", "kind": "start", "env": "development", "bundle": "dev.mingo.anywhere.dev"])
             return (200, #"{"handle":"h1","secret":"s1","expiresAt":1800000000}"#)
         }
-        let relay = RelayClient(base: URL(string: "https://relay.test")!, session: session)
+        let relay = RelayClient(base: URL(string: "https://relay.test")!, bundle: "dev.mingo.anywhere.dev", session: session)
         let handle = try await relay.register(token: Data([0, 255, 16]).hex, kind: .start, env: .development)
         #expect(handle == PushHandle(handle: "h1", secret: "s1", expiresAt: 1_800_000_000))
+    }
+
+    @Test("a client with no bundle id names none, so the relay takes its default")
+    func registersWithoutBundle() async throws {
+        let session = RelayStub.session { request in
+            let body = try JSONDecoder().decode([String: String].self, from: RelayStub.body(request))
+            #expect(body["bundle"] == nil)
+            return (200, #"{"handle":"h1","secret":"s1","expiresAt":1800000000}"#)
+        }
+        _ = try await RelayClient(base: URL(string: "https://relay.test")!, bundle: nil, session: session).register(token: "00", kind: .alert, env: .production)
     }
 
     @Test("a refused registration says why")

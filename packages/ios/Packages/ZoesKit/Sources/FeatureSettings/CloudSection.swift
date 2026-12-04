@@ -123,7 +123,7 @@ public struct CloudSignIn: View {
                     Haptics.tap()
                     Task {
                         await account.signIn(provider, deviceName: Self.deviceName) {
-                            try await web.authenticate(using: $0, callbackURLScheme: CloudAPI.callbackScheme)
+                            try await web.authenticate(using: $0, callbackURLScheme: account.callbackScheme)
                         }
                     }
                 } label: {

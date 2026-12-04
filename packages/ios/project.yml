@@ -26,14 +26,17 @@ settings:
       ZOES_APP_ID: dev.mingo.anywhere.dev
       ZOES_APP_GROUP: group.dev.mingo.anywhere.dev
       ZOES_DISPLAY_NAME: Zoes Dev
+      ZOES_URL_SCHEME: zoes-dev
     Dev:
       ZOES_APP_ID: dev.mingo.anywhere.dev
       ZOES_APP_GROUP: group.dev.mingo.anywhere.dev
       ZOES_DISPLAY_NAME: Zoes Dev
+      ZOES_URL_SCHEME: zoes-dev
     Release:
       ZOES_APP_ID: dev.mingo.anywhere
       ZOES_APP_GROUP: group.dev.mingo.anywhere
       ZOES_DISPLAY_NAME: Zoes
+      ZOES_URL_SCHEME: zoes
 packages:
   ZoesKit:
     path: Packages/ZoesKit

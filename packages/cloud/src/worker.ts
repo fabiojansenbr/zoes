@@ -1,6 +1,7 @@
 import { createApp } from "./app.ts";
 import { connect } from "./infra/database/db.ts";
 import { type ProviderEnv, providersFromEnv } from "./infra/providers/providers.ts";
+import { appScheme } from "./shared/app-scheme.ts";
 import { loadSigningKeys, type SigningKeys } from "./shared/jwt.ts";
 import { type Sealer, sealer } from "./shared/secrets.ts";
 
@@ -8,6 +9,7 @@ interface Env extends ProviderEnv {
 	HYPERDRIVE: { connectionString: string };
 	SIGNING_KEYS: string;
 	STATE_KEY: string;
+	APP_SCHEME: string;
 }
 
 interface ExecutionContext {
@@ -30,6 +32,7 @@ export default {
 		const s = loadSecrets(env);
 		// The public keys come from the secret alone, so serving them never waits on Postgres.
 		if (new URL(req.url).pathname === "/.well-known/jwks.json") return Response.json(s.keys.jwks, { headers: { "Cache-Control": "public, max-age=300" } });
+		const scheme = appScheme(env.APP_SCHEME);
 		const { db, close } = await connect(env.HYPERDRIVE.connectionString);
 		try {
 			const now = () => new Date();
@@ -39,6 +42,7 @@ export default {
 				providers: providersFromEnv(env, now),
 				keys: s.keys,
 				sealer: await s.sealer,
+				appScheme: scheme,
 			});
 			return await app.fetch(req);
 		} finally {

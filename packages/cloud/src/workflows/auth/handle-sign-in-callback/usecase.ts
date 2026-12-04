@@ -13,8 +13,6 @@ import type { HandleSignInCallbackUseCaseTypes } from "./types.ts";
 type Input = HandleSignInCallbackUseCaseTypes.Input;
 type Output = HandleSignInCallbackUseCaseTypes.Output;
 
-const APP_REDIRECT = "zoes://auth";
-
 /** The provider's own error code goes on the page, so only a plain one does. */
 function reasonOf(error: string | undefined, code: string | undefined): string {
 	if (error === undefined) return code ? "refused" : "no_code";
@@ -54,6 +52,6 @@ export class HandleSignInCallbackUseCase {
 			userId,
 			expiresAt: later(now, CODE_TTL_SECONDS),
 		});
-		return `${APP_REDIRECT}?code=${oneTime}`;
+		return `${this.d.appScheme}://auth?code=${oneTime}`;
 	}
 }

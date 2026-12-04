@@ -37,7 +37,7 @@ struct BuildIdentityTests {
     func devConfiguration() throws {
         let spec = try Self.spec()
         #expect(spec.contains("Dev: release"))
-        for key in ["ZOES_APP_ID", "ZOES_APP_GROUP", "ZOES_DISPLAY_NAME"] {
+        for key in ["ZOES_APP_ID", "ZOES_APP_GROUP", "ZOES_DISPLAY_NAME", "ZOES_URL_SCHEME"] {
             #expect(Self.setting(key, "Dev", in: spec) == Self.setting(key, "Debug", in: spec), "\(key)")
         }
         #expect(spec.contains("Dev:\n          ZOES_API: https://api-dev.zoes.app"))

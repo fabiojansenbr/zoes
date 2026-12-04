@@ -49,6 +49,9 @@ public final class CloudAccount {
         return account
     }
 
+    /// The scheme this build registered, which the sign-in page ends at.
+    public var callbackScheme: String { client.api.callbackScheme }
+
     public var clientId: String? { tokens?.session.clientId }
 
     public func begin(_ provider: CloudProvider, deviceName: String) -> URL {
@@ -67,7 +70,7 @@ public final class CloudAccount {
     }
 
     public func finish(_ callback: URL) async {
-        guard let pkce = pending, let code = CloudAPI.code(fromCallback: callback) else { return cancelled() }
+        guard let pkce = pending, let code = client.api.code(fromCallback: callback) else { return cancelled() }
         let session = try? await client.exchange(code: code, verifier: pkce.verifier)
         guard pending?.verifier == pkce.verifier else { return }
         pending = nil

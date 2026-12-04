@@ -5,7 +5,8 @@
 //	APNS_KEY_P8    path to the .p8 key Apple issued
 //	APNS_KEY_ID    its 10-character key id
 //	APNS_TEAM_ID   the team id
-//	BUNDLE_ID      the app's bundle id (default dev.mingo.anywhere)
+//	BUNDLE_IDS     comma-separated bundle ids of the apps to push to, the first being the default
+//	               (falls back to BUNDLE_ID, then dev.mingo.anywhere)
 //	SEAL_KEY       base64 of 32 random bytes; seals handles
 //	MAC_KEY        base64 of 32 random bytes; derives each handle's secret
 //	LISTEN         address to serve on (default :8080)
@@ -20,6 +21,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"pushrelay/internal/apns"
@@ -33,7 +35,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "pushrelay:", err)
 		os.Exit(2)
 	}
-	log.Printf("pushrelay serving %s on %s", srv.Bundle, listen)
+	log.Printf("pushrelay serving %s on %s", strings.Join(srv.Bundles, ","), listen)
 	h := &http.Server{Addr: listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 	log.Fatal(h.ListenAndServe())
 }
@@ -61,13 +63,26 @@ func configure(env func(string) string) (*relay.Server, string, error) {
 		return nil, "", err
 	}
 	srv := &relay.Server{
-		Bundle:   cmp.Or(env("BUNDLE_ID"), "dev.mingo.anywhere"),
+		Bundles:  bundles(cmp.Or(env("BUNDLE_IDS"), env("BUNDLE_ID"))),
 		Sealer:   sealer,
 		APNs:     &apns.Client{KeyID: keyID, TeamID: teamID, Key: key, HTTP: apns.NewHTTP()},
 		ClientIP: env("CLIENT_IP"),
 		Log:      log.Default(),
 	}
 	return srv, cmp.Or(env("LISTEN"), ":8080"), nil
+}
+
+func bundles(list string) []string {
+	var ids []string
+	for _, id := range strings.Split(list, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return []string{"dev.mingo.anywhere"}
+	}
+	return ids
 }
 
 func secret(b64 string) ([]byte, error) {
