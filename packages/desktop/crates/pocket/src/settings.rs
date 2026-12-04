@@ -1448,11 +1448,18 @@ impl Render for Settings {
             self.sync_filter_hints(window, cx);
         }
         let page = self.settings_page(cx);
+        div().size_full().relative().child(page)
+    }
+}
+
+impl Settings {
+    /// The sheets open over Settings, which the desktop lays over the whole window so their dim covers the nav too.
+    pub(crate) fn modal(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let relay_full = self.relay_full.clone().map(|f| self.relay_full_dialog(&f, cx));
         let add = self.add_machine.take();
         let sheet = add.as_ref().map(|(a, _)| self.add_machine_sheet(a, cx));
         self.add_machine = add;
-        div().size_full().relative().child(page).children(sheet).children(relay_full)
+        (sheet.is_some() || relay_full.is_some()).then(|| div().absolute().inset_0().children(sheet).children(relay_full).into_any_element())
     }
 }
 

@@ -381,6 +381,9 @@ themed! {
 /// How far `POPOVER_GLASS` blurs what's behind it.
 pub const POPOVER_BLUR: f32 = 24.;
 
+/// The dim over the window behind a modal. Not themed: a theme file's keys are a format, and black dims any palette.
+pub const SCRIM: Token = Token::new(0x0000004d, 0x00000080);
+
 pub const WHITE: Token = Token::fixed(0xffffffff);
 /// Primary buttons: ink in Graphite, else the accent.
 pub const PRIMARY: Token = TEXT.accent(Accent::Fill(0xff));

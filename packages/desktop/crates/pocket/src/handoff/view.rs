@@ -14,7 +14,7 @@ const TOP: f32 = 108.;
 
 fn sheet(children: impl IntoIterator<Item = AnyElement>) -> Div {
     div().absolute().top(px(TOP)).left_0().right_0().flex().justify_center().child(
-        ui::pop(div().id("handoff-sheet").w(px(WIDTH)).pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
+        ui::sheet(div().id("handoff-sheet").w(px(WIDTH)).pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .children(children),

@@ -610,7 +610,7 @@ impl Render for RepoForm {
             .border_color(if more { SEPARATOR.into() } else { transparent_black() })
             .child(scroll)
             .vertical_scrollbar(handle);
-        ui::pop(div().w(px(600.)).max_h(max_h).pt(px(14.)).pb(px(20.)).flex().flex_col().gap(px(14.)))
+        ui::sheet(div().w(px(600.)).max_h(max_h).pt(px(14.)).pb(px(20.)).flex().flex_col().gap(px(14.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(header.px(px(18.)))

@@ -77,11 +77,11 @@ impl Settings {
             },
         );
         let foot = div().px(px(16.)).py(px(12.)).flex().justify_end().gap(px(8.)).border_t(px(0.5)).border_color(SEPARATOR).child(cancel).child(go);
-        let dialog = ui::pop(div().w(px(466.)).flex().flex_col()).rounded(px(R_DIALOG)).occlude().child(body).child(foot);
+        let dialog = ui::sheet(div().w(px(466.)).flex().flex_col()).rounded(px(R_DIALOG)).occlude().child(body).child(foot);
         div()
             .absolute()
             .inset_0()
-            .child(ui::backdrop("relay-full-backdrop", 0x66))
+            .child(ui::scrim("relay-full-backdrop"))
             .child(div().absolute().inset_0().flex().items_center().justify_center().child(dialog))
     }
 }

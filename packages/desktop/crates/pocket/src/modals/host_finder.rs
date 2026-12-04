@@ -307,7 +307,7 @@ impl Render for HostFinder {
                     .child(self.finder_detail())
             }
         };
-        let panel = ui::pop(div().w(px(980.)).max_w(window.viewport_size().width - px(48.)).h(max_h).flex().flex_col().overflow_hidden())
+        let panel = ui::sheet(div().w(px(980.)).max_w(window.viewport_size().width - px(48.)).h(max_h).flex().flex_col().overflow_hidden())
             .rounded(px(R_DIALOG))
             .occlude()
             .track_focus(&self.focus)
@@ -315,7 +315,7 @@ impl Render for HostFinder {
             .child(self.finder_header(&name, online, cx))
             .child(body)
             .child(self.finder_footer(online, cx));
-        let backdrop = ui::backdrop("finder-backdrop", 0x2e).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let backdrop = ui::scrim("finder-backdrop").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.close(cx);
         }));
         let enter = Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint());

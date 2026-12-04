@@ -458,7 +458,7 @@ impl Render for Palette {
             .child(div().ml_auto().child(scope))
             .child(hint("esc", "Close"));
         div().absolute().top(px(120.)).left_0().right_0().flex().justify_center().child(
-            ui::pop(div().w(px(660.)).overflow_hidden().flex().flex_col())
+            ui::sheet(div().w(px(660.)).overflow_hidden().flex().flex_col())
                 .rounded(px(R_DIALOG))
                 .occlude()
                 .capture_key_down(cx.listener(Self::on_key))

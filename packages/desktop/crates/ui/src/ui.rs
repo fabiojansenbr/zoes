@@ -60,7 +60,7 @@ pub fn side<E: Styled>(e: E) -> E {
 /// How opaque a menu is over the user's background image: the faint glass tint would leave the picture under its text.
 const POPOVER_OVER_IMAGE: f32 = 0.65;
 
-/// Floating menus and sheets.
+/// Floating menus and popovers.
 pub fn pop<E: Styled>(e: E) -> E {
     // Only the Metal renderer blurs; elsewhere the faint glass tint would leave the menu see-through.
     let e = match (cfg!(target_os = "macos"), image_behind(), is_dark()) {
@@ -68,6 +68,23 @@ pub fn pop<E: Styled>(e: E) -> E {
         (true, false, true) => e.bg(POPOVER_GLASS).backdrop_blur(px(POPOVER_BLUR)),
         _ => e.bg(POPOVER),
     };
+    float(e)
+}
+
+/// How opaque a sheet stays where it blurs, so its text never fights what's behind.
+const SHEET_OPACITY: f32 = 0.92;
+
+/// Modals and sheets: `pop`'s shape, near-opaque where `pop` would be see-through.
+pub fn sheet<E: Styled>(e: E) -> E {
+    let e = if cfg!(target_os = "macos") && (image_behind() || is_dark()) {
+        e.bg(Hsla::from(POPOVER).opacity(SHEET_OPACITY)).backdrop_blur(px(POPOVER_BLUR))
+    } else {
+        e.bg(POPOVER)
+    };
+    float(e)
+}
+
+fn float<E: Styled>(e: E) -> E {
     e.rounded(px(R_POPOVER)).shadow(vec![ring(SEPARATOR, 0.5), highlight(HIGHLIGHT), shadow(SHADOW, 18., 50.), shadow(rgba(0x0000000f), 2., 6.)])
 }
 
@@ -1170,15 +1187,15 @@ pub fn field_box() -> Div {
     div().h(px(38.)).px(px(12.)).flex().items_center().gap(px(8.)).rounded(px(11.)).bg(Token::new(0xffffffd9, 0xebebeb14)).shadow(vec![ring(SEPARATOR, 0.5)])
 }
 
-/// A dim full-window layer behind a sheet; clicking it dismisses.
-pub fn backdrop(id: impl Into<ElementId>, alpha: u8) -> Stateful<Div> {
-    div().id(id).absolute().inset_0().bg(rgba(0x28241e00 | alpha as u32)).occlude()
+/// The full-window dim behind a modal, which takes the clicks that miss it.
+pub fn scrim(id: impl Into<ElementId>) -> Stateful<Div> {
+    div().id(id).absolute().inset_0().bg(SCRIM).occlude()
 }
 
 /// Sheet with a title and close button, horizontally centred `top` pixels from the window's top.
 pub fn modal(title: &str, width: f32, top: f32, close: Stateful<Div>, body: impl IntoIterator<Item = AnyElement>) -> Div {
     div().absolute().top(px(top)).left_0().right_0().flex().justify_center().child(
-        pop(div().w(px(width)).pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
+        sheet(div().w(px(width)).pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(div().flex().items_center().child(div().flex_1().text_size(px(20.)).font_weight(FontWeight::BOLD).child(title.to_string())).child(close))
@@ -1190,7 +1207,7 @@ pub fn modal(title: &str, width: f32, top: f32, close: Stateful<Div>, body: impl
 pub fn alert(title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     let buttons = div().w_full().pt(px(8.)).flex().flex_col().gap(px(6.)).children(buttons.into_iter().map(|b| b.w_full().justify_center()));
     div().absolute().inset_0().flex().items_center().justify_center().child(
-        pop(div().w(px(300.)).pt(px(22.)).px(px(18.)).pb(px(16.)).flex().flex_col().items_center().gap(px(8.)).text_center())
+        sheet(div().w(px(300.)).pt(px(22.)).px(px(18.)).pb(px(16.)).flex().flex_col().items_center().gap(px(8.)).text_center())
             .rounded(px(R_DIALOG))
             .occlude()
             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
@@ -1222,7 +1239,7 @@ pub fn ruled_dialog(lead: Option<Div>, title: &str, body: impl IntoIterator<Item
 /// A left-aligned alert for longer content: title, body, then the buttons in a row at the bottom right, Cancel first and the action last.
 pub fn dialog(title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     div().absolute().inset_0().flex().items_center().justify_center().child(
-        pop(div().w(px(400.)).p(px(20.)).flex().flex_col().gap(px(10.)))
+        sheet(div().w(px(400.)).p(px(20.)).flex().flex_col().gap(px(10.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))

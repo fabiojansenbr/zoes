@@ -225,11 +225,11 @@ impl Settings {
         };
         let foot = div().px(px(20.)).py(px(12.)).flex().justify_end().gap(px(8.)).border_t(px(0.5)).border_color(SEPARATOR).children(buttons);
         let body = div().p(px(20.)).flex().flex_col().gap(px(14.)).child(head).child(sign_in).child(ssh);
-        let sheet = ui::pop(div().w(px(604.)).flex().flex_col()).rounded(px(R_DIALOG)).occlude().child(body).child(foot);
+        let sheet = ui::sheet(div().w(px(604.)).flex().flex_col()).rounded(px(R_DIALOG)).occlude().child(body).child(foot);
         div()
             .absolute()
             .inset_0()
-            .child(ui::backdrop("add-machine-backdrop", 0x66).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_add_machine(cx))))
+            .child(ui::scrim("add-machine-backdrop").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_add_machine(cx))))
             .child(div().absolute().top(px(62.)).left_0().right_0().flex().justify_center().child(sheet))
     }
 

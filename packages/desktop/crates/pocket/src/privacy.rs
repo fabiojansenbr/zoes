@@ -156,7 +156,7 @@ impl Render for Consent {
             20.,
             TEXT,
         ));
-        let card = ui::pop(div().w(px(440.)).p(px(24.)).flex().flex_col().gap(px(16.)))
+        let card = ui::sheet(div().w(px(440.)).p(px(24.)).flex().flex_col().gap(px(16.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(tile)
@@ -172,7 +172,7 @@ impl Render for Consent {
             .child(div().text_size(px(12.)).text_color(TEXT_3).child("You can change this any time in Settings → Privacy."))
             .child(div().flex().justify_end().child(done));
         // Closing it any other way answers no to both.
-        let backdrop = ui::backdrop("consent-backdrop", 0x2e).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConsentEvent::Done(Choice::default()))));
+        let backdrop = ui::scrim("consent-backdrop").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConsentEvent::Done(Choice::default()))));
         div().absolute().inset_0().child(backdrop).child(div().absolute().inset_0().flex().items_center().justify_center().child(card))
     }
 }
