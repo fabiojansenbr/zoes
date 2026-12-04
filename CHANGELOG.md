@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.79
+
+- fix(chat): clear follow-ups echoed with task reports (#572): (67937286)
+- The site has terms of service, and the privacy policy covers Zoes Cloud (#573): (c16f5802)
+- fix(chat): manage MCP servers from /mcp (#569): (0db6d074)
+- fix(desktop): timeline card clears after a drag crosses the rail (#571): (fe59ec15)
+- Delete worktree sheet opens at once and fills in what it takes (#567): (b3db00ef)
+- fix(desktop): lifted sidebar rows take no fill on a washed sidebar (#559): (32936a70)
+
 ## 0.1.78
 
 - feat(desktop): add sidebar delete buttons (#558): (07a117f7)
