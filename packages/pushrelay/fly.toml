@@ -6,7 +6,7 @@ app = "anywhere-push"
 primary_region = "iad"
 
 [env]
-  BUNDLE_ID = "dev.mingo.anywhere"
+  BUNDLE_IDS = "dev.mingo.anywhere,dev.mingo.anywhere.dev"
   LISTEN = ":8080"
   CLIENT_IP = "Fly-Client-IP"
   APNS_KEY_P8 = "/secrets/AuthKey.p8"

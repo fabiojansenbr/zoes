@@ -75,7 +75,7 @@ func newHarness(t *testing.T) *harness {
 	sealer, _ := handle.NewSealer(bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32))
 	h := &harness{t: t, now: time.Unix(1761300000, 0), apns: f}
 	now := func() time.Time { return h.now }
-	h.relay = &Server{Bundle: "dev.mingo.anywhere", Sealer: sealer, Now: now,
+	h.relay = &Server{Bundles: []string{"dev.mingo.anywhere", "dev.mingo.anywhere.dev"}, Sealer: sealer, Now: now,
 		APNs: &apns.Client{KeyID: "K", TeamID: "T", Key: key, HTTP: fake.Client(), Now: now,
 			Hosts: map[string]string{"development": fake.URL, "production": fake.URL}}}
 	srv := httptest.NewServer(h.relay.Handler())
@@ -312,5 +312,97 @@ func TestAPNsDroppingTheTokenPassesThroughAs410AndBusyAs503(t *testing.T) {
 		if s, b := h.send(reg, body); s != c.want || b[c.field] != c.value {
 			t.Errorf("APNs %d %s: %d %v", c.status, c.reason, s, b)
 		}
+	}
+}
+
+const devBundle = "dev.mingo.anywhere.dev"
+
+func (h *harness) registerFor(bundle, kind string) registered {
+	h.t.Helper()
+	body := `{"token":"` + token + `","kind":"` + kind + `","env":"development","bundle":"` + bundle + `"}`
+	res, err := http.Post(h.url+"/v1/register", "application/json", strings.NewReader(body))
+	if err != nil || res.StatusCode != 200 {
+		h.t.Fatalf("%v %v", res.Status, err)
+	}
+	defer res.Body.Close()
+	var r registered
+	json.NewDecoder(res.Body).Decode(&r)
+	return r
+}
+
+func TestAPhoneNamingItsBundleGetsPushesOnThatTopic(t *testing.T) {
+	h := newHarness(t)
+	alert, activity := h.registerFor(devBundle, "alert"), h.registerFor(devBundle, "activity")
+	if s, b := h.send(alert, sendBody(alert, 10, alertPayload)); s != 200 {
+		t.Fatalf("%d %v", s, b)
+	}
+	if s, b := h.send(activity, sendBody(activity, 5, `{"aps":{"event":"update","content-state":{}}}`)); s != 200 {
+		t.Fatalf("%d %v", s, b)
+	}
+	topics := []string{}
+	for _, p := range h.apns.sent() {
+		topics = append(topics, p.header.Get("apns-topic"))
+	}
+	if strings.Join(topics, " ") != devBundle+" "+devBundle+".push-type.liveactivity" {
+		t.Fatalf("%v", topics)
+	}
+}
+
+func TestAPhoneNamingNoBundleGetsTheFirstOne(t *testing.T) {
+	h := newHarness(t)
+	reg := h.register(token, "alert", "production")
+	if s, b := h.send(reg, sendBody(reg, 10, alertPayload)); s != 200 {
+		t.Fatalf("%d %v", s, b)
+	}
+	if got := h.apns.sent()[0].header.Get("apns-topic"); got != "dev.mingo.anywhere" {
+		t.Fatal(got)
+	}
+}
+
+func TestAHandleSealedBeforeBundlesExistedStillPushesToTheFirstBundle(t *testing.T) {
+	h := newHarness(t)
+	old, err := h.relay.Sealer.Seal(handle.Token{Token: token, Kind: handle.Alert, Env: handle.Production, Exp: h.now.Add(time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registered{Handle: old, Secret: h.relay.Sealer.SecretString(old)}
+	if s, b := h.send(reg, sendBody(reg, 10, alertPayload)); s != 200 {
+		t.Fatalf("%d %v", s, b)
+	}
+	if got := h.apns.sent()[0].header.Get("apns-topic"); got != "dev.mingo.anywhere" {
+		t.Fatal(got)
+	}
+}
+
+func TestABundleOutsideTheListIsRefusedAtRegistration(t *testing.T) {
+	h := newHarness(t)
+	for _, bundle := range []string{"com.example.app", "dev.mingo.anywhere.evil", "dev.mingo.anywhere.dev.notify", "DEV.MINGO.ANYWHERE", " dev.mingo.anywhere", "*", "dev.mingo"} {
+		body := `{"token":"` + token + `","kind":"alert","env":"production","bundle":"` + bundle + `"}`
+		res, _ := http.Post(h.url+"/v1/register", "application/json", strings.NewReader(body))
+		if res.StatusCode != 400 {
+			t.Errorf("%q: %d", bundle, res.StatusCode)
+		}
+	}
+}
+
+func TestASendCannotChooseItsTopic(t *testing.T) {
+	h := newHarness(t)
+	reg := h.register(token, "alert", "production")
+	body := strings.Replace(sendBody(reg, 10, alertPayload), `"priority"`, `"bundle":"`+devBundle+`","topic":"`+devBundle+`","priority"`, 1)
+	if s, b := h.send(reg, body); s != 200 {
+		t.Fatalf("%d %v", s, b)
+	}
+	if got := h.apns.sent()[0].header.Get("apns-topic"); got != "dev.mingo.anywhere" {
+		t.Fatal(got)
+	}
+}
+
+func TestAHandleWhoseBundleLeftTheListIsGone(t *testing.T) {
+	h := newHarness(t)
+	reg := h.registerFor(devBundle, "alert")
+	h.relay.Bundles = h.relay.Bundles[:1]
+	status, body := h.send(reg, sendBody(reg, 10, alertPayload))
+	if status != 410 || body["reason"] != "BadHandle" || len(h.apns.sent()) != 0 {
+		t.Fatalf("%d %v", status, body)
 	}
 }

@@ -31,13 +31,15 @@ var (
 	ErrKey     = errors.New("handle: keys are 32 bytes each")
 )
 
-// Token is what a handle seals: the APNs token, the kind it pushes as, its env and when it expires (unix seconds).
+// Token is what a handle seals: the APNs token, the kind it pushes as, its env, the app's bundle id (empty in a handle
+// sealed before bundles were named) and when it expires (unix seconds).
 type Token struct {
-	V     int    `json:"v"`
-	Token string `json:"t"`
-	Kind  string `json:"k"`
-	Env   string `json:"e"`
-	Exp   int64  `json:"x"`
+	V      int    `json:"v"`
+	Token  string `json:"t"`
+	Kind   string `json:"k"`
+	Env    string `json:"e"`
+	Bundle string `json:"b,omitempty"`
+	Exp    int64  `json:"x"`
 }
 
 // Sealer holds K_seal and K_mac.

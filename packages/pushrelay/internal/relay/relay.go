@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -42,11 +43,12 @@ var (
 )
 
 type Server struct {
-	// Bundle is the app's bundle id; the topic of every push derives from it.
-	Bundle string
-	Sealer *handle.Sealer
-	APNs   *apns.Client
-	Now    func() time.Time
+	// Bundles are the bundle ids the relay pushes to, the topic of every push deriving from one. The first is the
+	// default for a phone that names none and for handles sealed before bundles were named.
+	Bundles []string
+	Sealer  *handle.Sealer
+	APNs    *apns.Client
+	Now     func() time.Time
 	// ClientIP is the header a proxy in front puts the caller's address in
 	// (Fly-Client-IP on Fly.io); empty takes the socket's.
 	ClientIP string
@@ -77,6 +79,10 @@ func (s *Server) init() {
 func (s *Server) Handler() http.Handler {
 	s.init()
 	return s.mux
+}
+
+func (s *Server) allows(bundle string) bool {
+	return slices.Contains(s.Bundles, bundle)
 }
 
 func (s *Server) now() time.Time {
@@ -138,19 +144,26 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct{ Token, Kind, Env string }
+	var req struct{ Token, Kind, Env, Bundle string }
 	if json.Unmarshal(body, &req) != nil || !validToken(req.Token) || Rates[req.Kind] == (limit.Rate{}) ||
 		req.Env != handle.Development && req.Env != handle.Production {
 		refuse(w, http.StatusBadRequest, "BadRegistration")
 		return
 	}
+	if req.Bundle == "" && len(s.Bundles) > 0 {
+		req.Bundle = s.Bundles[0]
+	}
+	if !s.allows(req.Bundle) {
+		refuse(w, http.StatusBadRequest, "BadRegistration")
+		return
+	}
 	exp := now.Add(HandleTTL).Unix()
-	h, err := s.Sealer.Seal(handle.Token{Token: req.Token, Kind: req.Kind, Env: req.Env, Exp: exp})
+	h, err := s.Sealer.Seal(handle.Token{Token: req.Token, Kind: req.Kind, Env: req.Env, Bundle: req.Bundle, Exp: exp})
 	if err != nil {
 		refuse(w, http.StatusInternalServerError, "SealFailed")
 		return
 	}
-	s.logf("register kind=%s env=%s", req.Kind, req.Env)
+	s.logf("register kind=%s env=%s bundle=%s", req.Kind, req.Env, req.Bundle)
 	reply(w, http.StatusOK, map[string]any{"handle": h, "secret": s.Sealer.SecretString(h), "expiresAt": exp})
 }
 
@@ -198,6 +211,14 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusGone, "ExpiredHandle")
 		return
 	}
+	bundle := tok.Bundle
+	if bundle == "" && len(s.Bundles) > 0 {
+		bundle = s.Bundles[0]
+	}
+	if !s.allows(bundle) {
+		refuse(w, http.StatusGone, "BadHandle")
+		return
+	}
 	var payload bytes.Buffer
 	if json.Compact(&payload, req.Payload) != nil {
 		refuse(w, http.StatusBadRequest, "BadPayload")
@@ -227,12 +248,12 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		s.limited(w, resets)
 		return
 	}
-	push := apns.Request{Token: tok.Token, Env: tok.Env, Topic: s.Bundle, PushType: "alert", Priority: req.Priority,
+	push := apns.Request{Token: tok.Token, Env: tok.Env, Topic: bundle, PushType: "alert", Priority: req.Priority,
 		Expiration: req.Expiration, Payload: payload.Bytes()}
 	if tok.Kind == handle.Alert {
 		push.CollapseID = req.CollapseID
 	} else {
-		push.Topic, push.PushType = s.Bundle+".push-type.liveactivity", "liveactivity"
+		push.Topic, push.PushType = bundle+".push-type.liveactivity", "liveactivity"
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()

@@ -15,7 +15,7 @@ func sealer(t *testing.T) *Sealer {
 
 func TestASealedHandleOpensToWhatItSealed(t *testing.T) {
 	s := sealer(t)
-	want := Token{Token: "abcd", Kind: Activity, Env: Production, Exp: 1800000000}
+	want := Token{Token: "abcd", Kind: Activity, Env: Production, Bundle: "dev.mingo.anywhere.dev", Exp: 1800000000}
 	h, err := s.Seal(want)
 	if err != nil {
 		t.Fatal(err)

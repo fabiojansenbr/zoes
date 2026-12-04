@@ -32,10 +32,13 @@ public struct RelayClient: Sendable {
     }
 
     public let base: URL
+    /// The app's bundle id, which the relay checks against the apps it serves and sends this app's pushes to; the Zoes Dev app has its own.
+    public let bundle: String?
     let session: URLSession
 
-    public init(base: URL = RelayClient.defaultBase, session: URLSession = .shared) {
+    public init(base: URL = RelayClient.defaultBase, bundle: String? = Bundle.main.bundleIdentifier, session: URLSession = .shared) {
         self.base = base
+        self.bundle = bundle
         self.session = session
     }
 
@@ -43,7 +46,9 @@ public struct RelayClient: Sendable {
         var request = URLRequest(url: base.appendingPathComponent("v1/register"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(["token": token, "kind": kind.rawValue, "env": env.rawValue])
+        var fields = ["token": token, "kind": kind.rawValue, "env": env.rawValue]
+        fields["bundle"] = bundle
+        request.httpBody = try JSONEncoder().encode(fields)
         request.timeoutInterval = 15
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

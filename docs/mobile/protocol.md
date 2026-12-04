@@ -325,7 +325,7 @@ pocketd config `push.relay` (default `https://push.getanywhere.dev`) is the rela
 ### Relay (`packages/pushrelay`)
 
 ```
-POST /v1/register  {"token":"<hex>","kind":"alert"|"activity"|"start","env":"development"|"production"}
+POST /v1/register  {"token":"<hex>","kind":"alert"|"activity"|"start","env":"development"|"production","bundle":"<app bundle id>"?}
   → 200 {"handle","secret","expiresAt"}
 POST /v1/send      headers X-Anywhere-Timestamp: <unix>, X-Anywhere-Signature: b64url(HMAC-SHA256(secret, ts + "." + body))
   {"handle","priority":5|10,"expiration"?,"collapseId"?,"payload":{…}}
