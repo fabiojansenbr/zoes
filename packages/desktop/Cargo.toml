@@ -144,6 +144,7 @@ gpui-base = { path = "vendor/gpui-base" }
 
 # macOS's default "unpacked" leaves every build's .o files in target/debug/deps, which Cargo never removes.
 [profile.dev]
+debug = "line-tables-only"
 split-debuginfo = "packed"
 
 [profile.dev.package."*"]
