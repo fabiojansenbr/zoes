@@ -175,7 +175,7 @@ impl Section {
                 "Crash reports and usage statistics. Both are off unless you turn them on, and Zoes never sends what you type, your code, or anything from your terminals."
             }
             Section::Agents => "The agent providers you use, and what a new session starts with.",
-            Section::Accounts => "Agent sign-ins on each machine, and the one new agents start on.",
+            Section::Accounts => "The selected account is where new agents start, per agent on each machine.",
             Section::Automations => "Defaults for new automations, and what happens to runs the Mac missed.",
             Section::Cloud => "An optional account that lets your machines and phones find each other.",
             Section::Phone => "Phones that can follow your sessions and answer for you.",
@@ -402,6 +402,7 @@ pub struct Settings {
     pub(crate) add_machine: Option<(add_machine::AddMachine, Task<()>)>,
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
+    pub(crate) accounts_view: accounts::View,
     pub(crate) banners_denied: bool,
     /// Each project's dev server field, by project path.
     dev_urls: HashMap<String, (Entity<InputState>, Subscription)>,
@@ -470,6 +471,8 @@ impl Settings {
         subs.extend(monitor_subs);
         let (projects, projects_subs) = projects::View::new(window, cx);
         subs.extend(projects_subs);
+        let (accounts_view, accounts_sub) = accounts::View::new(window, cx);
+        subs.push(accounts_sub);
         let (keyboard, keyboard_subs) = keybindings::Keyboard::new(window, cx);
         subs.extend(keyboard_subs);
         let (launch, launch_subs) = provider::LaunchFields::new(store, window, cx);
@@ -500,6 +503,7 @@ impl Settings {
             add_machine: None,
             monitor,
             projects,
+            accounts_view,
             banners_denied: false,
             dev_urls: HashMap::new(),
             keyboard,
@@ -702,7 +706,7 @@ impl Settings {
     pub(crate) fn innermost(&self, cx: &App) -> Layer {
         innermost(
             self.menu.is_some() || self.swatch.is_some(),
-            self.relay_full.is_some() || self.add_machine.is_some(),
+            self.relay_full.is_some() || self.add_machine.is_some() || self.signing_in(),
             self.keyboard.recording.is_some(),
             !self.search.read(cx).value().is_empty(),
         )
@@ -1320,6 +1324,7 @@ impl Settings {
     fn page_actions(&mut self, section: Section, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match section {
             Section::Provider(i) => self.provider_actions(i, cx),
+            Section::Accounts => self.accounts_actions(cx),
             _ => Vec::new(),
         }
     }
@@ -1411,11 +1416,15 @@ impl Settings {
             .child(head)
             .children(actions)
             .children(advanced);
-        // The Hosts page's cards and process list need the room a dashboard does.
-        let wide = section == Section::Hosts && !searching;
+        // The Hosts page's cards and process list need the room a dashboard does, and an account row its usage column.
+        let width = match section {
+            Section::Hosts if !searching => 960.,
+            Section::Accounts if !searching => 836.,
+            _ => 704.,
+        };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
         let column = div().flex().flex_col().children(hero).child(column.w_full());
-        let column = column.w_full().max_w(px(if wide { 960. } else { 704. })).px(px(32.)).pt(px(22.)).pb(px(96.)).flex().flex_col().gap(px(22.));
+        let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(22.)).pb(px(96.)).flex().flex_col().gap(px(22.));
         ui::page(div())
             .when(self.side.washed, |d| d.rounded(px(crate::spaces::wash::CARD_RADIUS)))
             .relative()
@@ -1447,6 +1456,9 @@ impl Render for Settings {
         if matches!(self.section, Section::Projects | Section::Hosts) {
             self.sync_filter_hints(window, cx);
         }
+        if self.section == Section::Accounts {
+            self.sync_accounts_hint(window, cx);
+        }
         let page = self.settings_page(cx);
         div().size_full().relative().child(page)
     }
@@ -1459,7 +1471,9 @@ impl Settings {
         let add = self.add_machine.take();
         let sheet = add.as_ref().map(|(a, _)| self.add_machine_sheet(a, cx));
         self.add_machine = add;
-        (sheet.is_some() || relay_full.is_some()).then(|| div().absolute().inset_0().children(sheet).children(relay_full).into_any_element())
+        let sign_in = self.sign_in_sheet(cx).filter(|_| self.signing_in());
+        (sheet.is_some() || relay_full.is_some() || sign_in.is_some())
+            .then(|| div().absolute().inset_0().children(sheet).children(relay_full).children(sign_in).into_any_element())
     }
 }
 
@@ -1564,7 +1578,11 @@ impl Desktop {
                 (s.menu, s.account_menu, s.swatch) = (None, None, None);
                 cx.notify();
             }),
-            Layer::Sheet => self.settings.update(cx, |s, cx| s.close_sheets(cx)),
+            Layer::Sheet => self.settings.update(cx, |s, cx| {
+                if !s.cancel_sign_in(cx) {
+                    s.close_sheets(cx);
+                }
+            }),
             Layer::Recording => self.settings.update(cx, |s, cx| {
                 s.keyboard.stop();
                 cx.notify();

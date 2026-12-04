@@ -184,6 +184,8 @@ pub(crate) struct MachineSide {
 
 pub(crate) struct SignInSide {
     pub(crate) provider: String,
+    /// The account it signs in again; empty while it adds one.
+    pub(crate) account: String,
     pub(crate) code: Entity<InputState>,
     pub(crate) output_open: bool,
     pub(crate) lines: Vec<String>,
@@ -211,7 +213,7 @@ impl Desktop {
             theme_edits: self.themes.edits,
             theme_error: self.themes.error.clone(),
             projects: projects.iter().map(|p| self.project_card(p, cx)).collect(),
-            machines: if on(Section::Projects) || on(Section::Git) { self.machines(&projects) } else { Vec::new() },
+            machines: if on(Section::Projects) || on(Section::Git) || on(Section::Accounts) { self.machines(&projects) } else { Vec::new() },
             models: self.models.clone(),
             hosts: if on(Section::Hosts) { self.hosts_side() } else { HostsSide::default() },
             cloud_hosts: if on(Section::Hosts) { self.fleet.cloud.plan.rows() } else { Vec::new() },
@@ -384,6 +386,6 @@ impl Desktop {
                 })
             })
             .unwrap_or_default();
-        SignInSide { provider: s.key.provider.clone(), code: s.code.clone(), output_open: s.output_open, lines }
+        SignInSide { provider: s.key.provider.clone(), account: s.key.id.clone(), code: s.code.clone(), output_open: s.output_open, lines }
     }
 }

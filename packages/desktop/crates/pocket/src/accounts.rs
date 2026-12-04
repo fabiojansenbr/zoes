@@ -321,6 +321,8 @@ fn limited(a: &Account) -> Option<i64> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Tone {
+    /// A ringed tag, as Built-in is.
+    Tag,
     Plain,
     Accent,
     Warn,
@@ -332,10 +334,10 @@ pub(crate) fn tags<Tz: TimeZone>(a: &Account, shared: bool, now: i64, tz: &Tz) -
 where
     Tz::Offset: Display,
 {
-    let built_in = (a.id == BUILT_IN).then(|| ("Built-in".to_string(), Tone::Plain));
-    let same = (!a.same.is_empty()).then(|| (if a.same == BUILT_IN { "Same as Built-in" } else { "Duplicate" }.to_string(), Tone::Plain));
+    let built_in = (a.id == BUILT_IN).then(|| ("Built-in".to_string(), Tone::Tag));
+    let same = (!a.same.is_empty()).then(|| (if a.same == BUILT_IN { "Same as Built-in" } else { "Duplicate" }.to_string(), Tone::Tag));
     let default = (a.default && shared).then(|| ("New agents".to_string(), Tone::Accent));
-    let limited = limited(a).map(|at| (format!("Limited \u{b7} back {}", when(at, now, tz)), Tone::Bad));
+    let limited = limited(a).map(|_| ("Limited".to_string(), Tone::Bad));
     let out = (!a.signed_in && !never_signed_in(a)).then(|| ("Signed out".to_string(), Tone::Plain));
     let expired = (a.signed_in && a.expired).then(|| ("Token expired".to_string(), Tone::Warn));
     let stale = a.usage.as_ref().filter(|u| a.signed_in && u.stale).map(|u| (format!("As of {}", when(u.at, now, tz)), Tone::Warn));
@@ -703,7 +705,7 @@ mod tests {
         assert_eq!(ids(choices(&list, "claude", &[]).collect()), [BUILT_IN, "b"]);
         assert_eq!(ids(choices(&list, "claude", &["b", "a"]).collect()), [BUILT_IN, "a", "b"]);
         assert!(!shared(&list[..2], "claude"));
-        assert_eq!(tags(&list[1], true, NOW, &Utc), [("Same as Built-in".to_string(), Tone::Plain)]);
+        assert_eq!(tags(&list[1], true, NOW, &Utc), [("Same as Built-in".to_string(), Tone::Tag)]);
     }
 
     #[test]
@@ -716,10 +718,10 @@ mod tests {
     }
 
     #[test]
-    fn an_account_at_a_limit_says_when_it_is_back() {
+    fn an_account_at_a_limit_is_tagged_limited() {
         let full = Usage { session: window(100., NOW + 3_600_000), week: window(40., NOW + 86_400_000), ..Default::default() };
         let a = Account { usage: Some(full), ..account("codex", "a") };
-        assert_eq!(tags(&a, false, NOW, &Utc), [("Limited \u{b7} back 09:53".to_string(), Tone::Bad)]);
+        assert_eq!(tags(&a, false, NOW, &Utc), [("Limited".to_string(), Tone::Bad)]);
         let stale = Account { usage: Some(Usage { stale: true, at: NOW - 60_000, ..a.usage.clone().unwrap() }), ..a };
         assert_eq!(tags(&stale, false, NOW, &Utc), [("As of 08:52".to_string(), Tone::Warn)]);
     }
@@ -745,7 +747,7 @@ mod tests {
         let out = Account { signed_in: false, ..account("claude", "a") };
         assert_eq!(tags(&out, false, NOW, &Utc), [("Signed out".to_string(), Tone::Plain)]);
         let never = Account { id: BUILT_IN.into(), provider: "codex".into(), ..Default::default() };
-        assert_eq!(tags(&never, false, NOW, &Utc), [("Built-in".to_string(), Tone::Plain)]);
+        assert_eq!(tags(&never, false, NOW, &Utc), [("Built-in".to_string(), Tone::Tag)]);
         assert_eq!(subline(&never, "Codex", "devbox"), "Codex isn't signed in on devbox");
     }
 

@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 393] = [
+const STEPS: [(&str, Step); 398] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -927,6 +927,22 @@ const STEPS: [(&str, Step); 393] = [
     ("settings-diff", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Diff, cx))),
     ("settings-accounts", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Accounts, cx))),
     ("accounts-sample", |d, _, _| _ = d.accounts.lists.insert(None, accounts_sample())),
+    ("accounts-design", |d, _, _| {
+        let (mac, devbox) = accounts_design();
+        d.accounts.lists.insert(None, mac);
+        d.accounts.lists.insert(Some("devbox".into()), devbox);
+        d.accounts.auto_switch.extend([(None, true), (Some("devbox".into()), true)]);
+        d.accounts.checked_at = crate::util::now_ms();
+    }),
+    ("accounts-all", |d, _, cx| {
+        d.settings.update(cx, |s, cx| {
+            s.accounts_view.scope = crate::settings::accounts::Scope::All;
+            cx.notify();
+        })
+    }),
+    ("accounts-add-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some(crate::settings::accounts::ADD_MENU), cx))),
+    ("accounts-machine-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some(crate::settings::accounts::MACHINE_MENU), cx))),
+    ("accounts-search", |d, window, cx| d.settings.update(cx, |s, cx| s.accounts_view.filter.update(cx, |f, cx| f.set_value("ops", window, cx)))),
     ("account-signin", |d, window, cx| {
         let id = "fx-signin".to_string();
         let mut term = term::Term::new(100, 30);
@@ -2179,6 +2195,40 @@ fn accounts_sample() -> Vec<daemon::Account> {
         Account { label: "Work".into(), email: "work@example.com".into(), plan: "Team".into(), running: 2, usage: usage(100., 64.), ..claude("work") },
         Account { id: "builtin".into(), provider: "codex".into(), default: true, ..Default::default() },
     ]
+}
+
+/// The Accounts redesign's sample: seven logins on this Mac and three on devbox.
+fn accounts_design() -> (Vec<daemon::Account>, Vec<daemon::Account>) {
+    use daemon::{Account, Usage, Window};
+    let now = crate::util::now_ms();
+    let hour = 3_600_000;
+    let usage = |session: Option<(f64, i64)>, week: (f64, i64)| {
+        let window = |(percent, hours): (f64, i64)| Window { percent, resets_at: now + hours * hour };
+        Some(Usage { session: session.map(window), week: Some(window(week)), at: now, stale: false })
+    };
+    let login = |provider: &str, id: &str, email: &str, plan: &str| Account {
+        id: id.into(),
+        provider: provider.into(),
+        email: email.into(),
+        plan: plan.into(),
+        signed_in: true,
+        ..Default::default()
+    };
+    let mac = vec![
+        Account { running: 6, usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "builtin", "dev.team@example.com", "Team") },
+        Account { running: 48, same: "builtin".into(), usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "team", "dev.team@example.com", "Team") },
+        Account { default: true, usage: usage(None, (15., 48)), ..login("claude", "max", "dev.max@example.com", "Max") },
+        Account { running: 11, usage: usage(None, (100., 70)), ..login("claude", "ops", "ops.pro@example.org", "Max") },
+        Account { usage: usage(Some((4., 5)), (13., 50)), ..login("codex", "builtin", "dev.plus@example.org", "Plus") },
+        Account { running: 5, default: true, usage: usage(Some((14., 48)), (14., 48)), ..login("codex", "ops", "ops.pro@example.org", "Pro") },
+        Account { id: "builtin".into(), provider: "antigravity".into(), signed_in: true, default: true, usage: usage(None, (0., 20)), ..Default::default() },
+    ];
+    let devbox = vec![
+        Account { running: 45, usage: usage(None, (15., 48)), ..login("claude", "builtin", "dev.max@example.com", "Max") },
+        Account { running: 7, default: true, usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "team", "dev.team@example.com", "Team") },
+        Account { running: 4, default: true, usage: usage(Some((14., 48)), (14., 48)), ..login("codex", "builtin", "ops.pro@example.org", "Pro") },
+    ];
+    (mac, devbox)
 }
 
 fn fail(msg: &str) -> ! {

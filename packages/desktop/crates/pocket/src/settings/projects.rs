@@ -199,7 +199,7 @@ impl View {
     }
 }
 
-fn pill(text: &'static str, state: MachineState) -> Div {
+pub(super) fn pill(text: &'static str, state: MachineState) -> Div {
     let (bg, ink) = match state {
         MachineState::Local => (FILL_3, TEXT_2),
         MachineState::Connected => (ACCENT_BG, SUCCESS_TEXT),

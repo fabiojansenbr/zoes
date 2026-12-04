@@ -207,6 +207,36 @@
       "files": ["packages/desktop/crates/pocket/src/activity/**", "packages/desktop/crates/pocket/src/desktop/pages.rs"],
       "open": ["click Activity in the sidebar", "click a session card"],
       "capture": ["dark", "activity", "activity-panel"]
+    },
+    "settings-accounts": {
+      "files": ["packages/desktop/crates/pocket/src/settings/accounts.rs", "packages/desktop/crates/pocket/src/settings/accounts/**"],
+      "open": ["press Cmd+,", "click Accounts"],
+      "capture": ["dark", "settings", "settings-accounts", "accounts-design"]
+    },
+    "settings-accounts-all": {
+      "files": ["packages/desktop/crates/pocket/src/settings/accounts.rs", "packages/desktop/crates/pocket/src/settings/accounts/**"],
+      "open": ["press Cmd+,", "click Accounts", "pick All machines in the machine menu"],
+      "capture": ["dark", "settings", "settings-accounts", "accounts-design", "accounts-all"]
+    },
+    "settings-accounts-add-menu": {
+      "files": ["packages/desktop/crates/pocket/src/settings/accounts.rs", "packages/desktop/crates/pocket/src/settings/accounts/**"],
+      "open": ["press Cmd+,", "click Accounts", "click Add account…"],
+      "capture": ["dark", "settings", "settings-accounts", "accounts-design", "accounts-add-menu"]
+    },
+    "settings-accounts-machine-menu": {
+      "files": ["packages/desktop/crates/pocket/src/settings/accounts.rs", "packages/desktop/crates/pocket/src/settings/accounts/**"],
+      "open": ["press Cmd+,", "click Accounts", "click the machine picker"],
+      "capture": ["dark", "settings", "settings-accounts", "accounts-design", "accounts-machine-menu"]
+    },
+    "settings-accounts-search": {
+      "files": ["packages/desktop/crates/pocket/src/settings/accounts.rs", "packages/desktop/crates/pocket/src/settings/accounts/**"],
+      "open": ["press Cmd+,", "click Accounts", "type ops in the filter"],
+      "capture": ["dark", "settings", "settings-accounts", "accounts-design", "accounts-all", "accounts-search"]
+    },
+    "settings-accounts-signin": {
+      "files": ["packages/desktop/crates/pocket/src/settings/accounts.rs", "packages/desktop/crates/pocket/src/settings/accounts/**"],
+      "open": ["press Cmd+,", "click Accounts", "click Add account… › Claude Code"],
+      "capture": ["dark", "settings", "settings-accounts", "accounts-design", "account-signin"]
     }
   }
 }
