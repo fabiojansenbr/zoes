@@ -91,12 +91,12 @@ pub fn presets() -> &'static [Preset] {
 
 #[cfg(test)]
 mod tests {
-    use super::{Theme, presets};
+    use super::{GRAPHITE_DARK, Theme, presets};
     use crate::contrast::{over, ratio};
     use crate::{
         ACCENT, ACCENT_LINK, CANVAS, DIFF_ADD_TEXT, DIFF_DEL_TEXT, FAILED, FAILED_TEXT, GOAL_TEXT, INDIGO, KEYS, MODIFIED, ON_PRIMARY, ON_TEXT, PAGE, POPOVER,
-        PRIMARY, SELECTION, SIDE, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SUNKEN, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING, WAITING_TEXT, WHITE, WINDOW,
-        WINDOW_SOLID, WORKING,
+        PRIMARY, SELECTION, SIDE, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SOLID, SURFACE_SUNKEN, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING, WAITING_TEXT,
+        WHITE, WINDOW, WINDOW_SOLID, WORKING,
     };
 
     const GRAPHITE_FILES: [(bool, &str); 2] =
@@ -232,12 +232,19 @@ mod tests {
     }
 
     #[test]
-    fn dark_presets_leave_the_panes_clear_for_the_window_s_glass() {
+    fn dark_presets_keep_glass_with_opaque_graphite_surfaces() {
         for preset in presets().iter().filter(|p| p.theme.dark) {
-            for (key, token) in [("page", PAGE), ("canvas", CANVAS), ("side", SIDE), ("surface.sunken", SURFACE_SUNKEN)] {
+            for (key, token) in [("page", PAGE), ("canvas", CANVAS), ("side", SIDE)] {
                 assert_eq!(preset.theme.color(token) & 0xff, 0, "{} {key}", preset.id);
             }
-            assert!(preset.theme.color(SURFACE) & 0xff < 0x40, "{} surface", preset.id);
+            if preset.id == GRAPHITE_DARK {
+                for token in [SURFACE, SURFACE_SOLID, SURFACE_SUNKEN] {
+                    assert_eq!(preset.theme.color(token), 0x141414ff);
+                }
+            } else {
+                assert_eq!(preset.theme.color(SURFACE_SUNKEN) & 0xff, 0, "{} surface.sunken", preset.id);
+                assert!(preset.theme.color(SURFACE) & 0xff < 0x40, "{} surface", preset.id);
+            }
         }
     }
 }

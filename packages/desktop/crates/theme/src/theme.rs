@@ -270,12 +270,12 @@ themed! {
     pub WINDOW "window" = Token::new(0xf4f4f5ff, 0x121212d9);
     /// The window colour where nothing shows through: floated panels and images.
     pub WINDOW_SOLID "window.solid" = Token::new(0xf4f4f5ff, 0x121212ff);
-    pub SURFACE "surface" = Token::new(0xffffffff, 0xebebeb1a);
+    pub SURFACE "surface" = Token::new(0xffffffff, 0x141414ff);
     /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// `SURFACE` with nothing showing through: Activity's cards.
-    pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x2a2a2aff);
-    pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x00000000);
+    pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
+    pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x141414ff);
     pub PAGE "page" = Token::new(0xf7f7f7ff, 0x00000000);
     pub CANVAS "canvas" = Token::new(0xffffffff, 0x00000000);
     /// A recessed block inside a page: tables, code blocks.
@@ -347,7 +347,7 @@ themed! {
     pub MENTION "chat.mention" = Token::new(0x0284c7ff, 0x5bb8f0ff);
     /// A prompt's opening `/command`.
     pub COMMAND "chat.command" = Token::new(0x5b5bd6ff, 0xb1a9ffff);
-    /// A node of the chat's agent map: `SURFACE` laid on `POPOVER`, opaque, as a translucent card shows its rings, painted beneath it, through.
+    /// A node of the chat's agent map, opaque so its rings, painted beneath it, do not show through.
     pub AGENT_CARD "agent-map.card" = Token::new(0xffffffff, 0x373737ff);
     pub AGENT_CARD_HOVER "agent-map.card.hover" = Token::new(0xfafafaff, 0x3d3d3dff);
     /// The pill of buttons floating over a diagram, opaque enough to read over it.
@@ -1370,7 +1370,7 @@ mod tests {
 
     #[test]
     fn dark_fills_are_ink_over_transparent() {
-        for t in [FILL_1, FILL_2, FILL_3, FILL_4, HAIRLINE, SEPARATOR, SEPARATOR_STRONG, SURFACE] {
+        for t in [FILL_1, FILL_2, FILL_3, FILL_4, HAIRLINE, SEPARATOR, SEPARATOR_STRONG] {
             assert_eq!(t.pick(true) >> 8, 0xebebeb);
         }
     }

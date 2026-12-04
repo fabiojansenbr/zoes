@@ -134,7 +134,7 @@ fn facts(items: Vec<Div>) -> AnyElement {
 }
 
 fn minute(values: Vec<f32>, ages: Vec<f32>, max: f32, accent: Token) -> [AnyElement; 2] {
-    let chart = div().h(px(44.)).w_full().px(px(6.)).pt(px(6.)).rounded(px(8.)).bg(FILL_1).child(bars(values, ages, max, accent.into()));
+    let chart = div().h(px(44.)).w_full().px(px(6.)).pt(px(6.)).rounded(px(8.)).bg(SURFACE_SUNKEN).child(bars(values, ages, max, accent.into()));
     [div().flex_1().into_any_element(), chart.into_any_element()]
 }
 

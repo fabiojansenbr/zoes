@@ -373,7 +373,7 @@ pub(crate) fn frame_on(base: Div, typing: bool) -> Div {
         .flex_col()
         .rounded(px(RADIUS))
         .bg(if image_behind() { crate::field::veil() } else { SURFACE.into() })
-        // A border, not a ring: a shadow fills beneath the box, and dark SURFACE is translucent.
+        // A shadow fills beneath the box, so translucent themes need a border instead of a ring.
         .border_1()
         .border_color(ring)
         .shadow(vec![ui::shadow(rgba(drop), 8., 28.)])
