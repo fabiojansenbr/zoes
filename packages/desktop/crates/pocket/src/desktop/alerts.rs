@@ -137,7 +137,7 @@ impl Desktop {
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
             Event::Registry(list) => return self.on_registry(host, list, cx),
-            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
+            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             ev => ev,
         };

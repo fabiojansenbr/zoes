@@ -6,6 +6,7 @@ use crate::terminals::close::Busy;
 use crate::util::{basename, tilde};
 use git::FileStat;
 use gpui_kit::*;
+use std::time::{Duration, Instant};
 use theme::*;
 use ui::{self, Variant};
 use workspace::Doc;
@@ -248,20 +249,14 @@ fn delete_account_facts(login: &str) -> [String; 3] {
     ]
 }
 
-impl Confirm {
-    /// A delete mustn't beat the warning about the work it loses, so a sheet still waiting on it can't be accepted.
-    pub(crate) fn checking(&self) -> Option<&Removal> {
-        match self {
-            Confirm::DeleteWorktree { removal, takes: None } => Some(removal),
-            _ => None,
-        }
-    }
-}
+/// How long a worktree sheet, which opens when pocketd answers, ignores Enter: one typed as it lands was meant for what had focus.
+const ENTER_GRACE: Duration = Duration::from_millis(400);
 
 /// Whether a key press takes the sheet's action. Only a delete the user just asked for does: a sheet that arrives on its own, like a failed teardown, could catch an Enter meant for something else.
-fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
+fn enter_confirms(key: &Keystroke, confirm: &Confirm, shown: Duration) -> bool {
     key.key == "enter"
         && !key.modifiers.modified()
+        && (shown >= ENTER_GRACE || !matches!(confirm, Confirm::DeleteWorktree { .. }))
         && matches!(
             confirm,
             Confirm::DeleteWorktree { .. } | Confirm::DeleteLocal(_) | Confirm::DeleteScratch { .. } | Confirm::DeleteAutomation(_) | Confirm::DeleteTicket(_)
@@ -284,6 +279,7 @@ pub(crate) enum Sheet {
 pub(crate) struct ConfirmSheet {
     confirm: Option<Confirm>,
     sheet: Option<Sheet>,
+    asked_at: Option<Instant>,
 }
 
 pub(crate) enum ConfirmEvent {
@@ -298,10 +294,7 @@ impl ConfirmSheet {
     pub(crate) fn ask(&mut self, confirm: Confirm) {
         self.confirm = Some(confirm);
         self.sheet = None;
-    }
-
-    fn checking(&self) -> bool {
-        self.confirm.as_ref().is_some_and(|c| c.checking().is_some())
+        self.asked_at = Some(Instant::now());
     }
 
     pub(crate) fn kind(&self) -> Option<&Confirm> {
@@ -318,13 +311,10 @@ impl ConfirmSheet {
     }
 
     pub(crate) fn takes_enter(&self, key: &Keystroke) -> bool {
-        self.confirm.as_ref().is_some_and(|c| enter_confirms(key, c))
+        self.confirm.as_ref().is_some_and(|c| enter_confirms(key, c, self.asked_at.map_or(Duration::MAX, |t| t.elapsed())))
     }
 
     pub(crate) fn accept(&mut self, cx: &mut Context<Self>) {
-        if self.checking() {
-            return;
-        }
         cx.emit(self.confirm.take().map_or(ConfirmEvent::Cancelled, ConfirmEvent::Confirmed));
     }
 
@@ -425,10 +415,7 @@ impl Render for ConfirmSheet {
             );
         }
         let worktree = matches!(self.confirm, Some(Confirm::DeleteWorktree { .. }));
-        let checking = self.checking();
-        if checking {
-            body.push(div().text_size(px(12.5)).text_color(TEXT_3).child("Checking what it takes…").into_any_element());
-        } else if let Some(warning) = text.warning().filter(|_| worktree) {
+        if let Some(warning) = text.warning().filter(|_| worktree) {
             body.push(div().text_size(px(12.5)).text_color(FAILED_TEXT).child(warning).into_any_element());
         } else if let Some(warning) = text.warning() {
             body.push(
@@ -463,7 +450,7 @@ impl Render for ConfirmSheet {
         }
         let variant = if text.danger { Variant::Danger } else { Variant::Primary };
         let action = ui::button("confirm-go", variant, None, text.action);
-        let action = if checking { action.opacity(0.5).cursor_default() } else { action.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx))) };
+        let action = action.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
         let second =
             |id: &'static str, variant, label| ui::button(id, variant, None, label).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.alternate(cx)));
         let dont_save = matches!(self.confirm, Some(Confirm::CloseFile(_))).then(|| second("confirm-dont-save", Variant::Secondary, "Don't save"));
@@ -514,8 +501,7 @@ impl Desktop {
                 Takes { terminals: self.project_terminals(p, cx).len(), locals: self.agents.locals_removed_with(p).count() },
             ),
             Confirm::DeleteWorktree { removal, takes } => {
-                let t = takes.clone().unwrap_or_default();
-                ConfirmText::delete_worktree(removal, t.dirty, t.lost, t.lost_anyway, t.terminals, t.subtrees)
+                ConfirmText::delete_worktree(removal, takes.dirty, takes.lost, takes.lost_anyway, takes.terminals, takes.subtrees)
             }
             Confirm::DeleteLocal(id) => ConfirmText::delete_local(&self.local_name(id), self.tree_terminals(id, cx).len()),
             Confirm::DeleteScratch { path, dirty, lost } => {
@@ -627,35 +613,39 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Busy, Confirm, ConfirmText, FileStat, Takes, enter_confirms};
+    use super::{Busy, Confirm, ConfirmText, ENTER_GRACE, FileStat, Takes, enter_confirms};
     use crate::removal::Removal;
     use gpui_kit::Keystroke;
+    use std::time::Duration;
 
     fn text(title: &str, action: &'static str, facts: &[&str], dirty: usize) -> ConfirmText {
         ConfirmText { title: title.into(), action, facts: facts.iter().map(|f| f.to_string()).collect(), dirty, lost: 0, danger: true }
     }
 
+    const LONG: Duration = Duration::from_secs(60);
+
     #[test]
     fn enter_takes_only_a_delete_the_user_just_asked_for() {
         let enter = Keystroke::parse("enter").unwrap();
         let delete = Confirm::DeleteLocal("l".into());
-        assert!(enter_confirms(&enter, &delete));
-        assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into())));
-        assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete));
-        assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete));
+        assert!(enter_confirms(&enter, &delete, LONG));
+        assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into()), LONG));
+        assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete, LONG));
+        assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete, LONG));
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
-        assert!(enter_confirms(&enter, &Confirm::DeleteWorktree { removal: removal.clone(), takes: Some(Default::default()) }));
+        assert!(enter_confirms(&enter, &Confirm::DeleteWorktree { removal: removal.clone(), takes: Default::default() }, LONG));
         let teardown = Confirm::TeardownFailed { failed: removal.tree.clone(), removal, tail: String::new() };
-        assert!(!enter_confirms(&enter, &teardown), "a sheet that arrives on its own");
+        assert!(!enter_confirms(&enter, &teardown, LONG), "a sheet that arrives on its own");
     }
 
     #[test]
-    fn a_worktree_sheet_is_checking_until_pocketd_says_what_the_delete_takes() {
-        let removal = removal(Some("feat-x"), true);
-        let sheet = |takes| Confirm::DeleteWorktree { removal: removal.clone(), takes };
-        assert_eq!(sheet(None).checking(), Some(&removal));
-        assert_eq!(sheet(Some(Default::default())).checking(), None);
-        assert_eq!(Confirm::DeleteLocal("l".into()).checking(), None);
+    fn enter_typed_as_a_worktree_sheet_lands_is_not_a_confirm() {
+        let enter = Keystroke::parse("enter").unwrap();
+        let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
+        let delete = Confirm::DeleteWorktree { removal, takes: Default::default() };
+        assert!(!enter_confirms(&enter, &delete, Duration::ZERO));
+        assert!(enter_confirms(&enter, &delete, ENTER_GRACE));
+        assert!(enter_confirms(&enter, &Confirm::DeleteLocal("l".into()), Duration::ZERO), "a local's sheet opens at the click");
     }
 
     #[test]

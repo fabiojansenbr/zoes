@@ -1265,7 +1265,7 @@ const STEPS: [(&str, Step); 385] = [
     ("delete-worktree", |d, _, cx| {
         let Some((project, w)) = d.project.clone().and_then(|p| d.listed_trees(&p)?.into_iter().find(|w| !w.main).map(|w| (p, w))) else { return };
         let removal = crate::removal::Removal { project, tree: w.path, branch: Some(w.branch), delete_branch: true, teardown: true };
-        d.ask(Confirm::DeleteWorktree { removal, takes: Some(crate::removal::Inspection { dirty: 2, lost: 3, ..Default::default() }) }, cx);
+        d.ask(Confirm::DeleteWorktree { removal, takes: crate::removal::Inspection { dirty: 2, lost: 3, ..Default::default() } }, cx);
         cx.notify();
     }),
     // FIXTURE_HOST_GH's worktree on devbox, whose pocketd (FIXTURE_HOST_AGENTS) can't delete worktrees.

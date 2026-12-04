@@ -65,11 +65,10 @@ pub enum Overlay {
 #[derive(Clone)]
 pub enum Confirm {
     RemoveProject(String),
-    /// `takes` is what its pocketd says goes with it, the worktrees its sessions' subagents worked in too; `None` while it
-    /// still checks.
+    /// `takes` is what its pocketd says goes with it, the worktrees its sessions' subagents worked in too.
     DeleteWorktree {
         removal: Removal,
-        takes: Option<Inspection>,
+        takes: Inspection,
     },
     DeleteLocal(String),
     DeleteScratch {

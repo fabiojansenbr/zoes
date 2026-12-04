@@ -1,5 +1,5 @@
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Overlay};
+use crate::desktop::chrome::Confirm;
 use crate::desktop::toast::Failure;
 use crate::util::basename;
 use agents::worktrees::{Inspected, Refusal};
@@ -19,6 +19,11 @@ pub(crate) struct Removals {
 impl Removals {
     pub(crate) fn running(&self, tree: &str) -> bool {
         self.running.contains(tree)
+    }
+
+    /// Whether a sheet for `tree` waits on its pocketd's inspect.
+    fn inspecting(&self, tree: &str) -> bool {
+        self.asked.values().any(|a| a.tree == tree && !a.quiet)
     }
 
     /// Whether `tree` wasn't already being deleted.
@@ -42,7 +47,7 @@ impl Removals {
     /// Lets go of what waits on `host`'s pocketd (this Mac's for `None`): its link dropped, so no answer comes.
     pub(crate) fn forget(&mut self, host: Option<&str>) -> Vec<String> {
         let theirs = |request: &str| hosts::session::untag(request).0 == host;
-        let unanswered = self.asked.iter().filter(|(request, _)| theirs(request)).map(|(_, a)| a.tree.clone()).collect();
+        let unanswered = self.asked.iter().filter(|(request, a)| theirs(request) && !a.quiet).map(|(_, a)| a.tree.clone()).collect();
         self.asked.retain(|request, _| !theirs(request));
         let running = &mut self.running;
         self.sent.retain(|request, r| {
@@ -98,10 +103,6 @@ fn removal_of(project: String, tree: String, checked: &str, delete_branch: bool)
     Removal { project, tree, delete_branch: delete_branch && branch.is_some(), branch, teardown: true }
 }
 
-fn keep_choice(open: &Removal, fresh: Removal) -> Removal {
-    if open.branch == fresh.branch { Removal { delete_branch: open.delete_branch, ..fresh } } else { fresh }
-}
-
 /// The deletion of `tree` pocketd's `reply` offers, its branch going if `delete_branch`, and what it takes.
 fn inspected(project: String, tree: String, reply: &Inspected, delete_branch: bool) -> (Removal, Inspection) {
     let checked = reply.trees.first().map_or("", |t| t.branch.as_str());
@@ -154,10 +155,9 @@ impl Desktop {
         self.inspect_worktree(Asked { project, tree, quiet: false }, cx);
     }
 
-    /// Asks the pocketd holding the tree what deleting it takes. The sheet opens at once, with what the tree's own row
-    /// knows, and the answer fills in the rest.
+    /// Asks the pocketd holding the tree what deleting it takes. The sheet opens once it answers.
     pub(crate) fn inspect_worktree(&mut self, asked: Asked, cx: &mut Context<Self>) {
-        if self.removals.running(&asked.tree) {
+        if self.removals.running(&asked.tree) || (!asked.quiet && self.removals.inspecting(&asked.tree)) {
             return;
         }
         let host = hosts::split(&asked.tree).0;
@@ -165,15 +165,7 @@ impl Desktop {
             return self.fail_with(outdated(self.named(host)), cx);
         }
         match self.outbox.worktree_inspect(&asked.tree) {
-            Some(request) => {
-                if !asked.quiet {
-                    let listed = self.listed_trees(&asked.project).into_iter().flatten();
-                    let branch = listed.chain(self.worktrees.values().flatten().cloned()).find(|w| w.path == asked.tree).map_or_else(String::new, |w| w.branch);
-                    let removal = removal_of(asked.project.clone(), asked.tree.clone(), &branch, self.store.worktree.delete_branch);
-                    self.ask(Confirm::DeleteWorktree { removal, takes: None }, cx);
-                }
-                self.removals.asked.insert(request, asked);
-            }
+            Some(request) => _ = self.removals.asked.insert(request, asked),
             None => self.fail(format!("{} isn't connected", self.host_name(host.unwrap_or_default())), cx),
         }
     }
@@ -183,45 +175,25 @@ impl Desktop {
         host.map(|h| (h, self.host_name(h)))
     }
 
-    fn checking(&self, tree: &str, cx: &App) -> Option<Removal> {
-        let open = self.overlay == Some(Overlay::Confirm);
-        open.then(|| self.confirm.read(cx).kind()?.checking().filter(|r| r.tree == tree).cloned()).flatten()
-    }
-
-    pub(crate) fn on_inspected(&mut self, request: String, reply: Result<Inspected, Refusal>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn on_inspected(&mut self, request: String, reply: Result<Inspected, Refusal>, cx: &mut Context<Self>) {
         let Some(asked) = self.removals.asked.remove(&request) else { return };
-        let waiting = self.checking(&asked.tree, cx);
         let reply = match reply {
             Ok(reply) => reply,
-            Err(r) => {
-                if waiting.is_some() {
-                    self.close_overlay(window, cx);
-                }
-                return self.fail_with(refused(r, self.named(hosts::split(&asked.tree).0)), cx);
-            }
+            Err(r) => return self.fail_with(refused(r, self.named(hosts::split(&asked.tree).0)), cx),
         };
         let (removal, takes) = inspected(asked.project, asked.tree, &reply, self.store.worktree.delete_branch);
-        if asked.quiet {
-            if !takes.loses_kept(&removal) {
-                return self.delete_worktree(Removal { delete_branch: false, ..removal }, cx);
-            }
-            self.ask(Confirm::DeleteWorktree { removal, takes: Some(takes) }, cx);
-        } else if let Some(open) = waiting {
-            if self.removals.running(&open.tree) {
-                return self.close_overlay(window, cx);
-            }
-            self.hold_confirm(Confirm::DeleteWorktree { removal: keep_choice(&open, removal), takes: Some(takes) }, cx);
+        if asked.quiet && !takes.loses_kept(&removal) {
+            return self.delete_worktree(Removal { delete_branch: false, ..removal }, cx);
+        }
+        if self.overlay.is_none() && !self.removals.running(&removal.tree) {
+            self.ask(Confirm::DeleteWorktree { removal, takes }, cx);
         }
         cx.notify();
     }
 
     pub(crate) fn forget_removals(&mut self, host: Option<&str>, cx: &mut Context<Self>) {
         for tree in self.removals.forget(host) {
-            if self.checking(&tree, cx).is_some() {
-                self.overlay = None;
-                self.confirm.update(cx, |c, _| _ = c.clear());
-                self.fail(format!("Lost the connection while checking {}", basename(&tree)), cx);
-            }
+            self.fail(format!("Lost the connection while checking {}", basename(&tree)), cx);
         }
     }
 
@@ -285,7 +257,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Asked, Inspection, Removal, Removals, branch_deletable, dispose, inspected, keep_choice, outdated, refused};
+    use super::{Asked, Inspection, Removal, Removals, branch_deletable, dispose, inspected, outdated, refused};
     use crate::desktop::toast::Failure;
     use agents::worktrees::{Inspected, InspectedTree, Refusal};
 
@@ -354,19 +326,21 @@ mod tests {
             asked: [("wtinspect-1".to_string(), asked("/w/c")), ("devbox/wtinspect-2".to_string(), asked("//devbox/w/d"))].into(),
             sent: [("wtdelete-3".to_string(), removal("/w/a")), ("devbox/wtdelete-4".to_string(), removal("//devbox/w/b"))].into(),
         };
-        assert_eq!(removals.forget(Some("devbox")), ["//devbox/w/d"]);
+        removals.asked.insert("devbox/wtinspect-5".into(), Asked { quiet: true, ..asked("//devbox/w/e") });
+        assert_eq!(removals.forget(Some("devbox")), ["//devbox/w/d"], "a quiet delete has no sheet waiting on it");
         assert_eq!((removals.running("/w/a"), removals.running("//devbox/w/b")), (true, false));
         assert_eq!(removals.asked.keys().collect::<Vec<_>>(), ["wtinspect-1"]);
         assert_eq!(removals.sent.keys().collect::<Vec<_>>(), ["wtdelete-3"]);
     }
 
     #[test]
-    fn the_branch_choice_made_while_pocketd_checked_survives_its_answer_unless_the_branch_differs() {
-        let removal =
-            |branch: &str, delete_branch| Removal { project: "/p".into(), tree: "/t".into(), branch: Some(branch.into()), delete_branch, teardown: true };
-        assert!(!keep_choice(&removal("feat", false), removal("feat", true)).delete_branch, "unticked on the sheet");
-        assert!(keep_choice(&removal("feat", true), removal("feat", false)).delete_branch, "ticked on the sheet");
-        assert!(keep_choice(&removal("old", false), removal("new", true)).delete_branch, "another branch starts from the setting");
+    fn a_second_click_while_pocketd_checks_is_not_a_second_sheet() {
+        let ask = |tree: &str, quiet| Asked { project: "/p".into(), tree: tree.into(), quiet };
+        let removals =
+            Removals { asked: [("wtinspect-1".to_string(), ask("/t", false)), ("wtinspect-2".to_string(), ask("/q", true))].into(), ..Default::default() };
+        assert!(removals.inspecting("/t"));
+        assert!(!removals.inspecting("/q"), "a quiet delete opens no sheet");
+        assert!(!removals.inspecting("/other"));
     }
 
     #[test]
