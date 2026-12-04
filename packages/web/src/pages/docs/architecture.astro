@@ -62,7 +62,7 @@ import Docs from "../../layouts/Docs.astro";
 				<p>The desktop app, the phone, and the <code>zoes</code> command all speak the same WebSocket protocol to pocketd. <code>packages/protocol</code> is its TypeScript schema, kept in step with pocketd's Go types and the iPhone app's Swift types. It is a specification, not a running service. Each release still speaks the protocol of the release before it, so a phone and a Mac don't have to update at the same moment.</p>
 
 				<h2 id="the-push-relay">The push relay</h2>
-				<p>A push notification to an iPhone has to go through Apple, signed with the app's Apple push key. Putting that key in every copy of pocketd would hand it to every user, so pocketd never holds it. A small relay, <code>packages/pushrelay</code>, holds the key instead. The project runs it at <code>https://push.getanywhere.dev</code>.</p>
+				<p>A push notification to an iPhone has to go through Apple, signed with the app's Apple push key. Putting that key in every copy of pocketd would hand it to every user, so pocketd never holds it. A small relay, <code>packages/pushrelay</code>, holds the key instead. The project runs it as a Cloudflare Worker at <code>https://push.zoes.app</code>.</p>
 				<p>The relay is built to know as little as possible:</p>
 				<ul>
 					<li>It stores no device tokens. The phone registers its token with the relay and gets back a handle, which carries the token sealed under a key only the relay has. The phone gives that handle to pocketd.</li>
@@ -70,7 +70,7 @@ import Docs from "../../layouts/Docs.astro";
 					<li>It keeps only rate counters, in memory. Its logs hold each send's kind, status, size, and Apple id, never its content.</li>
 					<li>Live Activity updates are the exception to the encryption. They pass through Apple unencrypted.</li>
 				</ul>
-				<p>The relay's source and an example deployment are in <code>packages/pushrelay</code>. <code>pocketd config set push.relay https://&lt;host&gt;</code> sends pocketd's pushes to another relay. The iPhone app registers with <code>https://push.getanywhere.dev</code> and has no setting for another relay.</p>
+				<p>The relay's source and its Worker config are in <code>packages/pushrelay</code>. <code>pocketd config set push.relay https://&lt;host&gt;</code> sends pocketd's pushes to another relay. The iPhone app registers with <code>https://push.zoes.app</code> and has no setting for another relay.</p>
 				<p>pocketd sends a push only to a handle that a paired phone registered. Without a paired phone, it has nothing to send.</p>
 
 				<h2 id="every-network-connection">Every network connection</h2>

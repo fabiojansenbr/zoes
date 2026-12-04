@@ -24,7 +24,14 @@ extension Data {
 
 /// The relay's `/v1/register`: seals a token into a handle only the relay can open.
 public struct RelayClient: Sendable {
-    public static let defaultBase = URL(string: "https://push.getanywhere.dev")!
+    public static let production = URL(string: "https://push.zoes.app")!
+    public static let defaultBase = bundled(Bundle.main.infoDictionary)
+
+    /// The relay the app's `ZoesPushRelay` Info.plist key names, set per build configuration in `project.yml`; production when it names none.
+    public static func bundled(_ info: [String: Any]?) -> URL {
+        guard let base = (info?["ZoesPushRelay"] as? String).flatMap(URL.init(string:)), base.scheme == "https" else { return production }
+        return base
+    }
 
     public enum Failure: Error, Hashable, Sendable {
         case refused(status: Int, reason: String?)

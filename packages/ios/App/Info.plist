@@ -70,6 +70,8 @@
 	</array>
 	<key>ZoesAPI</key>
 	<string>$(ZOES_API)</string>
+	<key>ZoesPushRelay</key>
+	<string>$(ZOES_PUSH_RELAY)</string>
 	<key>ZoesAppGroup</key>
 	<string>$(ZOES_APP_GROUP)</string>
 	<key>ZoesScheme</key>

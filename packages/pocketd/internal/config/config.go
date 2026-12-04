@@ -64,6 +64,14 @@ func CloudAPI() string {
 	return "https://api-dev.zoes.app"
 }
 
+// DefaultPushRelay is the push relay this build sends through unless push.relay says otherwise.
+func DefaultPushRelay() string {
+	if Release() {
+		return "https://push.zoes.app"
+	}
+	return "https://push-dev.zoes.app"
+}
+
 // DefaultPort is the phone port a first run gets. Release and Dev differ so both can run.
 func DefaultPort() int {
 	if Release() {

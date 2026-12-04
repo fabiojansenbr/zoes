@@ -1,0 +1,59 @@
+# Deploys the push relay Worker (packages/pushrelay). Its secrets are set once with `wrangler secret put` and kept across deploys.
+# A push to dev that touches it, or a manual run, deploys dev. Production deploys only by hand from main or from a `push-v*` tag.
+name: Deploy push relay
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - packages/pushrelay/**
+      - .github/workflows/deploy-push.yml
+    tags: ['push-v*']
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [dev, production]
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-push-${{ github.ref_type == 'tag' && 'production' || inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    if: github.repository == 'mingo023/zoes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: push-${{ github.ref_type == 'tag' && 'production' || inputs.environment || 'dev' }}
+    env:
+      TARGET: ${{ github.ref_type == 'tag' && 'production' || inputs.environment || 'dev' }}
+    defaults:
+      run:
+        working-directory: packages/pushrelay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install
+        working-directory: .
+        run: npx --yes pnpm@11.9.0 install --frozen-lockfile --filter zoes-push
+
+      - name: Test
+        run: node_modules/.bin/tsc --noEmit && node_modules/.bin/vitest run
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node_modules/.bin/wrangler deploy --env "$TARGET"
+
+      - name: Smoke
+        run: node scripts/smoke.ts "https://push${{ env.TARGET == 'dev' && '-dev' || '' }}.zoes.app"

@@ -25,8 +25,6 @@ var (
 	ErrInvalidRelay = errors.New("push.relay is an https URL, or http on this Mac")
 )
 
-const DefaultPushRelay = "https://push.getanywhere.dev"
-
 // Only the daemon writes it, so the copy in memory is current.
 type Settings struct {
 	// Changed, when set before use, hears each key Set saves.
@@ -67,13 +65,13 @@ func (s *Settings) PhoneTerminals() bool {
 	return v != "off"
 }
 
-// PushRelay is the relay base URL pocketd sends pushes through, DefaultPushRelay when unset or not valid.
+// PushRelay is the relay base URL pocketd sends pushes through, DefaultPushRelay() when unset or not valid.
 func (s *Settings) PushRelay() string {
 	v := ""
 	if s.get("push", "relay", &v) && ValidRelay(v) == nil {
 		return v
 	}
-	return DefaultPushRelay
+	return DefaultPushRelay()
 }
 
 // ValidRelay takes an https URL, or plain http to this Mac for a relay under test.
