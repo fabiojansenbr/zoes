@@ -464,6 +464,8 @@ pub struct Store {
     pub first_launch: Option<u64>,
     /// The sidebar asked for a star and was answered, by starring or closing it.
     pub star_asked: bool,
+    /// When another device last signed this Mac out of Zoes Cloud, as already told, so it's told once.
+    pub cloud_notice_at: Option<i64>,
     /// Settings sections showing their advanced rows, by id.
     #[serde(deserialize_with = "lenient")]
     pub advanced: BTreeSet<String>,

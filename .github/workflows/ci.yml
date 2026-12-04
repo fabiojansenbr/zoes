@@ -24,6 +24,7 @@ jobs:
       protocol: ${{ steps.files.outputs.protocol }}
       ios: ${{ steps.files.outputs.ios }}
       desktop: ${{ steps.files.outputs.desktop }}
+      cloud: ${{ steps.files.outputs.cloud }}
     steps:
       - id: files
         env:
@@ -33,12 +34,13 @@ jobs:
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
           touched() { grep -qE "^(scripts/build-ghostty\.sh|\.github/workflows/ci\.yml)$|$1" <<< "$files" && echo true || echo false; }
           echo "go=$(touched '^packages/pocketd/')" >> "$GITHUB_OUTPUT"
-          echo "pushrelay=$(touched '^packages/pushrelay/')" >> "$GITHUB_OUTPUT"
+          echo "pushrelay=$(touched '^(packages/pushrelay/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-push\.yml)$)')" >> "$GITHUB_OUTPUT"
           # The protocol and iOS tests decode every golden frame pocketd writes.
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
           echo "ios=$(touched '^(packages/ios/Packages|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           # Desktop tests read pocketd's golden frames and the chat fixture.
           echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture)/')" >> "$GITHUB_OUTPUT"
+          echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
   go:
     needs: changes
@@ -128,29 +130,26 @@ jobs:
     needs: changes
     if: needs.changes.outputs.pushrelay == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: packages/pushrelay
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          go-version-file: packages/pushrelay/go.mod
-          cache-dependency-path: packages/pushrelay/go.sum
+          node-version: 24
 
-      - name: Format
-        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Install
+        working-directory: .
+        run: npx --yes pnpm@11.9.0 install --frozen-lockfile --filter zoes-push
 
-      - name: Vet
-        run: go vet ./...
-
-      - name: Staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Typecheck
+        run: node_modules/.bin/tsc --noEmit
 
       - name: Test
-        run: go test ./...
+        run: node_modules/.bin/vitest run
 
   protocol:
     needs: changes
@@ -167,6 +166,31 @@ jobs:
       - name: Test
         working-directory: packages/protocol
         run: node_modules/.bin/tsc -b && node --test test/*.test.mjs
+
+  cloud:
+    needs: changes
+    if: needs.changes.outputs.cloud == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/cloud
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install
+        working-directory: .
+        run: npx --yes pnpm@11.9.0 install --frozen-lockfile --filter zoes-api
+
+      - name: Typecheck
+        run: node_modules/.bin/tsc --noEmit
+
+      - name: Test
+        run: node_modules/.bin/vitest run
 
   ios:
     needs: changes

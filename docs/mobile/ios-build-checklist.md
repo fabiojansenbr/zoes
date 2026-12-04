@@ -21,7 +21,7 @@ Built with Xcode 27.1 for the iOS Simulator and for devices (unsigned), all thre
 4. **Bundle IDs.** These are `dev.mingo.anywhere`, `dev.mingo.anywhere.widgets` and `dev.mingo.anywhere.notify`. If your team can't register them, change all of these together:
    - `bundleIdPrefix` and the three `PRODUCT_BUNDLE_IDENTIFIER`s in `packages/ios/project.yml`.
    - The App Group `group.dev.mingo.anywhere`, which appears in the three `.entitlements` files, in `Keychain.appGroup` (`Sources/Client/Keychain.swift`) and in `ActivityTitles.appGroup` (`Sources/ActivityModel/ActivityDisplay.swift`).
-   - The relay's `BUNDLE_ID`, since the APNs topic is the bundle id.
+   - The relay's `BUNDLE_IDS`, since the APNs topic is the bundle id.
 5. **Capabilities.** Automatic signing creates the App IDs from the entitlements files, so check that each of these ended up on:
 
    | Target | Capability | Entitlement |
@@ -34,8 +34,8 @@ Built with Xcode 27.1 for the iOS Simulator and for devices (unsigned), all thre
    The code reaches the shared keychain through the App Group alone (`kSecAttrAccessGroup = "group.dev.mingo.anywhere"`). Apple says an app can "use app group names as keychain access group names, without adding them to the Keychain access groups entitlement" ([Sharing access to keychain items](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps)). Keychain Sharing is therefore optional, and if signing complains about it you can delete the `keychain-access-groups` key from all three files.
 6. **Push relay.** The phone sends its APNs tokens to the relay, which hands back sealed handles. pocketd never sees the tokens or the APNs key.
    - Create an APNs auth key (`.p8`) in the developer portal under Keys, with Apple Push Notifications service enabled.
-   - The default relay is `https://push.getanywhere.dev`. It can only push to bundle `dev.mingo.anywhere` under the key it holds. For your own team, deploy `packages/pushrelay` (see its README, `fly.toml`) with `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `BUNDLE_ID`, and `SEAL_KEY`/`MAC_KEY` (`openssl rand -base64 32` each).
-   - Point the phone and the Mac at it. On the phone, `RelayClient.defaultBase` is in `Sources/PushSupport/RelayClient.swift`. On the Mac, run `pocketd config set push.relay https://<host>`.
+   - The default relay is `https://push.zoes.app` for Release builds and `https://push-dev.zoes.app` for Debug and Dev builds (`ZOES_PUSH_RELAY` in `project.yml`). It pushes only to the bundle ids in its `BUNDLE_IDS` (the release app `dev.mingo.anywhere` and Zoes Dev `dev.mingo.anywhere.dev`), under the key it holds, and the phone names its own on registering. For your own team, deploy the `packages/pushrelay` Worker (see its README) with `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `BUNDLE_IDS`, and `SEAL_KEY`/`MAC_KEY` (`openssl rand -base64 32` each).
+   - Point the phone and the Mac at it. On the phone, set `ZOES_PUSH_RELAY` in `project.yml`. On the Mac, run `pocketd config set push.relay https://<host>`.
    - Debug builds register their tokens as `development` (`PushEnv.current` follows `#if DEBUG`), and the relay picks the APNs host from that.
 7. **Run** the `Zoes` scheme on the phone. Allow notifications and local network access when asked.
 8. **Pair.** On the Mac, open "Pair phone" in the desktop app, then scan its QR code from the phone (Scan, which asks for the camera). Or paste the `anywhere://pair?...` link or type the code. The phone has to reach the Mac directly, over Tailscale or the LAN.

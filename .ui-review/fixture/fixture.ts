@@ -67,6 +67,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
+// FIXTURE_CLOUD=in|failed|kicked: signed in, signed out after a sign-in failed, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -382,6 +383,42 @@ const sessions = [
   ...(process.env.FIXTURE_LOOSE ? [{ id: "loose-shell", cmd: "/bin/zsh", args: ["-l"], cwd: join(home, "notes") }] : []),
 ];
 
+const CLOUD_NAME = "Lena's MacBook Pro";
+const CLOUD_OUT = { signedIn: false, apiUrl: "", deviceId: "", deviceName: CLOUD_NAME };
+// 09:12 on the app's clock, which capture.sh sets to 14 o'clock with the real minutes.
+const nineTwelve = Date.now() - ((5 * 60 + new Date().getUTCMinutes() - 12) * 60 + new Date().getUTCSeconds()) * 1000;
+let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
+  ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m", deviceName: CLOUD_NAME, account: { login: "lena-okafor", provider: "github", since: Date.UTC(new Date().getUTCFullYear(), 10, 18) } }
+  : process.env.FIXTURE_CLOUD === "kicked"
+    ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
+    : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
+const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
+// The design's account: home-imac holds a relay slot, and with FIXTURE_RELAY=full studio-mini holds the other.
+let cloudMachines: Record<string, unknown>[] = [
+  { hostId: "fixture", name: CLOUD_NAME, publicKey: "MFkw", addresses: ["100.64.0.5:4518"], updatedAt: Date.now(), os: "macOS 15.1", lastSeenAt: Date.now(), route: "network" },
+  { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: process.env.FIXTURE_RELAY === "full" ? "relay" : "network" },
+  { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "relay" },
+  { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
+];
+const DEVBOX_2 = { hostId: "devbox2", name: "devbox-2", publicKey: "MFkv", addresses: ["100.64.0.20:4518"], updatedAt: Date.now(), os: "Ubuntu 24.04", lastSeenAt: Date.now(), route: null };
+if (process.env.FIXTURE_JOINED) cloudMachines.push(DEVBOX_2);
+const relayUsed = () => cloudMachines.filter((m) => m.route === "relay").length;
+const machinesFrame = (id: string, refused?: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: relayUsed(), limit: 2 }, ...(refused && { refused }) });
+// cloud.route as the api answers it; with FIXTURE_RACE another device takes the free slot for devbox-2 first.
+const route = (f: { id: string; hostId: string; route: string; from?: string }) => {
+  if (f.route === "relay" && process.env.FIXTURE_RACE && !cloudMachines.includes(DEVBOX_2)) cloudMachines.push({ ...DEVBOX_2, route: "relay" });
+  const from = cloudMachines.find((m) => m.hostId === f.from && m.route === "relay");
+  if (f.route === "relay" && !from && relayUsed() >= 2) return machinesFrame(f.id, "relay_full");
+  if (from) from.route = null;
+  cloudMachines = cloudMachines.map((m) => (m.hostId === f.hostId ? { ...m, route: f.route } : m));
+  return machinesFrame(f.id);
+};
+let cloudDevices = [
+  { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
+  { id: "d2", kind: "phone", name: "Lena's iPhone", lastSeenAt: Date.now() - 14 * 60_000, current: false },
+  { id: "d3", kind: "desktop", name: "home-imac", lastSeenAt: Date.now() - 120_000, current: false },
+  { id: "d4", kind: "desktop", name: "studio-mini", lastSeenAt: Date.now() - 60_000, current: false },
+];
 const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
 const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
@@ -1387,7 +1424,8 @@ Bun.serve({
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
@@ -1431,6 +1469,22 @@ Bun.serve({
         } catch (e) {
           ws.send(JSON.stringify({ type: "error", id: f.id, code: "git_failed", message: String(e) }));
         }
+      }
+      if (f.type === "cloud.login") {
+        cloud = { ...CLOUD_OUT, pending: CLOUD_CODE };
+        ws.send(JSON.stringify({ type: "cloud.login", id: f.id, ...CLOUD_CODE }));
+        ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
+      }
+      if (f.type === "cloud.cancel" || f.type === "cloud.logout" || f.type === "cloud.deleteAccount") {
+        cloud = CLOUD_OUT;
+        ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
+      }
+      if (f.type === "cloud.machines") ws.send(machinesFrame(f.id));
+      if (f.type === "cloud.route") ws.send(route(f));
+      if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
+      if (f.type === "cloud.revoke") {
+        cloudDevices = cloudDevices.filter((d) => d.id !== f.deviceId);
+        ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
       }
       if (f.type === "pair.begin") {
         const code = "abcdefghijklmnopqrstuv";

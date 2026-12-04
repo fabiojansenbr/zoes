@@ -4,13 +4,15 @@ import SwiftUI
 @MainActor
 struct OnboardingView: View {
     let model: PairingModel
+    var signIn: (@MainActor () -> Void)?
     @State private var pager: OnboardingPager
     @State private var drag: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(model: PairingModel, at slide: OnboardingSlide = .agents) {
+    init(model: PairingModel, at slide: OnboardingSlide = .agents, signIn: (@MainActor () -> Void)? = nil) {
         self.model = model
+        self.signIn = signIn
         var pager = OnboardingPager()
         pager.go(to: slide)
         _pager = State(initialValue: pager)
@@ -141,8 +143,15 @@ struct OnboardingView: View {
                 }
             }
             .buttonStyle(.action(.primary, size: .large, fullWidth: true))
-            GetTailscale()
-                .frame(height: 20)
+            VStack(spacing: 8) {
+                GetTailscale()
+                    .frame(height: 20)
+                if let signIn {
+                    Button("Sign in to Zoes Cloud") { signIn() }
+                        .buttonStyle(.plain)
+                        .font(Typography.meta).foregroundStyle(Palette.accent.color).frame(height: 20)
+                }
+            }
             .padding(.top, 12)
             .opacity(pager.isLast ? 1 : 0)
             .allowsHitTesting(pager.isLast)

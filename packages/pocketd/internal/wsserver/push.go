@@ -57,6 +57,8 @@ func (s *Server) Foreground(device string) bool {
 
 var errNotAPhone = errors.New("Only a paired phone registers for pushes")
 
+var errNoPushOnTLS = errors.New("Push registers over a phone paired by QR code, not the TLS port")
+
 // phoneID is the paired device on this conn, or "".
 func (c *conn) phoneID() string {
 	if c.who.Kind == peer.Device {
@@ -72,6 +74,9 @@ func (c *conn) pushVerb(m proto.ClientMessage) error {
 	}
 	if c.s.Push == nil {
 		return c.notImplemented(m)
+	}
+	if c.direct != nil {
+		return errNoPushOnTLS
 	}
 	device := c.phoneID()
 	if device == "" {

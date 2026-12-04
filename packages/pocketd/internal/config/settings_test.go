@@ -282,7 +282,7 @@ func TestPhoneTerminalsAreOnUntilTheOwnerTurnsThemOff(t *testing.T) {
 
 func TestPushRelayIsTheDefaultUntilSetToAnHttpsURL(t *testing.T) {
 	s := newSettings(t, nil)
-	if s.PushRelay() != DefaultPushRelay || s.Values()["push.relay"] != DefaultPushRelay {
+	if s.PushRelay() != DefaultPushRelay() || s.Values()["push.relay"] != DefaultPushRelay() {
 		t.Fatalf("default: %q", s.PushRelay())
 	}
 	for _, bad := range []string{"", "push.example.com", "http://push.example.com", "ftp://push.example.com", "https://u:p@push.example.com", "https://push.example.com/?k=1"} {
@@ -295,7 +295,7 @@ func TestPushRelayIsTheDefaultUntilSetToAnHttpsURL(t *testing.T) {
 			t.Errorf("%q: %v, got %q", good, err, s.PushRelay())
 		}
 	}
-	if got := newSettings(t, map[string]string{"push.relay": `"http://evil.example.com"`}).PushRelay(); got != DefaultPushRelay {
+	if got := newSettings(t, map[string]string{"push.relay": `"http://evil.example.com"`}).PushRelay(); got != DefaultPushRelay() {
 		t.Fatalf("a hand-edited plain http relay reads as %q", got)
 	}
 }
@@ -319,5 +319,20 @@ func TestOwnerListenIsSetByConfigSetAndRefusesAPublicAddress(t *testing.T) {
 	}
 	if got, err := OwnerListen(db); err != nil || got != "127.0.0.1:4519" {
 		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestTheCloudPortDefaultsNextToTheOtherPortsAndTakesConfigSet(t *testing.T) {
+	s := newSettings(t, map[string]string{"port": "4517"})
+	if s.CloudPort() != DefaultCloudPort() || DefaultCloudPort() == DefaultPort() || DefaultCloudPort() == DefaultOwnerPort() {
+		t.Fatalf("cloud port %d", s.CloudPort())
+	}
+	for _, bad := range []string{"", "80", "70000", "x", "1023"} {
+		if err := s.Set("cloud.port", bad); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	if err := s.Set("cloud.port", "4600"); err != nil || s.CloudPort() != 4600 || s.Values()["cloud.port"] != 4600 {
+		t.Fatalf("%v, %d, %v", err, s.CloudPort(), s.Values()["cloud.port"])
 	}
 }

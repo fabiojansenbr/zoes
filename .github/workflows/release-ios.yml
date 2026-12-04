@@ -1,17 +1,21 @@
 # Uploads a tagged release's iPhone app to TestFlight and submits it to the public group: packages/ios/scripts/release.sh.
-# Runs on a v* tag push, or dispatched on a tag by release.yml; secrets live in the `release` environment, which only v* tags can deploy to.
+# Runs on a v* tag push, or dispatched on a tag by release.yml. A push to dev that touches packages/ios, or a dispatch on dev,
+# uploads the Zoes Dev app (dev.mingo.anywhere.dev) to its internal group instead.
+# Secrets live in the `release` environment, which only v* tags and the dev branch can deploy to.
 name: Release iOS
 
 on:
   push:
     tags: ['v*']
+    branches: [dev]
+    paths: ['packages/ios/**', '.github/workflows/release-ios.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-ios
+  group: release-ios-${{ github.ref_type }}
   cancel-in-progress: false
 
 jobs:
@@ -22,6 +26,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A dev build's "What to Test" is its latest commits.
+          fetch-depth: 20
 
       - name: XcodeGen
         run: brew install xcodegen
@@ -61,7 +68,12 @@ jobs:
         env:
           ANYWHERE_ASC_KEY_ID: ${{ secrets.ANYWHERE_ASC_KEY_ID }}
           ANYWHERE_ASC_ISSUER: ${{ secrets.ANYWHERE_ASC_ISSUER }}
-        run: packages/ios/scripts/release.sh "${GITHUB_REF_NAME#v}"
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            packages/ios/scripts/release.sh "${GITHUB_REF_NAME#v}"
+          else
+            ANYWHERE_IOS_DEV=1 packages/ios/scripts/release.sh
+          fi
 
       - name: Remove keys
         if: always()

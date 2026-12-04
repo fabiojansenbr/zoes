@@ -1,9 +1,16 @@
+import AuthenticationServices
+import Client
 import DesignSystem
+import Stores
 import SwiftUI
 
 @MainActor
 struct WelcomeView: View {
     let model: PairingModel
+    /// With an account to sign in to, the screen leads with its providers and offers pairing as the other way in.
+    var cloud: CloudAccount?
+    @Environment(\.webAuthenticationSession) private var web
+    @Environment(\.colorScheme) private var scheme
 
     private struct Point: Identifiable {
         let icon: Icon
@@ -12,28 +19,40 @@ struct WelcomeView: View {
     }
 
     private static let points = [Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .lock, title: "Private link over Tailscale")]
+    private static let cloudPoints = [
+        Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .remote, title: "Reach each machine on your network or by Zoes relay"),
+    ]
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 Mascot(.waiting, size: 120).padding(.top, -12)
                 Text("Zoes").textStyle(.largeTitle).foregroundStyle(Palette.text.color).padding(.top, 18)
-                Text("Watch and drive the coding agents on your Mac, from your iPhone")
+                Text("Watch and drive the coding agents on your \(cloud == nil ? "Mac" : "machines"), from your iPhone")
                     .textStyle(.body).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).frame(maxWidth: 290).padding(.top, Space.s)
             }
             .padding(.horizontal, 32)
             .fromScreenTop(110)
-            GroupCard(Self.points, separatorInset: 52) { point in
-                GroupRow(point.title, leading: { RowIcon(point.icon) }, trailing: { EmptyView() })
+            GroupCard(cloud == nil ? Self.points : Self.cloudPoints, separatorInset: 52) { point in
+                if cloud == nil {
+                    GroupRow(point.title, leading: { RowIcon(point.icon) }, trailing: { EmptyView() })
+                } else {
+                    HStack(spacing: Space.m) {
+                        RowIcon(point.icon)
+                        Text(point.title).font(Typography.rowTitle).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Space.m).padding(.vertical, Space.s).frame(minHeight: RowHeight.single)
+                }
             }
             .padding(.horizontal, Space.l)
             .padding(.top, 28)
             Spacer(minLength: Space.l)
-            actions.fromScreenBottom(34)
+            Group { if let cloud { signIn(cloud) } else { actions } }.fromScreenBottom(34)
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ditherBackground(.welcome, height: 420)
+        .modifier(WelcomeDither(on: cloud == nil || scheme == .light))
         .screenBackground()
         .hidesNavigationBar()
     }
@@ -57,6 +76,42 @@ struct WelcomeView: View {
                 .padding(.top, 6)
         }
         .padding(.horizontal, Space.l)
+    }
+}
+
+extension WelcomeView {
+    fileprivate func signIn(_ cloud: CloudAccount) -> some View {
+        VStack(spacing: Space.s) {
+            ForEach(CloudProvider.allCases, id: \.self) { provider in
+                Button {
+                    Haptics.tap()
+                    Task {
+                        await cloud.signIn(provider, deviceName: PairingModel.deviceName) {
+                            try await web.authenticate(using: $0, callbackURLScheme: cloud.callbackScheme)
+                        }
+                    }
+                } label: {
+                    Label { Text("Continue with \(provider.title)") } icon: { BrandLogo(provider.rawValue) }
+                }
+                .buttonStyle(.action(.secondary, fullWidth: true))
+                .disabled(cloud.state == .signingIn)
+            }
+            if let failure = cloud.failure { Text(failure).textStyle(.meta).foregroundStyle(Palette.red.color) }
+            Text("New here? Signing in creates your account.")
+                .textStyle(.meta).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).padding(.top, 2)
+            Button("Pair with a QR code instead") { model.path.append(.scan) }
+                .buttonStyle(.plain).font(Typography.rowTitle).foregroundStyle(Palette.accent.color).padding(.top, Space.s)
+        }
+        .padding(.horizontal, Space.l)
+    }
+}
+
+/// The welcome's dither is drawn in light colours, so it only sits behind the sign-in in light.
+private struct WelcomeDither: ViewModifier {
+    let on: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.ditherBackground(.welcome, height: 420) } else { content }
     }
 }
 

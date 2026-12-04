@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Zoes</string>
+	<string>$(ZOES_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -28,7 +28,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>anywhere</string>
-				<string>zoes</string>
+				<string>$(ZOES_URL_SCHEME)</string>
 			</array>
 		</dict>
 	</array>
@@ -68,5 +68,13 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>ZoesAPI</key>
+	<string>$(ZOES_API)</string>
+	<key>ZoesPushRelay</key>
+	<string>$(ZOES_PUSH_RELAY)</string>
+	<key>ZoesAppGroup</key>
+	<string>$(ZOES_APP_GROUP)</string>
+	<key>ZoesScheme</key>
+	<string>$(ZOES_URL_SCHEME)</string>
 </dict>
 </plist>

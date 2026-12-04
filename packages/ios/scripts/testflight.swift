@@ -1,5 +1,6 @@
 // Waits for an uploaded build to finish processing, then gives it its "What to Test", adds it to an external
 // TestFlight group (made with a public link if missing) and submits it to Beta App Review, through the App Store Connect API.
+// An existing internal group gets the build and no review.
 // Usage: swift testflight.swift <bundle-id> <version> <build> <group> <notes-file>
 // with ANYWHERE_ASC_KEY (path to a .p8), ANYWHERE_ASC_KEY_ID and ANYWHERE_ASC_ISSUER.
 import CryptoKit
@@ -90,7 +91,8 @@ if let english = localizations.first(where: { ($0["attributes"] as? [String: Any
 }
 
 // App Store Connect's site can't make an external group before the app's first build, so the first release makes it.
-var group = try await list("betaGroups?filter[app]=\(app)&filter[name]=\(query(groupName))").first?["id"] as? String
+let existing = try await list("betaGroups?filter[app]=\(app)&filter[name]=\(query(groupName))").first
+var group = existing?["id"] as? String
 if group == nil {
     let created = try await api("POST", "betaGroups", [
         "data": [
@@ -101,6 +103,15 @@ if group == nil {
     group = (created["data"] as? [String: Any])?["id"] as? String
 }
 guard let group else { fail("couldn't make the TestFlight group \(groupName)") }
+let groupAttributes = existing?["attributes"] as? [String: Any]
+if groupAttributes?["isInternalGroup"] as? Bool == true {
+    // A group with automatic distribution already has every build; adding one again is refused.
+    if groupAttributes?["hasAccessToAllBuilds"] as? Bool != true {
+        try await api("POST", "betaGroups/\(group)/relationships/builds", ["data": [["type": "builds", "id": buildID]]])
+    }
+    print("testflight: \(version) (\(build)) is in \(groupName)")
+    exit(0)
+}
 try await api("POST", "betaGroups/\(group)/relationships/builds", ["data": [["type": "builds", "id": buildID]]])
 try await api("POST", "betaAppReviewSubmissions", [
     "data": ["type": "betaAppReviewSubmissions", "relationships": ["build": buildRef]],

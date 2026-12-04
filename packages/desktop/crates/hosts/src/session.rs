@@ -123,7 +123,7 @@ fn tag_delegation(host: &str, d: &mut agents::delegations::Delegation) {
     }
 }
 
-/// An agent event from host `host`'s pocketd in the desktop's terms, as `tag_msg`; false for news only this Mac's pocketd gives: pairing, the phone, automations, hosts.
+/// An agent event from host `host`'s pocketd in the desktop's terms, as `tag_msg`; false for news only this Mac's pocketd gives: pairing, the phone, automations, hosts, the cloud account.
 pub fn tag_event(host: &str, ev: &mut Event) -> bool {
     let t = |id: &mut String| *id = tag(host, id);
     match ev {
@@ -192,6 +192,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         }
         Event::Connected { .. } | Event::SettingsFailed(_) | Event::Btw { .. } | Event::RegistryFailed(_) => {}
         Event::Host(_)
+        | Event::Cloud(_)
+        | Event::Reach(_)
         | Event::PairCode { .. }
         | Event::Paired(_)
         | Event::PairFailed(_)

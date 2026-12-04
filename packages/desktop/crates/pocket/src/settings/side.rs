@@ -3,6 +3,7 @@ use super::projects::{MachineState, machine_state};
 use crate::accounts::Key;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
+use crate::fleet::cloud::CloudRow;
 use crate::models::Models;
 use crate::themes::Custom;
 use crate::updates::Update;
@@ -33,6 +34,8 @@ pub(crate) struct Side {
     pub(crate) automations: Arc<agents::automations::Automations>,
     pub(crate) can_open_automations: bool,
     pub(crate) can_pair: bool,
+    pub(crate) cloud_offered: bool,
+    pub(crate) cloud_hosts: Vec<CloudRow>,
     pub(crate) tailnet: Option<bool>,
     pub(crate) gh: GhSide,
     pub(crate) washed: bool,
@@ -57,6 +60,8 @@ impl Default for Side {
             automations: Arc::default(),
             can_open_automations: false,
             can_pair: false,
+            cloud_offered: false,
+            cloud_hosts: Vec::new(),
             tailnet: None,
             gh: GhSide::default(),
             washed: false,
@@ -209,10 +214,12 @@ impl Desktop {
             machines: if on(Section::Projects) || on(Section::Git) { self.machines(&projects) } else { Vec::new() },
             models: self.models.clone(),
             hosts: if on(Section::Hosts) { self.hosts_side() } else { HostsSide::default() },
+            cloud_hosts: if on(Section::Hosts) { self.fleet.cloud.plan.rows() } else { Vec::new() },
             accounts: if on(Section::Accounts) { self.accounts_side(cx) } else { AccountsSide::default() },
             automations: self.agents.automations.clone(),
             can_open_automations: self.agents.automations_offered(),
             can_pair: crate::modals::may_open(Overlay::PairPhone, &self.agents),
+            cloud_offered: self.agents.cloud_offered(),
             tailnet: self.agents.host.as_ref().map(|h| h.tailnet),
             gh: if on(Section::Git) { self.gh_side(&projects, cx) } else { GhSide::default() },
             washed: self.wash().is_some(),

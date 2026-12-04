@@ -337,7 +337,7 @@ mod tests {
     fn a_host_refusing_a_delete_as_out_of_date_offers_the_same_update() {
         let refusal = |code: &str| Refusal {
             code: code.into(),
-            message: "Can't delete worktrees on 100.64.0.7: Anywhere there is out of date.".into(),
+            message: "Can't delete worktrees on 100.64.0.7: Zoes there is out of date.".into(),
             ..Default::default()
         };
         let host = || Some(("h1", "devbox".to_string()));

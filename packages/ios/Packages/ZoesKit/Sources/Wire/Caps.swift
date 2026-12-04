@@ -37,6 +37,8 @@ public enum Caps {
     public static let orchestrator = "orchestrator.v1"
     /// The host verbs and events, for an owner only; the phone never asks for it.
     public static let hosts = "hosts.v1"
+    /// On a cloud machine's TLS port: `cloud.token {token}` keeps the link past its token's expiry.
+    public static let cloud = "cloud.v1"
 
     /// Everything the phone speaks, sent in every hello.
     public static let phone: [String] = [

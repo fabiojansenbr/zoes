@@ -10,7 +10,7 @@ Date: 2026-10-24. Scope: how the new native SwiftUI iOS app gets alert pushes an
 4. **LA payloads can't be E2E-encrypted.** There is no NSE for `liveactivity`, because the widget extension renders `content-state` directly. Keep `content-state` to counts, statuses and timestamps, and have the widget read titles from the App Group cache the app wrote while connected.
 5. **Use one Live Activity per paired Mac**, with `relevance-score` by urgency. Compact: status glyph plus a count. Trailing: `Text(timerInterval:)` while working, or "!" when Needs you. Expanded: the top Up next session plus Approve/Deny buttons (`LiveActivityIntent`, which runs in the app process and sends `permission.resolve` to pocketd over the tailnet).
 6. **pocketd decides every push** (new `internal/push`), driven from `Registry.OnStatus` (packages/pocketd/cmd/pocketd/serve.go:124). It is Seen-aware, coalesced and debounced. The event kind `push{agent,alert,acted}` is already reserved in packages/pocketd/internal/events/events.go:22 and counted in events/stats.go:132.
-7. **Host the relay on a small Go service (Fly.io or any VPS), not a Cloudflare Worker.** APNs requires HTTP/2, and Cloudflare's docs don't say outbound `fetch()` speaks HTTP/2 (spike it if Workers is preferred). The relay reuses the same Go code as pocketd.
+7. *(Superseded: the relay became a Cloudflare Worker, `packages/pushrelay`; Workers' `fetch` reaches APNs over HTTP/2.)* **Host the relay on a small Go service (Fly.io or any VPS), not a Cloudflare Worker.** APNs requires HTTP/2, and Cloudflare's docs don't say outbound `fetch()` speaks HTTP/2 (spike it if Workers is preferred). The relay reuses the same Go code as pocketd.
 
 ## 1. What the repo has today
 

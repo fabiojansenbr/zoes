@@ -1,0 +1,33 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "zoes-api",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-11-22",
+	"compatibility_flags": ["nodejs_compat"],
+	"workers_dev": false,
+	// The top level is for `wrangler dev`; deploys always pass `--env dev` or `--env production`.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "00000000000000000000000000000000",
+			"localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/postgres"
+		}
+	],
+	// APP_SCHEME is where an app sign-in returns: the dev api serves the Zoes Dev app, which registers `zoes-dev`, so it can't open the release app.
+	"vars": { "APP_SCHEME": "zoes" },
+	// Hyperdrive, routes and vars aren't inherited, so each environment repeats them. Both Hyperdrive configs have caching off.
+	"env": {
+		"dev": {
+			"name": "zoes-api-dev",
+			"vars": { "APP_SCHEME": "zoes-dev" },
+			"routes": [{ "pattern": "api-dev.zoes.app", "custom_domain": true }],
+			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "dae20ca61b574192acf2061257f0d3ec" }]
+		},
+		"production": {
+			"name": "zoes-api",
+			"vars": { "APP_SCHEME": "zoes" },
+			"routes": [{ "pattern": "api.zoes.app", "custom_domain": true }],
+			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "8ed8adbbad2e40c4abf2e518253bab89" }]
+		}
+	}
+}

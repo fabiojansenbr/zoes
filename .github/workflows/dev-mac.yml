@@ -1,17 +1,17 @@
-# Builds "Zoes Dev.app" (scripts/bundle-dev.sh) on every push to main and uploads it as an artifact.
-# Ad-hoc signed, so a downloaded copy needs `xattr -cr "Zoes Dev.app"` before it opens. arm64 only.
+# Builds "Zoes Dev.app" (scripts/bundle-dev.sh) and the dev pocketd on every push to main or dev and uploads them as one zip.
+# Ad-hoc signed, so a downloaded copy needs `xattr -cr "Zoes Dev.app"` before it opens; scripts/install-dev.sh does it all. arm64 only.
 name: Dev macOS
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: dev-mac
+  group: dev-mac-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,15 +50,26 @@ jobs:
         with:
           version: 0.17.0
 
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: packages/pocketd/go.mod
+          cache-dependency-path: packages/pocketd/go.sum
+
       - name: Ghostty
         run: scripts/build-ghostty.sh
 
+      # A build with no `config.channel` ldflag is the Dev channel, the one this app talks to.
+      # Other branches than main get their name in the zip's, so dev's builds are told apart.
       - name: Bundle
         run: |
           scripts/bundle-dev.sh --no-open
-          ditto -c -k --keepParent "packages/desktop/target/release/Zoes Dev.app" "Zoes-Dev-${GITHUB_SHA::7}.zip"
+          mkdir -p "$RUNNER_TEMP/stage"
+          (cd packages/pocketd && go build -o "$RUNNER_TEMP/stage/pocketd" ./cmd/pocketd)
+          ditto "packages/desktop/target/release/Zoes Dev.app" "$RUNNER_TEMP/stage/Zoes Dev.app"
+          [ "$GITHUB_REF_NAME" = main ] || prefix="${GITHUB_REF_NAME//\//-}-"
+          ditto -c -k "$RUNNER_TEMP/stage" "Zoes-Dev-${prefix:-}${GITHUB_SHA::7}.zip"
 
-      # The zip is the artifact; ditto keeps the bundle's symlinks and signature, which upload-artifact's own zip would not.
+      # The zip holds Zoes Dev.app and pocketd side by side; ditto keeps the bundle's symlinks and signature, which upload-artifact's own zip would not.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: Zoes-Dev-*.zip

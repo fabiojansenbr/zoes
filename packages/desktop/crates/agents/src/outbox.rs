@@ -2,7 +2,7 @@ use crate::McpAction;
 use crate::automations::AutomationDraft;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, SETTINGS, auto_id, board_id, delete_id, host_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, SETTINGS, auto_id, board_id, cloud_id, delete_id, host_id,
     inspect_id, prompt_id, queue_id, registry_id, request_id,
 };
 use crate::locals::Local;
@@ -344,6 +344,32 @@ impl Outbox {
     pub fn host_sign_in(&self, host_id: &str, password: &str) -> String {
         let id = self::host_id();
         self.send(json!({"type": "host.sign_in", "id": id, "hostId": host_id, "password": password}));
+        id
+    }
+
+    pub fn cloud(&self, verb: crate::cloud::Verb) -> String {
+        let id = cloud_id(verb);
+        self.send(json!({"type": verb.wire(), "id": id}));
+        id
+    }
+
+    pub fn cloud_revoke(&self, device: &str) -> String {
+        let id = cloud_id(crate::cloud::Verb::Revoke);
+        self.send(json!({"type": "cloud.revoke", "id": id, "deviceId": device}));
+        id
+    }
+
+    pub fn cloud_route(&self, ask: &crate::cloud::relay::RouteAsk) -> String {
+        let id = cloud_id(crate::cloud::Verb::Route);
+        let route = match ask.route {
+            crate::cloud::Route::Network => "network",
+            crate::cloud::Route::Relay => "relay",
+        };
+        let mut m = json!({"type": "cloud.route", "id": id, "hostId": ask.host, "route": route});
+        if let Some(from) = &ask.from {
+            m["from"] = from.as_str().into();
+        }
+        self.send(m);
         id
     }
 

@@ -30,4 +30,6 @@ make gen        # writes Zoes.xcodeproj from project.yml
 open Zoes.xcodeproj
 ```
 
-Set your team under Signing for the three targets, then run the `Zoes` scheme. The app needs push notifications, an App Group `group.dev.mingo.anywhere` and keychain sharing, all named in the `.entitlements` files.
+Set your team under Signing for the three targets, then run the `Zoes` scheme. The app needs push notifications, an App Group and keychain sharing, all named in the `.entitlements` files. Release is `dev.mingo.anywhere` with the group `group.dev.mingo.anywhere`; Debug is the separate Zoes Dev app, `dev.mingo.anywhere.dev` with `group.dev.mingo.anywhere.dev`, so both install side by side. Both sets are in `project.yml`.
+
+A push to `dev` that touches `packages/ios` uploads Zoes Dev to its TestFlight app, built with the `Dev` configuration: Debug's identity and api (`api-dev.zoes.app`) with Release's optimization, and no `DEBUG` flag, so its push tokens are production ones. `.github/workflows/release-ios.yml` runs `scripts/release.sh` with `ANYWHERE_IOS_DEV=1`.

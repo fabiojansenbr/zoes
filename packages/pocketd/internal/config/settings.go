@@ -25,8 +25,6 @@ var (
 	ErrInvalidRelay = errors.New("push.relay is an https URL, or http on this Mac")
 )
 
-const DefaultPushRelay = "https://push.getanywhere.dev"
-
 // Only the daemon writes it, so the copy in memory is current.
 type Settings struct {
 	// Changed, when set before use, hears each key Set saves.
@@ -67,13 +65,13 @@ func (s *Settings) PhoneTerminals() bool {
 	return v != "off"
 }
 
-// PushRelay is the relay base URL pocketd sends pushes through, DefaultPushRelay when unset or not valid.
+// PushRelay is the relay base URL pocketd sends pushes through, DefaultPushRelay() when unset or not valid.
 func (s *Settings) PushRelay() string {
 	v := ""
 	if s.get("push", "relay", &v) && ValidRelay(v) == nil {
 		return v
 	}
-	return DefaultPushRelay
+	return DefaultPushRelay()
 }
 
 // ValidRelay takes an https URL, or plain http to this Mac for a relay under test.
@@ -178,6 +176,7 @@ func (s *Settings) Values() map[string]any {
 		"orchestrator.perMac":     s.number("orchestrator", "perMac", 12, 1, 50),
 		"listen":                  s.Listen(),
 		"port":                    s.Port(),
+		"cloud.port":              s.CloudPort(),
 	}
 	for _, p := range providers.All {
 		v[p.ID+".command"] = s.command(p.ID)
@@ -207,6 +206,8 @@ func (s *Settings) Limits() (depth, perSession, perMac int) {
 func (s *Settings) MCPPort() int { return s.number("mcp", "port", 0, 1024, 65535) }
 
 func (s *Settings) SetMCPPort(n int) error { return s.set("mcp", "port", n) }
+
+func (s *Settings) CloudPort() int { return s.number("cloud", "port", DefaultCloudPort(), 1024, 65535) }
 
 func (s *Settings) Port() int { return s.number("", "port", DefaultPort(), 1024, 65535) }
 
@@ -268,6 +269,8 @@ func (s *Settings) parseAndSet(key, value string) error {
 			return err
 		}
 		return s.set("push", "relay", value)
+	case "cloud.port":
+		return s.setNumber(key, value, 1024, 65535)
 	case "awake.lingerMinutes":
 		return s.setNumber(key, value, 0, 60)
 	case "automations.graceHours":

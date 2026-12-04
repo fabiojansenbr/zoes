@@ -234,7 +234,7 @@ func windowsAbs(s string) bool {
 func groupA() []Tool {
 	return []Tool{
 		{Name: "orchestrator_capabilities", Group: "A",
-			Description: "What Anywhere can run: agents with their models and access, who can delegate, the limits, and this session. Call before delegate_task.",
+			Description: "What Zoes can run: agents with their models and access, who can delegate, the limits, and this session. Call before delegate_task.",
 			Schema:      `{"type":"object","properties":{"search":{"type":"string","description":"Filter models by this text."}}}`,
 			Run:         capabilities},
 		{Name: "delegate_task", Group: "A",

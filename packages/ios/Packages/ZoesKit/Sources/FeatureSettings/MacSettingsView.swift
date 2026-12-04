@@ -26,7 +26,7 @@ struct MacSettingsView: View {
                     header
                     connection
                     grants
-                    forget
+                    if !app.isCloud(host.id) { forget }
                 }
                 .padding(.horizontal, Space.l)
                 .padding(.bottom, Space.xl)

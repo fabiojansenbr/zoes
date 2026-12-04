@@ -1,0 +1,27 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "zoes-push",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-11-22",
+	"workers_dev": false,
+	// The top level is for `wrangler dev`; deploys always pass `--env dev` or `--env production`.
+	// Secrets: APNS_KEY_P8 (the .p8's text), APNS_KEY_ID, APNS_TEAM_ID, SEAL_KEY, MAC_KEY.
+	"vars": { "BUNDLE_IDS": "dev.mingo.anywhere,dev.mingo.anywhere.dev" },
+	"durable_objects": { "bindings": [{ "name": "BUCKETS", "class_name": "Bucket" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Bucket"] }],
+	// Vars, routes and Durable Object bindings aren't inherited, so each environment repeats them.
+	"env": {
+		"dev": {
+			"name": "zoes-push-dev",
+			"vars": { "BUNDLE_IDS": "dev.mingo.anywhere,dev.mingo.anywhere.dev" },
+			"routes": [{ "pattern": "push-dev.zoes.app", "custom_domain": true }],
+			"durable_objects": { "bindings": [{ "name": "BUCKETS", "class_name": "Bucket" }] }
+		},
+		"production": {
+			"name": "zoes-push",
+			"vars": { "BUNDLE_IDS": "dev.mingo.anywhere,dev.mingo.anywhere.dev" },
+			"routes": [{ "pattern": "push.zoes.app", "custom_domain": true }],
+			"durable_objects": { "bindings": [{ "name": "BUCKETS", "class_name": "Bucket" }] }
+		}
+	}
+}

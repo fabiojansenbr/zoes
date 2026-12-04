@@ -47,6 +47,8 @@ pub(super) struct Frame {
     pub(super) commands: Vec<Command>,
     pub(super) provider: String,
     pub(super) project: String,
+    /// An agent's account id; `cloud.status` carries an object here, which is the cloud's to read.
+    #[serde(deserialize_with = "text_or_empty")]
     pub(super) account: String,
     pub(super) servers: Vec<McpServer>,
     pub(super) auth_url: String,
@@ -60,6 +62,13 @@ pub(super) struct Frame {
     pub(super) limit: Option<usize>,
     pub(super) state: String,
     pub(super) error: String,
+}
+
+fn text_or_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde::Deserialize::deserialize(d)? {
+        serde_json::Value::String(s) => s,
+        _ => String::new(),
+    })
 }
 
 /// What pocketd reports about the Mac it runs on.
@@ -96,6 +105,8 @@ pub enum Event {
         version: String,
     },
     Host(Host),
+    /// How a cloud machine's direct link is doing; only its link sends it.
+    Reach(crate::direct::Reach),
     /// A pairing code from `Outbox::pair_begin`; `expires_at` is Unix ms.
     PairCode {
         url: String,
@@ -258,6 +269,7 @@ pub enum Event {
         message: String,
     },
     HostDone(String),
+    Cloud(crate::cloud::Reply),
 }
 
 pub(super) fn launch_event(f: &Frame) -> Option<Event> {
@@ -278,7 +290,7 @@ pub(super) fn launch_event(f: &Frame) -> Option<Event> {
 }
 
 /// A pocketd older than this app rejects a create it can't parse as malformed.
-pub const OUTDATED: &str = "Anywhere's background service is out of date. Restart it to update.";
+pub const OUTDATED: &str = "Zoes's background service is out of date. Restart it to update.";
 
 fn readable(message: &str) -> String {
     if message == "Malformed message" { OUTDATED.into() } else { message.into() }

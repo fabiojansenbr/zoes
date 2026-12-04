@@ -24,7 +24,14 @@ extension Data {
 
 /// The relay's `/v1/register`: seals a token into a handle only the relay can open.
 public struct RelayClient: Sendable {
-    public static let defaultBase = URL(string: "https://push.getanywhere.dev")!
+    public static let production = URL(string: "https://push.zoes.app")!
+    public static let defaultBase = bundled(Bundle.main.infoDictionary)
+
+    /// The relay the app's `ZoesPushRelay` Info.plist key names, set per build configuration in `project.yml`; production when it names none.
+    public static func bundled(_ info: [String: Any]?) -> URL {
+        guard let base = (info?["ZoesPushRelay"] as? String).flatMap(URL.init(string:)), base.scheme == "https" else { return production }
+        return base
+    }
 
     public enum Failure: Error, Hashable, Sendable {
         case refused(status: Int, reason: String?)
@@ -32,10 +39,13 @@ public struct RelayClient: Sendable {
     }
 
     public let base: URL
+    /// The app's bundle id, which the relay checks against the apps it serves and sends this app's pushes to; the Zoes Dev app has its own.
+    public let bundle: String?
     let session: URLSession
 
-    public init(base: URL = RelayClient.defaultBase, session: URLSession = .shared) {
+    public init(base: URL = RelayClient.defaultBase, bundle: String? = Bundle.main.bundleIdentifier, session: URLSession = .shared) {
         self.base = base
+        self.bundle = bundle
         self.session = session
     }
 
@@ -43,7 +53,9 @@ public struct RelayClient: Sendable {
         var request = URLRequest(url: base.appendingPathComponent("v1/register"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(["token": token, "kind": kind.rawValue, "env": env.rawValue])
+        var fields = ["token": token, "kind": kind.rawValue, "env": env.rawValue]
+        fields["bundle"] = bundle
+        request.httpBody = try JSONEncoder().encode(fields)
         request.timeoutInterval = 15
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

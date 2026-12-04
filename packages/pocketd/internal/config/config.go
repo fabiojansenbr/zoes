@@ -56,6 +56,22 @@ func HostLabel() string {
 	return "dev.mingo.anywhere.dev.host.pocketd"
 }
 
+// CloudAPI is the Zoes Cloud api this build talks to unless ZOES_API says otherwise.
+func CloudAPI() string {
+	if Release() {
+		return "https://api.zoes.app"
+	}
+	return "https://api-dev.zoes.app"
+}
+
+// DefaultPushRelay is the push relay this build sends through unless push.relay says otherwise.
+func DefaultPushRelay() string {
+	if Release() {
+		return "https://push.zoes.app"
+	}
+	return "https://push-dev.zoes.app"
+}
+
 // DefaultPort is the phone port a first run gets. Release and Dev differ so both can run.
 func DefaultPort() int {
 	if Release() {
@@ -70,6 +86,13 @@ func DefaultOwnerPort() int {
 		return 4519
 	}
 	return 4520
+}
+
+func DefaultCloudPort() int {
+	if Release() {
+		return 4521
+	}
+	return 4522
 }
 
 // Home is POCKET_HOME, else DefaultHome. POCKET_HOME naming a legacy home counts as unset: host services set it.

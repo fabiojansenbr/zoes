@@ -141,6 +141,32 @@ func TestAReleaseBuildKeepsTheNamesInstalledCopiesUse(t *testing.T) {
 	}
 }
 
+func TestADevBuildTalksToTheDevAPI(t *testing.T) {
+	if got := CloudAPI(); got != "https://api-dev.zoes.app" {
+		t.Fatal(got)
+	}
+}
+
+func TestAReleaseBuildTalksToTheProductionAPI(t *testing.T) {
+	release(t)
+	if got := CloudAPI(); got != "https://api.zoes.app" {
+		t.Fatal(got)
+	}
+}
+
+func TestADevBuildPushesThroughTheDevRelay(t *testing.T) {
+	if got := DefaultPushRelay(); got != "https://push-dev.zoes.app" {
+		t.Fatal(got)
+	}
+}
+
+func TestAReleaseBuildPushesThroughTheProductionRelay(t *testing.T) {
+	release(t)
+	if got := DefaultPushRelay(); got != "https://push.zoes.app" {
+		t.Fatal(got)
+	}
+}
+
 func TestTheLegacyHomeStaysTheHomeUntilItMoves(t *testing.T) {
 	user := t.TempDir()
 	t.Setenv("HOME", user)

@@ -1,0 +1,8 @@
+{
+  "type": "cloud.login",
+  "id": "c2",
+  "userCode": "WDJ-MJH",
+  "verificationUri": "https://api.zoes.app/device",
+  "verificationUriComplete": "https://api.zoes.app/device?code=WDJ-MJH",
+  "expiresAt": 1800000600000
+}

@@ -62,7 +62,7 @@ version_of() {
 update_app() {
   app=${from%/Contents/Library/Helpers/AnywhereDaemon.app/Contents/MacOS/pocketd}
   if [ "$app" = "$from" ] || [ -z "$URL" ] || [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null)" != dev.mingo.anywhere ]; then
-    fail_final "pocketd here runs from $from, which an update can't replace; update the Anywhere app on this Mac instead"
+    fail_final "pocketd here runs from $from, which an update can't replace; update the Zoes app on this Mac instead"
   fi
   fetch "$URL/Zoes.dmg" "$tmp/Zoes.dmg" || fail "download $URL/Zoes.dmg failed"
   fetch "$URL/Zoes.dmg.sha256" "$tmp/dmg.sha256" || fail "download $URL/Zoes.dmg.sha256 failed"
@@ -113,7 +113,7 @@ retire_host() {
   i=0
   until running "$bin" && app_owned "$bin"; do
     i=$((i + 1))
-    [ "$i" -le 30 ] || fail "the Anywhere app's pocketd didn't start in 30s; see $DIR/logs"
+    [ "$i" -le 30 ] || fail "the Zoes app's pocketd didn't start in 30s; see $DIR/logs"
     sleep 1
   done
 }

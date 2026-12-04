@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 
 pub(super) const DOWN_LIMIT: Duration = Duration::from_secs(120);
-pub(super) const UNREACHABLE: &str = "can't reach Anywhere's service";
+pub(super) const UNREACHABLE: &str = "can't reach Zoes's service";
 
 /// Where a sent prompt stands between the link, pocketd and the agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(failed(&events), [("prompt-x-1", UNREACHABLE)]);
         assert!(!resend.waiting());
         assert!(resend.linked(true, after(t, 131)).0.is_empty(), "so it can never arrive late");
-        assert!(resend.notes().iter().any(|n| n == "prompt prompt-x-1 to a1b2c3d4 not delivered: can't reach Anywhere's service"));
+        assert!(resend.notes().iter().any(|n| n == "prompt prompt-x-1 to a1b2c3d4 not delivered: can't reach Zoes's service"));
     }
 
     #[test]

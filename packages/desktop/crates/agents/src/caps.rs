@@ -13,6 +13,7 @@ pub(super) const HOSTS_CAP: &str = "hosts.v1";
 pub(super) const REGISTRY_CAP: &str = "registry.v2";
 pub(super) const WORKTREES_CAP: &str = "worktrees.v1";
 pub(super) const DELIVERY_CAP: &str = "delivery.v1";
+pub(super) const CLOUD_CAP: &str = "cloud.v1";
 
 /// What this client understands beyond protocol 3.
 pub(super) const CAPS: [&str; 22] = [

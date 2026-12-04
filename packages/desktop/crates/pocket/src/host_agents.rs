@@ -19,6 +19,10 @@ impl HostAgents {
         HostAgents { channels: HashMap::new(), homes: HashMap::new(), shared: HashMap::new(), links }
     }
 
+    pub(crate) fn links(&self) -> Option<agents::LinkLog> {
+        self.links.clone()
+    }
+
     /// The home on the machine holding `key`; `~` for a host not yet heard from.
     pub(crate) fn home_of(&self, key: &str) -> String {
         match hosts::split(key) {

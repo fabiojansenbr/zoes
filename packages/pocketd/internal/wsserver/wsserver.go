@@ -20,6 +20,7 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
+	"pocketd/internal/cloud"
 	"pocketd/internal/config"
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
@@ -62,6 +63,7 @@ type Server struct {
 	Devices  *devices.Store
 	Pairing  *pairing.Manager
 	Hostname string
+	HostID   string
 	Agents   *agent.Registry
 	Broker   *broker.Broker
 	Hub      *hub.Hub
@@ -111,6 +113,10 @@ type Server struct {
 	Orch *orch.Engine
 	// Hosts serves the owner's host verbs and feed; nil serves none.
 	Hosts *Hosts
+	// Cloud serves the owner's cloud verbs and feed; nil serves none.
+	Cloud  *cloud.Service
+	Tokens *cloud.Verifier
+	Clock  cloud.Clock
 	// OpenSessions is what the store keeps of every open session, up to the
 	// last summary the registry gave; nil lists the registry alone.
 	OpenSessions func() ([]orch.Session, error)
@@ -165,6 +171,8 @@ type conn struct {
 	files     filesConn
 	push      pushConn
 	hosts     hostsConn
+	cloud     cloudConn
+	direct    *directConn
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -196,6 +204,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c := &conn{s: s, key: strconv.FormatInt(s.conns.Add(1), 10), ws: ws, ip: ip, ctx: ctx, cancel: cancel, onAuth: authed}
 	defer s.Agents.DropView(c.key)
 	defer s.forget(c)
+	if d, ok := r.Context().Value(directKey{}).(*directConn); ok {
+		c.direct = d
+		go c.watchDirect()
+	}
 	defer func() {
 		if c.stop != nil {
 			c.stop()
@@ -272,7 +284,7 @@ func (c *conn) handle(raw []byte) {
 		version, caps, code := proto.Negotiate(m.Versions(), m.Caps, proto.ServerCaps)
 		c.caps, c.clientID = caps, m.ClientID
 		if code == "" && m.ClientID == proto.ClientDesktop && !slices.Contains(caps, proto.CapRegistryV2) {
-			c.send(proto.NewErrorCode(m.ID, proto.CodeClientTooOld, "Update Anywhere on this computer"))
+			c.send(proto.NewErrorCode(m.ID, proto.CodeClientTooOld, "Update Zoes on this computer"))
 			c.ws.Close(statusVersionMismatch, proto.CodeClientTooOld)
 			return
 		}
@@ -297,7 +309,9 @@ func (c *conn) handle(raw []byte) {
 			}
 			who = peer.OwnerByToken(o.ID)
 		}
-		if !local {
+		if c.direct != nil {
+			who = c.direct.who
+		} else if !local {
 			d, ok := c.s.Devices.Lookup(m.Token)
 			if !ok {
 				c.reject(proto.NewErrorCode(m.ID, proto.CodeNotPaired, "Not paired"), statusUnpaired, proto.CodeNotPaired)
@@ -335,6 +349,7 @@ func (c *conn) handle(raw []byte) {
 		}
 		ok := proto.NewHelloOK(m.ID, c.s.Hostname, version, caps)
 		ok.Version = c.s.Version
+		ok.HostID = c.s.HostID
 		if slices.Contains(caps, proto.CapScopes) {
 			ok.Scopes = c.who.Names()
 		}
@@ -347,6 +362,7 @@ func (c *conn) handle(raw []byte) {
 		c.automations(caps)
 		c.boardFeed(caps)
 		c.hostsFeed(caps)
+		c.cloudFeed(caps)
 		for _, req := range c.s.Broker.Open() {
 			c.send(proto.NewPermissionRequest(req))
 		}
@@ -434,6 +450,7 @@ func (c *conn) closeAreas() {
 	c.closeFiles()
 	c.closePush()
 	c.closeHosts()
+	c.closeCloud()
 }
 
 // notImplemented answers a phone verb whose handler hasn't landed.
@@ -574,6 +591,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		// Signing in to or enabling a server drives the agent; listing them only observes it.
 		verb += ".act"
 	}
+	if m.Type == "cloud.token" && m.Token != "" {
+		verb += ".refresh"
+	}
 	verb = c.workspaceScope(verb)
 	if r := c.who.Check(verb, c.asking(m.AgentID), m.Text); r != nil {
 		return r
@@ -631,6 +651,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	case "host.list", "host.add", "host.edit", "host.remove", "host.retry", "host.install", "host.sign_in":
 		return c.host(m)
+	case "cloud.status", "cloud.login", "cloud.cancel", "cloud.logout", "cloud.machines", "cloud.route", "cloud.deleteAccount", "cloud.devices", "cloud.revoke", "cloud.token":
+		return c.cloudVerb(m)
 	case "automation.save", "automation.enable", "automation.delete", "automation.run":
 		return c.automation(m)
 	case "board.save", "board.delete", "board.start", "board.move", "board.close", "board.reopen", "board.limit":

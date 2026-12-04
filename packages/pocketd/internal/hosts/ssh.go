@@ -103,11 +103,11 @@ func (f Failure) Message(name string) string {
 	case FailThrottled:
 		return fmt.Sprintf("%s is limiting sign-ins after failed attempts. Trying again shortly.", name)
 	case FailNotRunning:
-		return fmt.Sprintf("Anywhere is stopped on %s.", name)
+		return fmt.Sprintf("Zoes is stopped on %s.", name)
 	case FailUnpaired:
-		return fmt.Sprintf("Anywhere on %s didn't accept this Mac. Reconnect to pair again.", name)
+		return fmt.Sprintf("Zoes on %s didn't accept this Mac. Reconnect to pair again.", name)
 	case FailPathTooLong:
-		return fmt.Sprintf("The path to Anywhere on %s is too long to forward.", name)
+		return fmt.Sprintf("The path to Zoes on %s is too long to forward.", name)
 	}
 	return fmt.Sprintf("Couldn't connect to %s.", name)
 }

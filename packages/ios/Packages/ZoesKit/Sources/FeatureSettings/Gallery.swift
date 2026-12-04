@@ -22,11 +22,14 @@ public enum SettingsGallery {
         return [
             GalleryScene("d15.1", size: CGSize(width: 393, height: 852)) { screen(scrolled: false) },
             GalleryScene("d15.3", size: CGSize(width: 393, height: 852)) { screen(scrolled: true) },
+            GalleryScene("settings-cloud", size: CGSize(width: 393, height: 852)) {
+                AnyView(NavigationStack { SettingsView(app: designApp(cloud: .preview(machines: nil)), pair: {}) })
+            },
             GalleryScene("d15.2", size: CGSize(width: 393, height: 890)) {
                 let app = designApp()
                 return AnyView(NavigationStack { MacSettingsView(app: app, host: app.hosts[0]) }.screenBackground())
             },
-        ] + [false, true].flatMap { dark in
+        ] + cloudScenes + [false, true].flatMap { dark in
             let suffix = dark ? "-dark" : ""
             return [
                 GalleryScene("settings\(suffix)", dark: dark) {
@@ -41,8 +44,8 @@ public enum SettingsGallery {
     }
 
     @MainActor
-    static func designApp() -> AppModel {
-        let app = AppModel()
+    static func designApp(cloud: CloudAccount? = nil) -> AppModel {
+        let app = AppModel(cloud: cloud)
         func mac(_ id: String, _ name: String, _ address: String, scopes: [Scope]) {
             let hello = HelloOk(
                 serverId: id, hostname: name, protocolVersion: 3, caps: Caps.phone, protocol: .phone, scopes: scopes,

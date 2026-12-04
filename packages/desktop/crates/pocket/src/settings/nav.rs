@@ -17,7 +17,7 @@ fn next_item(key: &str, at: usize, count: usize) -> Option<usize> {
 impl Settings {
     pub(crate) fn nav(&self, width: f32, cx: &mut Context<Self>) -> Div {
         let words = self.query(cx);
-        let hits = catalog::search(&words, &self.store, &self.live);
+        let hits = catalog::search(&words, &self.store, &self.live, &self.cloud);
         let searching = !words.is_empty();
         let groups = nav_groups().into_iter().map(|(title, sections)| {
             let items = sections.into_iter().map(|s| {

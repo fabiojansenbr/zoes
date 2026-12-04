@@ -9,7 +9,13 @@ public struct Keychain: Sendable {
     }
 
     /// Shared by the app and its extensions; an App Group id serves as a keychain access group.
-    public static let appGroup = "group.dev.mingo.anywhere"
+    public static let appGroup = bundledAppGroup(Bundle.main.infoDictionary)
+
+    /// The group the bundle's `ZoesAppGroup` Info.plist key names, set per build configuration in `project.yml`.
+    public static func bundledAppGroup(_ info: [String: Any]?) -> String {
+        guard let group = info?["ZoesAppGroup"] as? String, group.hasPrefix("group.") else { return "group.dev.mingo.anywhere" }
+        return group
+    }
 
     public let service: String
     public let accessGroup: String?

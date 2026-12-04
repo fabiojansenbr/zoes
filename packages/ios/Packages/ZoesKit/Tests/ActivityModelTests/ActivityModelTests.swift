@@ -157,4 +157,12 @@ struct ActivityModelTests {
         #expect(titles.entry(mac: "m", slot: "b") == ActivityTitles.fallback)
         #expect(titles.entry(mac: "other", slot: "a").title == "A session")
     }
+
+    @Test("the widget reads the app group from its Info.plist, and a build that names none uses the original")
+    func bundledGroup() {
+        #expect(ActivityTitles.bundledAppGroup( ["ZoesAppGroup": "group.dev.mingo.anywhere.dev"]) == "group.dev.mingo.anywhere.dev")
+        for info in [["ZoesAppGroup": ""], ["ZoesAppGroup": "$(ZOES_APP_GROUP)"], nil] as [[String: Any]?] {
+            #expect(ActivityTitles.bundledAppGroup( info) == "group.dev.mingo.anywhere")
+        }
+    }
 }

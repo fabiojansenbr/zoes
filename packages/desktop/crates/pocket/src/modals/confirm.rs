@@ -1,5 +1,5 @@
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Overlay};
+use crate::desktop::chrome::{Confirm, Overlay, Screen};
 use crate::removal::Removal;
 use crate::status::{self, Status};
 use crate::terminals::close::Busy;
@@ -151,8 +151,8 @@ impl ConfirmText {
 
     fn revoke_device(name: &str) -> Self {
         Self {
-            title: format!("Revoke {name}?"),
-            action: "Revoke",
+            title: format!("Unpair {name}?"),
+            action: "Unpair",
             facts: vec!["It disconnects now and has to pair again".into()],
             dirty: 0,
             lost: 0,
@@ -161,6 +161,20 @@ impl ConfirmText {
     }
 
     /// "Uninstall and remove" sits beside the action.
+    fn sign_out_machine(name: &str) -> Self {
+        Self {
+            title: format!("Sign out {name} from Zoes Cloud?"),
+            action: "Sign out",
+            facts: vec![
+                "It leaves this account, so your phone and other machines stop finding it until someone signs in on it again".into(),
+                "Its sessions keep running".into(),
+            ],
+            dirty: 0,
+            lost: 0,
+            danger: true,
+        }
+    }
+
     fn remove_host(name: &str, projects: usize) -> Self {
         let space = match projects {
             0 => "Its space leaves the sidebar".to_string(),
@@ -225,6 +239,15 @@ impl ConfirmText {
     }
 }
 
+/// What deleting the Zoes Cloud account signed in as `login` does.
+fn delete_account_facts(login: &str) -> [String; 3] {
+    [
+        format!("Every machine and phone on @{login} is signed out."),
+        "Machines on the Zoes relay stop using it.".into(),
+        "Projects and sessions on your machines are untouched.".into(),
+    ]
+}
+
 impl Confirm {
     /// A delete mustn't beat the warning about the work it loses, so a sheet still waiting on it can't be accepted.
     pub(crate) fn checking(&self) -> Option<&Removal> {
@@ -247,6 +270,8 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
 
 pub(crate) enum Sheet {
     Alert(ConfirmText),
+    /// The confirm draws itself from what it holds.
+    Own,
     /// Each line is a setting, the value it has, and the default it goes back to.
     Reset {
         title: String,
@@ -307,6 +332,42 @@ impl ConfirmSheet {
         cx.emit(self.confirm.take().map_or(ConfirmEvent::Cancelled, ConfirmEvent::Alternate));
     }
 
+    fn own(&self, cx: &mut Context<Self>) -> Div {
+        let text = |t: String| div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(t).into_any_element();
+        let cancel = |label| ui::button("confirm-cancel", Variant::Secondary, None, label).h(px(30.));
+        match &self.confirm {
+            Some(Confirm::DeleteCloudAccount(login)) => {
+                let bullets = delete_account_facts(login)
+                    .into_iter()
+                    .map(|f| div().flex().gap(px(8.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child("\u{2022}").child(f).into_any_element());
+                let body = bullets.chain([text("This can't be undone.".into())]);
+                let cancel = cancel("Cancel").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
+                let delete = ui::button("confirm-go", Variant::Danger, None, "Delete account")
+                    .h(px(30.))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
+                ui::ruled_dialog(None, "Delete your Zoes Cloud account?", body, [cancel, delete])
+            }
+            Some(Confirm::CloudSignedOut { by, device, at }) => {
+                let line = agents::cloud::signed_out_line(by, device, *at, &chrono::Local);
+                let body =
+                    format!("{line} Projects and sessions on this Mac are untouched \u{2014} it just can't find your other machines until you sign in again.");
+                let tile = div()
+                    .size(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .bg(FILL_2)
+                    .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
+                    .child(icon("log-out", 15., TEXT_2));
+                let again = cancel("Sign in again").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.alternate(cx)));
+                let ok = ui::button("confirm-go", Variant::Primary, None, "OK").h(px(30.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
+                ui::ruled_dialog(Some(tile), "This Mac was signed out of Zoes Cloud", [text(body)], [again, ok])
+            }
+            _ => div(),
+        }
+    }
+
     fn reset(title: &str, lead: &str, lines: &[(String, String, String)], cx: &mut Context<Self>) -> Div {
         let rows = lines.iter().map(|(label, from, to)| {
             div()
@@ -334,6 +395,7 @@ impl Render for ConfirmSheet {
         let text = match &self.sheet {
             Some(Sheet::Alert(text)) => text,
             Some(Sheet::Reset { title, lead, lines }) => return Self::reset(title, lead, lines, cx),
+            Some(Sheet::Own) => return self.own(cx),
             None => return div(),
         };
         let mut body = Vec::new();
@@ -477,11 +539,13 @@ impl Desktop {
             }
             Confirm::DeleteTicket(id) => ConfirmText::delete_ticket(&self.delete_ticket_title(id)),
             Confirm::RevokeDevice { name, .. } => ConfirmText::revoke_device(name),
+            Confirm::DeleteCloudAccount(_) | Confirm::CloudSignedOut { .. } => return Some(Sheet::Own),
             Confirm::RemoveHost { id, name } => {
                 let projects = self.projects(cx).iter().filter(|p| hosts::split(p).0 == Some(id.as_str())).count();
                 ConfirmText::remove_host(name, projects)
             }
             Confirm::UpdateHost { name, windows, .. } => ConfirmText::update_host(name, *windows),
+            Confirm::SignOutMachine { name, .. } => ConfirmText::sign_out_machine(name),
             Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, &self.machine_name(&key.host)),
             Confirm::SignOutAccount { name, .. } => ConfirmText::sign_out_account(name),
             Confirm::SwitchAgent { agent, provider, .. } => {
@@ -501,13 +565,13 @@ impl Desktop {
     pub(crate) fn on_confirm_event(&mut self, _: &Entity<ConfirmSheet>, ev: &ConfirmEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             ConfirmEvent::Confirmed(confirm) => self.confirmed(confirm.clone(), window, cx),
-            ConfirmEvent::Alternate(confirm) => self.confirmed_otherwise(confirm.clone(), cx),
+            ConfirmEvent::Alternate(confirm) => self.confirmed_otherwise(confirm.clone(), window, cx),
             ConfirmEvent::Cancelled => {}
         }
         self.close_overlay(window, cx);
     }
 
-    fn confirmed_otherwise(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
+    fn confirmed_otherwise(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         match confirm {
             Confirm::CloseFile(path) => {
                 self.preview.update(cx, |p, _| p.state.discard(&path));
@@ -515,6 +579,13 @@ impl Desktop {
             }
             Confirm::RemoveHost { id, .. } => self.remove_host(&id, true, cx),
             Confirm::SwitchAgent { agent, provider, model } => _ = self.open_switched_chat(&agent, &provider, &model, false, cx),
+            Confirm::CloudSignedOut { .. } => {
+                self.settings.update(cx, |s, _| s.show(crate::settings::Section::Cloud));
+                if self.screen != Screen::Settings {
+                    self.open_settings(&crate::actions::OpenSettings, window, cx);
+                }
+                self.cloud_ask(agents::cloud::Verb::Login, cx);
+            }
             _ => {}
         }
     }
@@ -543,8 +614,11 @@ impl Desktop {
             Confirm::DeleteTicket(id) => self.delete_ticket(&id),
             Confirm::ResetSection(section) => self.reset_section(section, window, cx),
             Confirm::RevokeDevice { id, .. } => self.revoke_device(id, cx),
+            Confirm::DeleteCloudAccount(_) => self.cloud_ask(agents::cloud::Verb::DeleteAccount, cx),
+            Confirm::CloudSignedOut { .. } => {}
             Confirm::RemoveHost { id, .. } => self.remove_host(&id, false, cx),
             Confirm::UpdateHost { id, .. } => self.install_host(&id, true, cx),
+            Confirm::SignOutMachine { device, .. } => self.cloud_revoke(&device, cx),
             Confirm::RemoveAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.remove"), cx),
             Confirm::SignOutAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.signout"), cx),
         }
@@ -604,6 +678,15 @@ mod tests {
         assert_eq!(ConfirmText::remove_account("Work", "devbox"), text("Remove Work?", "Remove", &["Deletes its folder and its sign-in on devbox"], 0));
         let out = ConfirmText::sign_out_account("Work");
         assert_eq!((out.title.as_str(), out.action, out.danger), ("Sign out of Work?", "Sign out", false));
+    }
+
+    #[test]
+    fn signing_a_machine_out_says_what_it_leaves_as_the_design_does() {
+        assert_eq!(
+            ConfirmText::sign_out_machine("studio-mini").detail().as_deref(),
+            Some("It leaves this account, so your phone and other machines stop finding it until someone signs in on it again. Its sessions keep running.")
+        );
+        assert_eq!(ConfirmText::sign_out_machine("studio-mini").title, "Sign out studio-mini from Zoes Cloud?");
     }
 
     #[test]

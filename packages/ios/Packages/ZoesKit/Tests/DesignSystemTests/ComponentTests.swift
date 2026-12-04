@@ -83,4 +83,11 @@ struct ComponentTests {
         #expect(Set(icons).count == icons.count)
         #expect(AccessMenu.icon("full") == .shieldBolt)
     }
+
+    @MainActor @Test("a link button is accent text with no fill or border, and the primary is light on dark")
+    func linkButtonIsBareText() {
+        let link = ActionButtonStyle.colors(.link)
+        #expect(link.text == Palette.accent && link.fill.dark & 0xFF == 0 && link.line == nil)
+        #expect(ActionButtonStyle.colors(.primary).fill.dark == 0xF3F3F0FF)
+    }
 }

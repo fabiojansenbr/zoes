@@ -13,6 +13,8 @@ public final class PushStore: HostStore {
     public enum State: Hashable, Sendable {
         /// The Mac's pocketd doesn't push.
         case unsupported
+        /// A Zoes Cloud link, which doesn't carry push yet.
+        case cloud
         /// Waiting on notification permission or this phone's APNs token.
         case waiting
         case registering
@@ -46,7 +48,7 @@ public final class PushStore: HostStore {
     public func connected(_ hello: HelloOk) {
         self.hello = hello
         guard hello.has(Caps.push) else {
-            state = .unsupported
+            state = hello.has(Caps.cloud) ? .cloud : .unsupported
             return
         }
         Task { await register() }

@@ -402,6 +402,35 @@ pub fn tag(label: impl Into<SharedString>) -> Div {
         .child(label.into())
 }
 
+/// A sign-in code in a box per letter, its groups split by a dash: W D J – M J H.
+pub fn code_boxes(code: &str) -> Div {
+    let letter = |c: char| {
+        div()
+            .size(px(56.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(10.))
+            .bg(FILL_2)
+            .shadow(vec![ring(SEPARATOR_STRONG, 0.5)])
+            .font_family(MONO)
+            .text_size(px(24.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(TEXT)
+            .child(c.to_string())
+    };
+    let dash = || div().w(px(12.)).flex().justify_center().text_size(px(18.)).text_color(TEXT_4).child("\u{2013}");
+    let mut row = div().flex().items_center().gap(px(12.));
+    for (i, group) in code.split('-').enumerate() {
+        if i > 0 {
+            row = row.child(dash());
+        }
+        row = row.children(group.chars().map(letter));
+    }
+    row
+}
+
 /// One chip per space-separated key, so "⌘ K" renders as ⌘ and K.
 pub fn kbd(keys: &str) -> Div {
     div().flex().flex_none().gap(px(4.)).children(os_keys(keys).split_whitespace().map(|k| {
@@ -1168,6 +1197,26 @@ pub fn alert(title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: i
             .children(body)
             .child(buttons),
     )
+}
+
+/// A left-aligned dialog whose buttons sit under a rule, with an optional tile above its title.
+pub fn ruled_dialog(lead: Option<Div>, title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+    let top = div()
+        .p(px(20.))
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .children(lead)
+        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
+        .children(body);
+    let foot = div().px(px(16.)).py(px(12.)).flex().justify_end().gap(px(8.)).border_t(px(0.5)).border_color(SEPARATOR).children(buttons);
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(pop(div().w(px(410.)).flex().flex_col()).rounded(px(R_DIALOG)).occlude().child(top).child(foot))
 }
 
 /// A left-aligned alert for longer content: title, body, then the buttons in a row at the bottom right, Cancel first and the action last.

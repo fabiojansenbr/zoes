@@ -193,6 +193,7 @@ var serverGolden = map[string]any{
 func helloOKHost() HelloOK {
 	ok := NewHelloOK("h1", "mac", 3, []string{CapHost})
 	ok.Host = &HostState{Tailnet: true, Terminals: true}
+	ok.HostID = "9f86d081884c7d659a2feaa0c55ad015"
 	return ok
 }
 
@@ -206,7 +207,7 @@ func all(goldens ...map[string]any) map[string]any {
 
 // TestServerGolden pins the exact JSON the phone decodes.
 func TestServerGolden(t *testing.T) {
-	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden) {
+	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden) {
 		got, err := json.MarshalIndent(msg, "", "  ")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

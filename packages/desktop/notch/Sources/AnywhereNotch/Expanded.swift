@@ -70,7 +70,7 @@ struct Expanded: View {
                 Image(systemName: "arrow.up.right.square").font(.system(size: 13)).frame(width: 26, height: 26)
             }
             .buttonStyle(Pill(fill: .clear, hover: .fill, ink: .ink2, padding: 0))
-            .help("Open in Anywhere")
+            .help("Open in Zoes")
         }
         .frame(height: 30)
     }

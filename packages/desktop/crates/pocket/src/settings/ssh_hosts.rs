@@ -12,6 +12,7 @@ use crate::handoff::THIS_MAC;
 use crate::spaces::Space;
 use crate::spaces::header::tile;
 use crate::util::LOCAL_ICON;
+use agents::direct::Via;
 use agents::hosts::{Failure, Link};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -21,8 +22,8 @@ use hosts::{Host, failure_message};
 use theme::*;
 
 pub(super) const ROWS: &[Setting] = &[
-    Setting::custom("hosts", "Hosts", "Hosts", |d, _, cx| d.host_rows(cx)),
-    Setting::custom("add-host", "Hosts", "Add a host", |d, s, cx| d.add_host_row(s, cx)).hint("A Mac, Linux or Windows machine you can reach over SSH"),
+    Setting::custom("hosts", "Machines", "Machines", |d, _, cx| d.host_rows(cx)),
+    Setting::custom("add-host", "Machines", "Add a machine", |d, s, cx| d.add_host_row(s, cx)).hint("Sign in on a new machine, or add one you reach over SSH"),
 ];
 
 /// The menu that holds a host's actions.
@@ -87,7 +88,7 @@ pub(super) struct Target {
 }
 
 /// What a host's row says while an older pocketd, which doesn't link hosts, runs here.
-const UPDATE_SERVICE: &str = "Update Zoes\u{2019}s background service to manage hosts";
+const UPDATE_SERVICE: &str = "Update Zoes\u{2019}s background service to manage machines";
 
 /// What a host's row says about its link.
 fn link_line(link: Option<&Link>, name: &str) -> String {
@@ -132,7 +133,7 @@ pub(crate) fn link_color(link: Option<&Link>) -> Token {
     }
 }
 
-fn host_row(i: usize, tile: Div, name: String, line: String, dot: Token) -> Div {
+pub(super) fn host_row(i: usize, tile: Div, name: String, line: String, dot: Token) -> Div {
     let line = div()
         .flex()
         .items_start()
@@ -158,7 +159,7 @@ fn field(label: &'static str, input: &Entity<InputState>) -> Div {
     div().flex().flex_col().gap(px(5.)).child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(label)).child(input)
 }
 
-fn buttons(children: impl IntoIterator<Item = impl IntoElement>) -> Div {
+pub(super) fn buttons(children: impl IntoIterator<Item = impl IntoElement>) -> Div {
     div().flex().flex_none().items_center().gap(px(8.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(children)
 }
 
@@ -189,7 +190,7 @@ impl Settings {
             if connected { SUCCESS } else { TEXT_4 },
         )
         .children(self.row_meters(THIS_MAC, connected, running(THIS_MAC)))
-        .child(actions_column().text_size(px(12.5)).text_color(TEXT_3).child("Here"));
+        .child(self.this_mac_controls(cx));
         // The card clips square, so its top row rounds its own highlight to the card's corners.
         let top = |row: Div| row.rounded_t(px(12.));
         if self.side.hosts.read_only {
@@ -233,7 +234,7 @@ impl Settings {
                     });
                     // An edit reconnects the host, which would cut an install under way.
                     let can_edit = list.is_none_or(|l| l.outcome.is_some());
-                    let more = self.host_menu(i, &h.id, &todo, can_edit, &target, cx);
+                    let more = self.host_menu(i, &h.id, &todo, can_edit, &target, h.address(), cx);
                     let shown_name = shown.clone();
                     let online = matches!(link, Some(Link::Online { .. }));
                     let version = match link {
@@ -244,7 +245,9 @@ impl Settings {
                     let trying = matches!(link, Some(Link::Connecting | Link::Retrying(_)));
                     let reading = (!trying).then(|| self.reading_line(&h.id, online, version)).flatten();
                     let line = notice.clone().or(reading).unwrap_or_else(|| host_line(h, shown, link));
-                    let actions = buttons(button.into_iter().map(IntoElement::into_any_element).chain([more.into_any_element()]));
+                    let actions = buttons(
+                        [ui::tag("SSH").into_any_element()].into_iter().chain(button.map(IntoElement::into_any_element)).chain([more.into_any_element()]),
+                    );
                     let row = host_row(n + usize::from(show_here), tile(glyph, *colour, 28.), shown.clone(), line, link_color(link))
                         .children(self.row_meters(&h.id, online, running(&h.id)))
                         .child(actions_column().child(actions));
@@ -255,9 +258,19 @@ impl Settings {
                     self.pickable(&h.id, block, cx)
                 },
             );
+        let remotes: Vec<_> = remotes.collect();
+        let cloud: Vec<Div> = self
+            .side
+            .cloud_hosts
+            .iter()
+            .filter(|r| r.via == Via::Direct && filter_matches(&query, &[r.machine.name.as_str()]))
+            .enumerate()
+            .map(|(n, r)| self.cloud_row(1 + n, r, cx))
+            .collect();
+        let error = self.cloud.machines_error().map(|e| div().px(px(14.)).py(px(8.)).text_size(px(12.)).text_color(FAILED_TEXT).child(e.to_string()));
         let filter = filtering.then(|| filter_field(&self.projects.hosts_filter));
         let here = show_here.then_some(here);
-        div().flex().flex_col().children(filter).children(here).children(remotes.collect::<Vec<_>>())
+        div().flex().flex_col().children(filter).children(here).children(remotes).children(cloud).children(error)
     }
 
     fn run_host_action(&mut self, action: HostAction, t: &Target, cx: &mut Context<Self>) {
@@ -273,8 +286,10 @@ impl Settings {
         cx.notify();
     }
 
-    /// The ⋯ button, and under it the host's every action, Edit unless an install runs, then Remove.
-    fn host_menu(&self, i: usize, id: &str, todo: &[HostAction], can_edit: bool, t: &Target, cx: &mut Context<Self>) -> Div {
+    /// The ⋯ button, and under it the host's every action, changing how it's reached unless an install runs, copying its
+    /// address, then Remove.
+    #[expect(clippy::too_many_arguments, reason = "each is a fact the menu shows")]
+    fn host_menu(&self, i: usize, id: &str, todo: &[HostAction], can_edit: bool, t: &Target, address: String, cx: &mut Context<Self>) -> Div {
         let open = self.menu == Some(HOST_MENU) && self.projects.host_menu.as_deref() == Some(id);
         let owner = id.to_string();
         let button = ui::icon_button_sized(("host-more", i), "more", 26., TEXT_3).tab_index(0);
@@ -298,13 +313,18 @@ impl Settings {
             };
             let edit = can_edit.then(|| {
                 let id = t.id.clone();
-                dropdown::pick_row(("host-edit", i), false).child("Edit\u{2026}").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                dropdown::pick_row(("host-edit", i), false).child("Change how it\u{2019}s reached").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.menu = None;
                     cx.emit(SettingsEvent::Hosts(HostsAct::OpenEdit(id.clone())));
                     cx.notify();
                 }))
             });
-            let sep = (!todo.is_empty() || can_edit).then(|| div().h(px(0.5)).my(px(4.)).mx(px(4.)).bg(SEPARATOR));
+            let copy = dropdown::pick_row(("host-copy", i), false).child("Copy address").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.menu = None;
+                cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
+                cx.notify();
+            }));
+            let sep = div().h(px(0.5)).my(px(4.)).mx(px(4.)).bg(SEPARATOR);
             let items: Vec<_> = items.collect();
             ui::menu_in(
                 SharedString::from(format!("host-menu-in-{i}")),
@@ -315,7 +335,8 @@ impl Settings {
                     .flex_col()
                     .children(items)
                     .children(edit)
-                    .children(sep)
+                    .child(copy)
+                    .child(sep)
                     .child(remove),
             )
         });
@@ -435,9 +456,15 @@ impl Settings {
             return row(setting.label, Some(UPDATE_SERVICE), div());
         }
         if !form.open {
-            let add = ui::button("host-add", ui::Variant::Primary, Some("plus"), "Add host")
-                .h(px(28.))
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::OpenAdd))));
+            // Signed in, a new machine can join the account; otherwise SSH is the one way to add it.
+            let add =
+                ui::button("host-add", ui::Variant::Primary, Some("plus"), "Add machine").h(px(28.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    if this.cloud.signed_in() {
+                        this.open_add_machine(cx);
+                    } else {
+                        cx.emit(SettingsEvent::Hosts(HostsAct::OpenAdd));
+                    }
+                }));
             return row(setting.label, setting.hint, add);
         }
         let chips = form.suggestions.iter().enumerate().map(|(i, alias)| {
@@ -519,7 +546,7 @@ impl Settings {
             .children(suggested)
             .map(|d| match &form.picked {
                 Some(alias) => d
-                    .child(field("Host", &form.address))
+                    .child(field("Address", &form.address))
                     .child(div().flex().gap(px(10.)).child(field("Username", &form.user).flex_1()).child(field("Port", &form.port).w(px(80.))))
                     .child(field("Password", &form.password))
                     .child(div().text_size(px(12.)).text_color(TEXT_3).child(alias_note(alias))),
@@ -563,7 +590,7 @@ fn edit_form(form: &EditSide, target: &agents::hosts::Target, name: &str, cx: &m
         .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(format!("Edit {name}")))
         .map(|d| match alias {
             true => d
-                .child(field("Host", &form.address))
+                .child(field("Address", &form.address))
                 .child(div().flex().gap(px(10.)).child(field("Username", &form.user).flex_1()).child(field("Port", &form.port).w(px(80.)))),
             false => d
                 .child(div().flex().gap(px(10.)).child(field("Address", &form.address).flex_1()).child(field("Port", &form.port).w(px(80.))))
