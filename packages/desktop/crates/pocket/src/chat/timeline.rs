@@ -266,6 +266,15 @@ impl View {
             .on_mouse_move({
                 let (p, jump, rail) = (p.clone(), jump.clone(), rail.clone());
                 move |e: &MouseMoveEvent, window, cx| {
+                    // Hover reads false during a drag, so a move here would never get a leave edge and the card would stay up.
+                    if cx.has_active_drag() {
+                        p.update(cx, |p, cx| {
+                            if p.leave() {
+                                cx.notify();
+                            }
+                        });
+                        return;
+                    }
                     let y = at(e.position);
                     let scrub = p.update(cx, |p, cx| {
                         cx.notify();
