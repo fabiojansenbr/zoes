@@ -115,6 +115,27 @@ struct PushSupportTests {
         #expect(cache.handle(token: "t", kind: .alert, env: .production, now: now.addingTimeInterval(24 * 86400)) == nil)
     }
 
+    @Test("the app's Info.plist names the relay, and a build that names none pushes through production")
+    func bundledRelay() {
+        #expect(RelayClient.bundled(["ZoesPushRelay": "https://push-dev.zoes.app"]).absoluteString == "https://push-dev.zoes.app")
+        #expect(RelayClient.bundled(["ZoesPushRelay": "http://push-dev.zoes.app"]) == RelayClient.production)
+        #expect(RelayClient.bundled(["ZoesPushRelay": ""]) == RelayClient.production)
+        #expect(RelayClient.bundled(nil).absoluteString == "https://push.zoes.app")
+    }
+
+    @Test("Debug and Dev builds register with the dev relay and Release builds with production, as pocketd's channels send")
+    func relayPerConfiguration() throws {
+        let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let spec = try String(contentsOf: ios.appending(path: "project.yml"), encoding: .utf8)
+        for (config, relay) in [("Debug", "https://push-dev.zoes.app"), ("Dev", "https://push-dev.zoes.app"), ("Release", "https://push.zoes.app")] {
+            let pattern = try Regex("\(config):\\s*\\n(?:\\s*ZOES_\\w+:.*\\n)*?\\s*ZOES_PUSH_RELAY:\\s*(\\S+)")
+            #expect(spec.firstMatch(of: pattern)?.output[1].substring.map(String.init) == relay, "\(config)")
+        }
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: ios.appending(path: "App/Info.plist")), format: nil) as? [String: Any]
+        #expect(plist?["ZoesPushRelay"] as? String == "$(ZOES_PUSH_RELAY)")
+    }
+
     @Test("a token is registered as hex with its kind, env and the app's bundle id, and the handle comes back")
     func registers() async throws {
         let session = RelayStub.session { request in

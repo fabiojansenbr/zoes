@@ -55,10 +55,13 @@ targets:
       configs:
         Debug:
           ZOES_API: https://api-dev.zoes.app
+          ZOES_PUSH_RELAY: https://push-dev.zoes.app
         Dev:
           ZOES_API: https://api-dev.zoes.app
+          ZOES_PUSH_RELAY: https://push-dev.zoes.app
         Release:
           ZOES_API: https://api.zoes.app
+          ZOES_PUSH_RELAY: https://push.zoes.app
     dependencies:
       - package: ZoesKit
         product: AppShell

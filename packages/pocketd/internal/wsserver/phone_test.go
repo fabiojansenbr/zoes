@@ -140,7 +140,7 @@ func TestTheOwnerTurnsPhoneTerminalsOffWithConfigSet(t *testing.T) {
 		t.Fatalf("%v", m)
 	}
 	p.send(`{"type":"config.set","id":"c","key":"push.relay","value":"http://relay.example.com"}`)
-	if m := p.recv(); m["code"] != "invalid_config" || s.Settings.PushRelay() != config.DefaultPushRelay {
+	if m := p.recv(); m["code"] != "invalid_config" || s.Settings.PushRelay() != config.DefaultPushRelay() {
 		t.Fatalf("%v", m)
 	}
 }

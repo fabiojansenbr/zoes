@@ -320,9 +320,9 @@ Prefs = {needsYou, done, failed, automations, details}   // booleans; details = 
 → {type:"push.test", id}  ← ack            // sends a test alert to this device
 ```
 
-pocketd config `push.relay` (default `https://push.getanywhere.dev`) is the relay base URL: an https URL, or http to loopback for a relay under test. The owner sets it with `pocketd config set push.relay <url>` or `config.set {key:"push.relay", value}`; anything else is `error{code:"invalid_config"}`.
+pocketd config `push.relay` (default `https://push.zoes.app` in release builds, `https://push-dev.zoes.app` in dev builds) is the relay base URL: an https URL, or http to loopback for a relay under test. The owner sets it with `pocketd config set push.relay <url>` or `config.set {key:"push.relay", value}`; anything else is `error{code:"invalid_config"}`.
 
-### Relay (`packages/pushrelay`)
+### Relay (`packages/pushrelay`, a Cloudflare Worker)
 
 ```
 POST /v1/register  {"token":"<hex>","kind":"alert"|"activity"|"start","env":"development"|"production","bundle":"<app bundle id>"?}
