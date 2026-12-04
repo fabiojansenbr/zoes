@@ -29,7 +29,7 @@ impl Panels {
             .flex()
             .items_center()
             .rounded(px(7.))
-            .bg(SURFACE)
+            .bg(SURFACE_SOLID)
             .shadow(ui::row_shadow())
             .text_size(px(12.5))
             .font_weight(FontWeight::SEMIBOLD)
