@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/providers"
 )
 
@@ -45,6 +46,9 @@ type LaunchSpec struct {
 	Account string `json:"account,omitempty"`
 	// Chat runs the agent for the chat where its provider can; without it, in its TUI.
 	Chat bool `json:"chat,omitempty"`
+	// Bot runs the session as a Software house Bot; only claude can. pocketd sets it, for a Team's PM and a
+	// Bot another hires: decodeSpec refuses it from a client.
+	Bot *bots.Bot `json:"bot,omitempty"`
 }
 
 // Checkout is exactly one of Worktree, New and Local.

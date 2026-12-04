@@ -379,3 +379,40 @@ func socketBase() string {
 	}
 	return "/tmp"
 }
+
+func TestAnOwnerStillGetsAGitHubTokenAndABotOnlyForItsOwnSession(t *testing.T) {
+	s := &Server{BotSession: func(id string) peer.BotSession {
+		if id == "t1" {
+			return peer.BotSession{Bot: true, Repo: "tiny/proxy"}
+		}
+		return peer.BotSession{}
+	}}
+	m := Msg{Op: "github-token", Text: "tiny/proxy"}
+	in := func(id string) peer.Principal {
+		return peer.Principal{Kind: peer.PTY, Pid: 2, Terminal: id, Scopes: peer.PTYScopes}
+	}
+	if r := s.check(peer.OwnerOf(1), m); r != nil {
+		t.Errorf("the owner was refused: %s", r.Message)
+	}
+	if r := s.check(in("t1"), m); r != nil {
+		t.Errorf("the bot's own terminal was refused: %s", r.Message)
+	}
+	if r := s.check(in("t2"), m); r == nil {
+		t.Error("an ordinary session's terminal got a token")
+	}
+	// A pocketd with no bots at all leaves every terminal where it was.
+	if r := (&Server{}).check(in("t1"), m); r == nil {
+		t.Error("a terminal got a token from a pocketd that runs no bots")
+	}
+}
+
+func TestEveryOtherOpKeepsItsScopeForATerminalPeer(t *testing.T) {
+	s := &Server{BotSession: func(string) peer.BotSession { return peer.BotSession{Bot: true, Repo: "tiny/proxy"} }}
+	who := peer.Principal{Kind: peer.PTY, Pid: 2, Terminal: "t1", Scopes: peer.PTYScopes}
+	if r := s.check(who, Msg{Op: "exec", Text: "tiny/proxy"}); r == nil {
+		t.Error("a bot's terminal ran exec")
+	}
+	if r := s.check(who, Msg{Op: "status"}); r != nil {
+		t.Errorf("status was refused: %s", r.Message)
+	}
+}

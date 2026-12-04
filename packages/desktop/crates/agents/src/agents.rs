@@ -12,6 +12,7 @@ pub mod locals;
 pub mod providers;
 pub mod queue;
 pub mod registry;
+pub mod teams;
 pub mod tickets;
 pub mod worktrees;
 
@@ -37,12 +38,12 @@ pub use linklog::LinkLog;
 pub use offered::{Command, McpAction, McpServer, McpStatus};
 pub use outbox::{CreateReply, Decision, Outbox};
 pub use resend::PromptState;
-pub use summary::{Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, model_label, model_name};
+pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, model_label, model_name};
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP, REGISTRY_CAP,
-    SETTINGS_CAP, WORKTREES_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
+    REGISTRY_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -80,6 +81,8 @@ pub struct Agents {
     pub version: String,
     pub automations: Arc<Automations>,
     pub board: Arc<Board>,
+    /// This Mac's Software house teams, from its pocketd's `team.list`.
+    pub teams: Arc<Vec<teams::Team>>,
     pub delegations: Delegations,
     pub queues: Queues,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
@@ -227,11 +230,14 @@ impl Agents {
                 self.automations = Arc::new(snapshot);
             }
             Event::Board { tickets, limit } => self.board = Arc::new(Board { tickets, limit }),
+            Event::Teams(teams) if source.is_none() => self.teams = Arc::new(teams),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
             Event::AutomationError(_)
             | Event::BoardError(_)
+            | Event::Teams(_)
+            | Event::TeamError(_)
             | Event::PromptFailed { .. }
             | Event::PromptState { .. }
             | Event::InterruptFailed { .. }
@@ -424,6 +430,11 @@ impl Agents {
     /// pocketd links the SSH hosts and takes their messages.
     pub fn hosts_offered(&self) -> bool {
         self.caps.iter().any(|c| c == HOSTS_CAP)
+    }
+
+    /// pocketd keeps Software house teams and takes their messages.
+    pub fn bots_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == BOTS_CAP)
     }
 
     pub fn cloud_offered(&self) -> bool {
@@ -799,6 +810,18 @@ mod tests {
         a.forget("devbox");
         assert_eq!(ids(&a), ["l2"]);
         assert!(!a.locals_offered_on(Some("devbox")));
+    }
+
+    #[test]
+    fn bots_wait_for_pocketd_to_offer_them_and_only_this_macs_teams_count() {
+        let team = |id: &str| teams::Team { id: id.into(), ..Default::default() };
+        let mut a = Agents::default();
+        assert!(!a.bots_offered());
+        a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v1".into()], version: String::new() });
+        assert!(a.bots_offered());
+        a.apply(Event::Teams(vec![team("team-a")]));
+        a.apply_from(Some("devbox"), Event::Teams(vec![team("team-b")]));
+        assert_eq!(a.teams.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["team-a"]);
     }
 
     #[test]

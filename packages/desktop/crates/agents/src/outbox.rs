@@ -3,7 +3,7 @@ use crate::automations::AutomationDraft;
 use crate::hosts;
 use crate::ids::{
     BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, SETTINGS, auto_id, board_id, cloud_id, delete_id, host_id,
-    inspect_id, prompt_id, queue_id, registry_id, request_id,
+    inspect_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -292,6 +292,24 @@ impl Outbox {
         self.send(json!({"type": "board.limit", "id": board_id(), "limit": limit}));
     }
 
+    /// Asks pocketd to make team `team_id` in the project at `project`, or in a new Scratch folder for none, its PM working on auto.
+    pub fn team_create(&self, team_id: &str, project: Option<&str>) {
+        let mut m = json!({"type": "team.create", "id": team_request_id(), "teamId": team_id, "access": "full"});
+        if let Some(project) = project {
+            m["project"] = json!(project);
+        }
+        self.send(m);
+    }
+
+    /// Starts team `team_id`'s PM over on a new conversation.
+    pub fn team_reset(&self, team_id: &str) {
+        self.send(json!({"type": "team.reset", "id": team_request_id(), "teamId": team_id}));
+    }
+
+    pub fn team_delete(&self, team_id: &str) {
+        self.send(json!({"type": "team.delete", "id": team_request_id(), "teamId": team_id}));
+    }
+
     /// Creates the automation, or replaces the one with the draft's `id`.
     pub fn automation_save(&self, draft: AutomationDraft) {
         self.send(json!({"type": "automation.save", "id": auto_id(), "automation": draft}));
@@ -423,6 +441,17 @@ mod tests {
     fn without_id(mut v: Value) -> Value {
         v.as_object_mut().unwrap().remove("id");
         v
+    }
+
+    #[test]
+    fn team_verbs_name_the_team_and_a_create_with_no_project_leaves_it_out() {
+        assert_eq!(
+            sent_but_id(|o| o.team_create("team-a1", Some("/w/app"))),
+            json!({"type": "team.create", "teamId": "team-a1", "project": "/w/app", "access": "full"})
+        );
+        assert_eq!(sent_but_id(|o| o.team_create("team-a1", None)), json!({"type": "team.create", "teamId": "team-a1", "access": "full"}));
+        assert_eq!(sent_but_id(|o| o.team_reset("team-a1")), json!({"type": "team.reset", "teamId": "team-a1"}));
+        assert_eq!(sent_but_id(|o| o.team_delete("team-a1")), json!({"type": "team.delete", "teamId": "team-a1"}));
     }
 
     #[test]

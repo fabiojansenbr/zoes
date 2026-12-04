@@ -155,7 +155,7 @@ impl Desktop {
                     String::new()
                 } else {
                     let model = details.model.then_some(c.model.clone()).filter(|m| !m.is_empty());
-                    model.into_iter().chain(self.accounts.session_label(&c.id, &c.provider, &c.account)).collect::<Vec<_>>().join(" \u{b7} ")
+                    row_label(&c.bot, model.into_iter().chain(self.accounts.session_label(&c.id, &c.provider, &c.account)))
                 };
                 SessionRow {
                     selected: self.session() == Some(c.id.as_str()),
@@ -191,9 +191,15 @@ impl Desktop {
     }
 }
 
+/// What a session row says beside its agent's logo: the Bot it plays, then `rest` (its model and account), dot-joined.
+fn row_label(bot: &str, rest: impl IntoIterator<Item = String>) -> String {
+    let bot = (!bot.is_empty()).then(|| bot.to_string());
+    bot.into_iter().chain(rest).collect::<Vec<_>>().join(" \u{b7} ")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::matching;
+    use super::{matching, row_label};
     use crate::status::{self, Card};
     use agents::Summary;
 
@@ -217,5 +223,15 @@ mod tests {
         let after = vec![card("a", "done"), card("b", "needsYou"), card("c", "idle")];
         assert_eq!(titles(matching(before, "")), vec!["a", "b", "c"]);
         assert_eq!(titles(matching(after, "")), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_bots_row_names_the_bot_before_its_model_and_a_plain_one_only_its_model() {
+        let bot = Some(agents::Bot { role: "pm".into(), name: "PM".into(), team: "team-a".into() });
+        let pm = status::card(&Summary { id: "a1".into(), bot, ..Default::default() }, "/p");
+        assert_eq!(row_label(&pm.bot, ["Opus".to_string()]), "PM \u{b7} Opus");
+        let plain = card("Fix CI", "idle");
+        assert_eq!(row_label(&plain.bot, ["Opus".to_string()]), "Opus");
+        assert_eq!(row_label(&pm.bot, []), "PM");
     }
 }

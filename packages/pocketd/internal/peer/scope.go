@@ -32,6 +32,21 @@ const (
 	MCP
 )
 
+// String names a Kind for a log line.
+func (k Kind) String() string {
+	switch k {
+	case Owner:
+		return "owner"
+	case Device:
+		return "device"
+	case PTY:
+		return "terminal"
+	case MCP:
+		return "mcp"
+	}
+	return "unidentified"
+}
+
 var (
 	OwnerScopes = []Scope{Observe, Drive, Approve, Spawn, Own}
 	PTYScopes   = []Scope{Observe}

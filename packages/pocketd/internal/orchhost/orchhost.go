@@ -18,6 +18,7 @@ import (
 
 	"pocketd/internal/acp"
 	"pocketd/internal/agent"
+	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/catalog"
 	"pocketd/internal/gitcmd"
@@ -95,10 +96,14 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffLaunch, orch.EffForkLaunch:
 		var p orch.LaunchPayload
 		json.Unmarshal(e.Payload, &p)
+		bot, err := h.bot(p)
+		if err != nil {
+			return nil, err
+		}
 		if p.Env != "" {
 			return h.launchOn(ctx, e, p)
 		}
-		return h.launch(e, p)
+		return h.launch(e, p, bot)
 	case orch.EffCreate:
 		return h.create(e)
 	}
@@ -306,13 +311,14 @@ func (h *Host) launchOn(ctx context.Context, e orch.Effect, p orch.LaunchPayload
 	return map[string]any{"childId": child, "targetId": child}, nil
 }
 
-func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, error) {
+func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[string]any, error) {
 	project, ok := projectPath(h.Projects.Load(), p.Project, p.Cwd)
 	if !ok {
 		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: "Zoes starts sessions in a project; this one is in none"}
 	}
 	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: p.Access, Plan: h.planning(p.Parent), Prompt: p.Prompt, Project: project, Chat: p.Chat && providers.Get(p.Agent) != nil}
 	spec.Prompt = firstPrompt(p.Context, p.Prompt)
+	spec.Bot = bot
 	if p.Fork != "" {
 		src, err := h.agent(p.Fork)
 		if err != nil {
@@ -347,6 +353,26 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 		}
 	}
 	return map[string]any{"childId": r.AgentID, "targetId": r.AgentID}, nil
+}
+
+// bot is the Bot p hires, in its parent's Team when the parent is in one; nil when p hires none. A Bot's child
+// is always a Bot, so a launch under one that hires none is refused (the engine refuses it first).
+func (h *Host) bot(p orch.LaunchPayload) (*bots.Bot, error) {
+	var parent *proto.Bot
+	if p.Parent != "" {
+		if a, err := h.Registry.Get(p.Parent); err == nil {
+			parent = a.Summary().Bot
+		}
+	}
+	switch {
+	case p.Bot != "" && parent != nil:
+		return &bots.Bot{Role: bots.Role(p.Bot), Team: parent.Team}, nil
+	case p.Bot != "":
+		return &bots.Bot{Role: bots.Role(p.Bot)}, nil
+	case parent != nil:
+		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: bots.Unhired().Error()}
+	}
+	return nil, nil
 }
 
 // firstPrompt is what a session started from a context block is first told: the block, then the prompt.

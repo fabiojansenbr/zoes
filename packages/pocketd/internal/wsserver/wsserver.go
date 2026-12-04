@@ -36,6 +36,7 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/skills"
+	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
 	"pocketd/internal/timeline"
 )
@@ -91,6 +92,10 @@ type Server struct {
 	Locals    *locals.Locals
 	Registry  *registry.Registry
 	Terminals *terminal.Manager
+	// Teams serve the bots.v1 verbs and feed; nil serves none. A Team made with no project gets a Scratch
+	// folder in Scratches.
+	Teams     *teams.Store
+	Scratches string
 	// Retitle names the Claude conversations in the Terminals that match after
 	// a rename; nil names none.
 	Retitle func(match func(terminal.Info) bool, title string)
@@ -156,6 +161,7 @@ type conn struct {
 
 	stopLocals   func()
 	stopRegistry func()
+	stopTeams    func()
 
 	stopAutomations func()
 	stopBoard       func()
@@ -229,6 +235,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.stopLocals != nil {
 			c.stopLocals()
+		}
+		if c.stopTeams != nil {
+			c.stopTeams()
 		}
 		c.closeAreas()
 	}()
@@ -356,6 +365,7 @@ func (c *conn) handle(raw []byte) {
 		hostMsgs := c.withHost(&ok)
 		nameMsgs := c.withNames(caps)
 		localMsgs := c.withLocals(caps)
+		teamMsgs := c.withTeams(caps)
 		registryMsgs := c.withRegistry(caps)
 		c.send(ok)
 		c.send(proto.NewAgentList("", c.s.agents()))
@@ -372,6 +382,9 @@ func (c *conn) handle(raw []byte) {
 		if c.stopLocals != nil && slices.Contains(caps, proto.CapLocals) {
 			c.send(proto.NewLocalList(c.s.Locals.List()))
 		}
+		if c.stopTeams != nil && slices.Contains(caps, proto.CapBots) {
+			c.send(proto.NewTeamList(c.s.Teams.List()))
+		}
 		if c.stopRegistry != nil && slices.Contains(caps, proto.CapRegistryV2) {
 			c.send(c.s.Registry.List())
 		}
@@ -387,6 +400,9 @@ func (c *conn) handle(raw []byte) {
 		}
 		if localMsgs != nil {
 			go c.forward(localMsgs)
+		}
+		if teamMsgs != nil {
+			go c.forward(teamMsgs)
 		}
 		if registryMsgs != nil {
 			go c.forward(registryMsgs)
@@ -659,6 +675,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.boardVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)
+	case "team.create", "team.reset", "team.delete":
+		return c.teamVerb(m)
 	case "project.add", "project.remove", "project.set", "worktree.track", "settings.shared":
 		return c.registryVerb(m)
 	case "terminal.list", "terminal.attach", "terminal.detach", "terminal.input", "terminal.resize", "terminal.create", "terminal.close":

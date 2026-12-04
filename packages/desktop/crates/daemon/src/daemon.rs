@@ -231,18 +231,26 @@ const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
 
 /// Mirrors `config.Sock` in pocketd.
 pub fn sock_path() -> PathBuf {
-    sock_path_in(|k| std::env::var(k).ok())
+    sock_path_in(|k| std::env::var(k).ok(), channel::is_release())
 }
 
-fn sock_path_in(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+fn sock_path_in(env: impl Fn(&str) -> Option<String>, release: bool) -> PathBuf {
     let env = |k| env(k).filter(|v| !v.is_empty());
-    if let Some(s) = env("POCKETD_SOCK") {
-        return s.into();
-    }
     let user = PathBuf::from(env(HOME).unwrap_or_default());
+    if let Some(s) = env("POCKETD_SOCK").map(PathBuf::from).filter(|s| !is_other_channels_sock(&user, release, s)) {
+        return s;
+    }
     let legacy = |h: &PathBuf| channel::legacy_home_dir_names().iter().any(|l| user.join(l) == *h);
     let set = env("POCKET_HOME").map(PathBuf::from).filter(|h| !legacy(h));
-    set.unwrap_or_else(|| home::default_home(&user)).join("pocketd.sock")
+    set.unwrap_or_else(|| home::default_home_for(&user, release)).join("pocketd.sock")
+}
+
+/// Release and Dev never cross. A terminal inside Zoes exports `POCKETD_SOCK` for the CLI, and an app opened from such
+/// a shell inherits it, so without this the Dev desktop drives the release pocketd (and the other way round). Only the
+/// other channel's own sockets are refused: any other `POCKETD_SOCK` — a fixture, capture mode, a test's temp socket —
+/// is still honoured.
+fn is_other_channels_sock(user: &Path, release: bool, sock: &Path) -> bool {
+    channel::home_dir_names_for(!release).any(|home| user.join(home).join("pocketd.sock").as_path() == sock)
 }
 
 fn resolve_cwd(cwd: &str, home: &str) -> String {
@@ -814,12 +822,13 @@ mod tests {
     #[test]
     fn empty_env_vars_count_as_unset() {
         let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        let this = channel::is_release();
         assert_eq!(
-            sock_path_in(env(&[("POCKETD_SOCK", ""), ("POCKET_HOME", ""), (HOME, "/h")])),
+            sock_path_in(env(&[("POCKETD_SOCK", ""), ("POCKET_HOME", ""), (HOME, "/h")]), this),
             PathBuf::from("/h").join(channel::home_dir_name()).join("pocketd.sock")
         );
-        assert_eq!(sock_path_in(env(&[("POCKET_HOME", "/p"), (HOME, "/h")])), PathBuf::from("/p/pocketd.sock"));
-        assert_eq!(sock_path_in(env(&[("POCKETD_SOCK", "/s.sock")])), PathBuf::from("/s.sock"));
+        assert_eq!(sock_path_in(env(&[("POCKET_HOME", "/p"), (HOME, "/h")]), this), PathBuf::from("/p/pocketd.sock"));
+        assert_eq!(sock_path_in(env(&[("POCKETD_SOCK", "/s.sock")]), this), PathBuf::from("/s.sock"));
     }
 
     #[test]
@@ -829,7 +838,32 @@ mod tests {
             HOME => Some("/h".into()),
             _ => None,
         };
-        assert_eq!(sock_path_in(env), PathBuf::from("/h").join(channel::home_dir_name()).join("pocketd.sock"));
+        assert_eq!(sock_path_in(env, channel::is_release()), PathBuf::from("/h").join(channel::home_dir_name()).join("pocketd.sock"));
+    }
+
+    /// Terminals inside Zoes export the release socket for the CLI, so an app opened from one inherits it; Zoes Dev
+    /// showed the release app's projects twice before this.
+    #[test]
+    fn a_pocketd_sock_belonging_to_the_other_channel_counts_as_unset() {
+        fn sock(release: bool, set: &str) -> PathBuf {
+            sock_path_in(|k: &str| (k == HOME).then(|| "/h".into()).or_else(|| (k == "POCKETD_SOCK").then(|| set.to_string())), release)
+        }
+        let (own_release, own_dev) = (PathBuf::from("/h/.zoes/pocketd.sock"), PathBuf::from("/h/.zoes/dev/pocketd.sock"));
+        for theirs in ["/h/.zoes/pocketd.sock", "/h/.coding-pocket/pocketd.sock", "/h/.anywhere/pocketd.sock"] {
+            assert_eq!(sock(false, theirs), own_dev, "dev honoured the release socket {theirs}");
+        }
+        for theirs in ["/h/.zoes/dev/pocketd.sock", "/h/.coding-pocket-dev/pocketd.sock", "/h/.anywhere/dev/pocketd.sock"] {
+            assert_eq!(sock(true, theirs), own_release, "release honoured the dev socket {theirs}");
+        }
+        // A socket of its own channel, and anything outside both homes, is still what the desktop connects to.
+        for (release, set) in [(false, "/h/.zoes/dev/pocketd.sock"), (true, "/h/.zoes/pocketd.sock")] {
+            assert_eq!(sock(release, set), PathBuf::from(set));
+        }
+        for release in [true, false] {
+            for set in ["/tmp/fixture-42/pocketd.sock", "/h/.zoes/dev/other.sock", "/h/.zoes-mine/pocketd.sock"] {
+                assert_eq!(sock(release, set), PathBuf::from(set), "release={release}");
+            }
+        }
     }
 
     #[test]

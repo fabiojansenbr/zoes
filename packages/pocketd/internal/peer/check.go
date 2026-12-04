@@ -80,6 +80,9 @@ var Needs = map[string]Scope{
 	"ws:board.close":          Own,
 	"ws:board.reopen":         Own,
 	"ws:board.limit":          Own,
+	"ws:team.create":          Own,
+	"ws:team.reset":           Own,
+	"ws:team.delete":          Own,
 	"ws:terminal.list":        Observe,
 	"ws:terminal.attach":      Observe,
 	"ws:terminal.detach":      Observe,
@@ -123,6 +126,9 @@ var Needs = map[string]Scope{
 	"ws:worktree.inspect":     Spawn,
 	"ops:launch-exit":         Observe,
 	"ops:config-set":          Own,
+	// github-token is the owner's here. A Bot's own terminal gets one too, through BotToken, which the
+	// ops server calls for a PTY peer instead of this map.
+	"ops:github-token":        Own,
 	"ops:upgrade":             Own,
 	"ops:list":                Observe,
 	"ops:status":              Observe,
@@ -210,6 +216,36 @@ func (p Principal) Check(verb, asking, text string) *Refusal {
 	}
 	if !p.Has(need) {
 		return &Refusal{proto.CodeScopeDenied, fmt.Sprintf("%s needs %s; run it outside Pocket Terminals, or against a scratch pocketd (POCKETD_SOCK)", bare, need)}
+	}
+	return nil
+}
+
+// BotSession is the session a PTY peer's Terminal runs, as far as a github-token request needs it.
+type BotSession struct {
+	// Bot is whether the session runs as a Software house Bot.
+	Bot bool
+	// Repo is "owner/name" of the github.com repository the session's checkout came from; "" when
+	// pocketd can't tell, which refuses the request.
+	Repo string
+}
+
+// BotToken refuses who the bots' GitHub App token for repo unless who is a Software house Bot's own
+// terminal asking for its own checkout's repository. It is the only way a PTY peer gets a token: an
+// ordinary session's terminal, a user's own shell inside Pocket, and a Bot naming another repository are
+// all refused, as every PTY peer was before. It fails closed, so a peer of any other kind is refused and
+// goes on to the owner scope Needs asks for.
+func BotToken(who Principal, repo string, sess BotSession) *Refusal {
+	switch {
+	case who.Kind != PTY:
+		return &Refusal{proto.CodeScopeDenied, "github-token is the owner's, or a bot's own session's"}
+	case who.Terminal == "":
+		return &Refusal{proto.CodeScopeDenied, "github-token needs owner; this process runs in no Pocket session"}
+	case !sess.Bot:
+		return &Refusal{proto.CodeScopeDenied, "session " + who.Terminal + " is no Software house bot, so it has no GitHub App credentials"}
+	case sess.Repo == "":
+		return &Refusal{proto.CodeScopeDenied, "pocketd can't tell which github.com repository session " + who.Terminal + " is checked out on"}
+	case !strings.EqualFold(repo, sess.Repo):
+		return &Refusal{proto.CodeScopeDenied, "bot session " + who.Terminal + " gets a token for " + sess.Repo + ", not for " + repo}
 	}
 	return nil
 }

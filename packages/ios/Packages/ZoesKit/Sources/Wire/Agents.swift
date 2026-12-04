@@ -86,6 +86,8 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
     public var createdBy: String?
     public var delegation: DelegationRef?
     public var recap: Recap?
+    /// The Software house Bot the session runs as.
+    public var bot: Bot?
 
     public init(
         id: String, terminalId: String, title: String, cwd: String, provider: String, model: String? = nil, effort: String? = nil,
@@ -95,7 +97,7 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
         projectId: String? = nil, tree: String? = nil, tokensUsed: Int? = nil, contextWindow: Int? = nil, origin: String? = nil, activity: String? = nil, account: String? = nil,
         switching: String? = nil, chatOnly: Bool? = nil, goal: Goal? = nil, options: [String: String]? = nil,
         parent: String? = nil, relationship: String? = nil, createdBy: String? = nil, delegation: DelegationRef? = nil,
-        recap: Recap? = nil
+        recap: Recap? = nil, bot: Bot? = nil
     ) {
         self.id = id
         self.terminalId = terminalId
@@ -138,6 +140,7 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
         self.createdBy = createdBy
         self.delegation = delegation
         self.recap = recap
+        self.bot = bot
     }
 }
 

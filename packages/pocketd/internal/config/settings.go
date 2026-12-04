@@ -25,6 +25,8 @@ var (
 	ErrInvalidRelay = errors.New("push.relay is an https URL, or http on this Mac")
 )
 
+var appID = regexp.MustCompile(`^[0-9]{1,20}$`)
+
 // Only the daemon writes it, so the copy in memory is current.
 type Settings struct {
 	// Changed, when set before use, hears each key Set saves.
@@ -94,6 +96,13 @@ func (s *Settings) ResumeAgents() bool {
 }
 
 func (s *Settings) SetResumeAgents(on bool) error { return s.set("restore", "resumeAgents", on) }
+
+// BotsGitHubApp is the id of the GitHub App bots act as on GitHub; "" is none, and bots act as the user.
+func (s *Settings) BotsGitHubApp() string {
+	id := ""
+	s.get("bots", "githubApp", &id)
+	return id
+}
 
 // CrashReports is set only by this Mac's desktop, so a host's pocketd keeps it off.
 func (s *Settings) CrashReports() bool {
@@ -269,6 +278,11 @@ func (s *Settings) parseAndSet(key, value string) error {
 			return err
 		}
 		return s.set("push", "relay", value)
+	case "bots.githubApp":
+		if value != "" && !appID.MatchString(value) {
+			return errors.New("bots.githubApp is a GitHub App's id: digits, or empty for none")
+		}
+		return s.set("bots", "githubApp", value)
 	case "cloud.port":
 		return s.setNumber(key, value, 1024, 65535)
 	case "awake.lingerMinutes":

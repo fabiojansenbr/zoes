@@ -9,7 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 )
 
 // AgentInfo is what the rules need to know about an agent kind.
@@ -100,6 +102,8 @@ type (
 		HostProject     string `json:"hostProject,omitempty"`
 		// OutsideGit is the caller's Project not being a git repository, which the tool finds.
 		OutsideGit bool `json:"outsideGit,omitempty"`
+		// Bot is the Software house role the child runs as, on claude; empty hires no Bot.
+		Bot string `json:"bot,omitempty"`
 	}
 	TaskPayload struct {
 		TaskID         string `json:"taskId"`
@@ -146,6 +150,8 @@ type (
 		Env         string `json:"environmentId,omitempty"`
 		HostProject string `json:"hostProject,omitempty"`
 		SteppedDown string `json:"steppedDown,omitempty"`
+		// Bot is the role a hired Bot runs as; it joins its parent's Team.
+		Bot string `json:"bot,omitempty"`
 	}
 	TurnPayload struct {
 		Text   string `json:"text"`
@@ -271,6 +277,9 @@ func decide(st State, cmd Command) (Decision, error) {
 			return Decision{}, err
 		}
 		if st.Session != nil {
+			if st.Session.Bot != "" {
+				return Decision{}, refuse(CodeInvalid, bots.Unhired().Error())
+			}
 			access, stepped, err := Access(st.Session.Access, st.Target)
 			if err != nil {
 				return Decision{}, err
@@ -708,6 +717,9 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if !st.Target.Known {
 		return Decision{}, refuse(CodeInvalid, "Unknown agent "+p.Agent)
 	}
+	if err := hire(parent, p); err != nil {
+		return Decision{}, err
+	}
 	if parent.Depth+1 > st.Limits.Depth {
 		return Decision{}, refuse(CodeDepthExceeded, fmt.Sprintf("Delegation goes at most %d levels below a session you opened", st.Limits.Depth))
 	}
@@ -742,7 +754,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
 		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, CompletionWake: wake, Delivery: DeliverNone,
-		ClientRequestID: p.ClientRequestID, Environment: p.Environment, HostProject: p.HostProject, CreatedAt: st.Now}
+		ClientRequestID: p.ClientRequestID, Environment: p.Environment, HostProject: p.HostProject, Bot: p.Bot, CreatedAt: st.Now}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
 	}
@@ -769,9 +781,27 @@ func launchEffect(t Delegation, parent Session) Effect {
 	}
 	e := effect("launch:"+t.TaskID, EffLaunch, LaunchPayload{TaskID: t.TaskID, Parent: parent.ID, Agent: t.Agent, Model: t.Model, Effort: t.Effort, Access: t.Access,
 		Prompt: t.Brief, Title: t.Title, Project: parent.Project, Cwd: parent.Cwd, Checkout: checkout, Depth: parent.Depth + 1, CreatedBy: "agent", Rel: "subagent", Chat: true,
-		Env: t.Environment, HostProject: t.HostProject})
+		Env: t.Environment, HostProject: t.HostProject, Bot: t.Bot})
 	e.Then, e.Else = CmdDelegateStarted, CmdDelegateFailed
 	return e
+}
+
+// hire refuses a Bot other than one a session may hire, anywhere but on claude on this Mac, and a Bot's
+// child that is no Bot.
+func hire(parent Session, p DelegatePayload) error {
+	switch _, err := bots.ParseHireable(p.Bot); {
+	case p.Bot == "" && parent.Bot != "":
+		return refuse(CodeInvalid, bots.Unhired().Error())
+	case p.Bot == "":
+		return nil
+	case err != nil:
+		return refuse(CodeInvalid, err.Error())
+	case p.Agent != providers.Claude.ID:
+		return refuse(CodeInvalid, "A bot runs on claude; leave target.agent out or name claude")
+	case p.Environment != "":
+		return refuse(CodeUnsupported, "Bots run on this Mac only")
+	}
+	return nil
 }
 
 func firstWords(s string, n int) string {
@@ -1118,6 +1148,9 @@ func transfer(st State, cmd Command, p TransferPayload, ids *idSeq) (Decision, e
 			return Decision{}, err
 		}
 		s := *st.Session
+		if s.Bot != "" {
+			return Decision{}, refuse(CodeInvalid, bots.Unhired().Error())
+		}
 		agent := cmp.Or(p.Agent, s.Agent)
 		if !st.Target.Known {
 			return Decision{}, refuse(CodeInvalid, "Unknown agent "+agent)

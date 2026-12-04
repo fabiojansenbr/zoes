@@ -202,6 +202,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::AutomationError(_)
         | Event::Board { .. }
         | Event::BoardError(_)
+        | Event::Teams(_)
+        | Event::TeamError(_)
         | Event::Hosts(_)
         | Event::HostUpdate { .. }
         | Event::HostProgress { .. }

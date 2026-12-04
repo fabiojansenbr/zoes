@@ -98,8 +98,12 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 			return orch.Session{}, false
 		}
 		s := a.Summary()
-		return orch.Session{ID: s.ID, Agent: s.Provider, Access: s.Access, Status: s.Status, Project: s.Project, Cwd: s.Cwd, Worktree: s.Worktree, Title: s.Title,
-			Conversation: s.ProviderSessionID, Terminal: s.TerminalID, CreatedAt: s.CreatedAt}, true
+		o := orch.Session{ID: s.ID, Agent: s.Provider, Access: s.Access, Status: s.Status, Project: s.Project, Cwd: s.Cwd, Worktree: s.Worktree, Title: s.Title,
+			Conversation: s.ProviderSessionID, Terminal: s.TerminalID, CreatedAt: s.CreatedAt}
+		if s.Bot != nil {
+			o.Bot = s.Bot.Role
+		}
+		return o, true
 	}
 	e.OnChange = func(c orch.Change) {
 		for _, t := range c.Delegations {

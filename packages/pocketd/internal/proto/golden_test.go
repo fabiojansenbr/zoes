@@ -175,6 +175,12 @@ var serverGolden = map[string]any{
 	"naming_failed":    NewNamingFailed("a1"),
 	"local_list":       NewLocalList([]Local{{ID: "l1", Project: "/Users/me/dev/pocket", Name: "Local 2"}}),
 	"local_list_empty": NewLocalList(nil),
+	"team_list": NewTeamList([]Team{
+		{ID: "team-a1b2c3", Project: "/Users/me/dev/pocket", Kind: "software-house", PM: "a1", TerminalID: "t1", CreatedAt: 1},
+		{ID: "team-d4e5f6", Project: "/Users/me/.anywhere/sessions/team-d4e5f6", Kind: "software-house", CreatedAt: 2},
+	}),
+	"team_list_empty":  NewTeamList(nil),
+	"agent_update_bot": NewAgentUpdate(with(func(s *AgentSummary) { s.Bot = &Bot{Role: "pm", Name: "PM", Team: "team-a1b2c3"} })),
 	"agent_update_placed": NewAgentUpdate(with(func(s *AgentSummary) {
 		s.ProjectID, s.Tree = "p1a2b3c4d5e6f7a8", "/Users/me/.anywhere/worktrees/pocket/calm-otter"
 	})),
@@ -333,6 +339,13 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"worktree":"/w","local":"l1"},"provider":"claude","access":"ask","plan":false}}`,
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"local":"/x"},"provider":"claude","access":"ask","plan":false}}`,
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"local":""},"provider":"claude","access":"ask","plan":false}}`,
+		`{"type":"team.create","id":"1"}`,
+		`{"type":"team.create","id":"1","teamId":"a1"}`,
+		`{"type":"team.create","id":"1","teamId":"team-../x"}`,
+		`{"type":"team.create","id":"1","teamId":"team-a1","access":"root"}`,
+		`{"type":"team.create","id":"1","teamId":"team-a1","project":null}`,
+		`{"type":"team.reset","id":"1"}`,
+		`{"type":"team.delete","id":"1","teamId":""}`,
 		`null`,
 	} {
 		if _, err := DecodeClient([]byte(raw)); err != ErrMalformed {
@@ -383,7 +396,7 @@ func TestTeamVerbsAreUnknown(t *testing.T) {
 }
 
 func TestASpecCannotNameATeamOrParent(t *testing.T) {
-	for _, extra := range []string{`"team":true`, `"parent":"x"`} {
+	for _, extra := range []string{`"team":true`, `"parent":"x"`, `"bot":{"role":"pm","team":"team-a1"}`} {
 		raw := `{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"worktree":"/w"},"provider":"claude","access":"ask","plan":false,` + extra + `}}`
 		if _, err := DecodeClient([]byte(raw)); err != ErrMalformed {
 			t.Errorf("%s: err = %v, want ErrMalformed", extra, err)

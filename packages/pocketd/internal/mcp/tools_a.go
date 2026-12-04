@@ -13,8 +13,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 )
 
 // MaxWait bounds every wait a tool makes.
@@ -240,6 +242,7 @@ func groupA() []Tool {
 		{Name: "delegate_task", Group: "A",
 			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
+				`"bot":{"type":"string","enum":` + hireable() + `,"description":"Hire a Software house bot (orchestrator_capabilities lists them): the child runs on claude as that bot, in your team when you are in one. A bot always hires with bot."},` +
 				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"'worktree' (default): a new worktree from your HEAD commit; uncommitted edits stay out. 'shared': your checkout."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},
@@ -298,6 +301,16 @@ func groupA() []Tool {
 	}
 }
 
+// hireable is the roles delegate_task's bot takes, as a JSON array.
+func hireable() string {
+	var ids []bots.Role
+	for _, r := range bots.Hireable() {
+		ids = append(ids, r.ID)
+	}
+	b, _ := json.Marshal(ids)
+	return string(b)
+}
+
 func capabilities(ctx context.Context, c *Call) (any, error) {
 	var p struct {
 		Search string `json:"search"`
@@ -335,7 +348,7 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 	}
 	return map[string]any{
 		"self":   map[string]any{"threadId": c.Caller.ID, "agent": c.Caller.Provider, "access": c.Caller.Access, "depth": depth, "link": Link(c.Caller.ID)},
-		"agents": agents, "limits": limits,
+		"agents": agents, "limits": limits, "bots": bots.Hireable(),
 		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one.", "Waits return within 45 s.", "tool_search loads the other tools."},
 	}, nil
 }
@@ -351,12 +364,25 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 		CompletionWake  string `json:"completionWake"`
 		TimeoutMs       int64  `json:"timeoutMs"`
 		ClientRequestID string `json:"clientRequestId"`
+		Bot             string `json:"bot"`
 	}
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(p.Task) == "" {
 		return nil, fail(orch.CodeInvalid, "task is the child's brief and can't be empty")
+	}
+	if p.Bot != "" {
+		if _, err := bots.ParseHireable(p.Bot); err != nil {
+			return nil, fail(orch.CodeInvalid, err.Error())
+		}
+		if p.Target.Agent != "" && p.Target.Agent != providers.Claude.ID {
+			return nil, fail(orch.CodeInvalid, "A bot runs on claude; leave target.agent out")
+		}
+		if p.Target.Environment != "" {
+			return nil, fail(orch.CodeUnsupported, "Bots run on this Mac only")
+		}
+		p.Target.Agent = providers.Claude.ID
 	}
 	if utf8.RuneCountInString(p.Task) > 100_000 {
 		return nil, fail(orch.CodeInvalid, "task is longer than 100,000 characters")
@@ -375,7 +401,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	e := c.Host.Engine()
 	r, err := e.Dispatch(orch.NewCommand(commandID(c, "delegate_task", p.ClientRequestID), orch.CmdDelegate, c.Caller.ID, orch.DelegatePayload{
 		Agent: agent, Model: p.Target.Model, Effort: p.Target.Effort, Title: p.Title, Brief: p.Task, Role: p.Role, Isolation: p.Isolation, Mode: p.Mode, CompletionWake: p.CompletionWake, ClientRequestID: p.ClientRequestID,
-		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(c.Caller.Cwd)}))
+		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(c.Caller.Cwd), Bot: p.Bot}))
 	if err != nil {
 		return nil, err
 	}

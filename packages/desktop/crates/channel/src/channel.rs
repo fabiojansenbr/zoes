@@ -41,6 +41,12 @@ pub fn legacy_home_dir_names() -> &'static [&'static str] {
     identity(is_release()).legacy_home_dir_names
 }
 
+/// Every home a build of that channel keeps, or once kept, its pocketd in: `home_dir_name` then its legacy names.
+pub fn home_dir_names_for(release: bool) -> impl Iterator<Item = &'static str> {
+    let id = identity(release);
+    std::iter::once(id.home_dir_name).chain(id.legacy_home_dir_names.iter().copied())
+}
+
 pub fn bundle_id() -> &'static str {
     identity(is_release()).bundle_id
 }
@@ -68,6 +74,15 @@ mod tests {
         assert_ne!(release.home_dir_name, dev.home_dir_name);
         assert_ne!(release.bundle_id, dev.bundle_id);
         assert_ne!(release.daemon_label, dev.daemon_label);
+    }
+
+    /// What lets a desktop tell the other channel's socket from its own, in `daemon::sock_path_in`.
+    #[test]
+    fn no_home_a_channel_keeps_its_pocketd_in_is_a_home_of_the_other() {
+        let (release, dev) = (home_dir_names_for(true).collect::<Vec<_>>(), home_dir_names_for(false).collect::<Vec<_>>());
+        assert_eq!(release, [".zoes", ".coding-pocket", ".anywhere"]);
+        assert_eq!(dev, [".zoes/dev", ".coding-pocket-dev", ".anywhere/dev"]);
+        assert!(!release.iter().any(|r| dev.contains(r)), "{release:?} and {dev:?} share a home");
     }
 
     #[test]

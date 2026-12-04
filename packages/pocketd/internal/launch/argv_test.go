@@ -1,10 +1,12 @@
 package launch
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/config"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -12,7 +14,7 @@ import (
 )
 
 func argvOf(s proto.LaunchSpec, name string) ([]string, *Failure) {
-	return Argv(s, name, config.DefaultArgs(s.Provider))
+	return Argv(s, name, config.DefaultArgs(s.Provider), Bots{})
 }
 
 func spec(provider, access string, plan bool) proto.LaunchSpec {
@@ -183,12 +185,12 @@ func TestPromptOnlyArgsComeBeforeThePrompt(t *testing.T) {
 	s := spec("codex", "settings", false)
 	s.Fork, s.Prompt = "c-1", "fix it"
 	args := config.AgentArgs{Prompt: []string{"--prompt"}, Fork: []string{"fork", config.SessionID}}
-	argv, _ := Argv(s, "", args)
+	argv, _ := Argv(s, "", args, Bots{})
 	if !slices.Equal(argv, []string{"codex", "fork", "c-1", "--prompt", "fix it"}) {
 		t.Fatalf("got %q", argv)
 	}
 	s.Prompt = ""
-	if argv, _ := Argv(s, "", args); slices.Contains(argv, "--prompt") {
+	if argv, _ := Argv(s, "", args, Bots{}); slices.Contains(argv, "--prompt") {
 		t.Fatalf("no prompt, got %q", argv)
 	}
 }
@@ -222,7 +224,7 @@ func TestACodexForkIsATerminalSessionAndAClaudeForkAChat(t *testing.T) {
 func TestAForkNeedsForkArgsAndAPlainId(t *testing.T) {
 	s := spec("claude", "ask", false)
 	s.Fork = "c-1"
-	if _, f := Argv(s, "", config.AgentArgs{}); f == nil || f.Code != "fork_unsupported" {
+	if _, f := Argv(s, "", config.AgentArgs{}, Bots{}); f == nil || f.Code != "fork_unsupported" {
 		t.Fatalf("no fork args: %v", f)
 	}
 	s.Fork = "c 1;rm"
@@ -236,5 +238,40 @@ func TestEveryProviderHasACLI(t *testing.T) {
 		if clis[p.ID] == nil {
 			t.Errorf("%s has no cli", p.ID)
 		}
+	}
+}
+
+var teamBots = Bots{Plugin: "/s/bots/software-house-1", Teams: "/s/teams"}
+
+func TestABotLaunchRunsItsAgentFromThePluginWithItsTeamFolder(t *testing.T) {
+	s := spec("claude", "auto", false)
+	s.Chat = true
+	s.Bot = &bots.Bot{Role: bots.PM, Team: "team-a1"}
+	argv, f := Argv(s, "", config.DefaultArgs("claude"), teamBots)
+	if f != nil {
+		t.Fatal(f)
+	}
+	dir := filepath.Join("/s/teams", "team-a1")
+	want := slices.Concat([]string{"claude", "--permission-mode", "auto"}, chatFlags,
+		[]string{"--plugin-dir", "/s/bots/software-house-1", "--agent", "software-house:pm", "--add-dir", dir, "--append-system-prompt", bots.TeamPrompt("team-a1", dir)})
+	if !slices.Equal(argv, want) {
+		t.Fatalf("got  %q\nwant %q", argv, want)
+	}
+	s.Bot, s.Chat, s.Prompt = &bots.Bot{Role: bots.QA}, false, "test the login"
+	argv, _ = Argv(s, "", config.DefaultArgs("claude"), teamBots)
+	if got := strings.Join(argv[len(argv)-6:], " "); got != "--plugin-dir /s/bots/software-house-1 --agent software-house:qa -- test the login" {
+		t.Fatalf("a bot outside a team: %q", argv)
+	}
+}
+
+func TestABotOnlyRunsOnClaudeAndOnlyWithThePlugin(t *testing.T) {
+	s := spec("codex", "auto", false)
+	s.Bot = &bots.Bot{Role: bots.Dev}
+	if _, f := Argv(s, "", config.DefaultArgs("codex"), teamBots); f == nil || f.Code != "invalid_spec" {
+		t.Fatalf("codex ran a bot: %v", f)
+	}
+	s.Provider = "claude"
+	if _, f := Argv(s, "", config.DefaultArgs("claude"), Bots{}); f == nil || f.Code != "bots_unavailable" {
+		t.Fatalf("a bot ran without the plugin: %v", f)
 	}
 }

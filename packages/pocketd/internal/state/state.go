@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"pocketd/internal/atomicfile"
+	"pocketd/internal/bots"
 )
 
 const Version = 1
@@ -25,6 +26,8 @@ type Launch struct {
 	Effort string `json:"effort,omitempty"`
 	// Options are the model's own settings, by the agent's id for each, as Cursor's "fast".
 	Options map[string]string `json:"options,omitempty"`
+	// Bot is the Software house Bot a claude runs as, read from its --agent and --add-dir.
+	Bot *bots.Bot `json:"bot,omitempty"`
 }
 
 type Terminal struct {

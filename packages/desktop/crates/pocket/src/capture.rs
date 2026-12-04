@@ -42,7 +42,10 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 385] = [
+/// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
+const BOTS_TEAM: &str = "team-android";
+
+const STEPS: [(&str, Step); 393] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -667,6 +670,25 @@ const STEPS: [(&str, Step); 385] = [
         });
     }),
     ("automations-webhook-editor", |d, window, cx| d.edit_automation(Some("au5"), window, cx)),
+    ("bots", |d, window, cx| d.open_bots(window, cx)),
+    // FIXTURE_BOTS's team on app-android: its PM waits on the user and two hired Bots are at work.
+    ("bots-menu", |d, _, cx| {
+        let menu = crate::bots::Menu::Team(BOTS_TEAM.into());
+        d.bots.update(cx, |b, cx| b.set_menu(Some(menu), cx));
+    }),
+    ("bots-delete", |d, _, cx| d.ask(Confirm::DeleteTeam(BOTS_TEAM.into()), cx)),
+    ("bots-create", |d, _, cx| d.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
+    // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
+    ("sessions-panel", |d, _, cx| {
+        d.side = Side::Sessions;
+        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+    }),
+    // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
+    ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),
+    // The Dev app-android's PM hired: a delegated session, so it opens inside its PM's chat and has no sidebar row.
+    ("bots-dev", |d, window, cx| d.delegated_open("fix-dev", window, cx)),
+    // A plain session waiting on the user, alone on app-ios's Local worktree: the Sessions panel's rows without a Bot.
+    ("focus-ios", |d, window, cx| d.focus_agent("ios", window, cx)),
     ("settings", |d, window, cx| d.open_settings(&crate::actions::OpenSettings, window, cx)),
     ("settings-appearance", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Appearance, cx))),
     ("settings-notifications", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Notifications, cx))),
@@ -2272,6 +2294,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
+    d.bots.update(cx, |b, _| b.reset());
     (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);

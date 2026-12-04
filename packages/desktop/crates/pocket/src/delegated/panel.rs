@@ -328,6 +328,8 @@ fn glyph(id: &str, p: Phase) -> AnyElement {
 pub(super) struct Entry {
     delegation: Delegation,
     down: Option<String>,
+    /// The role name of the Bot the session plays, for one a Software house hired.
+    bot: Option<String>,
 }
 
 pub(crate) enum PanelEvent {
@@ -351,12 +353,12 @@ impl PanelView {
         Self { panel: Panel::new(), entries: Vec::new(), capturing: false, chat_h: None, ended_open: false, list: ScrollHandle::new() }
     }
 
-    pub(super) fn set<'a>(&mut self, list: impl Iterator<Item = (&'a Delegation, Option<String>)> + Clone, capturing: bool) {
+    pub(super) fn set<'a>(&mut self, list: impl Iterator<Item = (&'a Delegation, Option<String>, Option<String>)> + Clone, capturing: bool) {
         self.capturing = capturing;
-        let same =
-            self.entries.len() == list.clone().count() && self.entries.iter().zip(list.clone()).all(|(e, (d, down))| e.delegation == *d && e.down == down);
+        let same = self.entries.len() == list.clone().count()
+            && self.entries.iter().zip(list.clone()).all(|(e, (d, down, bot))| e.delegation == *d && e.down == down && e.bot == bot);
         if !same {
-            self.entries = list.map(|(d, down)| Entry { delegation: d.clone(), down }).collect();
+            self.entries = list.map(|(d, down, bot)| Entry { delegation: d.clone(), down, bot }).collect();
         }
     }
 
@@ -513,7 +515,8 @@ impl Desktop {
         shown(self.agents.delegations.of(agent), &self.delegated.cleared).next()?;
         let view = self.delegated_view(agent, window, cx);
         let hosts = &self.fleet.hosts;
-        let list = shown(self.agents.delegations.of(agent), &self.delegated.cleared).map(|d| (d, super::unreachable_host(d, &hosts.list, &hosts.links)));
+        let list = shown(self.agents.delegations.of(agent), &self.delegated.cleared)
+            .map(|d| (d, super::unreachable_host(d, &hosts.list, &hosts.links), bot_name(&self.agents, d)));
         let capturing = self.capturing;
         view.update(cx, |v, _| v.set(list, capturing));
         Some(view)
@@ -676,6 +679,22 @@ fn full(g: &Groups, layout: Layout, list: &ScrollHandle, total: usize, settled: 
     div().absolute().top_0().right_0().w(px(FULL_W)).h(px(layout.open_h)).flex().flex_col().child(head).children(pinned).children(rule).child(body)
 }
 
+/// The role name of the Bot the delegated session plays, when a Software house hired it.
+fn bot_name(agents: &agents::Agents, d: &Delegation) -> Option<String> {
+    agents.get(&d.child_id).and_then(|a| a.bot.as_ref()).map(|b| b.name.clone())
+}
+
+/// A row's title in two parts: the Bot's role, which never shrinks, then the task's own title, which truncates.
+/// A role with no task title stands alone; "Session" for neither.
+fn row_title(d: &Delegation, bot: Option<&str>) -> (Option<String>, String) {
+    match (bot, d.title.as_str()) {
+        (Some(bot), "") => (None, bot.to_string()),
+        (Some(bot), title) => (Some(format!("{bot} \u{b7}")), title.to_string()),
+        (None, "") => (None, "Session".to_string()),
+        (None, title) => (None, title.to_string()),
+    }
+}
+
 fn row(entry: &Entry, now: i64, live: bool, cx: &mut Context<PanelView>) -> Stateful<Div> {
     let d = &entry.delegation;
     let phase = d.phase();
@@ -687,7 +706,7 @@ fn row(entry: &Entry, now: i64, live: bool, cx: &mut Context<PanelView>) -> Stat
         _ => TEXT_3,
     };
     let status = down.map_or_else(|| label(phase).to_string(), |host| super::unreachable_label(&host));
-    let title = if d.title.is_empty() { "Session".to_string() } else { d.title.clone() };
+    let (role, title) = row_title(d, entry.bot.as_deref());
     let open = d.child_id.clone();
     let opens = live && !d.child_id.is_empty();
     let end = div()
@@ -716,7 +735,18 @@ fn row(entry: &Entry, now: i64, live: bool, cx: &mut Context<PanelView>) -> Stat
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().h(px(18.)).truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
+                .child(
+                    div()
+                        .h(px(18.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(TEXT)
+                        .children(role.map(|role| div().flex_none().child(role)))
+                        .child(div().min_w_0().truncate().child(title)),
+                )
                 .child(
                     div()
                         .h(px(16.))
@@ -762,7 +792,7 @@ fn row(entry: &Entry, now: i64, live: bool, cx: &mut Context<PanelView>) -> Stat
 mod tests {
     use super::{
         Act, BOTTOM, CAPSULE_H, Counts, Delegation, Entry, FOLD_H, HEAD_H, Heights, Material, PINNED_PAD, Panel, QUESTION_LINE, ROW_H, RULE_H, SECTION_H, TOP,
-        Watch, capsule_opacity, clock, groups, headline, list_opacity, material, open_height, still,
+        Watch, capsule_opacity, clock, groups, headline, list_opacity, material, open_height, row_title, still,
     };
     use std::time::Instant;
 
@@ -805,9 +835,19 @@ mod tests {
         assert_eq!([clock(-5), clock(7_000), clock(125_000), clock(3_723_000)], ["0:00", "0:07", "2:05", "1:02:03"]);
     }
 
+    #[test]
+    fn a_hired_bots_row_leads_with_its_role_kept_apart_from_the_title_that_truncates() {
+        let task = |title: &str| Delegation { title: title.into(), ..Default::default() };
+        let parts = |role: Option<&str>, title: &str| (role.map(str::to_string), title.to_string());
+        assert_eq!(row_title(&task("Build login"), Some("Dev")), parts(Some("Dev \u{b7}"), "Build login"));
+        assert_eq!(row_title(&task(""), Some("QA")), parts(None, "QA"));
+        assert_eq!(row_title(&task("Build login"), None), parts(None, "Build login"));
+        assert_eq!(row_title(&task(""), None), parts(None, "Session"));
+    }
+
     fn entry(id: &str, status: &str, question: &str, created_at: i64, settled_at: i64) -> Entry {
         let delegation = Delegation { task_id: id.into(), status: status.into(), question: question.into(), created_at, settled_at, ..Default::default() };
-        Entry { delegation, down: None }
+        Entry { delegation, down: None, bot: None }
     }
 
     fn ids(list: &[&Entry]) -> Vec<String> {

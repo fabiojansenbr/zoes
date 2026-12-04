@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/config"
 	"pocketd/internal/state"
 )
@@ -15,11 +16,14 @@ var resumeID = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 // Resume is the argv that brings t's Conversation back with the access it
 // had. Full comes back as ask unless t.KeepAccess, so a restart never
 // re-arms an unattended bypass; state.Outcome reports that. The id follows
-// args.Resume.
-func Resume(t state.Terminal, args config.AgentArgs) ([]string, *Failure) {
+// args.Resume. A Bot comes back as the same Bot, from b.
+func Resume(t state.Terminal, args config.AgentArgs, b Bots) ([]string, *Failure) {
 	l := state.Launch{Access: "ask"}
 	if t.Launch != nil {
 		l = *t.Launch
+	}
+	if f := b.bot(t.Provider, l.Bot); f != nil {
+		return nil, invalidResume(f.Message)
 	}
 	if !resumeID.MatchString(t.ConversationID) {
 		return nil, invalidResume("conversation id")
@@ -33,6 +37,9 @@ func Resume(t state.Terminal, args config.AgentArgs) ([]string, *Failure) {
 	}
 	argv := append(append([]string{command(t.Provider)}, args.Resume...), t.ConversationID)
 	argv = c.resume(t, l, argv)
+	if l.Bot != nil {
+		argv = append(argv, b.flags(*l.Bot)...)
+	}
 	if len(args.Resume) == 0 {
 		return nil, &Failure{Code: "resume_not_accepted", Message: "This agent has no resume args in Settings"}
 	}
@@ -72,8 +79,8 @@ func invalidResume(detail string) *Failure {
 // or the reason it can't. find is where the provider's command is, which
 // The config may point away from the bare name the argv starts with.
 // account is the env of the managed account saved ran on.
-func resumeCmd(saved state.Terminal, args config.AgentArgs, shell, exe string, account, mcp []string, find func(provider string) (string, bool)) (string, []string, string) {
-	argv, f := Resume(saved, args)
+func resumeCmd(saved state.Terminal, args config.AgentArgs, b Bots, shell, exe string, account, mcp []string, find func(provider string) (string, bool)) (string, []string, string) {
+	argv, f := Resume(saved, args, b)
 	if f != nil {
 		return "", nil, f.Code
 	}
@@ -85,5 +92,9 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, shell, exe string, a
 	if saved.Chat {
 		argv = Piped(exe, append(argv, mcp...))
 	}
-	return shell, Wrap(shell, exe, "", argv, account), ""
+	var bot *bots.Bot
+	if saved.Launch != nil {
+		bot = saved.Launch.Bot
+	}
+	return shell, wrap(shell, exe, "", argv, account, b.github(bot, saved.LaunchDir)), ""
 }

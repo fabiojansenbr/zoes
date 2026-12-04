@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"strings"
 	"testing"
 
 	"pocketd/internal/devices"
@@ -149,6 +150,22 @@ func TestOnlyTheOwnerMaySendHostVerbs(t *testing.T) {
 	}
 }
 
+func TestOnlyTheOwnerMaySendTeamVerbs(t *testing.T) {
+	phone := FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes})
+	legacy := FromDevice(devices.Device{ID: devices.LegacyID, Scopes: devices.LegacyScopes})
+	pty := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
+	for _, verb := range proto.TeamVerbs() {
+		if got := code(OwnerOf(1).Check("ws:"+verb, "", "")); got != "" {
+			t.Errorf("owner %s: %q", verb, got)
+		}
+		for i, p := range []Principal{phone, legacy, pty} {
+			if got := code(p.Check("ws:"+verb, "", "")); got != "scope_denied" {
+				t.Errorf("%s by principal %d: %q, want scope_denied", verb, i, got)
+			}
+		}
+	}
+}
+
 func TestAnUnknownVerbIsRefusedEvenForTheOwner(t *testing.T) {
 	if got := code(OwnerOf(1).Check("ops:bogus", "", "")); got != "scope_denied" {
 		t.Fatalf("got %q", got)
@@ -186,5 +203,47 @@ func TestAScopeRefusalNamesTheFix(t *testing.T) {
 	r := Principal{Kind: PTY, Scopes: PTYScopes}.Check("ops:attach", "", "")
 	if r.Message != "attach needs owner; run it outside Pocket Terminals, or against a scratch pocketd (POCKETD_SOCK)" {
 		t.Fatalf("%q", r.Message)
+	}
+}
+
+func TestABotsOwnTerminalGetsATokenForItsOwnRepository(t *testing.T) {
+	bot := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
+	sess := BotSession{Bot: true, Repo: "tiny/proxy"}
+	if r := BotToken(bot, "tiny/proxy", sess); r != nil {
+		t.Errorf("refused: %s", r.Message)
+	}
+	// git sends the path as the remote spells it, and GitHub reads a repository's name either way.
+	if r := BotToken(bot, "Tiny/Proxy", sess); r != nil {
+		t.Errorf("refused: %s", r.Message)
+	}
+}
+
+func TestABotsTerminalIsRefusedATokenForAnotherRepository(t *testing.T) {
+	bot := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
+	r := BotToken(bot, "someone/else", BotSession{Bot: true, Repo: "tiny/proxy"})
+	if code(r) != proto.CodeScopeDenied {
+		t.Fatalf("code = %q, want scope_denied", code(r))
+	}
+	if !strings.Contains(r.Message, "tiny/proxy") || !strings.Contains(r.Message, "someone/else") {
+		t.Errorf("message = %q, want both repositories in it", r.Message)
+	}
+}
+
+func TestATerminalPocketdCantPlaceOnARepositoryIsRefusedAToken(t *testing.T) {
+	bot := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
+	if code(BotToken(bot, "tiny/proxy", BotSession{Bot: true})) != proto.CodeScopeDenied {
+		t.Error("a bot whose checkout has no github.com origin got a token")
+	}
+}
+
+func TestAnOrdinarySessionsTerminalIsRefusedAToken(t *testing.T) {
+	for _, who := range []Principal{
+		{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}, // a session that is no bot
+		{Kind: PTY, Pid: 3, Scopes: PTYScopes},                 // a shell in no session at all
+	} {
+		r := BotToken(who, "tiny/proxy", BotSession{})
+		if code(r) != proto.CodeScopeDenied {
+			t.Errorf("%v: code = %q, want scope_denied", who, code(r))
+		}
 	}
 }

@@ -496,6 +496,7 @@ func TestAChatOnABigStoreFromBeforeKeepsItsTimelineAndWritesWithoutStalling(t *t
 		`INSERT INTO items_fts (rowid, session_id, item_id, text) SELECT 1000000 - rowid, session_id, item_id, text FROM items WHERE text != ''`,
 		`DELETE FROM schema_version WHERE version > 5`,
 		`ALTER TABLE sessions DROP COLUMN recap`,
+		`ALTER TABLE delegations DROP COLUMN bot`,
 	} {
 		if _, err := store.DB().Exec(q); err != nil {
 			t.Fatal(err)

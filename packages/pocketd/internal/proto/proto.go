@@ -5,6 +5,8 @@ package proto
 import (
 	"encoding/json"
 	"errors"
+
+	"pocketd/internal/bots"
 )
 
 const (
@@ -313,6 +315,23 @@ type AgentSummary struct {
 	CreatedBy  string         `json:"createdBy,omitempty"`
 	Delegation *DelegationRef `json:"delegation,omitempty"`
 	Recap      Recap          `json:"recap,omitzero"`
+	// Bot is the Software house Bot the session runs as; nil for one that is no Bot.
+	Bot *Bot `json:"bot,omitempty"`
+}
+
+// Bot is a session's Software house role, with the name a client shows for it, and the Team it works for.
+type Bot struct {
+	Role string `json:"role"`
+	Name string `json:"name"`
+	Team string `json:"team,omitempty"`
+}
+
+// BotOf is b as clients are told it; nil for nil.
+func BotOf(b *bots.Bot) *Bot {
+	if b == nil {
+		return nil
+	}
+	return &Bot{Role: string(b.Role), Name: b.Role.Spec().Name, Team: b.Team}
 }
 
 // GoalFailed is Claude's judge giving a goal up; Codex has no such status.

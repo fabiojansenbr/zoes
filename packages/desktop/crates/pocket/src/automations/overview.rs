@@ -11,7 +11,7 @@ use theme::*;
 use ui::Variant;
 
 /// The least a card narrows to before the grid drops a column.
-pub(super) const CARD_MIN: f32 = 330.;
+pub(crate) const CARD_MIN: f32 = 330.;
 
 impl Automations {
     /// The page once there are automations: the tiles, what waits on the user, then the cards, each opening its own page.

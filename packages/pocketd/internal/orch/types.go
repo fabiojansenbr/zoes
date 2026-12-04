@@ -143,8 +143,10 @@ type Session struct {
 	Conversation, Terminal, Error                                    string
 	Depth                                                            int
 	Chat, Pinned, Failed, Archived                                   bool
-	ClosedAt, CreatedAt, UpdatedAt                                   int64
-	Recap                                                            proto.Recap
+	// Bot is the Software house role the session runs as; empty for one that is no Bot. Only a live session has it.
+	Bot                            string
+	ClosedAt, CreatedAt, UpdatedAt int64
+	Recap                          proto.Recap
 }
 
 func (s Session) Busy() bool { return s.Status == "working" || s.Status == "needsYou" }
@@ -193,8 +195,10 @@ type Delegation struct {
 	ClientRequestID string `json:"clientRequestId,omitempty"`
 	Environment     string `json:"environmentId,omitempty"`
 	HostProject     string `json:"hostProject,omitempty"`
-	CreatedAt       int64  `json:"createdAt"`
-	SettledAt       int64  `json:"settledAt,omitempty"`
+	// Bot is the Software house role the child was hired as; empty for one that is no Bot.
+	Bot       string `json:"bot,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
+	SettledAt int64  `json:"settledAt,omitempty"`
 }
 
 func (d Delegation) Terminal() bool {

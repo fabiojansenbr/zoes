@@ -322,6 +322,22 @@ func TestOwnerListenIsSetByConfigSetAndRefusesAPublicAddress(t *testing.T) {
 	}
 }
 
+func TestTheBotsGitHubAppIsAnIdOrNone(t *testing.T) {
+	s := newSettings(t, nil)
+	if s.BotsGitHubApp() != "" {
+		t.Fatalf("unset = %q", s.BotsGitHubApp())
+	}
+	if err := s.Set("bots.githubApp", "123456"); err != nil || s.BotsGitHubApp() != "123456" {
+		t.Errorf("set = %q, %v", s.BotsGitHubApp(), err)
+	}
+	if err := s.Set("bots.githubApp", "my-app"); err == nil || s.BotsGitHubApp() != "123456" {
+		t.Errorf("a slug was taken: %q, %v", s.BotsGitHubApp(), err)
+	}
+	if err := s.Set("bots.githubApp", ""); err != nil || s.BotsGitHubApp() != "" {
+		t.Errorf("cleared = %q, %v", s.BotsGitHubApp(), err)
+	}
+}
+
 func TestTheCloudPortDefaultsNextToTheOtherPortsAndTakesConfigSet(t *testing.T) {
 	s := newSettings(t, map[string]string{"port": "4517"})
 	if s.CloudPort() != DefaultCloudPort() || DefaultCloudPort() == DefaultPort() || DefaultCloudPort() == DefaultOwnerPort() {

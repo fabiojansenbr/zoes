@@ -18,7 +18,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: KK9V7PRPF2
-    TARGETED_DEVICE_FAMILY: "1,2"
+    TARGETED_DEVICE_FAMILY: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
   # Debug is the Zoes Dev app, which installs beside the release app; the entitlements and Info.plists read these.
   configs:

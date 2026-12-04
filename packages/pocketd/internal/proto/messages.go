@@ -119,6 +119,9 @@ type ClientMessage struct {
 	Uninstall  bool
 	ArchiveDir string
 
+	// TeamID names a Team in the bots.v1 verbs.
+	TeamID string
+
 	// cloud.login's optional api base URL.
 	API string
 
@@ -280,6 +283,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if handled, good := hostVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := teamVerb(f, &m); handled {
 			ok = good
 			break
 		}

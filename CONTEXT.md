@@ -135,6 +135,28 @@ _Avoid_: sub-agent (Claude's in-process helpers), worker, team member
 The messages waiting for a session's turn to end, kept by pocketd: what the user sent mid-turn, wakes from delegated sessions, and notices of their questions. pocketd sends the first when the turn ends. A user Stop holds the user's messages until the next send and drops the rest.
 _Avoid_: outbox, held sends
 
+### Bots
+
+**Bot**:
+A Claude Code session with a fixed role, its rules, skills and model coming from a Team. It is an ordinary session that also names its bot; a bot hired by another bot is a Delegated session of it.
+_Avoid_: profile, persona, agent (an agent is the CLI it runs on)
+
+**Team**:
+A set of Bots working for one project, made when the user creates it there, with the rules for how they work together and a folder of notes they share. Its PM keeps one conversation for as long as the Team lives; resetting it starts a new one and keeps the notes. Anywhere ships one kind, the Software house; users can't edit it or make their own yet.
+_Avoid_: crew, squad, plugin (the format it ships in)
+
+**Software house**:
+The Team that turns a request into a shipped feature or app the way an agency does: the user talks only to its PM, who clarifies the request, gets the spec approved, hires the other bots (Tech Lead, Dev, Designer, QA, DevOps), demos the result on staging and hands the go-live to the user.
+_Avoid_: agency, factory
+
+**PM**:
+The Software house's only contact with the user. It writes the spec, coordinates the other bots and never writes code itself.
+_Avoid_: BA, manager, lead, orchestrator
+
+**Request**:
+One thing the user asks a Software house for, from asking the PM to the go-live, with the bots the PM hires for it and its spec. Several can run at once in the same PM conversation. It ends where the user said it should, staging or production.
+_Avoid_: project, ticket, job
+
 **Fork**:
 A new session that starts from another's conversation, the agent's own fork when it has one, else with the conversation handed over as context. It remembers its source, so it can later hand what it did back to it.
 _Avoid_: branch, copy

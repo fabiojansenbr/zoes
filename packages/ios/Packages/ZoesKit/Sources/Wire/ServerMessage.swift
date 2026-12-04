@@ -27,6 +27,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case worktreeNames(WorktreeNames)
     case namingFailed(NamingFailed)
     case localList(LocalList)
+    case teamList(TeamList)
     case automations(Automations)
     case board(Board)
     case projectList(ProjectList)
@@ -99,6 +100,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "worktree.names": self = .worktreeNames(try WorktreeNames(from: decoder))
         case "naming.failed": self = .namingFailed(try NamingFailed(from: decoder))
         case "local.list": self = .localList(try LocalList(from: decoder))
+        case "team.list": self = .teamList(try TeamList(from: decoder))
         case "automations": self = .automations(try Automations(from: decoder))
         case "board": self = .board(try Board(from: decoder))
         case "project.list": self = .projectList(try ProjectList(from: decoder))
@@ -174,6 +176,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .worktreeNames(let m): try m.encode(to: encoder)
         case .namingFailed(let m): try m.encode(to: encoder)
         case .localList(let m): try m.encode(to: encoder)
+        case .teamList(let m): try m.encode(to: encoder)
         case .automations(let m): try m.encode(to: encoder)
         case .board(let m): try m.encode(to: encoder)
         case .projectList(let m): try m.encode(to: encoder)
@@ -246,6 +249,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .worktreeNames: "worktree.names"
         case .namingFailed: "naming.failed"
         case .localList: "local.list"
+        case .teamList: "team.list"
         case .automations: "automations"
         case .board: "board"
         case .projectList: "project.list"

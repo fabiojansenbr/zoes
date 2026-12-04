@@ -6,6 +6,7 @@ import (
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/daemon"
+	"pocketd/internal/ghapp"
 	"pocketd/internal/shellenv"
 )
 
@@ -19,8 +20,14 @@ import (
 // account's env, set after the user's rc files ran, with the keys that would
 // sign the agent in as someone else unset; nil leaves the env alone.
 func Wrap(shell, exe, setup string, argv, account []string) []string {
+	return wrap(shell, exe, setup, argv, account, ghapp.Env{})
+}
+
+// wrap is Wrap for a Bot, whose GitHub env the shell sets after the account's.
+func wrap(shell, exe, setup string, argv, account []string, github ghapp.Env) []string {
+	pre := preamble(shell, account) + botEnv(shell, github)
 	if shellenv.PowerShell(shell) {
-		return wrapPowerShell(shell, exe, setup, argv, preamble(shell, account))
+		return wrapPowerShell(shell, exe, setup, argv, pre)
 	}
 	hook := daemon.ShellQuote(exe) + " hook exit"
 	if filepath.Base(shell) == "fish" {
@@ -28,14 +35,14 @@ func Wrap(shell, exe, setup string, argv, account []string) []string {
 		if setup != "" {
 			script = "function pocket_setup_exit --on-event fish_exit; " + hook + " setup $status; end\nbegin\n" + setup + "\nend; or exit\nfunctions -e pocket_setup_exit\n" + hook + " setup 0\n"
 		}
-		script += preamble(shell, account) + "$argv; set s $status; " + hook + " agent $s; exec " + daemon.ShellQuote(shell) + " -l"
+		script += pre + "$argv; set s $status; " + hook + " agent $s; exec " + daemon.ShellQuote(shell) + " -l"
 		return append([]string{"-l", "-c", script}, argv...)
 	}
 	script := ""
 	if setup != "" {
 		script = "pocket_setup_exit() { " + hook + " setup $1; }\ntrap 'pocket_setup_exit $?' EXIT\n{\n" + setup + "\n} || exit\ntrap - EXIT\n" + hook + " setup 0\n"
 	}
-	script += preamble(shell, account) + `"$@"; s=$?; ` + hook + " agent $s; exec " + daemon.ShellQuote(shell) + " -l"
+	script += pre + `"$@"; s=$?; ` + hook + " agent $s; exec " + daemon.ShellQuote(shell) + " -l"
 	return append([]string{"-l", "-c", script, shell}, argv...)
 }
 
@@ -59,16 +66,37 @@ func preamble(shell string, account []string) string {
 	if account == nil {
 		return ""
 	}
+	return unsets(shell, accounts.Unset) + exports(shell, account)
+}
+
+// botEnv is shell's script that unsets env.Unset and exports env.Set; "" for none.
+func botEnv(shell string, env ghapp.Env) string {
+	script := ""
+	if len(env.Unset) > 0 {
+		script = unsets(shell, env.Unset)
+	}
+	return script + exports(shell, env.Set)
+}
+
+func unsets(shell string, keys []string) string {
+	switch {
+	case shellenv.PowerShell(shell):
+		return "Remove-Item Env:" + strings.Join(keys, ", Env:") + " -ErrorAction SilentlyContinue\n"
+	case filepath.Base(shell) == "fish":
+		return "set -e " + strings.Join(keys, " ") + "\n"
+	}
+	return "unset " + strings.Join(keys, " ") + "\n"
+}
+
+func exports(shell string, env []string) string {
 	set := func(k, v string) string { return "export " + k + "=" + daemon.ShellQuote(v) + "\n" }
-	script := "unset " + strings.Join(accounts.Unset, " ") + "\n"
 	if shellenv.PowerShell(shell) {
 		set = func(k, v string) string { return "$env:" + k + " = " + shellenv.PSQuote(v) + "\n" }
-		script = "Remove-Item Env:" + strings.Join(accounts.Unset, ", Env:") + " -ErrorAction SilentlyContinue\n"
 	} else if filepath.Base(shell) == "fish" {
 		set = func(k, v string) string { return "set -gx " + k + " " + daemon.ShellQuote(v) + "\n" }
-		script = "set -e " + strings.Join(accounts.Unset, " ") + "\n"
 	}
-	for _, kv := range account {
+	script := ""
+	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
 		script += set(k, v)
 	}

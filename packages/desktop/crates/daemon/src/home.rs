@@ -5,12 +5,8 @@ use std::path::{Path, PathBuf};
 
 const RELEASE_LEGACY: [&str; 2] = [".coding-pocket", ".anywhere"];
 
-/// The oldest legacy home still holding the home, else where it goes.
-pub fn default_home(user: &Path) -> PathBuf {
-    default_home_for(user, channel::is_release())
-}
-
-fn default_home_for(user: &Path, release: bool) -> PathBuf {
+/// The oldest legacy home of that channel still holding its home, else where it goes.
+pub fn default_home_for(user: &Path, release: bool) -> PathBuf {
     if release {
         current(&under(user, &RELEASE_LEGACY), &user.join(".zoes"))
     } else {

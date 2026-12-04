@@ -18,6 +18,7 @@ pub enum Screen {
     Activity,
     Automations,
     Board,
+    Bots,
     Settings,
 }
 
@@ -98,6 +99,8 @@ pub enum Confirm {
     Relaunch(usize),
     OpenExternal(String),
     DeleteAutomation(String),
+    /// A Software house team, by its id.
+    DeleteTeam(String),
     DeleteTicket(String),
     ResetSection(Section),
     RevokeDevice {

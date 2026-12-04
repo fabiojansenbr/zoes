@@ -150,6 +150,17 @@ impl ConfirmText {
         Self { title: format!("Delete {name}?"), action: "Delete", facts: vec!["Its run history goes too".into()], dirty: 0, lost: 0, danger: true }
     }
 
+    fn delete_team(place: &str) -> Self {
+        Self {
+            title: format!("Delete the {place} team?"),
+            action: "Delete",
+            facts: vec!["Its notes are moved to the Trash".into(), "Its sessions stay in the sidebar".into()],
+            dirty: 0,
+            lost: 0,
+            danger: true,
+        }
+    }
+
     fn revoke_device(name: &str) -> Self {
         Self {
             title: format!("Unpair {name}?"),
@@ -259,7 +270,12 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm, shown: Duration) -> bool {
         && (shown >= ENTER_GRACE || !matches!(confirm, Confirm::DeleteWorktree { .. }))
         && matches!(
             confirm,
-            Confirm::DeleteWorktree { .. } | Confirm::DeleteLocal(_) | Confirm::DeleteScratch { .. } | Confirm::DeleteAutomation(_) | Confirm::DeleteTicket(_)
+            Confirm::DeleteWorktree { .. }
+                | Confirm::DeleteLocal(_)
+                | Confirm::DeleteScratch { .. }
+                | Confirm::DeleteAutomation(_)
+                | Confirm::DeleteTicket(_)
+                | Confirm::DeleteTeam(_)
         )
 }
 
@@ -458,7 +474,7 @@ impl Render for ConfirmSheet {
         let fresh = matches!(self.confirm, Some(Confirm::SwitchAgent { .. })).then(|| second("confirm-start-fresh", Variant::Secondary, "Start fresh"));
         let cancel =
             ui::button("confirm-cancel", Variant::Secondary, None, "Cancel").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
-        if worktree {
+        if worktree || matches!(self.confirm, Some(Confirm::DeleteTeam(_))) {
             return ui::dialog(&text.title, body, [cancel, action]);
         }
         ui::alert(&text.title, body, std::iter::once(action).chain(dont_save).chain(uninstall).chain(fresh).chain([cancel]))
@@ -524,6 +540,7 @@ impl Desktop {
                 ConfirmText::delete_automation(self.agents.automations.items.iter().find(|a| &a.id == id).map_or("this automation", |a| a.name.as_str()))
             }
             Confirm::DeleteTicket(id) => ConfirmText::delete_ticket(&self.delete_ticket_title(id)),
+            Confirm::DeleteTeam(id) => ConfirmText::delete_team(&self.team_place(id, cx)),
             Confirm::RevokeDevice { name, .. } => ConfirmText::revoke_device(name),
             Confirm::DeleteCloudAccount(_) | Confirm::CloudSignedOut { .. } => return Some(Sheet::Own),
             Confirm::RemoveHost { id, name } => {
@@ -598,6 +615,7 @@ impl Desktop {
             Confirm::OpenExternal(url) => cx.open_url(&url),
             Confirm::DeleteAutomation(id) => self.delete_automation(&id, cx),
             Confirm::DeleteTicket(id) => self.delete_ticket(&id),
+            Confirm::DeleteTeam(id) => self.outbox.local.team_delete(&id),
             Confirm::ResetSection(section) => self.reset_section(section, window, cx),
             Confirm::RevokeDevice { id, .. } => self.revoke_device(id, cx),
             Confirm::DeleteCloudAccount(_) => self.cloud_ask(agents::cloud::Verb::DeleteAccount, cx),
@@ -630,6 +648,7 @@ mod tests {
         let delete = Confirm::DeleteLocal("l".into());
         assert!(enter_confirms(&enter, &delete, LONG));
         assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into()), LONG));
+        assert!(enter_confirms(&enter, &Confirm::DeleteTeam("team-a".into()), LONG));
         assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete, LONG));
         assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete, LONG));
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };

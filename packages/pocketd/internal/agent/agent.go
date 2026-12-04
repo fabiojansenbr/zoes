@@ -115,10 +115,11 @@ type Agent struct {
 	contextWindow   int64
 	origin          string
 	chatOnly        bool
-	activity        string // the provider's live line; each report replaces it
-	stopped         bool   // the user stopped the turn; the next one forgets it
-	refilled        bool   // stopped since the last typed prompt: Claude may have put it back in its input
-	prompted        bool   // a prompt went to claude and its turn hasn't begun
+	bot             *proto.Bot // never changed once set, so summaries share it
+	activity        string     // the provider's live line; each report replaces it
+	stopped         bool       // the user stopped the turn; the next one forgets it
+	refilled        bool       // stopped since the last typed prompt: Claude may have put it back in its input
+	prompted        bool       // a prompt went to claude and its turn hasn't begun
 	goal            proto.Goal
 	holding         bool // the turn ended with sub-agents running on in the background, so it ends with them
 	starts          int  // the turns it began
@@ -380,6 +381,7 @@ func (a *Agent) summary() proto.AgentSummary {
 		Project: a.project, ProjectID: a.projectID, Tree: a.tree, Worktree: a.worktree, MainWorktree: a.mainWorktree, Branch: a.branch,
 		TokensUsed: a.tokensUsed, ContextWindow: a.contextWindow, Origin: a.origin, Activity: a.activity, ChatOnly: a.chatOnly, Goal: a.goal,
 		Options: maps.Clone(a.options), Parent: a.parent, Relationship: a.relationship, CreatedBy: a.createdBy, Delegation: a.delegation, Recap: a.recap,
+		Bot: a.bot,
 	}
 }
 
@@ -772,6 +774,9 @@ func (a *Agent) SetOrigin(origin string) {
 }
 
 func (a *Agent) SetChatOnly() { a.update(false, func() { a.chatOnly = true }) }
+
+// SetBot names the Software house Bot the agent runs as; nil for none.
+func (a *Agent) SetBot(b *proto.Bot) { a.update(false, func() { a.bot = b }) }
 
 func (a *Agent) SetActivity(text string) { a.update(false, func() { a.activity = text }) }
 

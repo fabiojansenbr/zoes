@@ -1,12 +1,13 @@
 use crate::automations::{self, Automation, Run};
 use crate::delegations::Delegation;
 use crate::hosts;
-use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, SETTINGS};
+use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, SETTINGS, TEAM};
 use crate::locals::Local;
 use crate::providers::ProviderInfo;
 use crate::queue::Entry;
 use crate::registry;
 use crate::resend::PromptState;
+use crate::teams::Team;
 use crate::tickets::{self, Ticket};
 use crate::{Command, Item, McpServer, Permission, Summary};
 use serde::Deserialize;
@@ -60,6 +61,7 @@ pub(super) struct Frame {
     #[serde(deserialize_with = "automations::readable_items")]
     pub(super) tickets: Vec<Ticket>,
     pub(super) limit: Option<usize>,
+    pub(super) teams: Vec<Team>,
     pub(super) state: String,
     pub(super) error: String,
 }
@@ -179,6 +181,10 @@ pub enum Event {
     },
     /// pocketd refused a board message.
     BoardError(String),
+    /// This Mac's Software house teams, sent whole.
+    Teams(Vec<Team>),
+    /// pocketd refused a team message.
+    TeamError(String),
     /// pocketd refused the prompt sent under `request`, the agent didn't take it, or the link stayed down; `reason` says
     /// why. It isn't sent again, so it can't be typed twice.
     PromptFailed {
@@ -363,6 +369,14 @@ pub(super) fn board_event(f: &Frame) -> Option<Event> {
     match f.kind.as_str() {
         "board" => Some(Event::Board { tickets: f.tickets.clone(), limit: f.limit.unwrap_or(tickets::DEFAULT_LIMIT) }),
         "error" if f.id.starts_with(BOARD) => Some(Event::BoardError(readable(&f.message))),
+        _ => None,
+    }
+}
+
+pub(super) fn team_event(f: &Frame) -> Option<Event> {
+    match f.kind.as_str() {
+        "team.list" => Some(Event::Teams(f.teams.clone())),
+        "error" if f.id.starts_with(TEAM) => Some(Event::TeamError(readable(&f.message))),
         _ => None,
     }
 }

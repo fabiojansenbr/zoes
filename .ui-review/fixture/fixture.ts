@@ -1412,6 +1412,38 @@ const prompted = (ws: Ws, f: any) => {
   }
 };
 const delivered = new Set<string>();
+// FIXTURE_BOTS=1: pocketd offers bots.v1 and runs two Software house teams. app-android's PM ("fix", waiting on the user) hired a
+// Dev (with a long title, so its row shows the role kept whole) and a QA, both at work; every Bot runs on Claude; app-ios's PM is idle and hired no one. FIXTURE_NO_TEAMS=1 offers bots.v1 with no team.
+const BOTS = !!process.env.FIXTURE_BOTS || process.env.FIXTURE_NO_TEAMS === "1";
+const TEAMS: Record<string, unknown>[] = [];
+if (process.env.FIXTURE_BOTS) {
+  const bot = (role: string, name: string, team: string) => ({ role, name, team });
+  const pm = summaries.find((s) => s.id === "fix")!;
+  Object.assign(pm, { bot: bot("pm", "PM", "team-android"), provider: "claude", model: "opus" });
+  const ios = summaries.find((s) => s.id === "ios")!;
+  const said = "The release plan is ready. Tell me when to start and I'll hire a Dev and a QA.";
+  sessions.push({ id: "ios-pm", cmd: "claude", args: [], cwd: ios.cwd });
+  summaries.push({ ...ios, id: "ios-pm", provider: "claude", model: "opus", terminalId: "ios-pm", title: "Plan the 2.4 release", status: "idle", failed: false, chatOnly: true, recap: { said }, bot: bot("pm", "PM", "team-ios"), createdAt: now - 180 * 60_000, updatedAt: now - 50 * 60_000 } as (typeof summaries)[number]);
+  const hired: [string, string, string, Provider][] = [
+    ["dev", "Dev", "Build the sign-in screen with email, Google and Apple, remembering the last account used on this device", "claude"],
+    ["qa", "QA", "Test the sign-in flow on Android", "claude"],
+  ];
+  tasks.set(
+    "fix",
+    hired.map(([role, name, title, provider], i) => {
+      const childId = `fix-${role}`;
+      const t: Task = { taskId: `fix-hire${i + 1}`, parentId: "fix", childId, title, agent: provider, status: "running", createdAt: now - (20 - i * 5) * 60_000 };
+      childItems.set(childId, [{ id: `${childId}-brief`, kind: "user", text: title }, { id: `${childId}-a`, kind: "assistant", text: "On it." }] as Item[]);
+      childTimelines.set(childId, stamp(childId, childItems.get(childId)!));
+      summaries.push({ ...pm, id: childId, terminalId: "", title, provider, model: undefined, effort: undefined, status: "working", failed: false, pinned: false, chatOnly: true, recap: {}, parent: "fix", relationship: "subagent", createdBy: "agent:fix", delegation: { taskId: t.taskId, status: "running", workState: "working" }, bot: bot(role, name, "team-android"), createdAt: t.createdAt, updatedAt: now } as (typeof summaries)[number]);
+      return t;
+    }),
+  );
+  TEAMS.push(
+    { id: "team-android", project: repoPath("app-android"), kind: "software-house", pm: "fix", terminalId: "fix", createdAt: now - 2 * 86_400_000 },
+    { id: "team-ios", project: repoPath("app-ios"), kind: "software-house", pm: "ios-pm", terminalId: "ios-pm", createdAt: now - 86_400_000 },
+  );
+}
 let droppedPrompt = false;
 let downUntil = 0;
 
@@ -1424,13 +1456,14 @@ Bun.serve({
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : AUTOMATIONS, runs: none ? [] : RUNS }));
+        if (BOTS) ws.send(JSON.stringify({ type: "team.list", teams: TEAMS }));
         ws.send(JSON.stringify({ type: "board", tickets: TICKETS, limit: 4 }));
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
         hostsWs = ws;
@@ -1450,6 +1483,7 @@ Bun.serve({
         }
       }
       if (f.type.startsWith("host.")) hostVerb(ws, f);
+      if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
         ws.send(registryList());

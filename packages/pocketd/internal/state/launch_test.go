@@ -1,9 +1,11 @@
 package state
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/providers"
 )
 
@@ -46,6 +48,26 @@ func TestParseReadsBackWhatEveryLaunchArgvAsksFor(t *testing.T) {
 	} {
 		if got := Parse(c.provider, c.argv); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("Parse(%q) = %+v, want %+v", c.argv, got, c.want)
+		}
+	}
+}
+
+func TestParseReadsABotAndItsTeamBackFromClaudesFlags(t *testing.T) {
+	team := filepath.Join("/s", "state", bots.TeamsDir, "team-a1")
+	for _, c := range []struct {
+		argv []string
+		want *bots.Bot
+	}{
+		{[]string{"claude", "--plugin-dir", "/p", "--agent", "software-house:pm", "--add-dir", team, "--append-system-prompt", "x"}, &bots.Bot{Role: bots.PM, Team: "team-a1"}},
+		{[]string{"claude", "-r", "c1", "--agent=software-house:dev", "--add-dir=/w/other", "--add-dir", team}, &bots.Bot{Role: bots.Dev, Team: "team-a1"}},
+		{[]string{"claude", "--agent", "software-house:qa"}, &bots.Bot{Role: bots.QA}},
+		{[]string{"claude", "--agent", "software-house:intern", "--add-dir", team}, nil},
+		{[]string{"claude", "--agent", "reviewer", "--add-dir", team}, nil},
+		{[]string{"claude", "--add-dir", team}, nil},
+		{[]string{"claude", "--", "--agent", "software-house:pm"}, nil},
+	} {
+		if got := Parse("claude", c.argv).Bot; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("Parse(%q).Bot = %+v, want %+v", c.argv, got, c.want)
 		}
 	}
 }
