@@ -13,7 +13,7 @@ struct CloudProveTests {
     @Test("a phone signs in through the stub provider, lists the machine, and reaches its TLS port pinned to its key")
     func signInAndConnect() async throws {
         let pkce = PKCE.make()
-        let code = try #require(await Self.follow(api.signInURL(.github, deviceName: "Proof iPhone", challenge: pkce.challenge)))
+        let code = try #require(await Self.follow(api.signInURL(.github, deviceName: "Proof iPhone", challenge: pkce.challenge), api: api))
         print("ok   the sign-in came back to zoes://auth with a code")
         let session = try await CloudClient(api: api).exchange(code: code, verifier: pkce.verifier)
         print("ok   the code exchanged for a refresh token and device \(session.deviceId)")
@@ -75,7 +75,7 @@ struct CloudProveTests {
         print("ok   signing out revokes the refresh token at once")
     }
 
-    static func follow(_ start: URL) async -> String? {
+    static func follow(_ start: URL, api: CloudAPI) async -> String? {
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
         var next = start
         for _ in 0..<6 {
@@ -84,7 +84,7 @@ struct CloudProveTests {
             guard let (_, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse,
                 let location = http.value(forHTTPHeaderField: "Location"), let target = URL(string: location, relativeTo: next)?.absoluteURL
             else { return nil }
-            if target.scheme == CloudAPI.callbackScheme { return CloudAPI.code(fromCallback: target) }
+            if target.scheme == api.callbackScheme { return api.code(fromCallback: target) }
             next = target
         }
         return nil

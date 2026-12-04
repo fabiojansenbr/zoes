@@ -32,19 +32,25 @@ public enum CloudProvider: String, CaseIterable, Hashable, Sendable {
 
 public struct CloudAPI: Hashable, Sendable {
     public static let production = CloudAPI(base: URL(string: "https://api.zoes.app")!)
-    /// The `api` redirects to `zoes://auth?code=…` and nowhere else.
-    public static let callbackScheme = "zoes"
+    /// The schemes an `api` redirects an app sign-in to: the release app's and the Zoes Dev app's.
+    static let callbackSchemes: Set = ["zoes", "zoes-dev"]
 
     public let base: URL
+    /// The scheme the `api` redirects to, as `<scheme>://auth?code=…`, and nowhere else; the one this build registered.
+    public let callbackScheme: String
 
-    /// The api the app's `ZoesAPI` Info.plist key names, set per build configuration in `project.yml`.
+    /// The api and callback scheme the app's `ZoesAPI` and `ZoesScheme` Info.plist keys name, set per build configuration in `project.yml`.
     public static func bundled(_ info: [String: Any]?) -> CloudAPI {
-        guard let base = (info?["ZoesAPI"] as? String).flatMap(URL.init(string:)), base.scheme == "https" else { return .production }
-        return CloudAPI(base: base)
+        let scheme = (info?["ZoesScheme"] as? String).flatMap { callbackSchemes.contains($0) ? $0 : nil } ?? production.callbackScheme
+        guard let base = (info?["ZoesAPI"] as? String).flatMap(URL.init(string:)), base.scheme == "https" else {
+            return CloudAPI(base: production.base, callbackScheme: scheme)
+        }
+        return CloudAPI(base: base, callbackScheme: scheme)
     }
 
-    public init(base: URL) {
+    public init(base: URL, callbackScheme: String = "zoes") {
         self.base = base
+        self.callbackScheme = callbackScheme
     }
 
     public func url(_ path: String) -> URL {
@@ -58,7 +64,7 @@ public struct CloudAPI: Hashable, Sendable {
         return parts.url!
     }
 
-    public static func code(fromCallback url: URL) -> String? {
+    public func code(fromCallback url: URL) -> String? {
         guard url.scheme == callbackScheme, url.host() == "auth",
             let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value,
             !code.isEmpty

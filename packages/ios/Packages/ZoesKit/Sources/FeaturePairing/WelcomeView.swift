@@ -87,7 +87,7 @@ extension WelcomeView {
                     Haptics.tap()
                     Task {
                         await cloud.signIn(provider, deviceName: PairingModel.deviceName) {
-                            try await web.authenticate(using: $0, callbackURLScheme: CloudAPI.callbackScheme)
+                            try await web.authenticate(using: $0, callbackURLScheme: cloud.callbackScheme)
                         }
                     }
                 } label: {

@@ -28,7 +28,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>anywhere</string>
-				<string>zoes</string>
+				<string>$(ZOES_URL_SCHEME)</string>
 			</array>
 		</dict>
 	</array>
@@ -72,5 +72,7 @@
 	<string>$(ZOES_API)</string>
 	<key>ZoesAppGroup</key>
 	<string>$(ZOES_APP_GROUP)</string>
+	<key>ZoesScheme</key>
+	<string>$(ZOES_URL_SCHEME)</string>
 </dict>
 </plist>

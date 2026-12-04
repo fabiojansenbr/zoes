@@ -56,6 +56,19 @@ struct CloudSignInTests {
         #expect(plist?["ZoesAPI"] as? String == "$(ZOES_API)")
     }
 
+    @Test("Debug registers zoes-dev and Release zoes, and both keep anywhere")
+    func urlSchemes() throws {
+        let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let spec = try String(contentsOf: ios.appending(path: "project.yml"), encoding: .utf8)
+        #expect(spec.firstMatch(of: /Debug:\s*\n(?:\s*ZOES_\w+:.*\n)*?\s*ZOES_URL_SCHEME:\s*(\S+)/)?.1 == "zoes-dev")
+        #expect(spec.firstMatch(of: /Release:\s*\n(?:\s*ZOES_\w+:.*\n)*?\s*ZOES_URL_SCHEME:\s*(\S+)/)?.1 == "zoes")
+        let plist = try #require(PropertyListSerialization.propertyList(from: Data(contentsOf: ios.appending(path: "App/Info.plist")), format: nil) as? [String: Any])
+        #expect(plist["ZoesScheme"] as? String == "$(ZOES_URL_SCHEME)")
+        let types = try #require(plist["CFBundleURLTypes"] as? [[String: Any]])
+        #expect(types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] } == ["anywhere", "$(ZOES_URL_SCHEME)"])
+    }
+
     @Test("the device name loses control and bidi characters and spaces at its ends, keeps to 100 units, and is never empty")
     func deviceName() {
         #expect(CloudAPI.deviceName("  Mingo\u{202E}'s\n iPhone\u{0007} ") == "Mingo's iPhone")
@@ -66,11 +79,31 @@ struct CloudSignInTests {
 
     @Test("only zoes://auth with a code is a sign-in's callback")
     func callback() {
-        #expect(CloudAPI.code(fromCallback: URL(string: "zoes://auth?code=abc123")!) == "abc123")
-        #expect(CloudAPI.code(fromCallback: URL(string: "zoes://auth?code=")!) == nil)
-        #expect(CloudAPI.code(fromCallback: URL(string: "zoes://pair?code=abc")!) == nil)
-        #expect(CloudAPI.code(fromCallback: URL(string: "https://auth?code=abc")!) == nil)
-        #expect(CloudAPI.code(fromCallback: URL(string: "zoes://auth?error=denied")!) == nil)
+        let api = CloudAPI.production
+        #expect(api.code(fromCallback: URL(string: "zoes://auth?code=abc123")!) == "abc123")
+        #expect(api.code(fromCallback: URL(string: "zoes://auth?code=")!) == nil)
+        #expect(api.code(fromCallback: URL(string: "zoes://pair?code=abc")!) == nil)
+        #expect(api.code(fromCallback: URL(string: "https://auth?code=abc")!) == nil)
+        #expect(api.code(fromCallback: URL(string: "zoes://auth?error=denied")!) == nil)
+    }
+
+    @Test("a build takes the callback of the scheme it registered and refuses the other app's")
+    func callbackPerScheme() {
+        let dev = CloudAPI.bundled(["ZoesAPI": "https://api-dev.zoes.app", "ZoesScheme": "zoes-dev"])
+        #expect(dev.callbackScheme == "zoes-dev")
+        #expect(dev.code(fromCallback: URL(string: "zoes-dev://auth?code=abc123")!) == "abc123")
+        #expect(dev.code(fromCallback: URL(string: "zoes://auth?code=abc123")!) == nil)
+        #expect(CloudAPI.production.code(fromCallback: URL(string: "zoes-dev://auth?code=abc123")!) == nil)
+    }
+
+    @Test("the Info.plist's scheme is one the api redirects to, else zoes")
+    func bundledScheme() {
+        #expect(CloudAPI.bundled(["ZoesScheme": "zoes"]).callbackScheme == "zoes")
+        #expect(CloudAPI.bundled(["ZoesScheme": "zoes-dev"]).callbackScheme == "zoes-dev")
+        for info in [["ZoesScheme": ""], ["ZoesScheme": "$(ZOES_URL_SCHEME)"], ["ZoesScheme": "anywhere"], ["ZoesScheme": "https"], ["ZoesScheme": "ZOES-DEV"]] as [[String: Any]] {
+            #expect(CloudAPI.bundled(info).callbackScheme == "zoes")
+        }
+        #expect(CloudAPI.bundled(nil).callbackScheme == "zoes")
     }
 }
 
