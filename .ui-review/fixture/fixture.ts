@@ -14,6 +14,7 @@
 // FIXTURE_HOST_INSTALL=failed|final fails each install at Verify, retryably or as this Mac's app-owned pocketd that an update can't replace.
 // host.edit moves a host to a new target under the same id, and it comes online after 400ms.
 // FIXTURE_FAILED_ERROR=<text> is the error a failed session ends with, in place of "exit 1".
+// FIXTURE_INSPECT_MS=<ms> delays each worktree.inspect reply, as git over a big tree does.
 // FIXTURE_NO_AUTOMATIONS=1 sends no automations and no runs, as on a first launch.
 // FIXTURE_NO_HOSTS=1 leaves out hosts.v1, as a pocketd older than the hosts move, with devbox saved in desktop.json.
 // FIXTURE_HOST_FILES=1 runs devbox's own pocketd on its socket, answering status, the file reads the host finder makes, file writes and git in its
@@ -1416,7 +1417,10 @@ Bun.serve({
       }
       if (f.type === "worktree.inspect" || f.type === "worktree.delete") {
         try {
-          if (f.type === "worktree.inspect") ws.send(JSON.stringify({ type: "worktree.inspect", id: f.id, ...inspect(f.path) }));
+          if (f.type === "worktree.inspect") {
+            const reply = JSON.stringify({ type: "worktree.inspect", id: f.id, ...inspect(f.path) });
+            setTimeout(() => ws.send(reply), Number(process.env.FIXTURE_INSPECT_MS ?? 0));
+          }
           else {
             deleteTree(f);
             ws.send(projectList());

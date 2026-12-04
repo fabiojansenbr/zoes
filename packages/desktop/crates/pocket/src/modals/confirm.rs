@@ -225,6 +225,16 @@ impl ConfirmText {
     }
 }
 
+impl Confirm {
+    /// A delete mustn't beat the warning about the work it loses, so a sheet still waiting on it can't be accepted.
+    pub(crate) fn checking(&self) -> Option<&Removal> {
+        match self {
+            Confirm::DeleteWorktree { removal, takes: None } => Some(removal),
+            _ => None,
+        }
+    }
+}
+
 /// Whether a key press takes the sheet's action. Only a delete the user just asked for does: a sheet that arrives on its own, like a failed teardown, could catch an Enter meant for something else.
 fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
     key.key == "enter"
@@ -265,6 +275,10 @@ impl ConfirmSheet {
         self.sheet = None;
     }
 
+    fn checking(&self) -> bool {
+        self.confirm.as_ref().is_some_and(|c| c.checking().is_some())
+    }
+
     pub(crate) fn kind(&self) -> Option<&Confirm> {
         self.confirm.as_ref()
     }
@@ -283,6 +297,9 @@ impl ConfirmSheet {
     }
 
     pub(crate) fn accept(&mut self, cx: &mut Context<Self>) {
+        if self.checking() {
+            return;
+        }
         cx.emit(self.confirm.take().map_or(ConfirmEvent::Cancelled, ConfirmEvent::Confirmed));
     }
 
@@ -346,7 +363,10 @@ impl Render for ConfirmSheet {
             );
         }
         let worktree = matches!(self.confirm, Some(Confirm::DeleteWorktree { .. }));
-        if let Some(warning) = text.warning().filter(|_| worktree) {
+        let checking = self.checking();
+        if checking {
+            body.push(div().text_size(px(12.5)).text_color(TEXT_3).child("Checking what it takes…").into_any_element());
+        } else if let Some(warning) = text.warning().filter(|_| worktree) {
             body.push(div().text_size(px(12.5)).text_color(FAILED_TEXT).child(warning).into_any_element());
         } else if let Some(warning) = text.warning() {
             body.push(
@@ -380,7 +400,8 @@ impl Render for ConfirmSheet {
             );
         }
         let variant = if text.danger { Variant::Danger } else { Variant::Primary };
-        let action = ui::button("confirm-go", variant, None, text.action).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
+        let action = ui::button("confirm-go", variant, None, text.action);
+        let action = if checking { action.opacity(0.5).cursor_default() } else { action.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx))) };
         let second =
             |id: &'static str, variant, label| ui::button(id, variant, None, label).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.alternate(cx)));
         let dont_save = matches!(self.confirm, Some(Confirm::CloseFile(_))).then(|| second("confirm-dont-save", Variant::Secondary, "Don't save"));
@@ -430,7 +451,10 @@ impl Desktop {
                 &self.repo_name(p),
                 Takes { terminals: self.project_terminals(p, cx).len(), locals: self.agents.locals_removed_with(p).count() },
             ),
-            Confirm::DeleteWorktree { removal, takes: t } => ConfirmText::delete_worktree(removal, t.dirty, t.lost, t.lost_anyway, t.terminals, t.subtrees),
+            Confirm::DeleteWorktree { removal, takes } => {
+                let t = takes.clone().unwrap_or_default();
+                ConfirmText::delete_worktree(removal, t.dirty, t.lost, t.lost_anyway, t.terminals, t.subtrees)
+            }
             Confirm::DeleteLocal(id) => ConfirmText::delete_local(&self.local_name(id), self.tree_terminals(id, cx).len()),
             Confirm::DeleteScratch { path, dirty, lost } => {
                 ConfirmText::delete_scratch(&self.place_name(path), path, *dirty, *lost, self.tree_terminals(path, cx).len())
@@ -546,9 +570,18 @@ mod tests {
         assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete));
         assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete));
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
-        assert!(enter_confirms(&enter, &Confirm::DeleteWorktree { removal: removal.clone(), takes: Default::default() }));
+        assert!(enter_confirms(&enter, &Confirm::DeleteWorktree { removal: removal.clone(), takes: Some(Default::default()) }));
         let teardown = Confirm::TeardownFailed { failed: removal.tree.clone(), removal, tail: String::new() };
         assert!(!enter_confirms(&enter, &teardown), "a sheet that arrives on its own");
+    }
+
+    #[test]
+    fn a_worktree_sheet_is_checking_until_pocketd_says_what_the_delete_takes() {
+        let removal = removal(Some("feat-x"), true);
+        let sheet = |takes| Confirm::DeleteWorktree { removal: removal.clone(), takes };
+        assert_eq!(sheet(None).checking(), Some(&removal));
+        assert_eq!(sheet(Some(Default::default())).checking(), None);
+        assert_eq!(Confirm::DeleteLocal("l".into()).checking(), None);
     }
 
     #[test]
