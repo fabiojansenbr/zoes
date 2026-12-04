@@ -168,13 +168,10 @@ fn ago(ms: i64) -> String {
 }
 
 /// What an account machine's row says. `reach` is this Mac's own link to it; `sessions` is how many it reports over
-/// that link. A machine with no route isn't dialled.
+/// that link.
 pub fn machine_line(m: &Machine, reach: Option<&Reach>, sessions_seen: Option<usize>, now: i64) -> Line {
     let joined = |parts: Vec<String>| parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
     let os = m.os.clone().unwrap_or_default();
-    if m.route.is_none() {
-        return Line { dot: Dot::Waiting, text: "Not reached \u{b7} choose how to reach it".into(), advice: None };
-    }
     match reach {
         Some(Reach::Connected { .. }) => {
             Line { dot: Dot::Live, text: joined(vec!["Connected".into(), os, sessions_seen.map(sessions).unwrap_or_default()]), advice: None }
@@ -311,7 +308,7 @@ mod tests {
         assert_eq!(down.advice.as_deref(), Some("Can't reach studio-mac. Install Tailscale on both devices, or join the same network."));
         assert_eq!(machine_line(&m, None, None, now).dot, Dot::Waiting);
         let unrouted = machine_line(&machine("imac", None), Some(&up), Some(2), now);
-        assert_eq!((unrouted.dot, unrouted.text.as_str()), (Dot::Waiting, "Not reached \u{b7} choose how to reach it"));
+        assert_eq!(unrouted.text, "Connected \u{b7} 2 sessions", "every machine is dialed on the network, whatever its route");
     }
 
     #[test]

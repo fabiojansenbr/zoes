@@ -2,7 +2,6 @@
 
 use super::size;
 use crate::settings::Settings;
-use crate::settings::fields::filter_field;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -55,16 +54,18 @@ impl Settings {
             .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("Processes"))
             .child(div().text_size(px(12.)).text_color(TEXT_3).child(format!("{count} processes \u{b7} CPU% is per core, like htop")));
         let tree = m.tree;
-        let tree_toggle = crate::settings::action(
-            "monitor-tree",
-            div().flex().items_center().gap(px(6.)).child(icon("list-tree", 13., if tree { TEXT } else { TEXT_3 })).child("Tree"),
-        )
-        .when(tree, |d| d.bg(FILL_3))
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let label = div().flex().items_center().gap(px(5.)).child(icon("metric-tree", 13., if tree { TEXT } else { TEXT_2 })).child("Tree");
+        let variant = if tree { ui::Variant::Secondary } else { ui::Variant::Ghost };
+        let tree_toggle = crate::settings::machines::small("monitor-tree", variant, label).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.monitor.tree = !this.monitor.tree;
             cx.notify();
         }));
-        let tools = div().flex().items_center().gap(px(8.)).child(div().flex_1().child(filter_field(&m.filter).mx_0().my_0())).child(tree_toggle);
+        let tools = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().flex_1().child(crate::settings::machines::input(&m.filter, false, self.has_focus(&m.filter, cx))))
+            .child(tree_toggle);
         let sort = m.sort;
         let header = div().h(px(28.)).px(px(16.)).flex().items_center().gap(px(10.)).border_b(px(0.5)).border_color(SEPARATOR).children(COLUMNS.iter().map(
             |&(column, label, width)| {

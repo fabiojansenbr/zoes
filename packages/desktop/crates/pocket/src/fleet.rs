@@ -181,23 +181,14 @@ pub(crate) struct AddForm {
     pub error: Option<String>,
     /// The hosts `~/.ssh/config` names, read when the form opens.
     pub suggestions: Vec<String>,
-    /// The suggestion that filled the form; ssh's config brings what its port and user leave blank.
-    pub picked: Option<String>,
 }
 
 impl AddForm {
-    /// Empties the form, then puts `picked` in the address.
-    fn fill(&mut self, picked: Option<String>, window: &mut Window, cx: &mut App) {
+    fn clear(&mut self, window: &mut Window, cx: &mut App) {
         (self.key_file, self.error) = (None, None);
-        let address = picked.clone().unwrap_or_default();
-        self.address.update(cx, |f, cx| f.set_value(address, window, cx));
-        for field in [&self.port, &self.user, &self.password] {
+        for field in [&self.address, &self.port, &self.user, &self.password] {
             field.update(cx, |f, cx| f.set_value("", window, cx));
         }
-        let [port, user] = placeholders(picked.is_some());
-        self.port.update(cx, |f, cx| f.set_placeholder(port, window, cx));
-        self.user.update(cx, |f, cx| f.set_placeholder(user, window, cx));
-        self.picked = picked;
     }
 }
 
@@ -308,6 +299,8 @@ pub(crate) struct Fleet {
     pub edit: EditForm,
     /// Hosts whose update can't run from here, as one whose pocketd the Anywhere app there owns.
     pub stuck: HashSet<String>,
+    /// The host just added, lit on its row for `ADDED_FLASH`.
+    pub added: Option<(String, Instant)>,
     pending: Pending,
     /// Host messages sent and not yet answered, by request id.
     asked: HashMap<String, Asked>,
@@ -322,7 +315,7 @@ impl Fleet {
         let port = cx.new(|cx| InputState::new(window, cx).placeholder("22"));
         let user = cx.new(|cx| InputState::new(window, cx).placeholder(std::env::var("USER").unwrap_or_default()));
         let add_password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Only if it refuses your keys"));
-        let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Password"));
+        let password = cx.new(|cx| InputState::new(window, cx).masked(true));
         let mut subs: Vec<_> = [&address, &port, &user, &add_password]
             .into_iter()
             .map(|field| {
@@ -346,7 +339,7 @@ impl Fleet {
             InputEvent::Change if this.fleet.password.error.take().is_some() => cx.notify(),
             _ => {}
         }));
-        let form = AddForm { open: false, address, port, user, password: add_password, key_file: None, error: None, suggestions: Vec::new(), picked: None };
+        let form = AddForm { open: false, address, port, user, password: add_password, key_file: None, error: None, suggestions: Vec::new() };
         let password = PasswordForm { host: None, input: password, error: None, signing_in: false, tries: Tries::default() };
         let fleet = Self {
             hosts: Hosts::default(),
@@ -358,6 +351,7 @@ impl Fleet {
             password,
             edit: EditForm { host: None, address: edit_address, port: edit_port, user: edit_user, error: None },
             stuck: HashSet::new(),
+            added: None,
             pending: Pending::default(),
             asked: HashMap::new(),
             status_retries: HashMap::new(),
@@ -418,6 +412,14 @@ fn retarget(hosts: &Hosts, plan: &mut cloud::Plan, entries: &[Entry]) -> Vec<Str
     moved
 }
 
+/// How long a host just added stays lit on its row.
+pub(crate) const ADDED_FLASH: Duration = Duration::from_millis(1800);
+
+/// The host to light at `now`: the one just added, until `ADDED_FLASH` runs out.
+pub(crate) fn lit_added(added: Option<&(String, Instant)>, now: Instant) -> Option<&str> {
+    added.filter(|(_, at)| now.duration_since(*at) < ADDED_FLASH).map(|(id, _)| id.as_str())
+}
+
 impl Desktop {
     /// Takes what this Mac's pocketd says of its hosts and of the host messages sent it.
     pub(crate) fn on_hosts(&mut self, ev: agents::Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -438,6 +440,12 @@ impl Desktop {
                 match self.fleet.asked.remove(&request) {
                     Some(Asked::Add { password }) => {
                         self.close_add_host(window, cx);
+                        self.fleet.added = Some((id.clone(), Instant::now()));
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(ADDED_FLASH).await;
+                            this.update(cx, |_, cx| cx.notify()).ok();
+                        })
+                        .detach();
                         // A password signs in first; until then ssh can't reach the host to install.
                         match password.is_empty() {
                             true => self.install_host(&id, false, cx),
@@ -596,8 +604,8 @@ impl Desktop {
         });
         let installing = self.fleet.installs.get(id).is_some_and(|l| l.outcome.is_none());
         let Some(host) = self.fleet.hosts.list.iter().find(|h| h.id == id).filter(|_| !installing) else { return };
-        let windows = host.windows;
-        self.ask(crate::desktop::chrome::Confirm::UpdateHost { id: id.into(), name: self.host_name(id), windows }, cx);
+        let (name, windows) = (self.host_name(&host.id), host.windows);
+        self.ask(crate::desktop::chrome::Confirm::UpdateHost { id: id.into(), name, windows }, cx);
     }
 
     /// An older pocketd, without hosts.v1, answered: it links no hosts, so the saved ones only show.
@@ -639,13 +647,7 @@ impl Desktop {
 
     pub(crate) fn close_add_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.fleet.form.open = false;
-        self.fleet.form.fill(None, window, cx);
-        cx.notify();
-    }
-
-    /// Fills the form with a host from `~/.ssh/config`, which brings its own user, port and key.
-    pub(crate) fn suggest_host(&mut self, alias: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.fleet.form.fill(Some(alias), window, cx);
+        self.fleet.form.clear(window, cx);
         cx.notify();
     }
 
@@ -661,11 +663,7 @@ impl Desktop {
         let form = &self.fleet.form;
         let [address, port, user] = [&form.address, &form.port, &form.user].map(|f| f.read(cx).value().to_string());
         let password = form.password.read(cx).value().to_string();
-        let target = match &form.picked {
-            Some(alias) if alias == address.trim() => hosts::alias(&address, &port, &user),
-            _ => hosts::target(&address, &port, &user, form.key_file.as_deref(), &form.suggestions),
-        };
-        match target {
+        match hosts::target(&address, &port, &user, form.key_file.as_deref(), &form.suggestions) {
             Ok(target) => {
                 let request = self.outbox.local.host_add(&target);
                 self.fleet.asked.insert(request, Asked::Add { password });
@@ -688,7 +686,7 @@ impl Desktop {
                 f.set_value(value, window, cx);
             });
         }
-        form.user.update(cx, |f, cx| f.focus(window, cx));
+        form.address.update(cx, |f, cx| f.focus(window, cx));
         (self.fleet.edit.host, self.fleet.edit.error) = (Some(id.into()), None);
         if self.fleet.form.open {
             self.close_add_host(window, cx);
@@ -846,10 +844,22 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Failure, Hosts, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, just_installed, needs_update, on_status, removal, sign_in_error};
+    use super::{
+        ADDED_FLASH, Failure, Hosts, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, just_installed, lit_added, needs_update, on_status, removal,
+        sign_in_error,
+    };
     use agents::hosts::{Entry, Target};
     use hosts::remote::HostInfo;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_new_host_stays_lit_until_its_flash_runs_out() {
+        let at = Instant::now();
+        let added = Some(("devbox".to_string(), at));
+        assert_eq!(lit_added(added.as_ref(), at + Duration::from_millis(100)), Some("devbox"));
+        assert_eq!(lit_added(added.as_ref(), at + ADDED_FLASH), None);
+        assert_eq!(lit_added(None, at), None);
+    }
 
     fn entry(id: &str, link: Link) -> Entry {
         Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, socket: format!("/h/{id}.sock"), link }

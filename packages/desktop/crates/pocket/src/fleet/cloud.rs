@@ -115,8 +115,8 @@ impl Plan {
     }
 
     pub(crate) fn relink(&mut self) -> Relink {
-        // A machine with no route chosen isn't dialled; one on the relay is dialled directly until the relay carries it.
-        let direct: Vec<String> = self.rows().into_iter().filter(|r| r.via == Via::Direct && r.machine.route.is_some()).map(|r| r.machine.host_id).collect();
+        // Every machine is reached on the network, whatever route an older app picked for it.
+        let direct: Vec<String> = self.rows().into_iter().filter(|r| r.via == Via::Direct).map(|r| r.machine.host_id).collect();
         let wanted: Vec<&Machine> = self.machines.iter().filter(|m| direct.contains(&m.host_id)).collect();
         let same = |a: &Machine, b: &Machine| a.public_key == b.public_key && a.addresses == b.addresses;
         let drop: Vec<String> =
@@ -365,17 +365,13 @@ mod tests {
     }
 
     #[test]
-    fn a_machine_with_no_route_is_not_dialed_and_one_on_the_relay_still_is() {
-        let mut p = plan(&[machine("a", "k"), machine("b", "k")]);
-        p.this_mac("a".into());
-        p.machines[1].route = None;
-        assert_eq!(p.relink(), Relink::default(), "every machine starts with no route");
-        p.machines[1].route = Some(Route::Network);
-        assert_eq!(p.relink().link.len(), 1);
-        p.machines[1].route = Some(Route::Relay);
-        assert_eq!(p.relink(), Relink::default(), "moving to the relay keeps the direct link");
-        p.machines[1].route = None;
-        assert_eq!(p.relink(), drop(&["b"]), "a machine the relay moved away from is no longer dialed");
+    fn every_machine_is_dialed_on_the_network_whatever_its_route() {
+        for route in [None, Some(Route::Network), Some(Route::Relay)] {
+            let mut p = plan(&[machine("a", "k"), machine("b", "k")]);
+            p.this_mac("a".into());
+            p.machines[1].route = route;
+            assert_eq!(p.relink(), link(&[Machine { route, ..machine("b", "k") }]), "{route:?}");
+        }
     }
 
     #[test]
@@ -405,7 +401,7 @@ mod tests {
         assert_eq!(p.rows()[1].sessions, Some(3));
         assert!(p.session("b", "s1".into(), true), "a closed session leaves the count");
         assert_eq!(p.rows()[1].sessions, Some(2));
-        p.machines[1].route = None;
+        p.machines[1].public_key = "k2".into();
         p.relink();
         assert_eq!(p.rows()[1].sessions, None, "a dropped link's count goes with it");
     }

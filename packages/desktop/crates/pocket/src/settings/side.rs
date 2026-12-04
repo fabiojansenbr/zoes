@@ -14,7 +14,6 @@ use gpui_kit::Div;
 use gpui_kit::SharedString;
 use gpui_kit::{Entity, component::input::InputState};
 use hosts::checklist::Checklist;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(crate) struct Side {
@@ -116,7 +115,6 @@ pub(crate) struct HostRow {
     pub(crate) link: Option<agents::hosts::Link>,
     pub(crate) shown: String,
     pub(crate) glyph: &'static str,
-    pub(crate) colour: Option<u32>,
     pub(crate) install: Option<Checklist>,
     pub(crate) notice: Option<String>,
     /// Its update can't run from here.
@@ -131,8 +129,6 @@ pub(crate) struct AddFormSide {
     pub(crate) password: Entity<InputState>,
     pub(crate) key_file: Option<String>,
     pub(crate) error: Option<String>,
-    pub(crate) suggestions: Vec<String>,
-    pub(crate) picked: Option<String>,
 }
 
 pub(crate) struct EditSide {
@@ -153,8 +149,8 @@ pub(crate) struct PasswordSide {
 #[derive(Default)]
 pub(crate) struct HostsSide {
     pub(crate) read_only: bool,
-    /// Each machine's agents at work, by host id.
-    pub(crate) agents: HashMap<String, usize>,
+    /// The host just added, lit on its row.
+    pub(crate) flash: Option<String>,
     pub(crate) saved: Vec<String>,
     pub(crate) rows: Vec<HostRow>,
     pub(crate) form: Option<AddFormSide>,
@@ -304,7 +300,6 @@ impl Desktop {
                     link: self.fleet.hosts.links.get(&h.id).cloned(),
                     shown: self.host_name(&h.id),
                     glyph: self.space_glyph(&space),
-                    colour: self.space_colour(&space),
                     install: self.fleet.installs.get(&h.id).cloned(),
                     notice: self.fleet.notices.get(&h.id).cloned(),
                     stuck: self.fleet.stuck.contains(&h.id),
@@ -315,13 +310,9 @@ impl Desktop {
         let form = &self.fleet.form;
         let password = &self.fleet.password;
         let edit = &self.fleet.edit;
-        let mut agents: HashMap<String, usize> = HashMap::new();
-        for a in self.agents.list.iter().filter(|a| a.status == "working") {
-            *agents.entry(hosts::host_of(&a.cwd).unwrap_or(crate::handoff::THIS_MAC).to_string()).or_default() += 1;
-        }
         HostsSide {
             read_only: self.hosts_read_only(),
-            agents,
+            flash: crate::fleet::lit_added(self.fleet.added.as_ref(), std::time::Instant::now()).map(str::to_string),
             saved: self.store.hosts.iter().map(|h| h["name"].as_str().unwrap_or_default().to_string()).collect(),
             rows,
             form: Some(AddFormSide {
@@ -332,8 +323,6 @@ impl Desktop {
                 password: form.password.clone(),
                 key_file: form.key_file.clone(),
                 error: form.error.clone(),
-                suggestions: form.suggestions.clone(),
-                picked: form.picked.clone(),
             }),
             password: Some(PasswordSide {
                 host: password.host.clone(),

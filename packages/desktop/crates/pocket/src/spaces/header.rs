@@ -335,7 +335,7 @@ impl Desktop {
             }
             HeaderEvent::EditTheme => self.open_theme_card(cx),
             HeaderEvent::Remove { id, name } => {
-                self.ask(Confirm::RemoveHost { id: id.clone(), name: name.clone() }, cx);
+                self.ask(Confirm::RemoveHost { id: id.clone(), name: name.clone(), uninstall: false }, cx);
             }
         }
         cx.notify();

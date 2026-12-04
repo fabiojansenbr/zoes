@@ -193,6 +193,16 @@
       "open": ["press Cmd+,", "click Diff & Graph"],
       "capture": ["dark", "settings", "settings-diff"]
     },
+    "settings-machines": {
+      "files": ["packages/desktop/crates/pocket/src/settings.rs", "packages/desktop/crates/pocket/src/settings/ssh_hosts.rs", "packages/desktop/crates/pocket/src/settings/cloud_machines.rs", "packages/desktop/crates/pocket/src/settings/monitor.rs", "packages/desktop/crates/pocket/src/settings/monitor/**", "packages/desktop/crates/pocket/src/settings/machines.rs", "packages/desktop/crates/pocket/src/settings/machines/**"],
+      "open": ["press Cmd+,", "click Machines"],
+      "capture": ["dark", "settings", "settings-hosts", "cloud-machines"]
+    },
+    "settings-machines-add": {
+      "files": ["packages/desktop/crates/pocket/src/settings/ssh_hosts.rs", "packages/desktop/crates/pocket/src/settings/machines/sheet.rs"],
+      "open": ["press Cmd+,", "click Machines", "click Add machine"],
+      "capture": ["dark", "settings", "settings-hosts", "machines-add"]
+    },
     "settings-search": {
       "files": ["packages/desktop/crates/pocket/src/settings.rs", "packages/desktop/crates/pocket/src/settings/**"],
       "open": ["press Cmd+,", "type worktree in Search"],

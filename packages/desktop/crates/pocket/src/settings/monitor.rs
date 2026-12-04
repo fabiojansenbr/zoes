@@ -5,8 +5,6 @@ mod cards;
 mod chart;
 mod procs;
 
-pub(super) use cards::actions_column;
-
 use super::Settings;
 use crate::handoff::THIS_MAC;
 use agents::hosts::Link;
@@ -401,12 +399,7 @@ pub(crate) fn live_line(here: bool, s: &Stats) -> Option<String> {
     (!parts.is_empty()).then(|| format!("Connected \u{b7} {}", parts.join(" \u{b7} ")))
 }
 
-pub(crate) fn too_old(version: Option<&str>) -> String {
-    match version.filter(|v| !v.is_empty()) {
-        Some(v) => format!("Connected \u{b7} pocketd {v} is too old to report metrics"),
-        None => "Connected \u{b7} pocketd is too old to report metrics".into(),
-    }
-}
+pub(crate) const TOO_OLD: &str = "Connected \u{b7} pocketd is too old to report metrics";
 
 pub(crate) fn ago(secs: u64) -> String {
     let (d, h, m) = (secs / 86_400, secs / 3600 % 24, secs / 60 % 60);
@@ -421,7 +414,7 @@ pub(crate) fn ago(secs: u64) -> String {
 mod tests {
     use super::{
         Battery, HostFacts, Kind, Level, Mem, Reach, Reply, Stats, THIS_MAC, Volume, Watch, ago, battery_state, columns, disk_caption, duration, gb, live_line,
-        mean_peak, measured, memory_types, power, rate, size, size_apart, too_old,
+        mean_peak, measured, memory_types, power, rate, size, size_apart,
     };
     use hosts::stats::{Part, Sample};
 
@@ -542,12 +535,6 @@ mod tests {
         let bare = Stats { system: String::new(), boot: 0, machine: String::new(), ..s };
         assert_eq!(live_line(false, &bare), None);
         assert_eq!(live_line(true, &bare), None);
-    }
-
-    #[test]
-    fn a_pocketd_too_old_says_its_version_when_it_gave_one() {
-        assert_eq!(too_old(Some("0.9.1")), "Connected \u{b7} pocketd 0.9.1 is too old to report metrics");
-        assert_eq!(too_old(Some("")), "Connected \u{b7} pocketd is too old to report metrics");
     }
 
     fn host(id: &str, online: bool, version: &str) -> HostFacts {

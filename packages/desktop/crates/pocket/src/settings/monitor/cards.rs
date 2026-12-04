@@ -2,8 +2,8 @@
 
 use super::chart::{bars, donut, top};
 use super::{
-    HostFacts, Kind, ago, battery_state, columns, disk_caption, duration, gb, live_line, mean_peak, measured, memory_types, power, rate, size, size_apart,
-    too_old,
+    HostFacts, Kind, TOO_OLD, ago, battery_state, columns, disk_caption, duration, gb, live_line, mean_peak, measured, memory_types, power, rate, size,
+    size_apart,
 };
 use crate::settings::Settings;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -25,15 +25,15 @@ struct Metric {
     title: &'static str,
 }
 
-const CPU: Metric = Metric { accent: BLUE, glyph: "cpu", title: "CPU" };
-const MEMORY: Metric = Metric { accent: VIOLET, glyph: "memory-stick", title: "Memory" };
-const GPU: Metric = Metric { accent: PINK, glyph: "layers", title: "GPU" };
-const DISK: Metric = Metric { accent: ORANGE, glyph: "hard-drive", title: "Disk" };
-const NETWORK: Metric = Metric { accent: TEAL, glyph: "globe", title: "Network" };
-const BATTERY: Metric = Metric { accent: SUCCESS, glyph: "battery-medium", title: "Battery" };
-const MEMORY_BY_TYPE: Metric = Metric { accent: BLUE, glyph: "memory-stick", title: "Memory by Type" };
-const MEMORY_BY_APP: Metric = Metric { accent: VIOLET, glyph: "layout-grid", title: "Memory by App" };
-const POWER_BY_APP: Metric = Metric { accent: SUCCESS, glyph: "bolt", title: "Power by App" };
+const CPU: Metric = Metric { accent: BLUE, glyph: "metric-cpu", title: "CPU" };
+const MEMORY: Metric = Metric { accent: VIOLET, glyph: "metric-memory", title: "Memory" };
+const GPU: Metric = Metric { accent: PINK, glyph: "metric-layers", title: "GPU" };
+const DISK: Metric = Metric { accent: ORANGE, glyph: "metric-disk", title: "Disk" };
+const NETWORK: Metric = Metric { accent: TEAL, glyph: "metric-globe", title: "Network" };
+const BATTERY: Metric = Metric { accent: SUCCESS, glyph: "metric-battery", title: "Battery" };
+const MEMORY_BY_TYPE: Metric = Metric { accent: BLUE, glyph: "metric-memory", title: "Memory by Type" };
+const MEMORY_BY_APP: Metric = Metric { accent: VIOLET, glyph: "metric-grid", title: "Memory by App" };
+const POWER_BY_APP: Metric = Metric { accent: SUCCESS, glyph: "metric-bolt", title: "Power by App" };
 
 /// Memory by Type's colours for the parts in use, in the order the OS lists them.
 const PARTS: [Token; 3] = [BLUE, ORANGE, TEAL];
@@ -80,6 +80,7 @@ fn card(m: Metric, caption: Option<(String, Level)>, body: Vec<AnyElement>) -> D
         .flex()
         .flex_col()
         .gap(px(12.))
+        .line_height(relative(1.45))
         .rounded(px(13.))
         .bg(SURFACE)
         .border_1()
@@ -133,9 +134,18 @@ fn facts(items: Vec<Div>) -> AnyElement {
     div().flex().gap(px(10.)).children(items).into_any_element()
 }
 
-fn minute(values: Vec<f32>, ages: Vec<f32>, max: f32, accent: Token) -> [AnyElement; 2] {
-    let chart = div().h(px(44.)).w_full().px(px(6.)).pt(px(6.)).rounded(px(8.)).bg(SURFACE_SUNKEN).child(bars(values, ages, max, accent.into()));
-    [div().flex_1().into_any_element(), chart.into_any_element()]
+/// The last minute's chart, kept to the card's foot when a neighbour in its row is taller.
+fn minute(values: Vec<f32>, ages: Vec<f32>, max: f32, accent: Token) -> [AnyElement; 1] {
+    [div()
+        .mt_auto()
+        .h(px(44.))
+        .w_full()
+        .px(px(6.))
+        .pt(px(6.))
+        .rounded(px(8.))
+        .bg(SURFACE_SUNKEN)
+        .child(bars(values, ages, max, accent.into()))
+        .into_any_element()]
 }
 
 fn pct(value: Option<f32>) -> String {
@@ -155,7 +165,7 @@ impl Settings {
         let head = self.detail_head(facts, series.and_then(Series::latest), cx);
         let body: AnyElement = match (reach, series.and_then(|s| Some((s, s.latest()?, s.now()?)))) {
             (Some(r), _) if !r.stats => empty_state(
-                "radar",
+                "metric-radar",
                 if r.os == "windows" { "No metrics on Windows yet".into() } else { "This pocketd can't report metrics".into() },
                 if r.os == "windows" {
                     "Live CPU, memory, disk and network readings come to Mac and Linux hosts first.".into()
@@ -184,7 +194,7 @@ impl Settings {
             _ if facts.online => {
                 div().py(px(28.)).flex().justify_center().text_size(px(12.5)).text_color(TEXT_3).child("Loading metrics\u{2026}").into_any_element()
             }
-            _ => empty_state("server", format!("{} isn\u{2019}t connected", facts.name), "Its readings show here once it\u{2019}s back.".into()),
+            _ => empty_state("metric-server", format!("{} isn\u{2019}t connected", facts.name), "Its readings show here once it\u{2019}s back.".into()),
         };
         div().flex().flex_col().gap(px(14.)).child(head).child(body)
     }
@@ -195,7 +205,6 @@ impl Settings {
             line.extend([&s.system, &s.machine].into_iter().filter(|v| !v.is_empty()).cloned());
         }
         line.extend(facts.address.clone());
-        line.extend(facts.version.as_ref().filter(|v| !v.is_empty()).map(|v| format!("pocketd {v}")));
         let booted = latest.filter(|s| s.boot > 0).map(|s| (s.t / 1000 - s.boot).max(0) as u64);
         line.extend(booted.or(facts.uptime).map(|u| format!("up {}", ago(u))));
         let paused = self.monitor.watch.frozen.is_some();
@@ -225,6 +234,7 @@ impl Settings {
                 }))
         });
         div()
+            .px(px(4.))
             .flex()
             .items_end()
             .justify_between()
@@ -235,6 +245,7 @@ impl Settings {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
+                    .line_height(relative(1.45))
                     .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(facts.name.clone()))
                     .child(div().truncate().text_size(px(12.)).text_color(TEXT_3).child(line.join(" \u{b7} "))),
             )
@@ -471,67 +482,24 @@ fn breakdown(m: Metric, center: (String, &'static str), rows: Vec<(String, f64, 
     card(m, None, vec![div().flex().items_center().gap(px(14.)).child(ring).child(legend).into_any_element()])
 }
 
-/// A row's buttons, as wide in every row so their meters line up.
-pub(in crate::settings) fn actions_column() -> Div {
-    div().flex_none().w(px(132.)).flex().justify_end().items_center()
-}
-
-/// `CPU      37%` over a bar filled as far, the bar coloured past its threshold.
-fn meter(label: &'static str, w: f32, value: Div, pct: f32, level: Level) -> Div {
-    let bar = div().h_full().rounded(px(1.5)).w(relative(pct.clamp(0., 100.) / 100.)).bg(level_color(level, TEXT_3));
-    div()
-        .flex_none()
-        .w(px(w))
-        .flex()
-        .flex_col()
-        .gap(px(5.))
-        .child(div().flex().items_baseline().justify_between().child(div().text_size(px(11.)).text_color(TEXT_3).child(label)).child(value))
-        .child(div().h(px(3.)).w_full().rounded(px(1.5)).bg(FILL_2).child(bar))
-}
-
 impl Settings {
-    /// A row's CPU and RAM meters and its agents, from the newest reading of a host online; nothing without one.
-    pub(in crate::settings) fn row_meters(&self, id: &str, online: bool, running: usize) -> Option<Div> {
+    /// A row's CPU and Memory meters, from the newest reading of a host online; nothing without one.
+    pub(in crate::settings) fn row_meters(&self, id: &str, online: bool) -> Option<[Div; 2]> {
         let series = self.monitor.watch.series.get(id).filter(|_| online)?;
         let (latest, now) = (series.latest()?, series.now()?);
-        let (cpu, mem) = (Level::of(now.cpu), Level::of(now.mem_pct));
-        let cpu_value = div().text_color(level_color(cpu, TEXT)).child(format!("{:.0}%", now.cpu));
-        let mem_value = div()
-            .flex()
-            .items_baseline()
-            .child(div().text_color(level_color(mem, TEXT)).child(gb(now.mem_used)))
-            .child(div().text_size(px(11.)).text_color(TEXT_3).child(format!("/{} GB", gb(latest.mem.total))));
-        let agents = div()
-            .flex_none()
-            .w(px(60.))
-            .flex()
-            .items_baseline()
-            .gap(px(4.))
-            .child(div().text_size(px(11.)).text_color(TEXT_3).child("Agents"))
-            .child(div().text_color(TEXT).child(running.to_string()));
-        let meters = div()
-            .flex_none()
-            .flex()
-            .items_start()
-            .gap(px(12.))
-            .text_size(px(12.5))
-            .whitespace_nowrap()
-            .child(meter("CPU", 108., cpu_value, now.cpu, cpu))
-            .child(meter("RAM", 120., mem_value, now.mem_pct, mem))
-            .child(agents);
-        Some(meters)
+        Some(super::super::machines::meters(now.cpu, gb(now.mem_used), gb(latest.mem.total), now.mem_pct))
     }
 
     /// A row's second line from what the host reported, or `None` to keep its link's own: when an offline host was last
     /// heard from, why a pocketd too old has no readings, or what the machine is.
-    pub(in crate::settings) fn reading_line(&self, id: &str, online: bool, version: Option<&str>) -> Option<String> {
+    pub(in crate::settings) fn reading_line(&self, id: &str, online: bool) -> Option<String> {
         let watch = &self.monitor.watch;
         let latest = watch.series.get(id).and_then(Series::latest);
         if !online {
             return latest.map(|s| format!("Offline \u{b7} last seen {} ago", seen_ago(s.t)));
         }
         if watch.reach.get(id).is_some_and(|r| !r.stats) {
-            return Some(too_old(version));
+            return Some(TOO_OLD.into());
         }
         latest.and_then(|s| live_line(id == super::THIS_MAC, s))
     }

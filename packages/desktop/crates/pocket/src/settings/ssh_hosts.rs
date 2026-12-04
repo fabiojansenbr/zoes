@@ -1,33 +1,27 @@
 use super::catalog::Setting;
-use super::dropdown;
 use super::fields::{filter_field, filter_matches};
-use super::host::{service_line, uptime};
-use super::monitor::actions_column;
+use super::host::service_line;
+use super::machines::{self, Glyph, Item, Line, Who, block, chip, glyph, grid_row, link_glyph, more, on_your_network, panel, small};
 use super::projects::FILTER_ABOVE;
-use super::side::{EditSide, HostRow};
-use super::{HostsAct, Settings, SettingsEvent, field_box, row};
+use super::side::HostRow;
+use super::{HostsAct, Settings, SettingsEvent, row};
 use crate::desktop::chrome::Confirm;
 use crate::fleet::needs_update;
 use crate::handoff::THIS_MAC;
 use crate::spaces::Space;
-use crate::spaces::header::tile;
 use crate::util::LOCAL_ICON;
 use agents::direct::Via;
 use agents::hosts::{Failure, Link};
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use hosts::checklist::{self, Checklist, Mark, Outcome};
+use hosts::checklist::{Checklist, Outcome};
 use hosts::{Host, failure_message};
 use theme::*;
 
 pub(super) const ROWS: &[Setting] = &[
-    Setting::custom("hosts", "Machines", "Machines", |d, _, cx| d.host_rows(cx)),
-    Setting::custom("add-host", "Machines", "Add a machine", |d, s, cx| d.add_host_row(s, cx)).hint("Sign in on a new machine, or add one you reach over SSH"),
+    Setting::custom("hosts", "Machines", "Machines", |d, _, cx| d.machines_table(cx)),
+    Setting::custom("add-host", "Machines", "Add a machine", |d, s, cx| d.add_host_row(s, cx)).hint("Add a machine you reach over SSH"),
 ];
-
-/// The menu that holds a host's actions.
-pub(super) const HOST_MENU: &str = "host-actions";
 
 /// What a host's row can do, most relevant first: the first is the row's button, all of them are in its menu.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,9 +89,8 @@ fn link_line(link: Option<&Link>, name: &str) -> String {
     match link {
         None => "Not connected".into(),
         Some(Link::Connecting) => "Connecting\u{2026}".into(),
-        // pocketd answered without its status.
-        Some(Link::Online { version, .. }) if version.is_empty() => "Connected".into(),
-        Some(Link::Online { version, uptime: up }) => format!("Connected \u{b7} version {version} \u{b7} up {}", uptime(*up)),
+        // What the machine is and how long it's been up come from its readings.
+        Some(Link::Online { .. }) => "Connected".into(),
         // Its message already says it tries again.
         Some(Link::Retrying(Failure::Throttled)) => failure_message(Failure::Throttled, name),
         Some(Link::Retrying(f)) => format!("{} Trying again\u{2026}", failure_message(*f, name)),
@@ -111,8 +104,8 @@ fn checklist_title(list: &Checklist, name: &str) -> String {
     match (&list.outcome, list.update) {
         (None, false) => "Installing pocketd".into(),
         (None, true) => "Updating pocketd".into(),
-        (Some(Outcome::Failed(_)), false) => "Couldn't install pocketd".into(),
-        (Some(Outcome::Failed(_)), true) => "Couldn't update pocketd".into(),
+        (Some(Outcome::Failed(_)), false) => "Couldn\u{2019}t install pocketd".into(),
+        (Some(Outcome::Failed(_)), true) => "Couldn\u{2019}t update pocketd".into(),
         (Some(_), false) => format!("{name} is ready."),
         (Some(_), true) => "pocketd is updated".into(),
     }
@@ -133,144 +126,159 @@ pub(crate) fn link_color(link: Option<&Link>) -> Token {
     }
 }
 
-pub(super) fn host_row(i: usize, tile: Div, name: String, line: String, dot: Token) -> Div {
-    let line = div()
-        .flex()
-        .items_start()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(TEXT_3)
-        .child(div().pt(px(4.5)).child(ui::dot(7., dot)))
-        .child(div().flex_1().min_w_0().child(line));
-    let text = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(1.))
-        .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(name))
-        .child(line);
-    div().px(px(14.)).py(px(12.)).flex().items_center().gap(px(12.)).when(i > 0, |r| r.border_t(px(0.5)).border_color(SEPARATOR)).child(tile).child(text)
+/// The glyph a machine's row leads with: a monitor for Windows, a mini for a Mac, a laptop for a laptop's space, else
+/// a server.
+pub(super) fn kind_icon(space_glyph: &str, windows: bool, os: Option<&str>) -> &'static str {
+    match () {
+        _ if windows || os == Some("windows") => "machine-monitor",
+        _ if os == Some("darwin") => "machine-mini",
+        _ if space_glyph == LOCAL_ICON => "machine-laptop",
+        _ => "machine-server",
+    }
 }
 
-fn field(label: &'static str, input: &Entity<InputState>) -> Div {
-    let input = field_box().w_full().child(div().flex_1().min_w_0().font_family(MONO).child(Input::new(input).appearance(false).p_0().text_size(px(12.))));
-    div().flex().flex_col().gap(px(5.)).child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(label)).child(input)
-}
-
-pub(super) fn buttons(children: impl IntoIterator<Item = impl IntoElement>) -> Div {
-    div().flex().flex_none().items_center().gap(px(8.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(children)
-}
+/// One row of the list past This Mac: the row, what opens under it, and whether that's a form on the row's own ground.
+pub(super) type Other = (Stateful<Div>, Vec<AnyElement>, bool);
 
 impl Settings {
-    fn pickable(&self, id: &str, row: Div, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A row whose click shows its machine's readings under the table.
+    fn pickable(&self, id: &str, row: Div, form: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let picked = !self.side.hosts.read_only && self.monitor.watch.selected == id;
         let host = id.to_string();
         row.id(SharedString::from(format!("host-row-{id}")))
-            .when(picked, |d| d.bg(FILL_2))
-            .when(!picked, |d| d.hover(|d| d.bg(FILL_1)))
             .cursor_pointer()
+            .when(picked, |d| d.bg(FILL_2))
+            .when(!picked && !form, |d| d.hover(|d| d.bg(FILL_1)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.monitor.watch.select(&host);
                 cx.notify();
             }))
     }
 
-    fn host_rows(&self, cx: &mut Context<Self>) -> Div {
+    /// This Mac, then the machines it reaches over SSH or on the network.
+    pub(super) fn machines_table(&mut self, cx: &mut Context<Self>) -> Div {
         let connected = !self.side.link_down;
-        let running = |id: &str| self.side.hosts.agents.get(id).copied().unwrap_or(0);
-        let version = self.host.status.as_ref().map(|s| s.version.as_str());
-        let here_line = self.reading_line(THIS_MAC, connected, version).filter(|_| connected);
-        let here = host_row(
-            0,
-            tile(LOCAL_ICON, None, 28.),
-            "This Mac".into(),
-            here_line.unwrap_or_else(|| service_line(connected, self.host.status.as_ref())),
-            if connected { SUCCESS } else { TEXT_4 },
-        )
-        .children(self.row_meters(THIS_MAC, connected, running(THIS_MAC)))
-        .child(self.this_mac_controls(cx));
-        // The card clips square, so its top row rounds its own highlight to the card's corners.
-        let top = |row: Div| row.rounded_t(px(12.));
+        let here_line = self.reading_line(THIS_MAC, connected).filter(|_| connected);
+        let here = Line {
+            who: Who {
+                id: "machine-here".into(),
+                icon: "machine-laptop",
+                name: "This Mac".into(),
+                glyph: if connected { Glyph::Done } else { Glyph::Needs },
+                line: here_line.unwrap_or_else(|| service_line(connected, self.host.status.as_ref())),
+            },
+            meters: self.row_meters(THIS_MAC, connected),
+            access: vec![chip("Here"), on_your_network()],
+            actions: None,
+        };
+        let here = self.pickable(THIS_MAC, grid_row(here), false, cx);
         if self.side.hosts.read_only {
-            let here = self.pickable(THIS_MAC, top(here), cx);
             // The hosts the desktop linked itself before pocketd did, named as it saved them.
-            let saved = self
+            let saved: Vec<Other> = self
                 .side
                 .hosts
                 .saved
                 .iter()
                 .enumerate()
-                .map(|(i, name)| host_row(i + 1, tile("server", None, 28.), name.clone(), UPDATE_SERVICE.into(), TEXT_4));
-            return div().flex().flex_col().child(here).children(saved.collect::<Vec<_>>());
+                .map(|(i, name)| {
+                    let who = Who {
+                        id: SharedString::from(format!("machine-saved-{i}")),
+                        icon: "machine-server",
+                        name: name.clone(),
+                        glyph: Glyph::Needs,
+                        line: UPDATE_SERVICE.into(),
+                    };
+                    (grid_row(Line { who, meters: None, access: vec![chip("SSH")], actions: None }).id(("machine-saved", i)), Vec::new(), false)
+                })
+                .collect();
+            return panel(vec![block(here, Vec::new(), false, false)], blocks(saved));
         }
         let query = self.projects.hosts_filter.read(cx).value().to_string();
         let filtering = self.side.hosts.rows.len() + 1 > FILTER_ABOVE;
         let query = if filtering { query } else { String::new() };
         let show_here = filter_matches(&query, &["This Mac"]);
-        let here = self.pickable(THIS_MAC, if filtering { here } else { top(here) }, cx);
-        let remotes =
-            self.side.hosts.rows.iter().enumerate().filter(|(_, r)| filter_matches(&query, &[r.shown.as_str(), r.host.address().as_str()])).enumerate().map(
-                |(n, (i, HostRow { host: h, link, shown, glyph, colour, install, notice, stuck }))| {
-                    let link = link.as_ref();
-                    let list = install.as_ref();
-                    let password_form = self.side.hosts.password.as_ref();
-                    let typing = password_form.is_some_and(|p| p.host.as_ref() == Some(&h.id));
-                    let editing = self.side.hosts.edit.as_ref().filter(|e| e.host.as_ref() == Some(&h.id));
-                    let facts = Facts {
-                        link,
-                        installing: list.is_some(),
-                        needs_update: needs_update(link, channel::version()) && !stuck,
-                        typing_password: typing,
-                        signing_in: typing && password_form.is_some_and(|p| p.signing_in),
-                    };
-                    let todo = actions(&facts);
-                    let target = Target { id: h.id.clone(), name: shown.clone(), windows: h.windows };
-                    let button = todo.first().map(|a| {
-                        let (a, target) = (*a, target.clone());
-                        super::action(("host-action", i), a.label())
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.run_host_action(a, &target, cx)))
-                    });
-                    // An edit reconnects the host, which would cut an install under way.
-                    let can_edit = list.is_none_or(|l| l.outcome.is_some());
-                    let more = self.host_menu(i, &h.id, &todo, can_edit, &target, h.address(), cx);
-                    let shown_name = shown.clone();
-                    let online = matches!(link, Some(Link::Online { .. }));
-                    let version = match link {
-                        Some(Link::Online { version, .. }) => Some(version.as_str()),
-                        _ => None,
-                    };
-                    // Connecting and retrying say what happens next, which beats when it was last seen.
-                    let trying = matches!(link, Some(Link::Connecting | Link::Retrying(_)));
-                    let reading = (!trying).then(|| self.reading_line(&h.id, online, version)).flatten();
-                    let line = notice.clone().or(reading).unwrap_or_else(|| host_line(h, shown, link));
-                    let actions = buttons(
-                        [ui::tag("SSH").into_any_element()].into_iter().chain(button.map(IntoElement::into_any_element)).chain([more.into_any_element()]),
-                    );
-                    let row = host_row(n + usize::from(show_here), tile(glyph, *colour, 28.), shown.clone(), line, link_color(link))
-                        .children(self.row_meters(&h.id, online, running(&h.id)))
-                        .child(actions_column().child(actions));
-                    let panel = list.filter(|_| editing.is_none()).cloned().map(|list| self.checklist_panel(i, &h.id, &shown_name, &list, cx));
-                    let form = editing.map(|e| edit_form(e, &h.target, &shown_name, cx));
-                    // A highlight on the row alone would end flush above the panel's card and fuse with it.
-                    let block = div().flex().flex_col().child(row).when(typing, |d| d.child(self.password_form(&h.name, cx))).children(form).children(panel);
-                    self.pickable(&h.id, block, cx)
-                },
-            );
-        let remotes: Vec<_> = remotes.collect();
-        let cloud: Vec<Div> = self
-            .side
-            .cloud_hosts
-            .iter()
-            .filter(|r| r.via == Via::Direct && filter_matches(&query, &[r.machine.name.as_str()]))
-            .enumerate()
-            .map(|(n, r)| self.cloud_row(1 + n, r, cx))
+        let mut others: Vec<Other> = Vec::new();
+        for i in 0..self.side.hosts.rows.len() {
+            let r = &self.side.hosts.rows[i];
+            if filter_matches(&query, &[r.shown.as_str(), r.host.address().as_str()]) {
+                others.push(self.host_line_row(i, cx));
+            }
+        }
+        let cloud: Vec<usize> = (0..self.side.cloud_hosts.len())
+            .filter(|&n| {
+                let r = &self.side.cloud_hosts[n];
+                r.via == Via::Direct && filter_matches(&query, &[r.machine.name.as_str()])
+            })
             .collect();
-        let error = self.cloud.machines_error().map(|e| div().px(px(14.)).py(px(8.)).text_size(px(12.)).text_color(FAILED_TEXT).child(e.to_string()));
-        let filter = filtering.then(|| filter_field(&self.projects.hosts_filter));
-        let here = show_here.then_some(here);
-        div().flex().flex_col().children(filter).children(here).children(remotes).children(cloud).children(error)
+        others.extend(cloud.into_iter().map(|n| self.cloud_row(n, cx)));
+        let error = self.cloud.machines_error().map(|e| div().px(px(12.)).py(px(8.)).text_size(px(12.)).text_color(FAILED_TEXT).child(e.to_string()));
+        let filter = filtering.then(|| div().mb(px(12.)).child(filter_field(&self.projects.hosts_filter)));
+        let here = show_here.then(|| block(here, Vec::new(), false, false));
+        div().flex().flex_col().children(filter).child(panel(here.into_iter().collect(), blocks(others))).children(error)
+    }
+
+    /// An SSH host's row and what opens under it: its password form, or its install's progress.
+    fn host_line_row(&mut self, i: usize, cx: &mut Context<Self>) -> Other {
+        let HostRow { host: h, link, shown, glyph: space_glyph, install, notice, stuck, .. } = &self.side.hosts.rows[i];
+        let (h, link, shown, install, notice) = (h.clone(), link.clone(), shown.clone(), install.clone(), notice.clone());
+        let (space_glyph, stuck) = (*space_glyph, *stuck);
+        let link = link.as_ref();
+        let password_form = self.side.hosts.password.as_ref();
+        let typing = password_form.is_some_and(|p| p.host.as_ref() == Some(&h.id));
+        let facts = Facts {
+            link,
+            installing: install.as_ref().is_some_and(|l| l.outcome.is_none()),
+            needs_update: needs_update(link, channel::version()) && !stuck,
+            typing_password: typing,
+            signing_in: typing && password_form.is_some_and(|p| p.signing_in),
+        };
+        let target = Target { id: h.id.clone(), name: shown.clone(), windows: h.windows };
+        let mut items: Vec<Item> = actions(&facts)
+            .into_iter()
+            .map(|a| {
+                let t = target.clone();
+                Item::new(a.label(), move |this, cx| this.run_host_action(a, &t, cx))
+            })
+            .collect();
+        // A change reconnects the host, which would cut an install under way.
+        if install.as_ref().is_none_or(|l| l.outcome.is_some()) {
+            let id = h.id.clone();
+            items.push(Item::new("Change how it\u{2019}s reached", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::OpenEdit(id.clone())))));
+        }
+        let address = h.address();
+        items.push(Item::new("Copy address", move |this, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
+            this.toast(super::toasts::Toast::tell(format!("Copied {address}")), cx);
+        }));
+        let (id, name) = (h.id.clone(), shown.clone());
+        items.push(
+            Item::new("Remove\u{2026}", move |_, cx| cx.emit(SettingsEvent::Ask(Confirm::RemoveHost { id: id.clone(), name: name.clone(), uninstall: false })))
+                .danger(),
+        );
+        let online = matches!(link, Some(Link::Online { .. }));
+        // Connecting and retrying say what happens next, which beats when it was last seen.
+        let trying = matches!(link, Some(Link::Connecting | Link::Retrying(_)));
+        let reading = (!trying).then(|| self.reading_line(&h.id, online)).flatten();
+        let os = self.monitor.watch.reach.get(&h.id).map(|r| r.os.as_str());
+        let who = Who {
+            id: SharedString::from(format!("machine-{}", h.id)),
+            icon: kind_icon(space_glyph, h.windows, os),
+            name: shown.clone(),
+            glyph: if notice.is_some() { Glyph::Working } else { link_glyph(link) },
+            line: notice.clone().or(reading).unwrap_or_else(|| host_line(&h, &shown, link)),
+        };
+        let line =
+            Line { who, meters: self.row_meters(&h.id, online), access: vec![chip("SSH")], actions: Some(more(i + 1, h.id.clone(), &shown, items, self, cx)) };
+        let flash = self.side.hosts.flash.as_ref() == Some(&h.id);
+        let row = self.pickable(&h.id, grid_row(line), typing, cx).when(flash, |d| d.bg(SELECTION));
+        let mut under = Vec::new();
+        if typing {
+            under.push(self.password_form(&h.name, cx).into_any_element());
+        }
+        if let Some(list) = install {
+            under.push(self.install_panel(i, &h.id, &shown, &list, cx).into_any_element());
+        }
+        (row, under, typing)
     }
 
     fn run_host_action(&mut self, action: HostAction, t: &Target, cx: &mut Context<Self>) {
@@ -286,327 +294,119 @@ impl Settings {
         cx.notify();
     }
 
-    /// The ⋯ button, and under it the host's every action, changing how it's reached unless an install runs, copying its
-    /// address, then Remove.
-    #[expect(clippy::too_many_arguments, reason = "each is a fact the menu shows")]
-    fn host_menu(&self, i: usize, id: &str, todo: &[HostAction], can_edit: bool, t: &Target, address: String, cx: &mut Context<Self>) -> Div {
-        let open = self.menu == Some(HOST_MENU) && self.projects.host_menu.as_deref() == Some(id);
-        let owner = id.to_string();
-        let button = ui::icon_button_sized(("host-more", i), "more", 26., TEXT_3).tab_index(0);
-        let button = dropdown::trigger_with(button, open, move |this| (this.menu, this.projects.host_menu) = (Some(HOST_MENU), Some(owner.clone())), cx);
-        let menu = open.then(|| {
-            let items = todo.iter().enumerate().map(|(n, a)| {
-                let (a, t) = (*a, t.clone());
-                dropdown::pick_row(("host-action-item", i * 8 + n), false)
-                    .child(a.label())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.run_host_action(a, &t, cx)))
-            });
-            let remove = {
-                let (id, name) = (t.id.clone(), t.name.clone());
-                dropdown::pick_row(("host-remove", i), false).text_color(FAILED_TEXT).child("Remove\u{2026}").on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        this.menu = None;
-                        cx.emit(SettingsEvent::Ask(Confirm::RemoveHost { id: id.clone(), name: name.clone() }));
-                        cx.notify();
-                    },
-                ))
-            };
-            let edit = can_edit.then(|| {
-                let id = t.id.clone();
-                dropdown::pick_row(("host-edit", i), false).child("Change how it\u{2019}s reached").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.menu = None;
-                    cx.emit(SettingsEvent::Hosts(HostsAct::OpenEdit(id.clone())));
-                    cx.notify();
-                }))
-            });
-            let copy = dropdown::pick_row(("host-copy", i), false).child("Copy address").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.menu = None;
-                cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
-                cx.notify();
-            }));
-            let sep = div().h(px(0.5)).my(px(4.)).mx(px(4.)).bg(SEPARATOR);
-            let items: Vec<_> = items.collect();
-            ui::menu_in(
-                SharedString::from(format!("host-menu-in-{i}")),
-                dropdown::shuts(ui::pop(div()), HOST_MENU, cx)
-                    .min_w(px(160.))
-                    .p(px(4.))
-                    .flex()
-                    .flex_col()
-                    .children(items)
-                    .children(edit)
-                    .child(copy)
-                    .child(sep)
-                    .child(remove),
-            )
-        });
-        div().relative().flex_none().child(button).children(menu.map(|m| ui::dropdown_right(30., m)))
-    }
-
-    /// The install's steps under the host's row, with Dismiss once it failed, and Retry unless trying again can't fix it,
-    /// and Done once pocketd runs.
-    fn checklist_panel(&self, i: usize, id: &str, name: &str, list: &Checklist, cx: &mut Context<Self>) -> Div {
-        let name = name.to_string();
-        let title = checklist_title(list, &name);
-        let rows = list.rows().map(|(step, mark)| {
-            let lead = match mark {
-                Mark::Done => ui::seal(14.).into_any_element(),
-                Mark::Active => spinner(("host-step", i * 8 + step as usize), 13., TEXT_3).into_any_element(),
-                Mark::Failed => icon("x-bold", 11., FAILED).into_any_element(),
-                Mark::Pending | Mark::Skipped => div().size(px(5.)).rounded_full().bg(TEXT_5).into_any_element(),
-            };
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .h(px(22.))
-                .child(div().size(px(14.)).flex().flex_none().items_center().justify_center().child(lead))
-                .child(div().text_size(px(12.5)).text_color(if mark == Mark::Pending { TEXT_4 } else { TEXT }).child(checklist::label(step)))
-        });
-        let warnings = list.warnings.iter().map(|w| div().text_size(px(12.)).text_color(TEXT_3).child(w.clone()));
-        let error = match &list.outcome {
-            Some(Outcome::Failed(e)) => Some(div().text_size(px(12.)).text_color(FAILED_TEXT).child(e.clone())),
-            _ => None,
+    /// The install or update under the host's row: how it went, and Dismiss and Retry once it failed, or Open and Done
+    /// once pocketd runs.
+    fn install_panel(&self, i: usize, id: &str, name: &str, list: &Checklist, cx: &mut Context<Self>) -> Div {
+        let title = checklist_title(list, name);
+        let lead = match &list.outcome {
+            None => Glyph::Working,
+            Some(Outcome::Failed(_)) => Glyph::Failed,
+            Some(_) => Glyph::Done,
         };
-        let (id, update) = (id.to_string(), list.update);
-        let (open, button) = match &list.outcome {
+        let (id, update, name) = (id.to_string(), list.update, name.to_string());
+        let dismiss = |label: &'static str, v| {
+            let id = id.clone();
+            small(SharedString::from(format!("host-install-{}-{i}", label.to_lowercase())), v, label)
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::DismissInstall(id.clone())))))
+        };
+        let buttons: Vec<Stateful<Div>> = match &list.outcome {
+            None => Vec::new(),
             Some(Outcome::Failed(_)) => {
-                let dismiss_id = id.clone();
-                let dismiss = ui::button(("host-install-dismiss", i), ui::Variant::Ghost, None, "Dismiss")
-                    .h(px(26.))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::DismissInstall(dismiss_id.clone())))));
                 let retry = (!list.stuck).then(|| {
-                    super::action(("host-install-retry", i), "Retry")
+                    let id = id.clone();
+                    small(("host-install-retry", i), ui::Variant::Secondary, "Retry")
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Install { id: id.clone(), update }))))
                 });
-                (Some(dismiss), retry)
+                std::iter::once(dismiss("Dismiss", ui::Variant::Ghost)).chain(retry).collect()
             }
             Some(_) => {
-                let (space, done_id) = (Space::Host(id.clone()), id.clone());
                 let open = (!update).then(|| {
-                    ui::button(("host-install-open", i), ui::Variant::Primary, None, format!("Open {name}")).h(px(26.)).on_click(cx.listener(
-                        move |_, _: &ClickEvent, _, cx| {
-                            cx.emit(SettingsEvent::Hosts(HostsAct::DismissInstall(id.clone())));
-                            cx.emit(SettingsEvent::Hosts(HostsAct::Open(space.clone())));
-                        },
-                    ))
+                    let (space, id) = (Space::Host(id.clone()), id.clone());
+                    small(("host-install-open", i), ui::Variant::Primary, format!("Open {name}")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.emit(SettingsEvent::Hosts(HostsAct::DismissInstall(id.clone())));
+                        cx.emit(SettingsEvent::Hosts(HostsAct::Open(space.clone())));
+                    }))
                 });
-                let done = super::action(("host-install-done", i), "Done")
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::DismissInstall(done_id.clone())))));
-                (open, Some(done))
+                open.into_iter().chain([dismiss("Done", ui::Variant::Secondary)]).collect()
             }
-            None => (None, None),
         };
         let head = div()
             .flex()
             .items_center()
-            .gap(px(6.))
-            .child(div().flex_1().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
-            .child(div().flex().items_center().gap(px(6.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(open).children(button));
+            .gap(px(8.))
+            .child(glyph(("host-install-glyph", i), lead, 14.))
+            .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
+            .child(div().flex().items_center().gap(px(8.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(buttons));
+        let failure = match &list.outcome {
+            Some(Outcome::Failed(e)) => Some(div().text_size(px(12.)).text_color(FAILED_TEXT).child(e.clone())),
+            _ => None,
+        };
+        let warnings = list.warnings.iter().map(|w| div().text_size(px(12.)).text_color(TEXT_3).child(w.clone()));
         div()
-            .ml(px(54.))
-            .mr(px(14.))
-            .mb(px(10.))
-            .px(px(12.))
-            .py(px(8.))
+            .ml(px(40.))
+            .mr(px(12.))
+            .mb(px(12.))
+            .p(px(12.))
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .rounded(px(8.))
-            .bg(FILL_2)
+            .gap(px(10.))
+            .rounded(px(R_POPOVER))
+            .bg(WELL)
+            .cursor_default()
             .child(head)
-            .children(error)
-            .children(rows.collect::<Vec<_>>())
+            .children(failure)
             .children(warnings)
     }
 
     /// Signs in once with a password to put the app's own key on a host that refused the user's keys.
     fn password_form(&self, name: &str, cx: &mut Context<Self>) -> Div {
         let Some(form) = &self.side.hosts.password else { return div() };
-        let input = field_box().child(div().flex_1().min_w_0().font_family(MONO).child(Input::new(&form.input).appearance(false).p_0().text_size(px(12.))));
         let cancel = ui::button("host-password-cancel", ui::Variant::Secondary, None, "Cancel")
-            .h(px(26.))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::ClosePassword))));
         let sign_in = match form.signing_in {
-            true => ui::button("host-sign-in", ui::Variant::Primary, None, "Signing in\u{2026}").h(px(26.)).opacity(0.6),
+            true => ui::button("host-sign-in", ui::Variant::Primary, None, "Signing in\u{2026}").text_color(TEXT_4).cursor_default(),
             false => ui::button("host-sign-in", ui::Variant::Primary, None, "Sign in")
-                .h(px(26.))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::SignInWithPassword)))),
         };
         let note = format!("Used once to add a key for this app to {name}\u{2019}s ~/.ssh/authorized_keys. The password isn\u{2019}t saved.");
-        let error = form.error.clone().map(|e| div().text_size(px(12.)).text_color(FAILED_TEXT).child(e));
-        // Lines up under the host's name, past its 28px tile and the 12px gap.
+        let error = form.error.clone().map(|e| machines::form_error("host-password-error", e).max_w(px(640.)));
         div()
-            .pl(px(54.))
-            .pr(px(14.))
-            .pb(px(12.))
+            .pl(px(40.))
+            .pr(px(12.))
+            .pb(px(14.))
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(6.))
             .cursor_default()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().flex().items_center().gap(px(8.)).child(input).child(div().flex_1()).child(cancel).child(sign_in))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(format!("Password for {name}")))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().w(px(280.)).child(machines::input(&form.input, false, self.has_focus(&form.input, cx))))
+                    .child(cancel)
+                    .child(sign_in),
+            )
             .children(error)
-            .child(div().text_size(px(12.)).text_color(TEXT_3).child(note))
+            .child(div().max_w(px(640.)).text_size(px(12.)).text_color(TEXT_2).child(note))
     }
 
+    /// The row search finds for adding a machine; on the page, the bar's button does it.
     fn add_host_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
-        let Some(form) = &self.side.hosts.form else { return div() };
         if self.side.hosts.read_only {
             return row(setting.label, Some(UPDATE_SERVICE), div());
         }
-        if !form.open {
-            // Signed in, a new machine can join the account; otherwise SSH is the one way to add it.
-            let add =
-                ui::button("host-add", ui::Variant::Primary, Some("plus"), "Add machine").h(px(28.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    if this.cloud.signed_in() {
-                        this.open_add_machine(cx);
-                    } else {
-                        cx.emit(SettingsEvent::Hosts(HostsAct::OpenAdd));
-                    }
-                }));
-            return row(setting.label, setting.hint, add);
-        }
-        let chips = form.suggestions.iter().enumerate().map(|(i, alias)| {
-            let on = form.picked.as_ref() == Some(alias);
-            let picked = alias.clone();
-            div()
-                .id(("host-suggest", i))
-                .h(px(24.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .rounded(px(12.))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .when(on, |d| d.bg(ACCENT).text_color(ON_TEXT))
-                .when(!on, |d| d.bg(FILL_2).text_color(TEXT_BODY).hover(|d| d.bg(FILL_4)))
-                .child(alias.clone())
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Suggest(picked.clone())))))
-        });
-        let suggested = (!form.suggestions.is_empty()).then(|| {
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(6.))
-                .child(div().mr(px(4.)).text_size(px(12.)).text_color(TEXT_3).child("Suggested"))
-                .children(chips.collect::<Vec<_>>())
-        });
-        let key = match &form.key_file {
-            Some(path) => div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(px(12.))
-                .text_color(TEXT_2)
-                .child("Signs in with")
-                .child(div().font_family(MONO).text_color(TEXT).child(path.clone()))
-                .child(
-                    ui::icon_button_sized("host-key-clear", "x", 20., TEXT_3)
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::ClearKeyFile)))),
-                ),
-            None => div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(6.))
-                .text_size(px(12.))
-                .text_color(TEXT_3)
-                .child("Signs in with your SSH keys and ~/.ssh/config.")
-                .child(
-                    ui::link("host-key-file", "Use a key file\u{2026}")
-                        .text_size(px(12.))
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::PickKeyFile)))),
-                ),
-        };
-        let error = form.error.clone().map(|e| div().text_size(px(12.)).text_color(FAILED_TEXT).child(e));
-        let cancel = ui::button("host-cancel", ui::Variant::Secondary, None, "Cancel")
-            .h(px(28.))
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::CloseAdd))));
-        let connect = ui::button("host-connect", ui::Variant::Primary, None, "Connect")
-            .h(px(28.))
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Add))));
-        let foot = div()
-            .pt(px(2.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(div().flex_1().text_size(px(12.)).text_color(TEXT_3).child("Nothing is changed in your ~/.ssh"))
-            .child(cancel)
-            .child(connect);
-        div()
-            .px(px(14.))
-            .py(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(setting.label))
-            .children(suggested)
-            .map(|d| match &form.picked {
-                Some(alias) => d
-                    .child(field("Address", &form.address))
-                    .child(div().flex().gap(px(10.)).child(field("Username", &form.user).flex_1()).child(field("Port", &form.port).w(px(80.))))
-                    .child(field("Password", &form.password))
-                    .child(div().text_size(px(12.)).text_color(TEXT_3).child(alias_note(alias))),
-                None => d
-                    .child(div().flex().gap(px(10.)).child(field("Address", &form.address).flex_1()).child(field("Port", &form.port).w(px(80.))))
-                    .child(div().flex().gap(px(10.)).child(field("Username", &form.user).flex_1()).child(field("Password", &form.password).flex_1()))
-                    .child(key),
-            })
-            .children(error)
-            .child(foot)
+        row(setting.label, setting.hint, self.add_machine_button(cx))
     }
 }
 
-fn alias_note(name: &str) -> String {
-    format!("Blank fields use what ~/.ssh/config says for {name}; its key and jump host stay as they are.")
-}
-
-/// The form under a host's row that changes where ssh reaches it, lined up under its name.
-fn edit_form(form: &EditSide, target: &agents::hosts::Target, name: &str, cx: &mut Context<Settings>) -> Div {
-    let alias = matches!(target, agents::hosts::Target::Alias { .. });
-    let note = match target {
-        agents::hosts::Target::Alias { name, .. } => alias_note(name),
-        _ => "Signs in with your SSH keys and ~/.ssh/config.".to_string(),
-    };
-    let error = form.error.clone().map(|e| div().text_size(px(12.)).text_color(FAILED_TEXT).child(e));
-    let cancel = ui::button("host-edit-cancel", ui::Variant::Secondary, None, "Cancel")
-        .h(px(26.))
-        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::CloseEdit))));
-    let save = ui::button("host-edit-save", ui::Variant::Primary, None, "Save")
-        .h(px(26.))
-        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Hosts(HostsAct::SaveEdit))));
-    div()
-        .pl(px(54.))
-        .pr(px(14.))
-        .pb(px(12.))
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .cursor_default()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(format!("Edit {name}")))
-        .map(|d| match alias {
-            true => d
-                .child(field("Address", &form.address))
-                .child(div().flex().gap(px(10.)).child(field("Username", &form.user).flex_1()).child(field("Port", &form.port).w(px(80.)))),
-            false => d
-                .child(div().flex().gap(px(10.)).child(field("Address", &form.address).flex_1()).child(field("Port", &form.port).w(px(80.))))
-                .child(field("Username", &form.user)),
-        })
-        .child(div().text_size(px(12.)).text_color(TEXT_3).child(note))
-        .children(error)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(div().flex_1().text_size(px(12.)).text_color(TEXT_3).child(format!("Saving reconnects {name}.")))
-                .child(cancel)
-                .child(save),
-        )
+/// The list's rows as blocks, the last one following the panel's corners.
+fn blocks(others: Vec<Other>) -> Vec<Div> {
+    let last = others.len().saturating_sub(1);
+    others.into_iter().enumerate().map(|(n, (row, under, form))| block(row, under, form, n == last)).collect()
 }
 
 #[cfg(test)]
@@ -628,12 +428,12 @@ mod tests {
         assert_eq!(checklist_title(&Checklist::new(false), "devbox"), "Installing pocketd");
         let mut failed = Checklist::new(false);
         failed.apply(Progress::Error("no sshd".into()));
-        assert_eq!(checklist_title(&failed, "devbox"), "Couldn't install pocketd");
+        assert_eq!(checklist_title(&failed, "devbox"), "Couldn\u{2019}t install pocketd");
     }
 
     #[test]
     fn a_host_row_says_how_its_link_is_doing() {
-        assert_eq!(link_line(Some(&Link::Online { version: "1.4.2".into(), uptime: 3 * 86_400 }), "devbox"), "Connected \u{b7} version 1.4.2 \u{b7} up 3d");
+        assert_eq!(link_line(Some(&Link::Online { version: "1.4.2".into(), uptime: 3 * 86_400 }), "devbox"), "Connected");
         assert_eq!(link_line(Some(&Link::Retrying(Failure::Dropped)), "devbox"), "Lost the connection to devbox. Trying again\u{2026}");
         assert_eq!(link_line(Some(&Link::Failed(Failure::Auth)), "devbox"), failure_message(Failure::Auth, "devbox"));
         assert_eq!(link_line(None, "devbox"), "Not connected");

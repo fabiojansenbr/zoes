@@ -824,7 +824,7 @@ impl Render for Desktop {
             None => (column, page, workspace, None),
         };
         // The finder opened from the new-session page has no overlay under it.
-        let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(cx))).flatten();
+        let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
         let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
         let consent = shown.then(|| self.consent_view()).flatten();
         div()

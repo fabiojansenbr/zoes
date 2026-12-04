@@ -42,6 +42,8 @@
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
 // past 80%, /data 84% full); This Mac alone has a GPU, a battery and apps' energy. FIXTURE_STATS_OLD=1 leaves stats.v1 out of devbox's caps, as a pocketd too old to report metrics.
+// FIXTURE_MACHINES=1 lists the Machines design's hosts instead: M1 and Linux online with readings, PC (Windows) connecting; This Mac
+// reads as the design's M3 Pro and the account holds a1-free.
 // FIXTURE_FIRST_LAUNCH=<unix seconds> saves that first launch in desktop.json; three days back makes the sidebar ask for a star.
 // FIXTURE_BACKGROUND=<image path> saves it as the background image in desktop.json.
 // FIXTURE_REGISTRY=1 speaks registry.v2: pocketd sends registry.list with the scenario's repos plus app-extra, a clone desktop.json doesn't
@@ -393,26 +395,18 @@ let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
     ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
     : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
 const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
-// The design's account: home-imac holds a relay slot, and with FIXTURE_RELAY=full studio-mini holds the other.
-let cloudMachines: Record<string, unknown>[] = [
+// The design's account; with FIXTURE_MACHINES, the Machines design's a1-free beside this Mac.
+const cloudMachines: Record<string, unknown>[] = [
   { hostId: "fixture", name: CLOUD_NAME, publicKey: "MFkw", addresses: ["100.64.0.5:4518"], updatedAt: Date.now(), os: "macOS 15.1", lastSeenAt: Date.now(), route: "network" },
-  { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: process.env.FIXTURE_RELAY === "full" ? "relay" : "network" },
-  { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "relay" },
-  { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
+  ...(process.env.FIXTURE_MACHINES
+    ? [{ hostId: "a1", name: "a1-free", publicKey: "MFka", addresses: ["100.64.0.30:4518"], updatedAt: Date.now(), os: "Ubuntu 24.04", lastSeenAt: Date.now(), route: "network" }]
+    : [
+        { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: "network" },
+        { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "network" },
+        { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
+      ]),
 ];
-const DEVBOX_2 = { hostId: "devbox2", name: "devbox-2", publicKey: "MFkv", addresses: ["100.64.0.20:4518"], updatedAt: Date.now(), os: "Ubuntu 24.04", lastSeenAt: Date.now(), route: null };
-if (process.env.FIXTURE_JOINED) cloudMachines.push(DEVBOX_2);
-const relayUsed = () => cloudMachines.filter((m) => m.route === "relay").length;
-const machinesFrame = (id: string, refused?: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: relayUsed(), limit: 2 }, ...(refused && { refused }) });
-// cloud.route as the api answers it; with FIXTURE_RACE another device takes the free slot for devbox-2 first.
-const route = (f: { id: string; hostId: string; route: string; from?: string }) => {
-  if (f.route === "relay" && process.env.FIXTURE_RACE && !cloudMachines.includes(DEVBOX_2)) cloudMachines.push({ ...DEVBOX_2, route: "relay" });
-  const from = cloudMachines.find((m) => m.hostId === f.from && m.route === "relay");
-  if (f.route === "relay" && !from && relayUsed() >= 2) return machinesFrame(f.id, "relay_full");
-  if (from) from.route = null;
-  cloudMachines = cloudMachines.map((m) => (m.hostId === f.hostId ? { ...m, route: f.route } : m));
-  return machinesFrame(f.id);
-};
+const machinesFrame = (id: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: 0, limit: 2 } });
 let cloudDevices = [
   { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
   { id: "d2", kind: "phone", name: "Lena's iPhone", lastSeenAt: Date.now() - 14 * 60_000, current: false },
@@ -483,10 +477,14 @@ const deleteTree = (f: { path: string; deleteBranch?: boolean }) => {
 };
 
 type HostTarget = { kind: "alias"; name: string; port?: number; user?: string } | { kind: "address"; addr: string; port: number; user?: string; keyFile?: string };
-type Host = { id: string; name: string; target: HostTarget; socket: string; link: { state: string; version?: string; uptime?: number; failure?: string } };
+type Host = { id: string; name: string; target: HostTarget; windows?: boolean; socket: string; link: { state: string; version?: string; uptime?: number; failure?: string } };
 const hostEntry = (id: string, name: string, target: HostTarget, link: Host["link"]): Host => ({ id, name, target, socket: join(pocket, "hosts", `${id}.sock`), link });
 const ONLINE = { state: "online", version: "1.4.2", uptime: 3 * 86_400 };
-const hosts: Host[] = [
+const hosts: Host[] = process.env.FIXTURE_MACHINES ? [
+  hostEntry("m1", "M1", { kind: "address", addr: "m1.local", port: 22, user: "mingo" }, ONLINE),
+  { ...hostEntry("pc", "PC", { kind: "address", addr: "100.122.31.113", port: 22, user: "mingogl" }, { state: "connecting" }), windows: true },
+  hostEntry("linux", "Linux", { kind: "address", addr: "linux.local", port: 22, user: "mingo" }, ONLINE),
+] : [
   hostEntry("devbox", "devbox", { kind: "alias", name: "devbox" }, ONLINE),
   hostEntry("10-0-4-12", "10.0.4.12", { kind: "address", addr: "10.0.4.12", port: 2222, user: "dev" }, { state: "retrying", failure: "not_running" }),
   ...handoffHosts.slice(1).map((h) => hostEntry(h.id, h.id, { kind: "address", addr: h.id === "mac-mini" ? "100.67.254.9" : "gpu.local", port: 22, user: "mingo" }, ONLINE)),
@@ -654,13 +652,32 @@ function antigravity(state?: string) {
 }
 
 // Each host's `stats`: readings one second apart per ask, from smooth waves, so captures are the same every run.
-type Load = { cores: number; cpu: number; swing: number; memTotal: number; mem: number; system: string; machine: string; iface: string; volumes: { name: string; mount: string; used: number; total: number }[]; down: number; up: number; read: number; write: number };
+type Load = { cores: number; cpu: number; swing: number; memTotal: number; mem: number; system: string; machine: string; iface: string; volumes: { name: string; mount: string; used: number; total: number }[]; down: number; up: number; read: number; write: number;
+  // The Machines design's own figures: memory by type in GiB, the GPU, the battery, how long it's been up, and the totals so far.
+  parts?: [string, number, boolean?][]; pressure?: string; gpu?: { name: string; util: number; mem: number }; battery?: { pct: number; minutes: number; powerMw: number; health: number }; upSecs?: number; rx0?: number; tx0?: number; written0?: number };
 const GB = 1e9;
 const GIB = 2 ** 30;
 const LOADS: Record<string, Load> = {
   here: { cores: 12, cpu: 31, swing: 6, memTotal: 36 * GIB, mem: 0.51, system: "macOS 15.6", machine: "Apple M3 Max", iface: "en0", volumes: [{ name: "root", mount: "/", used: 213 * GB, total: 494 * GB }], down: 1.2e6, up: 0.3e6, read: 8e6, write: 4e6 },
   devbox: { cores: 32, cpu: 89, swing: 5, memTotal: 128 * GIB, mem: 0.86, system: "Ubuntu 22.04.4 LTS", machine: "AMD EPYC 7543 32-Core Processor", iface: "enp5s0", volumes: [{ name: "root", mount: "/", used: 213 * GB, total: 467 * GB }, { name: "data", mount: "/data", used: 3060 * GB, total: 3651 * GB }], down: 45e6, up: 11e6, read: 150e6, write: 110e6 },
 };
+// The Machines design's This Mac, M1 and Linux.
+if (process.env.FIXTURE_MACHINES) {
+  LOADS.here = {
+    cores: 12, cpu: 34, swing: 1.5, memTotal: 36 * GIB, mem: 30.8 / 36, system: "", machine: "Apple M3 Pro", iface: "en0", volumes: [{ name: "root", mount: "/", used: 612 * GB, total: 994 * GB }], down: 1.8e6, up: 0.24e6, read: 2.4e6, write: 1.1e6,
+    parts: [["App", 18.6], ["Wired", 5.2], ["Compressed", 7], ["Cached", 3.9, true]], pressure: "normal", gpu: { name: "Apple M3 Pro", util: 14, mem: 2.1 * GIB },
+    battery: { pct: 78, minutes: 252, powerMw: 14200, health: 92 }, rx0: 38.2 * GB, tx0: 6.1 * GB, written0: 4.8e12,
+  };
+  LOADS.m1 = {
+    cores: 8, cpu: 27, swing: 1.5, memTotal: 16 * GIB, mem: 13.4 / 16, system: "macOS 27.0.1", machine: "", iface: "en0", volumes: [{ name: "root", mount: "/", used: 245 * GB, total: 494 * GB }], down: 0.42e6, up: 3.2e6, read: 0.9e6, write: 1.6e6,
+    parts: [["App", 7.9], ["Wired", 2.6], ["Compressed", 2.9], ["Cached", 1.8, true]], pressure: "normal", gpu: { name: "Apple M1", util: 6, mem: 0.8 * GIB },
+    upSecs: 7 * 86400 + 6 * 3600 + 12 * 60, rx0: 120 * GB, tx0: 41 * GB, written0: 2.2e12,
+  };
+  LOADS.linux = {
+    cores: 8, cpu: 1, swing: 0.3, memTotal: Math.round(15.4 * GIB), mem: 3.1 / 15.4, system: "Omarchy", machine: "", iface: "wlan0", volumes: [{ name: "root", mount: "/", used: 410 * GB, total: 476 * GB }], down: 0.03e6, up: 0.012e6, read: 0.04e6, write: 0.12e6,
+    parts: [["Used", 3.1], ["Cache", 6.2, true]], pressure: "unknown", upSecs: 14 * 3600 + 18 * 60, rx0: 18 * GB, tx0: 2.4 * GB, written0: 0.94e12,
+  };
+}
 const readings: Record<string, { k: number; busy: number; user: number; total: number; rx: number; tx: number; rd: number; wr: number; cpu: Record<number, number>; nj: Record<number, number> }> = {};
 const wave = (k: number, seed: number) => Math.sin(k / 4 + seed) * 0.6 + Math.sin(k / 1.7 + seed * 3) * 0.4;
 const PROCS: [number, number, string, string, string, number][] = [
@@ -686,11 +703,20 @@ const MAC_PROCS: [number, number, string, string, string, number, number][] = [
   [961, 960, "dev", "claude", "claude --resume data-pipeline", 14, 22],
   [1300, 1, "root", "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon", 0, 0],
 ];
+// The Machines design's This Mac: pid, parent, user, name, command, CPU%, RSS in GiB, mW; root's and the window server's are restricted.
+const DESIGN_PROCS: [number, number, string, string, string, number, number, number][] = [
+  [1, 0, "root", "launchd", "/sbin/launchd", 0, 0.02, 0], [412, 1, "mingo", "Zoes", "/Applications/Zoes.app/Contents/MacOS/Zoes", 9.4, 1.6, 2100],
+  [418, 1, "mingo", "pocketd", "~/Library/Application Support/Zoes/pocketd", 1.2, 0.08, 40], [903, 418, "mingo", "claude", "claude --resume", 6.1, 0.42, 300],
+  [911, 903, "mingo", "node", "node ./bin/mcp-server.js", 2.3, 0.21, 100], [1204, 1, "mingo", "Safari", "/Applications/Safari.app/Contents/MacOS/Safari", 4.8, 1.1, 1400],
+  [1388, 1, "mingo", "Xcode", "/Applications/Xcode.app/Contents/MacOS/Xcode", 3.2, 2.4, 900], [1520, 1, "mingo", "Terminal", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", 0.8, 0.31, 300],
+  [1531, 1520, "mingo", "zsh", "-zsh", 0, 0.01, 0], [96, 1, "_windowserver", "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer", 0, 0.6, 0],
+  [140, 1, "root", "mds_stores", "/System/Library/Frameworks/CoreServices.framework/mds_stores", 0, 0.3, 0],
+];
 function statsReading(host: string, procs: boolean) {
   const l = LOADS[host];
   const r = (readings[host] ??= { k: 0, busy: 0, user: 0, total: 0, rx: 0, tx: 0, rd: 0, wr: 0, cpu: {}, nj: {} });
   r.k++;
-  const seed = host === "here" ? 1 : 2;
+  const seed = Object.keys(LOADS).indexOf(host) + 1;
   const cpu = Math.min(99, Math.max(1, l.cpu + l.swing * wave(r.k, seed)));
   r.total += 100 * l.cores;
   r.busy += cpu * l.cores;
@@ -701,9 +727,19 @@ function statsReading(host: string, procs: boolean) {
   r.wr += l.write * (1 + 0.6 * wave(r.k, seed + 4));
   const used = Math.round(l.memTotal * (l.mem + 0.005 * wave(r.k, seed)));
   const t = now + r.k * 1000;
+  const parts = l.parts?.map(([name, gib, cache]) => ({ name, bytes: Math.round(gib * GIB * (cache ? 1 : 1 + 0.002 * wave(r.k, seed))), ...(cache && { cache }) }));
   const here = host === "here";
   const table: [number, number, string, string, string, number, number][] = here ? MAC_PROCS : PROCS.map((p) => [...p, 0]);
-  const list = procs
+  const list = procs && here && process.env.FIXTURE_MACHINES
+    ? DESIGN_PROCS.map(([pid, ppid, user, name, cmd, load, gib, mw]) => {
+        r.cpu[pid] = (r.cpu[pid] ?? 0) + load * 10 * (1 + 0.1 * wave(r.k, pid));
+        r.nj[pid] = (r.nj[pid] ?? 0) + mw * 1e6;
+        const restricted = user === "root" || user === "_windowserver";
+        const rss = restricted ? 0 : Math.round(gib * GIB);
+        const app = cmd.startsWith("/") ? /([^/]+)\.app\/Contents\//.exec(cmd)?.[1] : undefined;
+        return { pid, ppid, user, name, cmd, cpuMs: restricted ? 0 : Math.round(r.cpu[pid]), rss, start: now - pid * 1000, ...(mw && { energyNj: Math.round(r.nj[pid]) }), ...(rss && { footprint: rss }), ...(app && { app }), ...(restricted && { restricted }) };
+      })
+    : procs
     ? table.map(([pid, ppid, user, name, cmd, load, mw]) => {
         r.cpu[pid] = (r.cpu[pid] ?? 0) + load * 10 * (1 + 0.2 * wave(r.k, pid));
         r.nj[pid] = (r.nj[pid] ?? 0) + mw * 1e6 * (1 + 0.1 * wave(r.k, pid));
@@ -714,13 +750,13 @@ function statsReading(host: string, procs: boolean) {
       })
     : undefined;
   return {
-    t, boot: Math.floor(now / 1000) - 41 * 86400 - 9 * 3600, machine: l.machine, system: l.system, cores: l.cores,
+    t, boot: l.parts ? (l.upSecs ? Math.floor(now / 1000) - l.upSecs : 0) : Math.floor(now / 1000) - 41 * 86400 - 9 * 3600, machine: l.machine, system: l.system, cores: l.cores,
     cpu: { busy: Math.round(r.busy), total: r.total, user: Math.round(r.user), system: Math.round(r.busy) - Math.round(r.user) }, load: [cpu / 10, cpu / 11, cpu / 12],
-    mem: { total: l.memTotal, parts: [{ name: "App", bytes: Math.round(used * 0.66) }, { name: host === "here" ? "Wired" : "Kernel", bytes: Math.round(used * 0.17) }, { name: "Compressed", bytes: Math.round(used * 0.17) }, { name: "Cached", bytes: Math.round(l.memTotal * 0.07), cache: true }], swapUsed: host === "here" ? 0 : Math.round(3.1 * GIB), swapTotal: host === "here" ? 0 : 16 * GIB, pressure: host === "here" ? "normal" : "high" },
-    disk: { read: Math.round(r.rd), written: Math.round(r.wr), volumes: l.volumes },
-    net: { iface: l.iface, rx: Math.round(r.rx + 416 * GB), tx: Math.round(r.tx + 96.8 * GB), ...(host === "devbox" && { tailnet: "100.71.30.9" }) },
-    ...(here && { gpu: { name: "Apple M3 Max", util: Math.round(50 + 30 * wave(r.k, 5)), mem: Math.round(1.69 * GIB) } }),
-    ...(here && { battery: { pct: 61, external: false, charging: false, minutes: 131, powerMw: Math.round(19500 + 1500 * wave(r.k, 6)), health: 76 } }),
+    mem: { total: l.memTotal, parts: parts ?? [{ name: "App", bytes: Math.round(used * 0.66) }, { name: host === "here" ? "Wired" : "Kernel", bytes: Math.round(used * 0.17) }, { name: "Compressed", bytes: Math.round(used * 0.17) }, { name: "Cached", bytes: Math.round(l.memTotal * 0.07), cache: true }], swapUsed: host === "here" ? 0 : Math.round(3.1 * GIB), swapTotal: host === "here" ? 0 : 16 * GIB, pressure: l.pressure ?? (host === "here" ? "normal" : "high") },
+    disk: { read: Math.round(r.rd), written: Math.round(r.wr + (l.written0 ?? 0)), volumes: l.volumes },
+    net: { iface: l.iface, rx: Math.round(r.rx + (l.rx0 ?? 416 * GB)), tx: Math.round(r.tx + (l.tx0 ?? 96.8 * GB)), ...(host === "devbox" && { tailnet: "100.71.30.9" }) },
+    ...(l.gpu ? { gpu: { name: l.gpu.name, util: Math.round(l.gpu.util + 2 * wave(r.k, 5)), mem: Math.round(l.gpu.mem) } } : here && { gpu: { name: "Apple M3 Max", util: Math.round(50 + 30 * wave(r.k, 5)), mem: Math.round(1.69 * GIB) } }),
+    ...(l.battery ? { battery: { ...l.battery, external: false, charging: false, powerMw: Math.round(l.battery.powerMw + 300 * wave(r.k, 6)) } } : here && !l.parts && { battery: { pct: 61, external: false, charging: false, minutes: 131, powerMw: Math.round(19500 + 1500 * wave(r.k, 6)), health: 76 } }),
     ...(list && { procs: list }),
   };
 }
@@ -952,6 +988,28 @@ const handoffOp = (op: HandoffOp, reply: (msg: object) => void, h = handoffHosts
   } else return false;
   return true;
 };
+// The Machines design's M1 and Linux answer status and stats on their sockets.
+if (process.env.FIXTURE_MACHINES) {
+  mkdirSync(join(pocket, "hosts"), { recursive: true });
+  for (const [id, os] of [["m1", "darwin"], ["linux", "linux"]]) {
+    createServer((c) => {
+      let buf = "";
+      c.on("data", (raw: Buffer) => {
+        if (!buf && raw[0] === 0x47) return c.destroy();
+        const lines = (buf + raw.toString()).split("\n");
+        buf = lines.pop()!;
+        for (const line of lines.filter(Boolean)) {
+          const op = JSON.parse(line);
+          const reply = (msg: object) => c.write(JSON.stringify({ id: op.id, ...msg }) + "\n");
+          if (op.op === "status") reply({ ev: "status", status: { hostId: id, os, arch: "arm64", userHome: "/home/mingo", shell: "/bin/zsh", name: id, caps: ["exec.v1", "fs.v1", "stats.v1"] } });
+          else if (op.op === "stats") reply({ ev: "stats", stats: statsReading(id, !!op.procs) });
+          else if (op.op === "list") reply({ ev: "terminals", items: [] });
+          else reply({ ev: "error", error: `${op.op} isn't in the fixture` });
+        }
+      });
+    }).listen(join(pocket, "hosts", `${id}.sock`));
+  }
+}
 if (process.env.FIXTURE_HOST_FILES) {
   let statusFails = Number(process.env.FIXTURE_HOST_STATUS_FAILS ?? 0);
   mkdirSync(join(pocket, "hosts"), { recursive: true });
@@ -1514,7 +1572,6 @@ Bun.serve({
         ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
       }
       if (f.type === "cloud.machines") ws.send(machinesFrame(f.id));
-      if (f.type === "cloud.route") ws.send(route(f));
       if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
       if (f.type === "cloud.revoke") {
         cloudDevices = cloudDevices.filter((d) => d.id !== f.deviceId);

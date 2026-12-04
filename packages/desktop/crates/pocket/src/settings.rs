@@ -1,5 +1,4 @@
 pub(crate) mod accounts;
-mod add_machine;
 mod agents;
 mod appearance;
 mod automations;
@@ -16,6 +15,7 @@ mod general;
 mod git;
 mod host;
 mod keybindings;
+pub(crate) mod machines;
 pub(crate) mod models;
 mod monitor;
 mod nav;
@@ -25,8 +25,6 @@ mod privacy;
 pub(crate) mod projects;
 pub(crate) mod provider;
 mod related;
-mod relay_full;
-mod route_menu;
 mod search;
 mod side;
 mod sidebar;
@@ -323,15 +321,6 @@ pub(crate) enum SettingsEvent {
     Cloud(::agents::cloud::Verb),
     /// Signs a phone out of the account.
     CloudRevoke(String),
-    /// The user picked how a machine is reached.
-    CloudRoute {
-        host: String,
-        route: ::agents::cloud::Route,
-    },
-    /// Sends a route the relay dialog settled.
-    CloudSend(::agents::cloud::relay::RouteAsk),
-    /// Reads the account's machines and devices again.
-    ListCloud,
     /// Dials an account machine again.
     ReconnectCloud(String),
     /// Opens a link in the browser.
@@ -349,7 +338,6 @@ pub(crate) enum HostsAct {
     ClosePassword,
     SignInWithPassword,
     OpenAdd,
-    Suggest(String),
     ClearKeyFile,
     PickKeyFile,
     CloseAdd,
@@ -396,14 +384,12 @@ pub struct Settings {
     pub(crate) cloud: ::agents::cloud::Account,
     /// Redraws the sign-in's countdown each second, for the code that expires at this time.
     pub(crate) cloud_tick: Option<(i64, Task<()>)>,
-    /// The dialog asking which machine gives up its relay slot.
-    pub(crate) relay_full: Option<::agents::cloud::relay::Full>,
-    /// The Add machine sheet, and the task that reads the machines while it's open.
-    pub(crate) add_machine: Option<(add_machine::AddMachine, Task<()>)>,
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
     pub(crate) accounts_view: accounts::View,
     pub(crate) banners_denied: bool,
+    /// What has the keyboard as of this frame, for the fields that ring while they have it.
+    focused: Option<FocusHandle>,
     /// Each project's dev server field, by project path.
     dev_urls: HashMap<String, (Entity<InputState>, Subscription)>,
     pub(crate) keyboard: keybindings::Keyboard,
@@ -499,12 +485,11 @@ impl Settings {
             host,
             cloud: Default::default(),
             cloud_tick: None,
-            relay_full: None,
-            add_machine: None,
             monitor,
             projects,
             accounts_view,
             banners_denied: false,
+            focused: None,
             dev_urls: HashMap::new(),
             keyboard,
             fonts: Vec::new(),
@@ -706,7 +691,7 @@ impl Settings {
     pub(crate) fn innermost(&self, cx: &App) -> Layer {
         innermost(
             self.menu.is_some() || self.swatch.is_some(),
-            self.relay_full.is_some() || self.add_machine.is_some() || self.signing_in(),
+            self.side.hosts.form.as_ref().is_some_and(|f| f.open) || self.side.hosts.edit.as_ref().is_some_and(|e| e.host.is_some()) || self.signing_in(),
             self.keyboard.recording.is_some(),
             !self.search.read(cx).value().is_empty(),
             self.section == Section::Projects && !self.projects.filter.read(cx).value().is_empty(),
@@ -746,7 +731,7 @@ impl Settings {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Layer {
     Menu,
-    /// The relay dialog or the Add machine sheet.
+    /// The Add a machine or Edit sheet.
     Sheet,
     Recording,
     Search,
@@ -855,7 +840,7 @@ fn sub_title(label: &'static str) -> Div {
 
 /// Pages that head their column with their icon, title and subtitle, rather than putting the subtitle in the bar.
 fn has_hero(section: Section) -> bool {
-    matches!(section, Section::Cloud | Section::Hosts | Section::Phone)
+    matches!(section, Section::Cloud | Section::Phone)
 }
 
 fn hero(section: Section, subtitle: SharedString) -> Div {
@@ -1302,11 +1287,10 @@ impl Settings {
         let rows: Vec<Div> = shown.into_iter().map(|r| self.setting_row(r, cx)).collect();
         let related = related::of(section, title);
         (!rows.is_empty()).then(|| {
-            let aside = (section == Section::Hosts).then(|| self.relay_head()).flatten();
             let card = match (headed, bare) {
                 (true, _) => div().flex().flex_col().children(rows),
                 (false, true) => titled(title, div().flex().flex_col().children(rows)),
-                (false, false) => titled_with(title, aside, card(rows)),
+                (false, false) => titled_with(title, None, card(rows)),
             };
             match related {
                 Some(r) => card.child(self.related_line(r, cx)),
@@ -1325,6 +1309,7 @@ impl Settings {
         match section {
             Section::Provider(i) => Some(self.provider_subtitle(i).into()),
             Section::Cloud if self.cloud.signed_in() => Some("Your account. Machines and phones live in their own settings.".into()),
+            Section::Hosts => Some(self.machines_summary().into()),
             s => Some(s.subtitle().into()),
         }
     }
@@ -1333,6 +1318,7 @@ impl Settings {
     fn page_actions(&mut self, section: Section, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match section {
             Section::Provider(i) => self.provider_actions(i, cx),
+            Section::Hosts if !self.side.hosts.read_only => vec![self.add_machine_button(cx)],
             Section::Accounts => self.accounts_actions(cx),
             _ => Vec::new(),
         }
@@ -1382,10 +1368,10 @@ impl Settings {
         });
         let title =
             div().flex().items_center().gap(px(4.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).children(up).child(section.label());
-        let subtitle = self
-            .subtitle(section)
-            .filter(|s| !s.is_empty() && !has_hero(section))
-            .map(|s| div().mt(px(1.)).truncate().text_size(px(12.)).text_color(TEXT_3).child(s));
+        let subtitle = self.subtitle(section).filter(|s| !s.is_empty() && !has_hero(section)).map(|s| {
+            let hosts = section == Section::Hosts;
+            div().mt(px(if hosts { 2. } else { 1. })).truncate().text_size(px(12.)).text_color(if hosts { TEXT_2 } else { TEXT_3 }).child(s)
+        });
         div().flex_1().min_w_0().flex().flex_col().child(title).children(subtitle)
     }
 
@@ -1401,7 +1387,7 @@ impl Settings {
                 Section::Automations => self.automations_settings(cx),
                 Section::Accounts => self.accounts_settings(cx),
                 Section::Provider(i) => self.provider_page(i, cx),
-                Section::Hosts => div().flex().flex_col().gap(px(22.)).children(self.setting_groups(section, cx)).children(self.monitor_view(cx)),
+                Section::Hosts => self.machines_page(cx),
                 Section::Cloud => self.cloud_page(cx),
                 Section::Phone => self.phone_page(cx),
                 _ => div().flex().flex_col().gap(px(22.)).children(self.setting_groups(section, cx)),
@@ -1416,25 +1402,35 @@ impl Settings {
         };
         let actions = if searching { Vec::new() } else { self.page_actions(section, cx) };
         let advanced = (!searching).then(|| self.advanced_toggle(section, cx)).flatten();
-        let bar = drag_area(ui::page_bar())
-            .h(px(56.))
-            .px(px(22.))
-            .gap(px(12.))
-            .border_b(px(0.5))
-            .border_color(SEPARATOR)
-            .child(head)
-            .children(actions)
-            .children(advanced);
-        // The Hosts page's cards and process list need the room a dashboard does, an account row its usage column, and
-        // the Projects table its columns.
+        // The Machines table, cards and process list need the room a dashboard does: a 968px column. An account row needs its
+        // usage column, and the Projects table its columns.
+        let wide = section == Section::Hosts && !searching;
         let width = match section {
-            Section::Hosts if !searching => 960.,
+            _ if wide => 1032.,
             Section::Accounts | Section::Projects if !searching => 836.,
             _ => 704.,
         };
+        let bar = drag_area(ui::page_bar()).h(px(56.)).border_b(px(0.5)).border_color(SEPARATOR);
+        let bar = if wide {
+            // Its title and Add machine line up with the table, 4px inside its edges, and its height puts the table 70px down.
+            let content = div()
+                .w_full()
+                .max_w(px(1032.))
+                .px(px(36.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .line_height(relative(1.45))
+                .child(head)
+                .children(actions)
+                .children(advanced);
+            bar.h_auto().px_0().pt(px(20.)).pb(px(12.)).justify_center().child(content)
+        } else {
+            bar.px(px(22.)).gap(px(12.)).child(head).children(actions).children(advanced)
+        };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
         let column = div().flex().flex_col().children(hero).child(column.w_full());
-        let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(22.)).pb(px(96.)).flex().flex_col().gap(px(22.));
+        let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(if wide { 0. } else { 22. })).pb(px(96.)).flex().flex_col().gap(px(22.));
         ui::page(div())
             .when(self.side.washed, |d| d.rounded(px(crate::spaces::wash::CARD_RADIUS)))
             .relative()
@@ -1466,6 +1462,7 @@ impl Render for Settings {
         if matches!(self.section, Section::Projects | Section::Hosts) {
             self.sync_filter_hints(window, cx);
         }
+        self.focused = window.focused(cx);
         if self.section == Section::Accounts {
             self.sync_accounts_hint(window, cx);
         }
@@ -1476,14 +1473,12 @@ impl Render for Settings {
 
 impl Settings {
     /// The sheets open over Settings, which the desktop lays over the whole window so their dim covers the nav too.
-    pub(crate) fn modal(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let relay_full = self.relay_full.clone().map(|f| self.relay_full_dialog(&f, cx));
-        let add = self.add_machine.take();
-        let sheet = add.as_ref().map(|(a, _)| self.add_machine_sheet(a, cx));
-        self.add_machine = add;
+    pub(crate) fn modal(&mut self, page_left: f32, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The desktop asks for these before Settings renders this frame.
+        self.focused = window.focused(cx);
+        let machine = self.machine_sheet((window.viewport_size().height.as_f32() * machines::SHEET_DROP, page_left), cx);
         let sign_in = self.sign_in_sheet(cx).filter(|_| self.signing_in());
-        (sheet.is_some() || relay_full.is_some() || sign_in.is_some())
-            .then(|| div().absolute().inset_0().children(sheet).children(relay_full).children(sign_in).into_any_element())
+        (machine.is_some() || sign_in.is_some()).then(|| div().absolute().inset_0().children(machine).children(sign_in).into_any_element())
     }
 }
 
@@ -1572,27 +1567,26 @@ impl Desktop {
     }
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
-        // The sheet reads the machines while it's open.
-        self.settings.update(cx, |s, cx| s.close_sheets(cx));
         self.screen = self.settings.read(cx).back_to();
         cx.notify();
     }
 
     /// Esc closes the innermost layer: a menu, then a recording, then the search, then the Projects filter, then Settings.
     pub(crate) fn escape_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.fleet.form.open {
-            return self.close_add_host(window, cx);
-        }
         match self.settings.read(cx).innermost(cx) {
             Layer::Menu => self.settings.update(cx, |s, cx| {
                 (s.menu, s.account_menu, s.swatch) = (None, None, None);
                 cx.notify();
             }),
-            Layer::Sheet => self.settings.update(cx, |s, cx| {
-                if !s.cancel_sign_in(cx) {
-                    s.close_sheets(cx);
+            Layer::Sheet => {
+                if !self.settings.update(cx, |s, cx| s.cancel_sign_in(cx)) {
+                    if self.fleet.form.open {
+                        self.close_add_host(window, cx);
+                    } else {
+                        self.close_edit_host(cx);
+                    }
                 }
-            }),
+            }
             Layer::Recording => self.settings.update(cx, |s, cx| {
                 s.keyboard.stop();
                 cx.notify();
@@ -1680,9 +1674,6 @@ impl Desktop {
             SettingsEvent::Accounts(act) => self.on_accounts_act(act, window, cx),
             SettingsEvent::Cloud(verb) => self.cloud_ask(*verb, cx),
             SettingsEvent::CloudRevoke(device) => self.cloud_revoke(device, cx),
-            SettingsEvent::CloudRoute { host, route } => self.cloud_route(host, *route, cx),
-            SettingsEvent::CloudSend(ask) => self.cloud_send(ask, cx),
-            SettingsEvent::ListCloud => self.list_cloud(cx),
             SettingsEvent::ReconnectCloud(host) => self.reconnect_cloud(host, cx),
             SettingsEvent::OpenUrl(url) => self.open_link(url, cx),
         }
@@ -1702,7 +1693,6 @@ impl Desktop {
             HostsAct::ClosePassword => self.close_password(window, cx),
             HostsAct::SignInWithPassword => self.sign_in_with_password(window, cx),
             HostsAct::OpenAdd => self.open_add_host(None, window, cx),
-            HostsAct::Suggest(alias) => self.suggest_host(alias.clone(), window, cx),
             HostsAct::ClearKeyFile => {
                 self.fleet.form.key_file = None;
                 cx.notify();

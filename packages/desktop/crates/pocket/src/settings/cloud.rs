@@ -3,8 +3,7 @@ use super::{Section, Settings, SettingsEvent, card, footnote, row};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Confirm;
 use crate::util::now_ms;
-use agents::cloud::relay::{self, Choice};
-use agents::cloud::{self, Account, Reply, Route, Stage, Verb};
+use agents::cloud::{self, Account, Reply, Stage, Verb};
 use gpui_kit::*;
 use std::time::Duration;
 use theme::*;
@@ -21,9 +20,6 @@ pub(super) const ROWS: &[Setting] = &[
     Setting::custom("cloud-find", "Account", "Your machines find each other", |_, s, _| explainer("flow", s))
         .hint("Sign in once on each machine and phone. No addresses to copy.")
         .shown_while(offers_sign_in),
-    Setting::custom("cloud-reach", "Account", "You choose how each machine is reached", |_, s, _| explainer("split", s))
-        .hint("On your network or by Zoes relay.")
-        .shown_while(offers_sign_in),
     Setting::custom("cloud-private", "Account", "Your code stays on your machines", |_, s, _| explainer("shield-check", s))
         .hint("The cloud keeps your account and machine list. Never projects, sessions or code.")
         .shown_while(offers_sign_in),
@@ -31,12 +27,11 @@ pub(super) const ROWS: &[Setting] = &[
         .hint("Opens your browser \u{b7} GitHub, Google or Apple \u{b7} New here? Signing in creates your account.")
         .shown_while(signed_out),
     Setting::custom("cloud-account", "Account", "Signed in", |d, _, cx| d.holder_row(cx)).shown_while(Account::signed_in),
-    Setting::custom("cloud-relay", "Account", "Zoes relay", |d, _, cx| d.relay_row(cx)).shown_while(Account::signed_in),
     Setting::custom("cloud-counts", "Account", "Machines and phones on this account", |d, s, _| d.counts_row(s))
         .hint("Manage them in Machines and Phone & Remote")
         .shown_while(Account::signed_in),
     Setting::custom("cloud-delete", "Delete", "Delete account", |d, s, cx| d.delete_row(s, cx))
-        .hint("Signs out every machine and phone and releases your relay slots")
+        .hint("Signs out every machine and phone")
         .shown_while(Account::signed_in),
 ];
 
@@ -84,11 +79,6 @@ fn error_line(text: &str) -> Div {
 
 fn small(id: &'static str, label: &'static str) -> Stateful<Div> {
     ui::button(id, ui::Variant::Secondary, None, label).h(px(28.))
-}
-
-/// Two segments, lit for each relay slot in use.
-fn meter(relay: cloud::Relay) -> Div {
-    div().flex().gap(px(3.)).children((0..relay.limit).map(|i| div().w(px(16.)).h(px(5.)).rounded(px(3.)).bg(if i < relay.used { TEXT_2 } else { FILL_3 })))
 }
 
 impl Settings {
@@ -221,16 +211,6 @@ impl Settings {
         div().flex().flex_col().child(tiled_row(avatar, title, dotted(SUCCESS, line), [control])).children(self.cloud.error().map(error_line))
     }
 
-    fn relay_row(&mut self, cx: &mut Context<Self>) -> Div {
-        let open = small("cloud-open-machines", "Open Machines").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_section(Section::Hosts, cx)));
-        let (title, line, meter) = match self.cloud.fleet() {
-            Some(Ok(f)) => (cloud::relay_title(f.relay), cloud::relay_line(&f.machines).into_any_element(), Some(meter(f.relay))),
-            Some(Err(e)) => ("Zoes relay".into(), div().text_color(FAILED_TEXT).child(e.to_string()).into_any_element(), None),
-            None => ("Zoes relay".into(), "Loading\u{2026}".into_any_element(), None),
-        };
-        tiled_row(icon_tile("cloud-upload"), title, line, meter.map(IntoElement::into_any_element).into_iter().chain([open.into_any_element()]))
-    }
-
     fn counts_row(&mut self, setting: &'static Setting) -> Div {
         let phones = self.cloud.devices().and_then(Result::ok).map(|d| d.iter().filter(|d| d.is_phone()).count());
         let machines = self.cloud.fleet().and_then(Result::ok).map(|f| f.machines.len());
@@ -261,14 +241,7 @@ impl Desktop {
     pub(crate) fn on_cloud(&mut self, reply: Reply, cx: &mut Context<Self>) {
         let then = self.settings.update(cx, |s, cx| {
             cx.notify();
-            let then = s.cloud.apply(reply);
-            if let Some((sheet, _)) = &mut s.add_machine {
-                sheet.saw(s.cloud.fleet().and_then(Result::ok));
-            }
-            if then.full.is_some() {
-                s.relay_full.clone_from(&then.full);
-            }
-            then
+            s.cloud.apply(reply)
         });
         if then.list {
             self.list_cloud(cx);
@@ -278,33 +251,6 @@ impl Desktop {
             self.open_link(&url, cx);
         }
         self.tell_cloud_signed_out(cx);
-    }
-
-    /// Picking how `host` is reached: the relay with both slots taken asks which machine gives one up first.
-    pub(crate) fn cloud_route(&mut self, host: &str, route: Route, cx: &mut Context<Self>) {
-        let choice = match self.settings.read(cx).cloud.fleet() {
-            Some(Ok(fleet)) => relay::choose(fleet, host, route),
-            _ => return,
-        };
-        match choice {
-            Choice::Same => {}
-            Choice::Send(ask) => self.cloud_send(&ask, cx),
-            Choice::Full(full) => self.settings.update(cx, |s, cx| {
-                s.relay_full = Some(full);
-                cx.notify();
-            }),
-        }
-    }
-
-    pub(crate) fn cloud_send(&mut self, ask: &relay::RouteAsk, cx: &mut Context<Self>) {
-        if !self.settings.read(cx).cloud.can_route() {
-            return;
-        }
-        let id = self.outbox.local.cloud_route(ask);
-        self.settings.update(cx, |s, cx| {
-            s.cloud.route(id, ask.clone());
-            cx.notify();
-        });
     }
 
     pub(crate) fn list_cloud(&mut self, cx: &mut Context<Self>) {

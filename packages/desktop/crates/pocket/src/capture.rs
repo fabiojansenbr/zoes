@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 401] = [
+const STEPS: [(&str, Step); 417] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -741,44 +741,52 @@ const STEPS: [(&str, Step); 401] = [
         plan.reach("office", agents::direct::Reach::Unreachable("Can't reach 100.64.0.14:4518".into()));
         cx.notify();
     }),
-    ("cloud-route-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.open_route_menu("studio", cx))),
+    // The Machines design's a1-free, reached on the network with no sessions open.
+    ("machines-cloud", |d, _, cx| {
+        let plan = &mut d.fleet.cloud.plan;
+        plan.this_mac("fixture".into());
+        plan.reach("a1", agents::direct::Reach::Connected { address: "100.64.0.30:4518".into() });
+        plan.sessions("a1", std::iter::empty());
+        cx.notify();
+    }),
+    ("machines-pick-m1", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("m1", cx))),
+    ("machines-pick-linux", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("linux", cx))),
+    ("machines-pick-pc", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("pc", cx))),
+    ("machines-menu-m1", |d, _, cx| capture_menu(d, "m1", cx)),
+    ("machines-menu-pc", |d, _, cx| capture_menu(d, "pc", cx)),
+    ("machines-menu-a1", |d, _, cx| capture_menu(d, "cloud:a1", cx)),
+    ("machines-pc-timeout", |d, _, cx| capture_link(d, "pc", agents::hosts::Link::Retrying(agents::hosts::Failure::TimedOut), cx)),
+    ("machines-pc-auth", |d, _, cx| capture_link(d, "pc", agents::hosts::Link::Failed(agents::hosts::Failure::Auth), cx)),
+    ("machines-pc-password", |d, window, cx| d.open_password("pc".into(), window, cx)),
+    ("machines-pc-wrong", |d, _, cx| d.sign_in("pc".into(), "wrong".into(), cx)),
+    ("machines-pc-signing", |d, _, _| d.fleet.password.signing_in = true),
+    ("machines-add", |d, _, _| d.fleet.form.open = true),
+    ("machines-add-error", |d, _, _| d.fleet.form.error = Some("Enter the host\u{2019}s address or name".into())),
+    ("machines-add-key", |d, _, _| d.fleet.form.key_file = Some("~/.ssh/id_ed25519".into())),
+    ("machines-edit-m1", |d, window, cx| d.open_edit_host("m1", window, cx)),
+    ("machines-remove-m1", |d, _, cx| d.ask(Confirm::RemoveHost { id: "m1".into(), name: "M1".into(), uninstall: false }, cx)),
+    ("machines-update-m1", |d, _, cx| d.ask(Confirm::UpdateHost { id: "m1".into(), name: "M1".into(), windows: false }, cx)),
+    ("machines-updating-m1", |d, window, cx| capture_progress(d, "m1", true, &[agents::hosts::Progress::Step(agents::hosts::Step::Detect)], window, cx)),
+    ("machines-updated-m1", |d, window, cx| capture_progress(d, "m1", true, &[agents::hosts::Progress::Done], window, cx)),
+    ("machines-update-failed-m1", |d, window, cx| {
+        capture_progress(d, "m1", true, &[agents::hosts::Progress::Error("pocketd didn\u{2019}t answer after starting".into())], window, cx)
+    }),
+    ("machines-add-host", |d, window, cx| {
+        d.fleet.form.address.update(cx, |f, cx| f.set_value("10.0.4.12", window, cx));
+        d.add_host(cx);
+    }),
+    // The capture settles longer than the flash lasts, so this dates it ahead to keep it lit for the shot.
+    ("machines-flash-new", |d, _, _| {
+        if let Some((_, at)) = &mut d.fleet.added {
+            *at = std::time::Instant::now() + Duration::from_secs(10);
+        }
+    }),
+    ("machines-installed-new", |d, window, cx| capture_progress(d, "10-0-4-12", false, &[agents::hosts::Progress::Done], window, cx)),
+    ("machines-installed-pc", |d, window, cx| capture_progress(d, "pc", false, &[agents::hosts::Progress::Done], window, cx)),
     ("cloud-machine-menu", |d, _, cx| {
         d.settings.update(cx, |s, cx| {
             s.projects.host_menu = Some("cloud:office".into());
             s.set_menu(Some("host-actions"), cx);
-        })
-    }),
-    ("cloud-sign-out-machine", |d, _, cx| d.ask(Confirm::SignOutMachine { device: "d4".into(), name: "studio-mini".into() }, cx)),
-    ("cloud-relay-office", |d, _, cx| d.cloud_route("office", agents::cloud::Route::Relay, cx)),
-    ("cloud-relay-pick-imac", |d, _, cx| {
-        d.settings.update(cx, |s, cx| {
-            if let Some(f) = &mut s.relay_full {
-                f.pick("imac");
-            }
-            cx.notify();
-        })
-    }),
-    ("cloud-relay-move", |d, _, cx| {
-        let ask = d.settings.update(cx, |s, _| s.relay_full.take().and_then(|f| f.move_here()));
-        if let Some(ask) = ask {
-            d.cloud_send(&ask, cx);
-        }
-    }),
-    ("add-machine", |d, _, cx| d.settings.update(cx, |s, cx| s.open_add_machine(cx))),
-    ("add-machine-linux", |d, _, cx| {
-        d.settings.update(cx, |s, cx| {
-            if let Some((sheet, _)) = &mut s.add_machine {
-                sheet.linux = true;
-            }
-            cx.notify();
-        })
-    }),
-    ("add-machine-joined", |d, _, cx| {
-        d.settings.update(cx, |s, cx| {
-            if let Some((sheet, _)) = &mut s.add_machine {
-                sheet.forget("devbox2");
-            }
-            cx.notify();
         })
     }),
     ("vm-install", |d, _, cx| {
@@ -788,12 +796,12 @@ const STEPS: [(&str, Step); 401] = [
     }),
     ("vm-update", |d, _, cx| {
         if let Some(h) = d.fleet.hosts.list.first() {
-            d.ask(Confirm::UpdateHost { id: h.id.clone(), name: h.name.clone(), windows: false }, cx);
+            d.ask(Confirm::UpdateHost { id: h.id.clone(), name: h.name.clone(), windows: h.windows }, cx);
         }
     }),
     ("vm-remove", |d, _, cx| {
         if let Some(h) = d.fleet.hosts.list.first() {
-            d.ask(Confirm::RemoveHost { id: h.id.clone(), name: h.name.clone() }, cx);
+            d.ask(Confirm::RemoveHost { id: h.id.clone(), name: h.name.clone(), uninstall: false }, cx);
         }
     }),
     ("vm-uninstall", |d, _, cx| {
@@ -910,10 +918,9 @@ const STEPS: [(&str, Step); 401] = [
         }
     }),
     ("host-link-add", |d, window, cx| d.link_host("vps".into(), window, cx)),
-    ("hosts-pick", |d, window, cx| d.suggest_host("devbox".into(), window, cx)),
     ("hosts-remove", |d, _, cx| {
         let name = "devbox".to_string();
-        d.ask(Confirm::RemoveHost { id: name.clone(), name }, cx);
+        d.ask(Confirm::RemoveHost { id: name.clone(), name, uninstall: false }, cx);
     }),
     ("settings-sidebar", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Sidebar, cx))),
     ("settings-terminal", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Terminal, cx))),
@@ -2546,5 +2553,23 @@ fn seed_inbox(d: &mut Desktop) {
         if a.id == "haptics" {
             a.parent = "split".into();
         }
+    }
+}
+
+fn capture_menu(d: &mut Desktop, owner: &str, cx: &mut Context<Desktop>) {
+    d.settings.update(cx, |s, cx| {
+        s.projects.host_menu = Some(owner.into());
+        s.set_menu(Some("host-actions"), cx);
+    });
+}
+
+fn capture_link(d: &mut Desktop, id: &str, link: agents::hosts::Link, cx: &mut Context<Desktop>) {
+    d.fleet.hosts.links.0.insert(id.into(), link);
+    cx.notify();
+}
+
+fn capture_progress(d: &mut Desktop, host: &str, update: bool, steps: &[agents::hosts::Progress], window: &mut Window, cx: &mut Context<Desktop>) {
+    for progress in steps {
+        d.on_hosts(agents::Event::HostProgress { host: host.into(), update, progress: progress.clone() }, window, cx);
     }
 }

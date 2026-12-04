@@ -78,13 +78,14 @@ pub fn dist_dir() -> Option<PathBuf> {
         .or_else(|| (!channel::is_release()).then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../pocketd/dist")))
 }
 
-/// What the add form typed, as a target: a bare name `~/.ssh/config` has is that alias.
+/// What the add form typed, as a target: a name `~/.ssh/config` has is that alias, with a port or user typed over its
+/// config's; a key file makes it a plain address, which an alias can't carry.
 pub fn target(addr: &str, port: &str, user: &str, key_file: Option<&str>, aliases: &[String]) -> Result<Target, &'static str> {
+    if key_file.is_none() && aliases.iter().any(|a| a == addr.trim()) {
+        return alias(addr, port, user);
+    }
     let (addr, user) = (checked_address(addr)?, checked_user(user)?);
     let port = checked_port(port)?.unwrap_or(22);
-    if port == 22 && user.is_empty() && key_file.is_none() && aliases.iter().any(|a| a == addr) {
-        return Ok(Target::alias(addr));
-    }
     Ok(Target::Address { addr: addr.into(), port, user: user.into(), key_file: key_file.map(Into::into) })
 }
 
@@ -227,10 +228,14 @@ mod tests {
     }
 
     #[test]
-    fn a_name_from_ssh_config_is_kept_as_its_alias() {
+    fn a_name_from_ssh_config_is_kept_as_its_alias_with_what_was_typed_over_it() {
         let aliases = ["devbox".to_string()];
         assert_eq!(target(" devbox ", "", "", None, &aliases), Ok(Target::alias("devbox")));
-        assert_eq!(target("devbox", "", "root", None, &aliases), Ok(Target::Address { addr: "devbox".into(), port: 22, user: "root".into(), key_file: None }));
+        assert_eq!(target("devbox", "2222", "root", None, &aliases), Ok(Target::Alias { name: "devbox".into(), port: Some(2222), user: Some("root".into()) }));
+        assert_eq!(
+            target("devbox", "", "", Some("~/.ssh/k"), &aliases),
+            Ok(Target::Address { addr: "devbox".into(), port: 22, user: String::new(), key_file: Some("~/.ssh/k".into()) })
+        );
     }
 
     #[test]
