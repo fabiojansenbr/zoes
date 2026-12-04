@@ -59,6 +59,7 @@
 // FIXTURE_DROP_FIRST_PROMPT=<ms> drops the link on the first prompt, unanswered, and refuses the socket for <ms>.
 // "/compact" works for 4s, then compacts. FIXTURE_REFUSE=1 refuses every other prompt with pocketd's error frame;
 // FIXTURE_SEND_NOW=1 says Claude's chat takes Send now, which ends the step underway so a steer runs at once;
+// FIXTURE_STEER_WAKE=1 appends a delegated-task completion report to a steered prompt echo.
 // FIXTURE_ECHO_MS delays a new session's prompt reaching its transcript, as Claude takes seconds to start;
 // FIXTURE_LOST_ECHO=1 never lets it reach the transcript, as when Claude couldn't write its transcript on a full disk;
 // FIXTURE_CREATE_MS holds pocketd's answer to a create that long, as starting a terminal takes a moment;
@@ -1098,7 +1099,7 @@ const runCommands = (ws: Ws, agentId: string) => {
 const takeSteers = (ws: Ws, agentId: string) => {
   const texts = steers.get(agentId);
   steers.delete(agentId);
-  if (texts) takeTurn(ws, agentId, texts.join("\n"));
+  if (texts) takeTurn(ws, agentId, texts.join("\n") + (process.env.FIXTURE_STEER_WAKE ? "\nDelegated task t1 reached a terminal state.\n\nTask result: docs checked." : ""));
   return !!texts;
 };
 const REPLY = "The transcript jumped because a finished tool's row grew by its output before the list measured it. Rows now keep their height until the next frame measures them, so the list stays pinned to the bottom while text streams in.";

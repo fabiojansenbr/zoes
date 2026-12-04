@@ -120,16 +120,20 @@ public struct Outgoing: Sendable {
         var settled: Set<Int> = []
         for send in sends {
             if send.delivery == .queued && !send.stopped || settled.contains(send.id) { continue }
-            var prompt: Message?
+            var prompt: (message: Message, echo: String)?
             for turn in t.turns.reversed() {
                 guard let p = turn.prompt else { continue }
                 if p.at < send.sentAt - skewMs { break }
-                if !claimed.contains(p.id) && sameText(p.text, send.text) { prompt = p }
+                if !claimed.contains(p.id) {
+                    let echo = userEcho(p.text, sends, settled)
+                    if sameText(echo, send.text) { prompt = (p, echo) }
+                }
             }
             guard let prompt else { continue }
-            claimed.append(prompt.id)
+            let joined = joinedBefore(sends, send, prompt.echo, settled)
+            claimed.append(prompt.message.id)
             settled.insert(send.id)
-            settled.formUnion(joinedBefore(sends, send, prompt.text))
+            settled.formUnion(joined)
         }
         sends.removeAll { settled.contains($0.id) }
         // A command that never echoes goes once it reads as done.
@@ -292,11 +296,11 @@ func sameText(_ echo: String, _ sent: String) -> Bool {
 
 /// Claude takes the prompts steered into a turn as one, joined by newlines in the order they went. The ids of the sends
 /// that went before `last` whose text makes up the rest of `echo`, once `last`'s text (which `echo` ends with) is taken off.
-func joinedBefore(_ sends: [Pending], _ last: Pending, _ echo: String) -> [Int] {
+func joinedBefore(_ sends: [Pending], _ last: Pending, _ echo: String, _ settled: Set<Int>) -> [Int] {
     var rest = String(tidy(echo).dropLast(tidy(last.text).count))
     // A send steered from the queue keeps its place in the list, so the list's order isn't the order they went.
     let before = sends.reversed()
-        .filter { $0.id != last.id && $0.sentAt <= last.sentAt && $0.delivery.inFlight && !isCommand($0.text) }
+        .filter { $0.id != last.id && !settled.contains($0.id) && $0.sentAt <= last.sentAt && $0.delivery.inFlight && !isCommand($0.text) }
         .enumerated().sorted { ($0.element.sentAt, $1.offset) > ($1.element.sentAt, $0.offset) }.map(\.element)
     var ids: [Int] = []
     for send in before {
@@ -307,6 +311,28 @@ func joinedBefore(_ sends: [Pending], _ last: Pending, _ echo: String) -> [Int] 
         ids.append(send.id)
     }
     return ids
+}
+
+private func userEcho(_ echo: String, _ sends: [Pending], _ settled: Set<Int>) -> String {
+    let text = tidy(echo)
+    var before = ""
+    for line in echo.split(whereSeparator: \.isNewline) {
+        if (line.hasPrefix("Delegated task ") || line.hasPrefix("Delegated tasks ")) && line.contains(" reached a terminal state.") {
+            let prefix = tidy(before)
+            let at = text.index(text.startIndex, offsetBy: prefix.count + (prefix.isEmpty ? 0 : 1))
+            let quoted = sends.contains { send in
+                guard !settled.contains(send.id) && (send.delivery != .queued || send.stopped) else { return false }
+                return text.ranges(of: tidy(send.text)).contains { $0.contains(at) }
+            }
+            if !quoted {
+                // Reports can quote a pending send without delivering it.
+                return prefix
+            }
+        }
+        before.append(contentsOf: line)
+        before.append("\n")
+    }
+    return text
 }
 
 private func tidy(_ text: String) -> String {

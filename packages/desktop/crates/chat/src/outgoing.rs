@@ -196,12 +196,15 @@ impl Outgoing {
                 .rev()
                 .filter_map(|turn| turn.prompt.as_ref())
                 .take_while(|p| p.at >= send.sent_at - SKEW_MS)
-                .filter(|p| !claimed.contains(&p.id) && same_text(&p.text, &send.text))
+                .filter(|p| !claimed.contains(&p.id))
+                .map(|p| (p, user_echo(&p.text, &self.sends, &settled)))
+                .filter(|(_, echo)| same_text(echo, &send.text))
                 .last();
-            let Some(prompt) = prompt else { continue };
+            let Some((prompt, echo)) = prompt else { continue };
+            let joined = joined_before(&self.sends, send, &echo, &settled);
             claimed.push(prompt.id.clone());
             settled.push(send.id);
-            settled.extend(joined_before(&self.sends, send, &prompt.text));
+            settled.extend(joined);
         }
         self.sends.retain(|send| !settled.contains(&send.id));
         // Once the opening command echoed, its transcript says whether the agent is at work.
@@ -427,11 +430,14 @@ fn same_text(echo: &str, sent: &str) -> bool {
 
 /// Claude takes the prompts steered into a turn as one, joined by newlines in the order they went. The ids of the sends
 /// that went before `last` whose text makes up the rest of `echo`, once `last`'s text (which `echo` ends with) is taken off.
-fn joined_before(sends: &[Pending], last: &Pending, echo: &str) -> Vec<u64> {
+fn joined_before(sends: &[Pending], last: &Pending, echo: &str, settled: &[u64]) -> Vec<u64> {
     let mut rest = tidy(echo);
     rest.truncate(rest.len() - tidy(&last.text).len());
-    let mut before: Vec<_> =
-        sends.iter().rev().filter(|s| s.id != last.id && s.sent_at <= last.sent_at && in_flight(s.delivery) && !command(&s.text)).collect();
+    let mut before: Vec<_> = sends
+        .iter()
+        .rev()
+        .filter(|s| s.id != last.id && !settled.contains(&s.id) && s.sent_at <= last.sent_at && in_flight(s.delivery) && !command(&s.text))
+        .collect();
     // A send steered from the queue keeps its place in the list, so the list's order isn't the order they went.
     before.sort_by_key(|s| std::cmp::Reverse(s.sent_at));
     let mut ids = Vec::new();
@@ -442,6 +448,28 @@ fn joined_before(sends: &[Pending], last: &Pending, echo: &str) -> Vec<u64> {
         ids.push(send.id);
     }
     ids
+}
+
+fn user_echo(echo: &str, sends: &[Pending], settled: &[u64]) -> String {
+    let text = tidy(echo);
+    let mut before = String::new();
+    for line in echo.lines() {
+        if (line.starts_with("Delegated task ") || line.starts_with("Delegated tasks ")) && line.contains(" reached a terminal state.") {
+            let prefix = tidy(&before);
+            let at = prefix.len() + usize::from(!prefix.is_empty());
+            let quoted = sends
+                .iter()
+                .filter(|s| !settled.contains(&s.id) && (s.delivery != Delivery::Queued || s.stopped))
+                .any(|send| text.match_indices(&tidy(&send.text)).any(|(start, part)| (start..start + part.len()).contains(&at)));
+            if !quoted {
+                // Reports can quote a pending send without delivering it.
+                return prefix;
+            }
+        }
+        before.push_str(line);
+        before.push('\n');
+    }
+    text
 }
 
 fn tidy(text: &str) -> String {
@@ -502,6 +530,80 @@ mod tests {
 
     fn deliveries(o: &Outgoing) -> Vec<Delivery> {
         o.list().iter().map(|p| p.delivery).collect()
+    }
+
+    #[test]
+    fn a_steer_echoed_before_a_task_report_stops_waiting_and_releases_the_queue() {
+        for notice in ["Delegated task t1", "Delegated tasks t1, t2"] {
+            let mut o = Outgoing::default();
+            o.steer_text("check the docs".into(), 1_000);
+            o.steer_text("and the tests".into(), 1_100);
+            assert!(o.send_now(2_000));
+            let echo = format!("check the docs\nand the tests\n{notice} reached a terminal state.\nReport: check the docs");
+            let t = Transcript { turns: vec![turn("u1", 1_500, &echo, true)] };
+            o.settle(&t, false, 12_001);
+            assert!(o.waiting().next().is_none());
+            assert!(!o.sending_now() && !busy(&t, &o, false));
+            o.steer_text("check the docs".into(), 12_100);
+            o.settle(&t, false, 12_200);
+            assert_eq!(texts(&o), ["check the docs"], "a repeat waits for its own echo");
+            let next = Transcript { turns: vec![t.turns[0].clone(), turn("u2", 12_300, &format!("check the docs\n{notice} reached a terminal state."), true)] };
+            o.push("next".into(), true, 12_200);
+            o.settle(&next, false, 12_400);
+            assert_eq!(released(&mut o), ["next"]);
+        }
+    }
+
+    #[test]
+    fn quoted_notices_in_combined_steers_are_part_of_the_user_text() {
+        let quoted = "Delegated task old reached a terminal state.\nwhy did it fail?";
+        for newline in ["\n", "\r\n"] {
+            for report in ["", "\nDelegated task new reached a terminal state.\nDone."] {
+                let mut o = Outgoing::default();
+                o.steer_text(quoted.into(), 1_000);
+                o.steer_text("check the docs".into(), 1_100);
+                let echo = format!("left in input\n{quoted}\ncheck the docs{report}").replace('\n', newline);
+                o.settle(&Transcript { turns: vec![turn("u1", 1_500, &echo, true)] }, false, 2_000);
+                assert!(o.list().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_batch_does_not_use_a_consumed_send_to_hide_a_report() {
+        let mut o = Outgoing::default();
+        let notice = "Delegated task t1 reached a terminal state.";
+        o.steer_text(notice.into(), 1_000);
+        o.steer_text("check the docs".into(), 1_100);
+        let t = Transcript { turns: vec![turn("u1", 1_500, notice, true), turn("u2", 1_600, &format!("{notice}\nReport: check the docs"), true)] };
+        o.settle(&t, false, 2_000);
+        assert_eq!(texts(&o), ["check the docs"]);
+    }
+
+    #[test]
+    fn a_batch_joins_steers_past_a_send_already_consumed() {
+        let mut o = Outgoing::default();
+        for (i, text) in ["first", "second", "third"].iter().enumerate() {
+            o.steer_text((*text).into(), 1_000 + i as i64 * 100);
+        }
+        let t = Transcript {
+            turns: vec![turn("u1", 1_500, "second", true), turn("u2", 1_600, "first\nthird\nDelegated task t1 reached a terminal state.\nReport.", true)],
+        };
+        o.settle(&t, false, 2_000);
+        assert!(o.list().is_empty());
+    }
+
+    #[test]
+    fn a_task_report_quoting_a_pending_send_does_not_consume_it() {
+        for echo in [
+            "Delegated task t1 reached a terminal state.\nReport: check the docs",
+            "other prompt\nDelegated task t1 reached a terminal state.\nReport: check the docs",
+        ] {
+            let mut o = Outgoing::default();
+            o.steer_text("check the docs".into(), 1_000);
+            o.settle(&Transcript { turns: vec![turn("u1", 1_500, echo, true)] }, false, 2_000);
+            assert_eq!(texts(&o), ["check the docs"]);
+        }
     }
 
     #[test]
