@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn a_final_error_fails_the_list_for_good_and_a_plain_one_can_be_tried_again() {
-        let stuck = run(&[Progress::Step(Step::Link), Progress::Final("update the Anywhere app on this Mac instead".into())]);
+        let stuck = run(&[Progress::Step(Step::Link), Progress::Final("update the Zoes app on this Mac instead".into())]);
         assert_eq!(marks(&stuck)[0], (Step::Link, Mark::Failed));
         assert!(stuck.stuck);
         let plain = run(&[Progress::Step(Step::Link), Progress::Error("timed out".into()), Progress::Final("late".into())]);

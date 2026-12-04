@@ -1252,7 +1252,7 @@ mod tests {
         let outdated = Probe { project: None, problems: vec![Problem::Outdated { id: "winbox".into(), name: "PC".into() }] };
         assert_eq!(tag(Some(&outdated), true), Tag::NotReady);
         assert_eq!(primary(Tag::NotReady, true), Primary::CheckAgain);
-        assert_eq!(outdated.problems[0].title("mini", "Claude Code"), "Anywhere on PC needs an update");
+        assert_eq!(outdated.problems[0].title("mini", "Claude Code"), "Zoes on PC needs an update");
         let mut h = Handoff::new(Source::default(), Some("winbox".into()));
         h.probes.insert("winbox".into(), outdated);
         assert!(h.awaits_update("winbox"));

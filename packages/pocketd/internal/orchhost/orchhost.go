@@ -309,7 +309,7 @@ func (h *Host) launchOn(ctx context.Context, e orch.Effect, p orch.LaunchPayload
 func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, error) {
 	project, ok := projectPath(h.Projects.Load(), p.Project, p.Cwd)
 	if !ok {
-		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: "Anywhere starts sessions in a project; this one is in none"}
+		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: "Zoes starts sessions in a project; this one is in none"}
 	}
 	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: p.Access, Plan: h.planning(p.Parent), Prompt: p.Prompt, Project: project, Chat: p.Chat && providers.Get(p.Agent) != nil}
 	spec.Prompt = firstPrompt(p.Context, p.Prompt)

@@ -49,7 +49,7 @@ func (x mirror) Gone(session, name string) {
 	}
 	for _, t := range ts {
 		// Stopped is what wakes the parent for a cancelled task.
-		p := orch.TaskPayload{TaskID: t.TaskID, Status: orch.TaskCancelled, Error: "Anywhere on " + name + " stopped during the task, and the session ended with it", Stopped: true}
+		p := orch.TaskPayload{TaskID: t.TaskID, Status: orch.TaskCancelled, Error: "Zoes on " + name + " stopped during the task, and the session ended with it", Stopped: true}
 		if _, err := x.o.engine.Dispatch(orch.NewCommand("", orch.CmdDelegateSettle, t.ParentID, p)); err != nil {
 			log.Printf("hosts: settle %s: %v", t.TaskID, err)
 		}

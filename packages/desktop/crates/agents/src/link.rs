@@ -854,7 +854,7 @@ mod tests {
             Event::PromptFailed { request, reason, .. } if request == id => Some(reason),
             _ => None,
         });
-        assert_eq!(reason, "can't reach Anywhere's service");
+        assert_eq!(reason, "can't reach Zoes's service");
 
         let mut ws = accept(&server);
         welcome(&mut ws, false);

@@ -167,7 +167,7 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo":      map[string]any{"name": "anywhere", "version": s.Version},
-			"instructions":    "Anywhere's orchestrator: delegate work to other agent sessions, then read their results. Call orchestrator_capabilities first; tool_search loads the other tools.",
+			"instructions":    "Zoes's orchestrator: delegate work to other agent sessions, then read their results. Call orchestrator_capabilities first; tool_search loads the other tools.",
 		}
 	case "ping":
 		res.Result = map[string]any{}

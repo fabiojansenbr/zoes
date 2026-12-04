@@ -71,8 +71,8 @@ func TestUnameNamesTheArchivePastAnyLoginNoise(t *testing.T) {
 		}
 	}
 	for out, want := range map[string]string{
-		"FreeBSD\namd64\n": "Anywhere doesn't run on FreeBSD",
-		"Linux\nriscv64\n": "Anywhere doesn't run on riscv64",
+		"FreeBSD\namd64\n": "Zoes doesn't run on FreeBSD",
+		"Linux\nriscv64\n": "Zoes doesn't run on riscv64",
 		"":                 "uname printed nothing",
 		"Linux\n":          "uname printed nothing",
 	} {
@@ -125,7 +125,7 @@ func TestPowershellNamesAWindowsHostsCPUAndAUnixShellSaysNothing(t *testing.T) {
 	if got, found, err := parseWindowsArch("Welcome\r\nwindows AMD64\r\n"); !found || err != nil || got != (Platform{"windows", "amd64"}) {
 		t.Errorf("%+v %v %v", got, found, err)
 	}
-	if _, found, err := parseWindowsArch("windows x86\n"); !found || err == nil || err.Error() != "Anywhere doesn't run on x86" {
+	if _, found, err := parseWindowsArch("windows x86\n"); !found || err == nil || err.Error() != "Zoes doesn't run on x86" {
 		t.Errorf("%v %v", found, err)
 	}
 	if _, found, err := parseWindowsArch("sh: powershell: command not found\n"); found || err != nil {

@@ -1058,7 +1058,7 @@ func TestAFormQuestionLeftUnansweredIsLeftOutEvenWhenAChoiceIsBlank(t *testing.T
 func TestAFormQuestionPocketdCannotShowIsRefusedSoTheAgentAsksInChat(t *testing.T) {
 	_, a, _, b := start(t, opts{provider: "antigravity", answer: script(`{"sessionId":"s1"}`, says())})
 	a.ask("8", "elicitation/create", `{"mode":"form","message":"Sure?","requestedSchema":{"type":"object","properties":{"q1":{"type":"boolean","title":"Sure?"}}}}`)
-	if got := a.replied("8"); got != "!-32602 Anywhere can't show this form" {
+	if got := a.replied("8"); got != "!-32602 Zoes can't show this form" {
 		t.Fatalf("answered %s", got)
 	}
 	if open := b.Open(); len(open) != 0 {

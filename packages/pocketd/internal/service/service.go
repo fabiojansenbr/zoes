@@ -68,7 +68,7 @@ func plist(s Spec) []byte {
 // KillMode=process stops only pocketd: the holders in its cgroup keep their
 // Terminals running across a restart (ADR 0008).
 const unitTemplate = `[Unit]
-Description=Anywhere pocketd
+Description=Zoes pocketd
 StartLimitIntervalSec=0
 
 [Service]

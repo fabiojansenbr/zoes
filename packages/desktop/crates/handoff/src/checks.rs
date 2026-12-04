@@ -46,7 +46,7 @@ impl Problem {
             Problem::NotSignedIn { .. } => format!("{agent} isn’t signed in on {host}"),
             Problem::BranchTaken { branch } => format!("{branch} is already on {host}"),
             Problem::Offline => format!("{host} isn’t answering"),
-            Problem::Outdated { name, .. } => format!("Anywhere on {name} needs an update"),
+            Problem::Outdated { name, .. } => format!("Zoes on {name} needs an update"),
         }
     }
 

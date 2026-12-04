@@ -115,11 +115,11 @@ func parseUname(stdout string) (Platform, error) {
 	case system == "Linux":
 		goos = "linux"
 	default:
-		return Platform{}, fmt.Errorf("Anywhere doesn't run on %s", system)
+		return Platform{}, fmt.Errorf("Zoes doesn't run on %s", system)
 	}
 	arch, ok := archOf(machine)
 	if !ok {
-		return Platform{}, fmt.Errorf("Anywhere doesn't run on %s", machine)
+		return Platform{}, fmt.Errorf("Zoes doesn't run on %s", machine)
 	}
 	return Platform{goos, arch}, nil
 }
@@ -152,7 +152,7 @@ func parseWindowsArch(stdout string) (p Platform, found bool, err error) {
 		case "ARM64":
 			return Platform{"windows", "arm64"}, true, nil
 		}
-		return Platform{}, true, fmt.Errorf("Anywhere doesn't run on %s", cpu)
+		return Platform{}, true, fmt.Errorf("Zoes doesn't run on %s", cpu)
 	}
 	return Platform{}, false, nil
 }

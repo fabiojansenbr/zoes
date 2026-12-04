@@ -37,7 +37,7 @@ pub fn own_token(file: &std::path::Path) -> Option<String> {
         return Some(token);
     }
     // A dev build has no pocketd beside it; the one on PATH is the one running.
-    let out = run(pocketd().unwrap_or_else(|_| "pocketd".into()), &["pair", "--json", "--name", "Anywhere desktop"]).ok()?;
+    let out = run(pocketd().unwrap_or_else(|_| "pocketd".into()), &["pair", "--json", "--name", "Zoes desktop"]).ok()?;
     let token = out.lines().rev().find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()?["token"].as_str().map(String::from))?;
     std::fs::write(file, &token).ok()?;
     Some(token)
@@ -113,7 +113,7 @@ pub fn open_login_items() {}
 fn autostart_entry(exe: &str) -> String {
     // The Exec key quotes with "…" and escapes ", `, $ and \ inside them.
     let exe: String = exe.chars().flat_map(|c| if matches!(c, '"' | '`' | '$' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
-    format!("[Desktop Entry]\nType=Application\nName=Anywhere\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n")
+    format!("[Desktop Entry]\nType=Application\nName=Zoes\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n")
 }
 
 #[cfg(all(test, not(windows)))]
