@@ -1,6 +1,11 @@
 # XcodeGen spec for the three thin iOS targets. Everything else is the ZoesKit package.
 # Generate with `make gen`; the .xcodeproj is not committed.
 name: Zoes
+# Dev is Release's build settings with Debug's identity: the Zoes Dev app, optimized, for TestFlight (scripts/release.sh).
+configs:
+  Debug: debug
+  Release: release
+  Dev: release
 options:
   bundleIdPrefix: dev.mingo
   deploymentTarget:
@@ -18,6 +23,10 @@ settings:
   # Debug is the Zoes Dev app, which installs beside the release app; the entitlements and Info.plists read these.
   configs:
     Debug:
+      ZOES_APP_ID: dev.mingo.anywhere.dev
+      ZOES_APP_GROUP: group.dev.mingo.anywhere.dev
+      ZOES_DISPLAY_NAME: Zoes Dev
+    Dev:
       ZOES_APP_ID: dev.mingo.anywhere.dev
       ZOES_APP_GROUP: group.dev.mingo.anywhere.dev
       ZOES_DISPLAY_NAME: Zoes Dev
@@ -42,6 +51,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/Zoes.entitlements
       configs:
         Debug:
+          ZOES_API: https://api-dev.zoes.app
+        Dev:
           ZOES_API: https://api-dev.zoes.app
         Release:
           ZOES_API: https://api.zoes.app
