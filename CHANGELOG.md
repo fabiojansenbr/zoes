@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.81
+
+- iOS: ship iPhone-only for 1.0 (#579): (aa3db701)
+- feat(desktop): open the delete worktree sheet once pocketd has inspected it (#576): (c9bf7c9c)
+
 ## 0.1.80
 
 - feat(cloud): add the zoes-api Worker for accounts, devices and machines (#525): (15d2b4f4)
