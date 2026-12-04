@@ -122,7 +122,7 @@ func NewToolkit(h Host) *Toolkit {
 	}
 	// Call answers tool_search itself; this entry only lists it.
 	k.tools["tool_search"] = Tool{Name: "tool_search", Group: "A",
-		Description: "Find Anywhere's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork). The tools found are listed for this session from then on.",
+		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork). The tools found are listed for this session from then on.",
 		Schema:      `{"type":"object","required":["query"],"properties":{"query":{"type":"string"}}}`}
 	return k
 }
@@ -161,7 +161,7 @@ func (k *Toolkit) List(terminal string, direct bool) []listed {
 func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawMessage) (map[string]any, bool) {
 	caller, ok := k.Host.SessionIn(g.Terminal)
 	if !ok {
-		return failure(&orch.Failure{Code: orch.CodeUnavailable, Message: "This session isn't running in Anywhere anymore"}), false
+		return failure(&orch.Failure{Code: orch.CodeUnavailable, Message: "This session isn't running in Zoes anymore"}), false
 	}
 	if name == "tool_search" {
 		var p struct {

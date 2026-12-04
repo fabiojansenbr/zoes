@@ -361,7 +361,7 @@ func (s *Session) questionCard(qs []question) proto.PermissionRequest {
 func (s *Session) elicit(id json.RawMessage, params json.RawMessage) {
 	qs, ok := formQuestions(params)
 	if !ok {
-		s.c.Refuse(id, invalidParams, "Anywhere can't show this form")
+		s.c.Refuse(id, invalidParams, "Zoes can't show this form")
 		return
 	}
 	s.ask(id, s.asking(id, toolCallID(params), qs), func(a broker.Answer) {

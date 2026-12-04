@@ -284,7 +284,7 @@ func (c *conn) handle(raw []byte) {
 		version, caps, code := proto.Negotiate(m.Versions(), m.Caps, proto.ServerCaps)
 		c.caps, c.clientID = caps, m.ClientID
 		if code == "" && m.ClientID == proto.ClientDesktop && !slices.Contains(caps, proto.CapRegistryV2) {
-			c.send(proto.NewErrorCode(m.ID, proto.CodeClientTooOld, "Update Anywhere on this computer"))
+			c.send(proto.NewErrorCode(m.ID, proto.CodeClientTooOld, "Update Zoes on this computer"))
 			c.ws.Close(statusVersionMismatch, proto.CodeClientTooOld)
 			return
 		}

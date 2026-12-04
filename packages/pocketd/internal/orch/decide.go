@@ -1077,7 +1077,7 @@ func organize(st State, cmd Command, p OrganizePayload) (Decision, error) {
 		}
 		return d, nil
 	case "snooze", "settle":
-		return Decision{}, refuse(CodeUnsupported, p.Action+" isn't supported in Anywhere")
+		return Decision{}, refuse(CodeUnsupported, p.Action+" isn't supported in Zoes")
 	}
 	return Decision{}, refuse(CodeInvalid, "action is pin, unpin, mark_unread or archive")
 }

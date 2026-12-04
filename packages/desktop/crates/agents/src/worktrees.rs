@@ -113,7 +113,7 @@ mod tests {
         assert!(matches!(decode("ack", r#"{"type":"ack","id":"wtdelete-3"}"#), Some(Event::WorktreeDeleted { reply: Ok(()), .. })));
         let refused = decode(
             "error",
-            r#"{"type":"error","id":"wtinspect-4","code":"host_outdated","message":"Can't delete worktrees on devbox: Anywhere there is out of date. Update it on devbox, then try again."}"#,
+            r#"{"type":"error","id":"wtinspect-4","code":"host_outdated","message":"Can't delete worktrees on devbox: Zoes there is out of date. Update it on devbox, then try again."}"#,
         );
         assert!(matches!(refused, Some(Event::WorktreeInspected { reply: Err(r), .. }) if r.code == "host_outdated"));
         let uncoded = decode("error", r#"{"type":"error","id":"wtinspect-5","message":"no such worktree"}"#);

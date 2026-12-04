@@ -290,7 +290,7 @@ pub(super) fn launch_event(f: &Frame) -> Option<Event> {
 }
 
 /// A pocketd older than this app rejects a create it can't parse as malformed.
-pub const OUTDATED: &str = "Anywhere's background service is out of date. Restart it to update.";
+pub const OUTDATED: &str = "Zoes's background service is out of date. Restart it to update.";
 
 fn readable(message: &str) -> String {
     if message == "Malformed message" { OUTDATED.into() } else { message.into() }

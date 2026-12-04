@@ -47,7 +47,7 @@ pub trait Host: Send + Sync {
 /// The host's pocketd sets `env` and reads at an offset only with `PORTABLE`; an older one ignores both, which would run
 /// git on the worktree's own index and repeat a file's start.
 fn portable(c: &Client) -> io::Result<()> {
-    if c.caps()?.iter().any(|cap| cap == PORTABLE) { Ok(()) } else { Err(io::Error::other(format!("Anywhere on {} needs an update", c.id()))) }
+    if c.caps()?.iter().any(|cap| cap == PORTABLE) { Ok(()) } else { Err(io::Error::other(format!("Zoes on {} needs an update", c.id()))) }
 }
 
 impl Host for Client {
@@ -322,7 +322,7 @@ pub fn carries_conversation(provider: &str) -> bool {
 /// Why `provider`'s session with `conversation` (its provider session id) can't continue on a host; `None` when it can.
 pub fn why_not(provider: &str, agent: &str, conversation: Option<&str>) -> Option<String> {
     if conversation.is_none() {
-        return Some("Anywhere didn’t start this session, so it can’t read the conversation.".into());
+        return Some("Zoes didn’t start this session, so it can’t read the conversation.".into());
     }
     (!carries_conversation(provider)).then(|| format!("{agent}’s conversation can’t move to another machine yet."))
 }

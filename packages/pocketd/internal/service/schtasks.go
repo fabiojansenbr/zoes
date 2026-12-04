@@ -20,7 +20,7 @@ func taskXML(s Spec, user string) string {
 	return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Anywhere host: keeps terminals running for the desktop.</Description>
+    <Description>Zoes host: keeps terminals running for the desktop.</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>

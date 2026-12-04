@@ -41,7 +41,7 @@ fn snapshot(host: &dyn Host, cwd: &str, index: &str) -> Result<(String, String, 
     if tree == git(host, cwd, None, &["rev-parse", "HEAD^{tree}"])? {
         return Ok((branch, tip, None));
     }
-    let wip = git(host, cwd, None, &["commit-tree", &tree, "-p", &tip, "-m", "Anywhere handoff: uncommitted changes"])?;
+    let wip = git(host, cwd, None, &["commit-tree", &tree, "-p", &tip, "-m", "Zoes handoff: uncommitted changes"])?;
     Ok((branch, tip, Some(wip)))
 }
 
