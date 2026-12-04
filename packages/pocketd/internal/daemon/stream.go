@@ -650,7 +650,7 @@ func (c streamDriver) McpAct(action, server string) (string, error) {
 
 func claudeMcp(body json.RawMessage) []proto.McpServer {
 	var r struct {
-		McpServers []struct{ Name, Status, Scope string } `json:"mcpServers"`
+		McpServers []struct{ Name, Status, Scope, Error string } `json:"mcpServers"`
 	}
 	json.Unmarshal(body, &r)
 	out := make([]proto.McpServer, len(r.McpServers))
@@ -667,7 +667,7 @@ func claudeMcp(body json.RawMessage) []proto.McpServer {
 		if scope == "claudeai" {
 			scope = "claude.ai"
 		}
-		out[i] = proto.McpServer{Name: s.Name, Status: status, Scope: scope}
+		out[i] = proto.McpServer{Name: s.Name, Status: status, Scope: scope, Error: s.Error}
 	}
 	return out
 }

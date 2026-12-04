@@ -1,11 +1,19 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"pocketd/internal/agent"
+	"pocketd/internal/codex"
+	"pocketd/internal/codex/codextest"
+	"pocketd/internal/hub"
 	"pocketd/internal/proto"
 )
 
@@ -53,6 +61,7 @@ func TestCodexMcpStatusReadsInTheWiresTermsWithItsNextPage(t *testing.T) {
 		{"name":"code-review","runtimeStatus":"disabled","pluginId":"code-review@openai-bundled"},
 		{"name":"slow","runtimeStatus":"starting"},
 		{"name":"stopped","runtimeStatus":"cancelled"},
+		{"name":"broken","runtimeStatus":"failed","toolsError":"MCP startup failed: No such file or directory (os error 2)"},
 		{"name":"cold","runtimeStatus":null,"authStatus":"notLoggedIn"},
 		{"name":"idle","runtimeStatus":null,"authStatus":"oAuth"}],"nextCursor":"c2"}`))
 	want := []proto.McpServer{
@@ -61,6 +70,7 @@ func TestCodexMcpStatusReadsInTheWiresTermsWithItsNextPage(t *testing.T) {
 		{Name: "code-review", Status: "disabled", Scope: "plugin"},
 		{Name: "slow", Status: "pending"},
 		{Name: "stopped", Status: "failed"},
+		{Name: "broken", Status: "failed", Error: "MCP startup failed: No such file or directory (os error 2)"},
 		{Name: "cold", Status: "needsAuth"},
 		{Name: "idle", Status: "pending"},
 	}
@@ -74,6 +84,88 @@ func TestOnlyACodexGoalThatReadsPausesOrClearsStartsNoTurn(t *testing.T) {
 		var d agent.Driver = codexChatDriver{}
 		if got := d.(agent.Turnless).Turnless(text); got != want {
 			t.Errorf("%q: %v", text, got)
+		}
+	}
+}
+
+func TestEnablingACodexMcpServerWritesItsOwningFileBeforeReloading(t *testing.T) {
+	for _, source := range []struct {
+		name     string
+		metadata map[string]any
+		file     string
+	}{
+		{"user", map[string]any{"type": "user", "file": "/home/config.toml"}, "/home/config.toml"},
+		{"project", map[string]any{"type": "project", "dotCodexFolder": "/project/.codex"}, "/project/.codex/config.toml"},
+	} {
+		for _, failure := range []string{"", "config/read", "config/value/write", "config/mcpServer/reload", "configLayerReadonly"} {
+			t.Run(source.name+"/"+failure, func(t *testing.T) {
+				dir, err := os.MkdirTemp("", "cx")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.RemoveAll(dir) })
+				methods := make(chan string, 3)
+				srv := codextest.Start(t, filepath.Join(dir, "s.sock"), func(method string, params json.RawMessage) (any, string) {
+					if method == "initialize" || method == "initialized" {
+						return map[string]any{}, ""
+					}
+					methods <- method
+					if method == failure {
+						return nil, "config is read only"
+					}
+					if failure == "configLayerReadonly" && method == "config/value/write" {
+						return nil, "Only writes to the user config are allowed"
+					}
+					switch method {
+					case "config/read":
+						var got map[string]any
+						json.Unmarshal(params, &got)
+						if !reflect.DeepEqual(got, map[string]any{"cwd": "/project", "includeLayers": true}) {
+							t.Errorf("read: %s", params)
+						}
+						return map[string]any{"origins": map[string]any{`mcp_servers.a.b"c.enabled`: map[string]any{"name": source.metadata, "version": "v1"}}}, ""
+					case "config/value/write":
+						var got map[string]any
+						if err := json.Unmarshal(params, &got); err != nil {
+							t.Error(err)
+						}
+						want := map[string]any{"keyPath": `mcp_servers."a.b\"c".enabled`, "value": true, "mergeStrategy": "upsert", "filePath": source.file, "expectedVersion": "v1"}
+						if !reflect.DeepEqual(got, want) {
+							t.Errorf("write: %s", params)
+						}
+					}
+					return map[string]any{}, ""
+				})
+				c, err := codex.Dial(context.Background(), srv.Sock, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(c.Close)
+				a := agent.NewRegistry(hub.New()).Add("a", "/project", "codex", nil)
+				x := &codexChat{c: c, pr: &presence{ctx: context.Background(), a: a}}
+				url, err := x.mcpAct("enable", `a.b"c`)
+				wantError := "config is read only"
+				if failure == "configLayerReadonly" {
+					wantError = "Only writes to the user config are allowed"
+				}
+				if url != "" || (failure == "" && err != nil) || (failure != "" && (err == nil || !strings.Contains(err.Error(), wantError))) {
+					t.Fatalf("enable: %q, %v", url, err)
+				}
+				want := []string{"config/read", "config/value/write", "config/mcpServer/reload"}
+				if failure == "configLayerReadonly" {
+					want = want[:2]
+				}
+				if i := slices.Index(want, failure); i >= 0 {
+					want = want[:i+1]
+				}
+				var got []string
+				for len(methods) > 0 {
+					got = append(got, <-methods)
+				}
+				if !slices.Equal(got, want) {
+					t.Fatalf("calls: %v", got)
+				}
+			})
 		}
 	}
 }

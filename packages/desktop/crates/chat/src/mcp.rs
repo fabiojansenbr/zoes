@@ -15,20 +15,28 @@ pub fn action(provider: &str, s: &McpServer) -> Option<McpAction> {
     match s.status {
         McpStatus::NeedsAuth => Some(McpAction::Auth),
         McpStatus::Failed => Some(McpAction::Reconnect),
-        McpStatus::Disabled if provider == "claude" => Some(McpAction::Enable),
+        McpStatus::Disabled if provider == "claude" || provider == "codex" && s.scope != "plugin" => Some(McpAction::Enable),
         _ => None,
     }
 }
 
+pub fn reason(s: &McpServer) -> &str {
+    if s.status != McpStatus::Failed {
+        return "";
+    }
+    s.error.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default()
+}
+
 /// The `servers` whose name or scope holds `query`, each by name: the usable first, then those waiting on a sign-in,
 /// the failed and the disabled. So what a pick can take, a tag or an action, leads.
-pub fn picker(servers: &[McpServer], query: &str) -> Vec<McpServer> {
+pub fn picker(servers: &[McpServer], query: &str, provider: &str) -> Vec<McpServer> {
     let query = query.to_lowercase();
     let rank = |s: &McpServer| match s.status {
         _ if usable(s) => 0,
         McpStatus::NeedsAuth => 1,
         McpStatus::Failed => 2,
-        _ => 3,
+        _ if action(provider, s).is_some() => 3,
+        _ => 4,
     };
     let mut rows: Vec<McpServer> = servers.iter().filter(|s| format!("{} {}", s.name, s.scope).to_lowercase().contains(&query)).cloned().collect();
     rows.sort_by_cached_key(|s| (rank(s), s.name.to_lowercase()));
@@ -74,7 +82,7 @@ mod tests {
     use super::*;
 
     fn server(name: &str, status: McpStatus) -> McpServer {
-        McpServer { name: name.into(), status, scope: "user".into() }
+        McpServer { name: name.into(), status, scope: "user".into(), ..Default::default() }
     }
 
     fn names(rows: &[McpServer]) -> Vec<&str> {
@@ -90,9 +98,24 @@ mod tests {
             server("Docs", McpStatus::Pending),
             server("old", McpStatus::Disabled),
         ];
-        assert_eq!(names(&picker(&all, "")), ["Docs", "fff", "linear", "zed", "old"]);
-        assert_eq!(names(&picker(&all, "LIN")), ["linear"]);
-        assert_eq!(picker(&all, "user").len(), 5, "the scope matches too");
+        assert_eq!(names(&picker(&all, "", "claude")), ["Docs", "fff", "linear", "zed", "old"]);
+        assert_eq!(names(&picker(&all, "LIN", "claude")), ["linear"]);
+        assert_eq!(picker(&all, "user", "claude").len(), 5, "the scope matches too");
+    }
+
+    #[test]
+    fn codex_lists_disabled_servers_it_can_enable_before_plugin_servers() {
+        let all = [McpServer { scope: "plugin".into(), ..server("a-plugin", McpStatus::Disabled) }, server("z-user", McpStatus::Disabled)];
+        assert_eq!(names(&picker(&all, "", "codex")), ["z-user", "a-plugin"]);
+    }
+
+    #[test]
+    fn a_failed_server_gives_the_first_line_of_its_error() {
+        let failed = |error: &str| McpServer { error: error.into(), ..server("figma", McpStatus::Failed) };
+        assert_eq!(reason(&failed("spawn npx ENOENT\n  at spawn")), "spawn npx ENOENT");
+        assert_eq!(reason(&failed("\n  spawn npx ENOENT")), "spawn npx ENOENT");
+        assert_eq!(reason(&failed("")), "");
+        assert_eq!(reason(&McpServer { error: "old".into(), ..server("figma", McpStatus::Connected) }), "", "only a failed server has a reason");
     }
 
     #[test]
@@ -110,8 +133,9 @@ mod tests {
         assert_eq!(action("codex", &auth), Some(McpAction::Auth));
         assert_eq!(action("claude", &server("a", McpStatus::Failed)), Some(McpAction::Reconnect));
         assert_eq!(action("claude", &server("a", McpStatus::Disabled)), Some(McpAction::Enable));
-        assert_eq!(action("codex", &server("a", McpStatus::Disabled)), None, "codex can't enable one from the chat");
-        assert_eq!(action("opencode", &server("a", McpStatus::Disabled)), None, "nor can any agent but Claude");
+        assert_eq!(action("codex", &server("a", McpStatus::Disabled)), Some(McpAction::Enable));
+        assert_eq!(action("codex", &McpServer { scope: "plugin".into(), ..server("a", McpStatus::Disabled) }), None);
+        assert_eq!(action("opencode", &server("a", McpStatus::Disabled)), None);
         assert_eq!(action("claude", &server("a", McpStatus::Connected)), None);
     }
 

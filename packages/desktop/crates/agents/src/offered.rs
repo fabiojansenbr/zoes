@@ -17,6 +17,7 @@ pub struct McpServer {
     pub status: McpStatus,
     /// Where it is configured, as `user` or `project`; empty when the agent doesn't say.
     pub scope: String,
+    pub error: String,
 }
 
 #[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]

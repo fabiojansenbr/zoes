@@ -481,7 +481,7 @@ impl Desktop {
                 Turn::Online(id) => self.host_online(&id, window, cx),
                 Turn::Offline(id) => {
                     hosts::remote::forget(&id);
-                    self.removals.forget(Some(&id));
+                    self.forget_removals(Some(&id), cx);
                 }
                 Turn::Gone(id) => self.forget_host(&id, cx),
             }
@@ -537,7 +537,7 @@ impl Desktop {
                 }
                 if status.reopen {
                     d.daemon.remove(&id);
-                    d.close_host_agents(&id);
+                    d.close_host_agents(&id, cx);
                 }
                 d.fleet.tokens.insert(id.clone(), endpoint.token.clone());
                 d.fleet.cloud.plan.ssh_host(&id, info.host_id.clone());
@@ -832,7 +832,7 @@ impl Desktop {
         self.fleet.cloud.plan.forget_ssh(id);
         self.relink_cloud(cx);
         self.daemon.remove(id);
-        self.close_host_agents(id);
+        self.close_host_agents(id, cx);
         self.registry.forget(id);
         hosts::remote::forget(id);
         self.terminals.update(cx, |t, _| {

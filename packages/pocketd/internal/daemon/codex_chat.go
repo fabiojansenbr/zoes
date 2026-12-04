@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -538,7 +539,7 @@ func (c codexChatDriver) Mcp() ([]proto.McpServer, error) {
 }
 
 // McpAct asks codex to sign in to server, starting over when asked again, or to restart
-// the thread's servers to reconnect it; codex can't enable one from the chat.
+// the thread's servers to reconnect it, or enable one in its config.
 func (c codexChatDriver) McpAct(action, server string) (string, error) {
 	if !c.inForeground() {
 		return "", errNotForeground
@@ -546,9 +547,13 @@ func (c codexChatDriver) McpAct(action, server string) (string, error) {
 	if err := c.x.usable(); err != nil {
 		return "", err
 	}
+	return c.x.mcpAct(action, server)
+}
+
+func (x *codexChat) mcpAct(action, server string) (string, error) {
 	switch action {
 	case "auth":
-		res, err := c.x.call("mcpServer/oauth/login", map[string]any{"name": server})
+		res, err := x.call("mcpServer/oauth/login", map[string]any{"name": server})
 		if err != nil {
 			return "", err
 		}
@@ -557,11 +562,53 @@ func (c codexChatDriver) McpAct(action, server string) (string, error) {
 		}
 		json.Unmarshal(res, &r)
 		return r.AuthorizationURL, nil
+	case "enable":
+		if err := x.enableMcp(server); err != nil {
+			return "", err
+		}
+		fallthrough
 	case "reconnect":
-		_, err := c.x.request("config/mcpServer/reload", nil)
+		_, err := x.request("config/mcpServer/reload", nil)
 		return "", err
 	}
-	return "", errors.New("Codex can't enable an MCP server from the chat")
+	return "", errors.New("Unknown MCP action")
+}
+
+func (x *codexChat) enableMcp(server string) error {
+	res, err := x.request("config/read", map[string]any{"cwd": x.pr.a.Summary().Cwd, "includeLayers": true})
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Origins map[string]struct {
+			Name struct {
+				Type, File, Profile string
+				DotCodexFolder      string `json:"dotCodexFolder"`
+			} `json:"name"`
+			Version string `json:"version"`
+		} `json:"origins"`
+	}
+	if err := json.Unmarshal(res, &r); err != nil {
+		return err
+	}
+	origin := r.Origins["mcp_servers."+server+".enabled"]
+	var file string
+	switch origin.Name.Type {
+	case "user":
+		if origin.Name.Profile == "" {
+			file = origin.Name.File
+		}
+	case "project":
+		if origin.Name.DotCodexFolder != "" {
+			file = filepath.Join(origin.Name.DotCodexFolder, "config.toml")
+		}
+	}
+	if file == "" || origin.Version == "" {
+		return errors.New("This MCP server is disabled outside a writable user or project config")
+	}
+	name, _ := json.Marshal(server)
+	_, err = x.request("config/value/write", map[string]any{"keyPath": "mcp_servers." + string(name) + ".enabled", "value": true, "mergeStrategy": "upsert", "filePath": file, "expectedVersion": origin.Version})
+	return err
 }
 
 // codexMcp reads a page of mcpServerStatus/list in the wire's terms, and the cursor to the next.
@@ -572,6 +619,7 @@ func codexMcp(res json.RawMessage) ([]proto.McpServer, string) {
 			RuntimeStatus string `json:"runtimeStatus"`
 			AuthStatus    string `json:"authStatus"`
 			PluginID      string `json:"pluginId"`
+			ToolsError    string `json:"toolsError"`
 		} `json:"data"`
 		NextCursor string `json:"nextCursor"`
 	}
@@ -591,7 +639,7 @@ func codexMcp(res json.RawMessage) ([]proto.McpServer, string) {
 		if s.PluginID != "" {
 			scope = "plugin"
 		}
-		out[i] = proto.McpServer{Name: s.Name, Status: status, Scope: scope}
+		out[i] = proto.McpServer{Name: s.Name, Status: status, Scope: scope, Error: s.ToolsError}
 	}
 	return out, r.NextCursor
 }

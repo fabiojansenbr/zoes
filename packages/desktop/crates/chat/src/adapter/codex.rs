@@ -53,7 +53,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin { name: "model", hint: "[model]", description: "Set the model" },
     Builtin { name: "effort", hint: "[level]", description: "Set the reasoning effort" },
     Builtin { name: "new", hint: "", description: "Start a new chat" },
-    Builtin { name: "mcp", hint: "", description: "Find an MCP server for this message" },
+    Builtin { name: "mcp", hint: "", description: "Manage MCP servers" },
 ];
 
 /// Codex's commands that only its TUI runs.

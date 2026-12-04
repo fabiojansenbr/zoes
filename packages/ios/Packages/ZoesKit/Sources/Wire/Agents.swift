@@ -227,11 +227,13 @@ public struct McpServer: Codable, Hashable, Sendable {
     public var name: String
     public var status: Status
     public var scope: String?
+    public var error: String?
 
-    public init(name: String, status: Status, scope: String? = nil) {
+    public init(name: String, status: Status, scope: String? = nil, error: String? = nil) {
         self.name = name
         self.status = status
         self.scope = scope
+        self.error = error
     }
 }
 

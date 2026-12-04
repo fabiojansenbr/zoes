@@ -67,5 +67,6 @@
 
 ## Optional
 
-- [Privacy](https://zoes.dev/privacy): Privacy policy for the iPhone app and this site.
+- [Privacy](https://zoes.dev/privacy): Privacy policy for the iPhone app, Zoes Cloud and this site.
+- [Terms](https://zoes.dev/terms): Terms of service.
 - [Support](https://zoes.dev/support): Where to get help.

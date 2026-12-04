@@ -6,6 +6,7 @@ use crate::palette::{marked, matches};
 use agents::{McpAction, McpServer, McpStatus};
 use chat::{Kind, Local, Slash};
 use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, RopeExt as _, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
@@ -36,6 +37,7 @@ pub(crate) struct Suggest {
     signing_in: HashSet<(String, String)>,
     /// The agents whose servers are to be asked again as they settle, until they are.
     rechecking: HashSet<String>,
+    manager: Option<(String, String)>,
     list: Option<List>,
     selected: usize,
 }
@@ -53,9 +55,8 @@ enum Rows {
     Commands { at: usize, query: String, rows: Vec<Slash> },
     /// `at` is where the `@` stands.
     Files { at: usize, query: String, paths: Vec<String> },
-    /// `at` is where the `@mcp/` tag stands; `servers` are those that hold the query, as `chat::mcp::picker` orders
-    /// them, and `None` while they load. The first `pickable` take a tag or an action.
-    Servers { at: usize, query: String, servers: Option<Result<Vec<McpServer>, String>>, pickable: usize },
+    /// `at` is the tag's offset, or `None` in the manager.
+    Servers { at: Option<usize>, query: String, servers: Option<Result<Vec<McpServer>, String>>, pickable: usize },
 }
 
 impl Rows {
@@ -87,6 +88,22 @@ fn offers_mcp(provider: &str) -> bool {
 }
 
 impl Suggest {
+    fn manage(&mut self, agent: &str, query: &str) {
+        self.manager = Some((agent.into(), query.into()));
+        self.selected = 0;
+        self.servers.insert(agent.into(), None);
+    }
+
+    fn server_rows(&self, agent: &str, provider: &str, at: Option<usize>, query: &str) -> Rows {
+        let servers = self.servers.get(agent).cloned().flatten().map(|r| r.map(|all| chat::mcp::picker(&all, query, provider)));
+        let pickable = if at.is_none() {
+            listed(&servers).len()
+        } else {
+            listed(&servers).iter().take_while(|x| chat::mcp::usable(x) || chat::mcp::action(provider, x).is_some()).count()
+        };
+        Rows::Servers { at, query: query.into(), servers, pickable }
+    }
+
     pub(crate) fn listed(&mut self, agent: String, commands: Vec<agents::Command>) {
         self.commands.insert(agent, commands);
     }
@@ -262,7 +279,7 @@ fn replaced(text: &str, at: usize, cursor: usize, put: &str) -> (String, usize) 
 /// now; one it can do nothing about is dimmed.
 fn server_row(r: Stateful<Div>, s: &McpServer, provider: &str, query: &str, signing_in: bool, acting: Option<McpAction>) -> Stateful<Div> {
     let status = match s.status {
-        McpStatus::Connected => "Available",
+        McpStatus::Connected => "Connected",
         McpStatus::Pending => "Connecting",
         McpStatus::NeedsAuth if signing_in => "Finish signing in in your browser",
         McpStatus::NeedsAuth => "Needs authentication",
@@ -285,9 +302,14 @@ fn server_row(r: Stateful<Div>, s: &McpServer, provider: &str, query: &str, sign
     if action.is_some() {
         place.push(status);
     }
+    place.push(chat::mcp::reason(s));
     let place = place.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ");
     let name = div().truncate().child(marked(s.name.clone(), &[query.to_lowercase()]));
     r.h(px(44.))
+        .when(!chat::mcp::reason(s).is_empty(), |r| {
+            let error = s.error.clone();
+            r.tooltip(move |window, cx| Tooltip::new(error.clone()).build(window, cx))
+        })
         .when(!chat::mcp::usable(s) && action.is_none(), |r| r.cursor_default().hover(|s| s).text_color(TEXT_4))
         .child(provider_icon(provider, 14., TEXT_2))
         .child(div().flex_1().min_w_0().flex().flex_col().child(name).child(div().truncate().text_size(px(11.)).text_color(TEXT_3).child(place)))
@@ -377,10 +399,15 @@ impl Desktop {
     /// session's skills as pocketd reads them off disk, its MCP servers each time an `@mcp/` tag does, and the folder's
     /// files each time another `@` does.
     pub(crate) fn draft_changed(&mut self, p: Prompt, cx: &mut Context<Self>) {
-        self.with_suggest(p, cx, |s| s.selected = 0);
-        let Some(t) = self.suggest_target(p, cx) else { return self.suggest(p, cx) };
         let input = self.suggest_input(p, cx).read(cx);
         let (text, cursor) = (input.value().to_string(), input.cursor());
+        self.with_suggest(p, cx, |s| {
+            s.selected = 0;
+            if !text.is_empty() {
+                s.manager = None;
+            }
+        });
+        let Some(t) = self.suggest_target(p, cx) else { return self.suggest(p, cx) };
         if self.with_suggest(p, cx, |s| s.asks_commands(&t.key, &text, cursor)) {
             match p {
                 Prompt::Chat => self.outbox.commands(&t.key),
@@ -422,15 +449,18 @@ impl Desktop {
         let (text, cursor) = (input.value().to_string(), input.cursor());
         let s = self.suggest_state(p, cx);
         let rows = t.as_ref().and_then(|t| {
+            if let Some((agent, query)) = &s.manager
+                && *agent == t.key
+            {
+                return Some(s.server_rows(&t.key, &t.provider, None, query));
+            }
             if let Some((at, query)) = word(&text, cursor, '/') {
                 let listed = s.commands.get(&t.key).map_or(&[][..], Vec::as_slice);
                 return Some(Rows::Commands { at, query: query.into(), rows: offered(p, &t.provider, listed, &text, at, query) });
             }
             let (at, query) = word(&text, cursor, '@')?;
             if let Some(query) = query.strip_prefix(mcp_word()).filter(|_| p == Prompt::Chat && offers_mcp(&t.provider)) {
-                let servers = s.servers.get(&t.key).cloned().flatten().map(|r| r.map(|all| chat::mcp::picker(&all, query)));
-                let pickable = listed(&servers).iter().take_while(|x| chat::mcp::usable(x) || chat::mcp::action(&t.provider, x).is_some()).count();
-                return Some(Rows::Servers { at, query: query.into(), servers, pickable });
+                return Some(s.server_rows(&t.key, &t.provider, Some(at), query));
             }
             if !t.lists_files {
                 return None;
@@ -479,11 +509,10 @@ impl Desktop {
     }
 
     /// Puts the picked row in the draft: a command's name, ready for its argument, a file's path, or a server's tag.
-    /// A command the desktop runs itself runs at once, but `/compact`, which can't be undone and may take instructions;
-    /// `/mcp` gives way to a tag, which lists the servers. A server the agent can't use now can't be picked.
+    /// A command the desktop runs itself runs at once, but `/compact`, which can't be undone and may take instructions.
     pub(crate) fn suggest_pick(&mut self, p: Prompt, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(shown) = self.suggestions(p, cx) else { return false };
-        if let Rows::Servers { servers, pickable, .. } = &shown.rows {
+        if let Rows::Servers { at, servers, pickable, .. } = &shown.rows {
             if ix >= *pickable {
                 return false;
             }
@@ -491,6 +520,9 @@ impl Desktop {
             if !chat::mcp::usable(s) {
                 let (agent, s) = (shown.agent.clone(), s.clone());
                 self.mcp_act(p, &agent, &s, cx);
+                return true;
+            }
+            if at.is_none() {
                 return true;
             }
         }
@@ -530,13 +562,20 @@ impl Desktop {
                 let (text, cursor) = replaced(&list.text, at, cursor, &format!("@{path}"));
                 self.put_text(p, text, Some(cursor), None, window, cx);
             }
-            Rows::Servers { at, servers, .. } => {
+            Rows::Servers { at: Some(at), servers, .. } => {
                 let cursor = self.suggest_input(p, cx).read(cx).cursor();
                 let (text, cursor) = replaced(&list.text, at, cursor, &format!("{}{}", chat::mcp::TAG, listed(&servers)[ix].name));
                 self.put_text(p, text, Some(cursor), None, window, cx);
             }
+            Rows::Servers { at: None, .. } => {}
         }
         true
+    }
+
+    pub(crate) fn manage_mcp(&mut self, agent: &str, query: &str, cx: &mut Context<Self>) {
+        self.with_suggest(Prompt::Chat, cx, |s| s.manage(agent, query));
+        self.outbox.mcp(agent);
+        self.suggest(Prompt::Chat, cx);
     }
 
     /// Has `agent` sign in to, reconnect or enable `s`, the list staying open to show how it went; one at a time.
@@ -592,7 +631,7 @@ impl Desktop {
             &provider,
             pick,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                this.with_suggest(p, cx, |s| s.list = None);
+                this.with_suggest(p, cx, Suggest::forget_list);
                 cx.notify();
             }),
         ))
@@ -690,13 +729,14 @@ impl Suggest {
     }
 
     pub(crate) fn forget_list(&mut self) {
+        self.manager = None;
         self.list = None;
     }
 
     pub(crate) fn dismiss(&mut self, key: Option<&str>, text: &str) -> bool {
         let shown = self.shown(key, text).is_some();
         if shown {
-            self.list = None;
+            self.forget_list();
         }
         shown
     }
@@ -764,6 +804,9 @@ fn list_view(
         .p(px(PAD))
         // It hangs over the transcript; without this a click on it also lands on what it covers.
         .occlude()
+        .when(matches!(list.rows, Rows::Servers { at: None, .. }), |pop| {
+            pop.child(div().px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(TEXT_2).child("MCP servers"))
+        })
         .child(rows("chat-suggest-rows", shown))
         .on_mouse_down_out(dismiss);
     div().absolute().top(px(-6.)).left_0().child(deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(pop)).with_priority(1))
@@ -891,14 +934,19 @@ mod tests {
     fn a_send_asks_the_agent_to_use_only_the_servers_it_told_of() {
         let mut s = Suggest::default();
         assert_eq!(s.with_mcp_context("a", "codex", "use @mcp/fff"), "use @mcp/fff", "none listed yet");
-        s.mcp_listed("a".into(), Ok(vec![McpServer { name: "fff".into(), status: McpStatus::Connected, scope: String::new() }]), "", false);
+        s.mcp_listed(
+            "a".into(),
+            Ok(vec![McpServer { name: "fff".into(), status: McpStatus::Connected, scope: String::new(), ..Default::default() }]),
+            "",
+            false,
+        );
         assert!(s.with_mcp_context("a", "codex", "use @mcp/fff").starts_with("MCP context: Use the configured server \"fff\" (codex)"));
         assert_eq!(s.with_mcp_context("b", "codex", "use @mcp/fff"), "use @mcp/fff", "another agent's servers");
     }
 
     #[test]
     fn a_sign_in_sent_to_the_browser_waits_until_the_server_no_longer_needs_one() {
-        let server = |status| McpServer { name: "linear".into(), status, scope: String::new() };
+        let server = |status| McpServer { name: "linear".into(), status, scope: String::new(), ..Default::default() };
         let mut s = Suggest::default();
         assert_eq!(s.act("a", "codex", &server(McpStatus::NeedsAuth)), Some(McpAction::Auth));
         s.mcp_listed("a".into(), Ok(vec![server(McpStatus::NeedsAuth)]), "https://auth.example", true);
@@ -911,7 +959,7 @@ mod tests {
 
     #[test]
     fn an_agent_acts_on_one_server_at_a_time_until_the_actions_own_reply() {
-        let server = |name: &str| McpServer { name: name.into(), status: McpStatus::NeedsAuth, scope: String::new() };
+        let server = |name: &str| McpServer { name: name.into(), status: McpStatus::NeedsAuth, scope: String::new(), ..Default::default() };
         let mut s = Suggest::default();
         assert_eq!(s.act("a", "claude", &server("linear")), Some(McpAction::Auth));
         assert_eq!(s.act("a", "claude", &server("asana")), None);
@@ -932,7 +980,7 @@ mod tests {
 
     #[test]
     fn servers_are_asked_again_once_at_a_time_only_while_a_sign_in_or_a_connection_settles() {
-        let server = |status| McpServer { name: "fff".into(), status, scope: String::new() };
+        let server = |status| McpServer { name: "fff".into(), status, scope: String::new(), ..Default::default() };
         let mut s = Suggest::default();
         s.mcp_listed("a".into(), Ok(vec![server(McpStatus::Connected)]), "", false);
         assert!(!s.rechecks("a"));

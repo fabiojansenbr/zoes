@@ -76,6 +76,7 @@ var serverGolden = map[string]any{
 	"agent_mcp": NewAgentMcp("m1", "a1", []McpServer{
 		{Name: "fff", Status: "connected", Scope: "user"},
 		{Name: "claude.ai Linear", Status: "needsAuth", Scope: "claude.ai"},
+		{Name: "figma", Status: "failed", Scope: "user", Error: "spawn npx ENOENT"},
 	}, ""),
 	"agent_mcp_auth": NewAgentMcp("m2", "a1", []McpServer{{Name: "linear", Status: "needsAuth", Scope: "user"}}, "https://mcp.linear.app/authorize?state=s1"),
 	"agent_list_restored": NewAgentList("l1", []AgentSummary{

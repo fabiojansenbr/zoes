@@ -79,11 +79,13 @@ func TestClaudesMcpStatusReadsInTheWiresTerms(t *testing.T) {
 		{"name":"fff","status":"connected","scope":"user"},
 		{"name":"claude.ai Linear","status":"needs-auth","scope":"claudeai"},
 		{"name":"docs","status":"pending","scope":"project"},
+		{"name":"figma","status":"failed","scope":"user","error":"spawn npx ENOENT"},
 		{"name":"new","status":"warming"}]}`))
 	want := []proto.McpServer{
 		{Name: "fff", Status: "connected", Scope: "user"},
 		{Name: "claude.ai Linear", Status: "needsAuth", Scope: "claude.ai"},
 		{Name: "docs", Status: "pending", Scope: "project"},
+		{Name: "figma", Status: "failed", Scope: "user", Error: "spawn npx ENOENT"},
 		{Name: "new", Status: "pending"},
 	}
 	if !reflect.DeepEqual(got, want) {
