@@ -33,6 +33,16 @@ struct BuildIdentityTests {
         #expect(Self.setting("ZOES_DISPLAY_NAME", "Release", in: spec) == "Zoes")
     }
 
+    @Test("the Dev configuration, which TestFlight's Zoes Dev app is built with, has Debug's identity and api")
+    func devConfiguration() throws {
+        let spec = try Self.spec()
+        #expect(spec.contains("Dev: release"))
+        for key in ["ZOES_APP_ID", "ZOES_APP_GROUP", "ZOES_DISPLAY_NAME"] {
+            #expect(Self.setting(key, "Dev", in: spec) == Self.setting(key, "Debug", in: spec), "\(key)")
+        }
+        #expect(spec.contains("Dev:\n          ZOES_API: https://api-dev.zoes.app"))
+    }
+
     @Test("the app and its two extensions take their bundle ids from the build's app id")
     func bundleIDs() throws {
         let spec = try Self.spec()
