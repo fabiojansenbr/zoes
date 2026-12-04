@@ -12,6 +12,12 @@
       "name": "claude.ai Linear",
       "status": "needsAuth",
       "scope": "claude.ai"
+    },
+    {
+      "name": "figma",
+      "status": "failed",
+      "scope": "user",
+      "error": "spawn npx ENOENT"
     }
   ]
 }

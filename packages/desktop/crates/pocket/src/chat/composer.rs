@@ -225,6 +225,7 @@ impl ComposerState {
         let input = self.input.clone();
         let draft = &mut self.draft;
         let Some((text, parked)) = self.drafts.switch(agent, || (input.read(cx).value().to_string(), std::mem::take(draft))) else { return };
+        self.suggest.forget_list();
         self.draft = parked;
         self.input.update(cx, |s, cx| s.set_value(text, window, cx));
     }
@@ -905,7 +906,7 @@ impl Desktop {
     }
 
     /// Runs a command the desktop does itself: a picker without its argument opens the model pill on its side, and
-    /// `/mcp` lists the servers to tag, its argument as the query.
+    /// `/mcp` opens the server manager, its argument as the query.
     fn chat_local(&mut self, agent: &str, local: Local, arg: &str, window: &mut Window, cx: &mut Context<Self>) {
         match (local, arg) {
             (Local::Model | Local::Effort, "") => {
@@ -922,7 +923,7 @@ impl Desktop {
             (Local::New, _) => self.new_chat_tab(Place::Pane(None), cx),
             (Local::Btw, "") => {}
             (Local::Btw, question) => self.chat_btw_ask(agent, question, cx),
-            (Local::Mcp, query) => self.type_text(Prompt::Chat, &format!("{}{query}", chat::mcp::TAG), window, cx),
+            (Local::Mcp, query) => self.manage_mcp(agent, query, cx),
             (Local::RemoteControl, arg) => match remote_control_on(arg) {
                 Some(on) => self.outbox.remote_control(agent, on),
                 None => self.show_notice(Notice::InChat { agent: agent.into(), icon: "warning", text: "/remote-control takes on or off.".into() }, cx),

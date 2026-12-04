@@ -19,7 +19,7 @@ pub enum Local {
     New,
     /// A side question, answered beside the conversation.
     Btw,
-    /// Picks an MCP server for the draft to tag.
+    /// Manages the session's MCP servers.
     Mcp,
     /// Lets the Claude app and claude.ai drive the session, or stops them with `off`.
     RemoteControl,

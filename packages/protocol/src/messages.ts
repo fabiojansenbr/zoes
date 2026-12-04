@@ -37,6 +37,7 @@ export const McpServer = Schema.Struct({
   name: Schema.String,
   status: Schema.Literal("connected", "pending", "needsAuth", "failed", "disabled"),
   scope: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
 });
 export type McpServer = typeof McpServer.Type;
 

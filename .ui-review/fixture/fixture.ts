@@ -388,7 +388,7 @@ const tracked = [...trees.keys()].map((key) => treePath(...(key.split("\t") as [
 const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbox", target: { kind: "alias", name: "devbox" } }] : [];
 const hostProjects = process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
 if (process.env.FIXTURE_HOST_GH) tracked.push("//devbox/home/dev/code/app-ios-login");
-write(join(pocket, "desktop.json"), JSON.stringify({ projects: [...scenario.repos.map(repoPath), ...hostProjects], children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects], children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
@@ -1036,6 +1036,7 @@ if (process.env.FIXTURE_HOST_AGENTS) {
 }
 
 type Ws = { send(msg: string): unknown };
+const mcpServers = new Map<string, { name: string; status: string; scope: string; error?: string }[]>();
 const streams = new Map<string, ReturnType<typeof setInterval>>();
 // Stamped now, as pocketd stamps a live item, so the desktop matches a sent prompt to its echo.
 const item = (ws: Ws, agentId: string, it: Item) => ws.send(JSON.stringify({ type: "agent.stream", agentId, epoch: 1, item: { ...stamp(agentId, [it])[0], ts: Date.now() } }));
@@ -1515,14 +1516,27 @@ Bun.serve({
         ws.send(JSON.stringify({ type: "skills.list", id: f.id, provider: f.provider, account: f.account, project: f.project, commands }));
       }
       if (f.type === "agent.mcp") {
-        const servers = [
-          { name: "fff", status: "connected", scope: "user" },
-          { name: "github", status: "pending", scope: "project" },
-          { name: "linear", status: "needsAuth", scope: "claude.ai" },
-          { name: "figma", status: "failed", scope: "user" },
-          { name: "sentry", status: "disabled", scope: "local" },
-        ];
-        ws.send(JSON.stringify({ type: "agent.mcp", id: f.id, agentId: f.agentId, servers }));
+        let servers = mcpServers.get(f.agentId);
+        if (!servers) {
+          servers = process.env.FIXTURE_MCP_EMPTY === "1" ? [] : [
+            { name: "fff", status: "connected", scope: "user" },
+            { name: "github", status: "pending", scope: "project" },
+            { name: "linear", status: "needsAuth", scope: "claude.ai" },
+            { name: "figma", status: "failed", scope: "user", error: "spawn fixture-mcp ENOENT" },
+            { name: "sentry", status: "disabled", scope: "local" },
+          ];
+          mcpServers.set(f.agentId, servers);
+        }
+        if (f.action && process.env.FIXTURE_MCP_FAIL === "1") {
+          ws.send(JSON.stringify({ type: "error", id: f.id, message: "MCP action failed: spawn fixture-mcp ENOENT" }));
+        } else {
+          const server = servers.find((s) => s.name === f.server);
+          if (f.action && server) {
+            server.status = "connected";
+            server.error = "";
+          }
+          ws.send(JSON.stringify({ type: "agent.mcp", id: f.id, agentId: f.agentId, servers }));
+        }
       }
       if (f.type === "agent.remote_control") {
         const url = f.enabled ? { url: "https://claude.ai/code/session_fixture" } : {};

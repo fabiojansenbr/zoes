@@ -51,7 +51,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin { name: "compact", hint: "[instructions]", description: "Summarize the conversation to free up context" },
     Builtin { name: "btw", hint: "[question]", description: "Ask a quick side question without interrupting" },
     Builtin { name: "goal", hint: "[<condition> | clear]", description: "Keep working until the condition is met" },
-    Builtin { name: "mcp", hint: "", description: "Find an MCP server for this message" },
+    Builtin { name: "mcp", hint: "", description: "Manage MCP servers" },
     Builtin { name: "remote-control", hint: "[on|off]", description: "Continue this session in the Claude app or on claude.ai" },
 ];
 

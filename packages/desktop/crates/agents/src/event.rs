@@ -560,7 +560,8 @@ mod tests {
         let f: Frame = serde_json::from_value(golden!("server/agent_mcp.json")).unwrap();
         let Some(Event::Mcp { agent, servers: Ok(servers), auth_url, acted: false }) = names_event(&f) else { panic!("no servers") };
         assert_eq!((agent.as_str(), auth_url.as_str()), ("a1", ""));
-        assert_eq!(servers[1], McpServer { name: "claude.ai Linear".into(), status: McpStatus::NeedsAuth, scope: "claude.ai".into() });
+        assert_eq!(servers[1], McpServer { name: "claude.ai Linear".into(), status: McpStatus::NeedsAuth, scope: "claude.ai".into(), ..Default::default() });
+        assert_eq!(servers[2].error, "spawn npx ENOENT");
         let f: Frame = serde_json::from_str(r#"{"type":"error","id":"mcp-a1","message":"Malformed message"}"#).unwrap();
         assert!(matches!(names_event(&f), Some(Event::Mcp { agent, servers: Err(e), .. }) if agent == "a1" && e == OUTDATED));
     }
