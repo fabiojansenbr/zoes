@@ -699,6 +699,7 @@ impl Desktop {
     }
 
     pub(crate) fn add_repo(&mut self, path: String, cfg: RepoConfig, window: &mut Window, cx: &mut Context<Self>) {
+        let added = !self.store.projects.contains(&path);
         self.store.add(&path);
         self.store.repos.insert(path.clone(), cfg);
         self.store.save();
@@ -711,6 +712,10 @@ impl Desktop {
         if self.screen != Screen::Settings {
             self.select_project(path, cx);
         } else {
+            if added {
+                let host = crate::accounts::host_of(Some(&path));
+                self.settings.update(cx, |s, cx| s.follow_added(host, window, cx));
+            }
             self.sync_settings(cx);
             self.settings.update(cx, |s, cx| s.load_dev_urls(window, cx));
         }

@@ -95,6 +95,8 @@ pub(crate) struct Setting {
     pub off: Option<fn(&Store) -> Option<Off>>,
     /// Draws its own cards, so its group isn't wrapped in one.
     pub bare: bool,
+    /// Draws its own heading too, so its group isn't titled either.
+    pub headed: bool,
     pub shown_while: Option<fn(&Account) -> bool>,
 }
 
@@ -115,6 +117,7 @@ impl Setting {
             resets: None,
             off: None,
             bare: false,
+            headed: false,
             shown_while: None,
         }
     }
@@ -183,6 +186,12 @@ impl Setting {
 
     pub const fn bare(mut self) -> Self {
         self.bare = true;
+        self
+    }
+
+    pub const fn headed(mut self) -> Self {
+        self.bare = true;
+        self.headed = true;
         self
     }
 

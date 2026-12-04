@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 398] = [
+const STEPS: [(&str, Step); 401] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1237,14 +1237,14 @@ const STEPS: [(&str, Step); 398] = [
     }),
     ("code-font-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("code-font"), cx))),
     ("settings-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("close-window"), cx))),
-    ("settings-projects-fold", |d, _, cx| {
-        d.settings.update(cx, |s, cx| {
-            s.projects.toggle(None);
-            cx.notify();
-        })
-    }),
+    ("settings-projects-all", |d, _, cx| d.settings.update(cx, |s, cx| s.set_scope(crate::settings::projects::Scope::All, cx))),
+    ("settings-projects-offline", |d, _, cx| d.settings.update(cx, |s, cx| s.set_scope(crate::settings::projects::Scope::On(Some("10-0-4-12".into())), cx))),
+    ("settings-projects-scope-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("projects-scope"), cx))),
     ("settings-projects-filter", |d, window, cx| {
         d.settings.update(cx, |s, cx| s.projects.filter.update(cx, |f, cx| f.set_value("ios", window, cx)));
+    }),
+    ("settings-projects-filter-none", |d, window, cx| {
+        d.settings.update(cx, |s, cx| s.projects.filter.update(cx, |f, cx| f.set_value("zzz", window, cx)));
     }),
     ("settings-projects-add-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("add-project"), cx))),
     ("settings-hosts-menu", |d, _, cx| {

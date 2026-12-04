@@ -1,4 +1,5 @@
 use super::catalog::{Control, Setting};
+use super::projects::Scope;
 use super::{DECOR, Decor, Section, Settings, SettingsEvent, action, card, keybindings, row};
 use crate::palette::{merged, runs};
 use gpui_kit::*;
@@ -388,10 +389,12 @@ fn heading(section: Section) -> Div {
 }
 
 /// Where a click on a result goes.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Target {
     Row(Section, &'static Setting),
     Page(Section),
+    /// The Projects page, scoped to the project's machine with no filter, so its row shows.
+    Project(Option<String>),
 }
 
 impl Settings {
@@ -545,7 +548,8 @@ impl Settings {
         };
         let detail = (!e.detail.is_empty()).then(|| marked(e.detail.clone(), words).into_any_element());
         let tag = ui::tag(e.tag.clone());
-        self.link_row(format!("entry-{at}"), Some(lead), marked(e.title.clone(), words), Some(tag), detail, None, Target::Page(e.link), cx)
+        let target = self.entry_target(e);
+        self.link_row(format!("entry-{at}"), Some(lead), marked(e.title.clone(), words), Some(tag), detail, None, target, cx)
     }
 
     /// A result that opens its page, for what has no control of its own to draw here.
@@ -596,7 +600,7 @@ impl Settings {
                 .child(text)
                 .children(trailing)
                 .child(icon("chevron-right", 13., TEXT_4))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(target, window, cx))),
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(target.clone(), window, cx))),
         )
     }
 
@@ -681,6 +685,18 @@ impl Settings {
         match target {
             Target::Row(section, setting) => self.open_row(section, setting, window, cx),
             Target::Page(section) => self.open_page(section, window, cx),
+            Target::Project(host) => {
+                self.open_page(Section::Projects, window, cx);
+                self.set_scope(Scope::On(host), cx);
+                self.clear_project_filter(window, cx);
+            }
+        }
+    }
+
+    fn entry_target(&self, e: &Entry) -> Target {
+        match e.lead {
+            Lead::Project(i) => Target::Project(self.side.projects.get(i).and_then(|card| crate::accounts::host_of(Some(&card.path)))),
+            _ => Target::Page(e.link),
         }
     }
 
@@ -736,7 +752,7 @@ impl Settings {
                 window.focus(&focus, cx);
             }
             Some(Hit::Row { setting, .. }) => self.open_row(section, setting, window, cx),
-            Some(Hit::Entry(e)) => self.open_page(e.link, window, cx),
+            Some(Hit::Entry(e)) => self.open(self.entry_target(&e), window, cx),
             Some(Hit::Shortcut(_)) => self.open_page(Section::Keyboard, window, cx),
             None => {}
         }

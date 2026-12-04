@@ -9,7 +9,6 @@ use crate::models::model_or_default;
 use git::github::GhStatus;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::collections::HashSet;
 use store::Store;
 use store::prefs::git::Style;
 use theme::*;
@@ -116,7 +115,7 @@ fn gh_line(status: Option<&GhStatus>) -> (Option<Token>, &'static str, String) {
 fn account_lines(hosts: &[Option<&str>], machines: &[Machine]) -> Vec<Line> {
     let entries: Vec<Entry> = hosts.iter().map(|&host| Entry { name: "", path: "", host }).collect();
     let holds_a_project = |l: &Line| !matches!(l, Line::Header { total: 0, .. });
-    lines(&entries, machines, &HashSet::new(), "").into_iter().filter(holds_a_project).collect()
+    lines(&entries, machines, "").into_iter().filter(holds_a_project).collect()
 }
 
 /// A shell command to copy.
@@ -361,7 +360,7 @@ mod tests {
     }
 
     fn header(host: Option<&str>, total: usize) -> Line {
-        Line::Header { host: host.map(str::to_string), open: true, total }
+        Line::Header { host: host.map(str::to_string), total }
     }
 
     #[test]

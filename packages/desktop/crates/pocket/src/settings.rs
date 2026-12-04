@@ -22,7 +22,7 @@ mod nav;
 mod notifications;
 mod phone;
 mod privacy;
-mod projects;
+pub(crate) mod projects;
 pub(crate) mod provider;
 mod related;
 mod relay_full;
@@ -709,6 +709,7 @@ impl Settings {
             self.relay_full.is_some() || self.add_machine.is_some() || self.signing_in(),
             self.keyboard.recording.is_some(),
             !self.search.read(cx).value().is_empty(),
+            self.section == Section::Projects && !self.projects.filter.read(cx).value().is_empty(),
         )
     }
 
@@ -749,15 +750,18 @@ pub(crate) enum Layer {
     Sheet,
     Recording,
     Search,
+    /// The Projects page's filter holds a query.
+    Filter,
     Settings,
 }
 
-fn innermost(menu: bool, sheet: bool, recording: bool, searching: bool) -> Layer {
+fn innermost(menu: bool, sheet: bool, recording: bool, searching: bool, filtering: bool) -> Layer {
     match () {
         _ if menu => Layer::Menu,
         _ if sheet => Layer::Sheet,
         _ if recording => Layer::Recording,
         _ if searching => Layer::Search,
+        _ if filtering => Layer::Filter,
         _ => Layer::Settings,
     }
 }
@@ -1294,11 +1298,16 @@ impl Settings {
         let shown: Vec<&'static Setting> =
             section.rows().iter().filter(|r| r.group == title && r.allowed(&self.store) && r.shown(&self.cloud) && (open || !r.advanced)).collect();
         let bare = shown.iter().all(|r| r.bare);
+        let headed = shown.iter().all(|r| r.headed);
         let rows: Vec<Div> = shown.into_iter().map(|r| self.setting_row(r, cx)).collect();
         let related = related::of(section, title);
         (!rows.is_empty()).then(|| {
             let aside = (section == Section::Hosts).then(|| self.relay_head()).flatten();
-            let card = if bare { titled(title, div().flex().flex_col().children(rows)) } else { titled_with(title, aside, card(rows)) };
+            let card = match (headed, bare) {
+                (true, _) => div().flex().flex_col().children(rows),
+                (false, true) => titled(title, div().flex().flex_col().children(rows)),
+                (false, false) => titled_with(title, aside, card(rows)),
+            };
             match related {
                 Some(r) => card.child(self.related_line(r, cx)),
                 None => card,
@@ -1416,10 +1425,11 @@ impl Settings {
             .child(head)
             .children(actions)
             .children(advanced);
-        // The Hosts page's cards and process list need the room a dashboard does, and an account row its usage column.
+        // The Hosts page's cards and process list need the room a dashboard does, an account row its usage column, and
+        // the Projects table its columns.
         let width = match section {
             Section::Hosts if !searching => 960.,
-            Section::Accounts if !searching => 836.,
+            Section::Accounts | Section::Projects if !searching => 836.,
             _ => 704.,
         };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
@@ -1568,7 +1578,7 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Esc closes the innermost layer: a menu, then a recording, then the search, then Settings.
+    /// Esc closes the innermost layer: a menu, then a recording, then the search, then the Projects filter, then Settings.
     pub(crate) fn escape_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.fleet.form.open {
             return self.close_add_host(window, cx);
@@ -1591,6 +1601,7 @@ impl Desktop {
                 self.settings.update(cx, |s, cx| s.clear_search(window, cx));
                 window.focus(&self.root, cx);
             }
+            Layer::Filter => self.settings.update(cx, |s, cx| s.clear_project_filter(window, cx)),
             Layer::Settings => return self.close_settings(cx),
         }
         cx.notify();
@@ -1807,11 +1818,12 @@ mod tests {
 
     #[test]
     fn esc_closes_a_menu_then_a_sheet_then_a_recording_then_the_search_then_settings() {
-        assert_eq!(innermost(true, true, true, true), Layer::Menu);
-        assert_eq!(innermost(false, true, true, true), Layer::Sheet);
-        assert_eq!(innermost(false, false, true, true), Layer::Recording);
-        assert_eq!(innermost(false, false, false, true), Layer::Search);
-        assert_eq!(innermost(false, false, false, false), Layer::Settings);
+        assert_eq!(innermost(true, true, true, true, true), Layer::Menu);
+        assert_eq!(innermost(false, true, true, true, true), Layer::Sheet);
+        assert_eq!(innermost(false, false, true, true, true), Layer::Recording);
+        assert_eq!(innermost(false, false, false, true, true), Layer::Search);
+        assert_eq!(innermost(false, false, false, false, true), Layer::Filter);
+        assert_eq!(innermost(false, false, false, false, false), Layer::Settings);
     }
 
     #[test]
