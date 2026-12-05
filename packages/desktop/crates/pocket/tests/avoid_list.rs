@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 const AVOID: [&str; 10] = ["workspace", "waiting", "attention", "blocked", "unread", "acknowledged", "finished", "running", "busy", "mark all read"];
-const ALLOWED: [&str; 4] = ["This session is not running.", "Waiting for you · expires in {}", "Its sessions keep running", "Waiting for a new machine…"];
+const ALLOWED: [&str; 5] =
+    ["This session is not running.", "Waiting for you · expires in {}", "Its sessions keep running", "Waiting for a new machine…", "Waiting for your browser…"];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("src readable").flatten() {

@@ -21,6 +21,7 @@ for spec in "$@"; do
     bots-empty*) scenario=sessions extra=FIXTURE_NO_TEAMS=1 ;;
     bots*) scenario=sessions extra=FIXTURE_BOTS=1 ;;
     settings-cloud-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;
+    sign-in*) scenario=sessions extra=FIXTURE_CLOUD=out ;;
     settings-cloud-failed*) scenario=sessions extra=FIXTURE_CLOUD=failed ;;
     settings-cloud-kicked*) scenario=sessions extra=FIXTURE_CLOUD=kicked ;;
     settings-phone-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;

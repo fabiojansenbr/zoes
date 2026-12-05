@@ -132,6 +132,7 @@ impl Desktop {
             || self.sidebar.read(cx).menu_at.is_some()
             || self.shown_create(cx).is_some()
             || self.panels.read(cx).parks_pages()
+            || self.settings.read(cx).sign_in.gate != crate::sign_in::Gate::Open
     }
 
     pub(crate) fn sync_browser(&mut self, window: &mut Window, cx: &App) {

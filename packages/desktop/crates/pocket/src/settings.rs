@@ -382,6 +382,7 @@ pub struct Settings {
     pub(crate) account_menu: Option<String>,
     pub(crate) host: host::Host,
     pub(crate) cloud: ::agents::cloud::Account,
+    pub(crate) sign_in: crate::sign_in::SignIn,
     /// Redraws the sign-in's countdown each second, for the code that expires at this time.
     pub(crate) cloud_tick: Option<(i64, Task<()>)>,
     pub(crate) monitor: monitor::Monitor,
@@ -484,6 +485,7 @@ impl Settings {
             account_menu: None,
             host,
             cloud: Default::default(),
+            sign_in: crate::sign_in::SignIn::new(),
             cloud_tick: None,
             monitor,
             projects,

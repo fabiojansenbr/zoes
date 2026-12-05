@@ -69,7 +69,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
-// FIXTURE_CLOUD=in|failed|kicked: signed in, signed out after a sign-in failed, or signed out by another device at 09:12.
+// FIXTURE_CLOUD=in|out|failed|kicked: signed in (default), signed out, signed out after a failed sign-in, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -389,7 +389,7 @@ const CLOUD_NAME = "Lena's MacBook Pro";
 const CLOUD_OUT = { signedIn: false, apiUrl: "", deviceId: "", deviceName: CLOUD_NAME };
 // 09:12 on the app's clock, which capture.sh sets to 14 o'clock with the real minutes.
 const nineTwelve = Date.now() - ((5 * 60 + new Date().getUTCMinutes() - 12) * 60 + new Date().getUTCSeconds()) * 1000;
-let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
+let cloud: Record<string, unknown> = (process.env.FIXTURE_CLOUD ?? "in") === "in"
   ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m", deviceName: CLOUD_NAME, account: { login: "lena-okafor", provider: "github", since: Date.UTC(new Date().getUTCFullYear(), 10, 18) } }
   : process.env.FIXTURE_CLOUD === "kicked"
     ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }

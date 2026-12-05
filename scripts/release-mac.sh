@@ -66,6 +66,7 @@ assemble() {
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>dev.mingo.anywhere</string><key>CFBundleURLSchemes</key><array><string>zoes</string></array></dict></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict>

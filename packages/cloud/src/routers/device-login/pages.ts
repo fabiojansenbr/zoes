@@ -257,11 +257,14 @@ export function expiredCodePage(nonce: string, s: Signed, appScheme: AppScheme):
 	);
 }
 
-export function donePage(nonce: string, o: { login: string; device: string }): string {
+export function donePage(nonce: string, o: { login: string; device: string; appScheme: AppScheme }): string {
+	const open = `${o.appScheme}://signed-in`;
 	return shell(
 		nonce,
 		`<p class="eyebrow plain"><span class="dot green"></span>signed in · ${escapeHtml(handle(o.login))}</p>${headline(escapeHtml(o.device), "is signed in.", "xl")}
-		<p class="lead">You can close this tab and go back to Zoes.</p>`,
+		<p class="lead">You can close this tab and go back to Zoes.</p>
+		<a class="btn primary" href="${open}">Open Zoes</a>`,
+		`<meta http-equiv="refresh" content="0;url=${open}">`,
 	);
 }
 

@@ -73,7 +73,7 @@ export function deviceLoginRouter(d: Deps) {
 		const approved = await unlessOutOfTries(() => new ApproveDeviceUseCase(d).execute({ code, userId, ip: clientIp(c) }));
 		if (!approved) return notWaiting(c, who, "limited", code, true);
 		if (approved.state !== "approved") return notWaiting(c, who, approved.state, code, false);
-		return html(c, (nonce) => donePage(nonce, { login: who.login, device: approved.name }));
+		return html(c, (nonce) => donePage(nonce, { login: who.login, device: approved.name, appScheme: d.appScheme }));
 	});
 
 	router.post("/device/deny", async (c) => {

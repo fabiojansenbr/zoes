@@ -235,6 +235,16 @@ describe("signed in", () => {
 		expect(html).toContain("You can close this tab and go back to Zoes.");
 	});
 
+	it("opens the app that asked, and offers a button if the browser holds back", async () => {
+		const w = await world();
+		const cookie = await signedIn(w);
+		const dc = await w.deviceCode("Studio Mac");
+		const form = await w.approvalForm(cookie, dc.user_code);
+		const { html } = await text(await w.call("POST", "/device", { cookie, form: { user_code: dc.user_code, csrf: form.csrf! } }));
+		expect(html).toContain('<meta http-equiv="refresh" content="0;url=zoes://signed-in">');
+		expect(html).toContain('<a class="btn primary" href="zoes://signed-in">Open Zoes</a>');
+	});
+
 	it("says nothing was signed in after This isn't my device", async () => {
 		const w = await world();
 		const cookie = await signedIn(w);

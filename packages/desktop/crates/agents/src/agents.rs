@@ -432,6 +432,10 @@ impl Agents {
         self.caps.iter().any(|c| c == HOSTS_CAP)
     }
 
+    pub fn said_hello(&self) -> bool {
+        !self.caps.is_empty()
+    }
+
     /// pocketd keeps Software house teams and takes their messages.
     pub fn bots_offered(&self) -> bool {
         self.caps.iter().any(|c| c == BOTS_CAP)
