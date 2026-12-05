@@ -285,6 +285,7 @@ themed! {
     /// The window colour where nothing shows through: floated panels and images.
     pub WINDOW_SOLID "window.solid" = Token::new(0xf4f4f5ff, 0x121212ff);
     pub SURFACE "surface" = Token::new(0xffffffff, 0x141414ff).glass(0x08);
+    pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1f1f1fff);
     /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// `SURFACE` with nothing showing through: Activity's cards.
