@@ -4,9 +4,12 @@ use super::{ChatBoxEvent, ComposerState};
 use crate::chat::sub_agent::{self, Mark, step};
 use crate::chat::workflow;
 use crate::chat::working::format_elapsed;
+use crate::delegated::EventRow;
+use crate::desktop::Desktop;
 use crate::desktop::chrome::id;
 use crate::util::now_ms;
 use chat::{ToolCall, ToolKind, Transcript};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
@@ -45,6 +48,47 @@ fn name(call: &ToolCall) -> String {
 /// ends it and them, so the tray offers it only for sub-agents outliving their turn. The composer offers Send meanwhile.
 pub(crate) fn stops(chat_only: bool, interrupt: bool, busy: bool, tasks: &[&ToolCall]) -> bool {
     chat_only && interrupt && !busy && tasks.iter().any(|c| matches!(c.kind, ToolKind::Agent(_) | ToolKind::Workflow(_)))
+}
+
+impl Desktop {
+    pub(super) fn delegated_event_rows(&self, agent: &str, cx: &mut Context<Self>) -> Option<Div> {
+        let events = self.delegated_events(agent, cx);
+        if events.is_empty() {
+            return None;
+        }
+        Some(div().flex().flex_col().items_start().gap(px(1.)).pb(px(4.)).children(events.into_iter().map(|d| delegation_event(agent, d, cx))))
+    }
+}
+
+fn delegation_event(parent: &str, row: EventRow, cx: &mut Context<Desktop>) -> Stateful<Div> {
+    let EventRow { task, child, provider, title, verb, colour, question } = row;
+    let accessible = question.as_ref().map_or_else(|| format!("{title} {verb}"), |q| format!("{title} {verb} {q}"));
+    let parent = parent.to_string();
+    div()
+        .id(id(format!("delegated-event:{task}")))
+        .group("delegated-event")
+        .min_w_0()
+        .max_w_full()
+        .h(px(28.))
+        .px(px(8.))
+        .rounded(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(13.))
+        .aria_label(accessible)
+        .child(provider_icon(&provider, 13., TEXT))
+        .child(div().min_w_0().truncate().text_color(TEXT_2).child(title))
+        .child(div().flex_none().text_color(colour).child(verb))
+        .children(question.map(|q| div().max_w(px(350.)).min_w_0().truncate().text_color(TEXT_3).child(q)))
+        .when(!child.is_empty(), |row| {
+            row.role(Role::Button)
+                .cursor_pointer()
+                .hover(|s| s.bg(FILL_2))
+                .active(|s| s.bg(FILL_3))
+                .child(div().flex_none().invisible().group_hover("delegated-event", |s| s.visible()).child(icon("chevron-right", 10., TEXT_3)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_delegation_from(&parent, &child, window, cx)))
+        })
 }
 
 impl ComposerState {

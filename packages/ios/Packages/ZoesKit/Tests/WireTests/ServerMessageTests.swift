@@ -167,4 +167,13 @@ struct ServerMessageTests {
         #expect([with.projectId, with.tree] == ["p1", "/p/wt"])
         #expect(without.projectId == nil && without.tree == nil)
     }
+
+    @Test("an agent summary decodes an optional Remote Control URL")
+    func agentRemoteUrl() throws {
+        let json = #"{"id":"a","terminalId":"t","title":"x","cwd":"/p","provider":"claude","status":"idle","attached":true,"epoch":1,"maxSeq":0,"createdAt":1,"updatedAt":1"#
+        let with = try JSONDecoder().decode(AgentSummary.self, from: Data((json + #", "remoteUrl":"https://claude.ai/code/session_fixture"}"#).utf8))
+        let without = try JSONDecoder().decode(AgentSummary.self, from: Data((json + "}").utf8))
+        #expect(with.remoteUrl == "https://claude.ai/code/session_fixture")
+        #expect(without.remoteUrl == nil)
+    }
 }

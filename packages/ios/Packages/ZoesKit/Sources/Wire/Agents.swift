@@ -50,6 +50,7 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
     public var restore: RestoreOutcome?
     public var compacting: Bool?
     public var pinned: Bool?
+    public private(set) var remoteUrl: String?
     public var epoch: Int
     public var maxSeq: Int
     /// Timeline clears; when it moves, held items are stale.

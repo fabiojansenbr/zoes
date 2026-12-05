@@ -199,7 +199,11 @@ impl Agents {
 
     /// The name `provider` shows under, when its label sets one.
     pub fn label(&self, provider: &str) -> Option<String> {
-        Some(self.provider(provider).label.trim().to_string()).filter(|l| !l.is_empty())
+        self.label_ref(provider).map(str::to_string)
+    }
+
+    pub fn label_ref(&self, provider: &str) -> Option<&str> {
+        self.providers.get(provider).map(|p| p.label.trim()).filter(|label| !label.is_empty())
     }
 
     /// What runs `provider`: the command Settings names, else the agent's own, else its name.

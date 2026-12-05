@@ -52,6 +52,9 @@ type RemoteController interface {
 	RemoteControl(enabled bool) (string, error)
 }
 
+// driverSlot identifies one installation, even when a driver is a value or is installed again.
+type driverSlot struct{ Driver }
+
 // TaskStopper is a driver that stops one of its agent's background tasks by id.
 type TaskStopper interface {
 	StopTask(id string) error
@@ -76,7 +79,10 @@ type Agent struct {
 	Timeline     *timeline.Timeline
 
 	mu              sync.Mutex
-	driver          Driver
+	driver          *driverSlot
+	remoteMu        sync.Mutex // serializes Remote Control requests from different clients
+	remoteEpoch     uint64     // changes when the process behind the agent is lost or replaced
+	remoteURL       string
 	cwd             string
 	terminal        string
 	conversation    string
@@ -198,7 +204,7 @@ func (r *Registry) Add(id, cwd, provider string, d Driver) *Agent {
 func (r *Registry) AddFunc(id, cwd, provider string, newDriver func(*Agent) Driver) *Agent {
 	t := now()
 	a := &Agent{id: id, cwd: cwd, provider: provider, hub: r.hub, reg: r, Timeline: timeline.New(), phase: "idle", attached: true, origin: "desktop", createdAt: t, updatedAt: t}
-	a.driver = newDriver(a)
+	a.driver = &driverSlot{newDriver(a)}
 	r.mu.Lock()
 	r.agents[id] = a
 	r.mu.Unlock()
@@ -232,12 +238,13 @@ type Restored struct {
 	Named, Phase string
 	Epoch, Seq   int64
 	Background   timeline.Background
+	RemoteURL    string // from a verified live handoff
 }
 
 func (r *Registry) Restore(x Restored, d Driver) *Agent {
-	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: d, terminal: x.Terminal,
+	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: &driverSlot{d}, terminal: x.Terminal,
 		conversation: x.Conversation, named: x.Named, fallback: x.Fallback, phase: cmp.Or(x.Phase, "idle"), unseenEnd: x.Done, failed: x.Failed, pinned: x.Pinned, account: x.Account, chatOnly: x.ChatOnly, attached: true,
-		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now()}
+		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now(), remoteURL: x.RemoteURL}
 	if x.Seq > 0 {
 		a.Timeline.Continue(x.Epoch, x.Seq)
 	}
@@ -272,7 +279,7 @@ func (r *Registry) Remove(id string) {
 	delete(r.agents, id)
 	r.mu.Unlock()
 	if a != nil {
-		a.update(true, func() { a.closed = true })
+		a.update(true, func() { a.closed, a.remoteURL = true, "" })
 	}
 }
 
@@ -351,13 +358,52 @@ func (a *Agent) Named() string {
 func (a *Agent) Driver() Driver {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.driver
+	if a.driver == nil {
+		return nil
+	}
+	return a.driver.Driver
 }
 
+// SetDriver installs a new process.
 func (a *Agent) SetDriver(d Driver) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.driver = d
+	a.setDriver(d, "")
+}
+
+// ReattachDriver takes over the same running process and its carried Remote Control link.
+func (a *Agent) ReattachDriver(d Driver, remoteURL string) {
+	a.setDriver(d, remoteURL)
+}
+
+func (a *Agent) setDriver(d Driver, remoteURL string) {
+	a.update(false, func() {
+		a.driver = &driverSlot{d}
+		a.remoteEpoch++
+		a.remoteURL = remoteURL
+	})
+}
+
+// BeginDriverReplacement installs a waiting driver. Finish the attempt with whether the
+// terminal started its new process. Until then the outgoing process can still answer.
+func (a *Agent) BeginDriverReplacement(d Driver) func(replaced bool) {
+	installed := &driverSlot{d}
+	var before *driverSlot
+	a.update(false, func() {
+		before = a.driver
+		a.driver = installed
+	})
+	return func(replaced bool) {
+		a.update(false, func() {
+			if a.driver != installed {
+				return
+			}
+			if !replaced {
+				a.driver = before
+				return
+			}
+			a.remoteEpoch++
+			a.remoteURL = ""
+		})
+	}
 }
 
 func (a *Agent) Summary() proto.AgentSummary {
@@ -377,7 +423,8 @@ func (a *Agent) summary() proto.AgentSummary {
 	return proto.AgentSummary{
 		ID: a.id, TerminalID: a.terminal, Title: cmp.Or(a.named, a.title, a.fallback), Cwd: a.cwd, Provider: a.provider, Model: a.model, Effort: a.effort, Access: a.access,
 		Status: status, Failed: failed, Error: lastError, Attached: a.attached, Restore: a.restore, Compacting: a.compacting, Pinned: a.pinned, Account: a.account, Switching: a.switching,
-		Epoch: epoch, MaxSeq: maxSeq, Resets: a.Timeline.Resets(), ProviderSessionID: a.conversation, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt,
+		RemoteURL: a.remoteURL,
+		Epoch:     epoch, MaxSeq: maxSeq, Resets: a.Timeline.Resets(), ProviderSessionID: a.conversation, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt,
 		Project: a.project, ProjectID: a.projectID, Tree: a.tree, Worktree: a.worktree, MainWorktree: a.mainWorktree, Branch: a.branch,
 		TokensUsed: a.tokensUsed, ContextWindow: a.contextWindow, Origin: a.origin, Activity: a.activity, ChatOnly: a.chatOnly, Goal: a.goal,
 		Options: maps.Clone(a.options), Parent: a.parent, Relationship: a.relationship, CreatedBy: a.createdBy, Delegation: a.delegation, Recap: a.recap,
@@ -641,7 +688,13 @@ func (a *Agent) SetTerminal(id string) {
 }
 
 func (a *Agent) SetAttached(attached bool) {
-	a.update(false, func() { a.attached = attached })
+	a.update(false, func() {
+		a.attached = attached
+		if !attached {
+			a.remoteEpoch++
+			a.remoteURL = ""
+		}
+	})
 }
 
 // SetRestore shows how the Agent came back from a restart, until its next turn.
@@ -748,6 +801,52 @@ func (a *Agent) SetPinned(pinned bool) {
 	a.update(false, func() { a.pinned = pinned })
 }
 
+// RemoteControl runs the request and publishes its result before replying. A late result
+// from a process that exited or was replaced must never become the next process's link.
+func (a *Agent) RemoteControl(enabled bool) (string, error) {
+	a.mu.Lock()
+	slot := a.driver
+	epoch, live := a.remoteEpoch, a.attached && !a.closed
+	a.mu.Unlock()
+	if !live {
+		return "", errors.New("This session isn't running")
+	}
+	if slot == nil {
+		return "", errors.New("This agent has no Remote Control")
+	}
+	rc, ok := slot.Driver.(RemoteController)
+	if !ok {
+		return "", errors.New("This agent has no Remote Control")
+	}
+	a.remoteMu.Lock()
+	defer a.remoteMu.Unlock()
+	a.mu.Lock()
+	current := a.remoteEpoch == epoch && !a.closed
+	a.mu.Unlock()
+	changed := errors.New("The agent's process changed during Remote Control")
+	if !current {
+		return "", changed
+	}
+	url, err := rc.RemoteControl(enabled)
+	if err != nil {
+		return "", err
+	}
+	current = false
+	a.update(false, func() {
+		if a.remoteEpoch == epoch {
+			current = true
+			a.remoteURL = ""
+			if enabled {
+				a.remoteURL = url
+			}
+		}
+	})
+	if !current {
+		return "", changed
+	}
+	return url, nil
+}
+
 // SetLocation places the agent in a registered Project; all "" when it is in none. While it stays in one, its
 // project id, tree and worktree are the first placement's: a later one changes only the project's name and the branch.
 func (a *Agent) SetLocation(project, projectID, tree, worktree, branch string, main bool) {
@@ -773,7 +872,7 @@ func (a *Agent) SetOrigin(origin string) {
 	a.update(false, func() { a.origin = origin })
 }
 
-func (a *Agent) SetChatOnly() { a.update(false, func() { a.chatOnly = true }) }
+func (a *Agent) SetChatOnly(chatOnly bool) { a.update(false, func() { a.chatOnly = chatOnly }) }
 
 // SetBot names the Software house Bot the agent runs as; nil for none.
 func (a *Agent) SetBot(b *proto.Bot) { a.update(false, func() { a.bot = b }) }

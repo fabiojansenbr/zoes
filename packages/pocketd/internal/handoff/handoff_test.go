@@ -20,7 +20,7 @@ func TestAFileReadsBackAsWritten(t *testing.T) {
 	f := File{Format: Format, Terminals: []Terminal{{
 		Saved: state.Terminal{TerminalID: "t-1", LaunchDir: "/w", Cols: 80, Rows: 24, Provider: "claude", ConversationID: "c1", AgentID: "a-1"},
 		Cmd:   "zsh", Args: []string{"-l"}, Cwd: "/w", FD: 7, Pid: 42, Screen: []byte("\x1b[Hhi"),
-		Agent: &Agent{Named: "Fix login", Phase: "working", Epoch: 2, Seq: 9},
+		Agent: &Agent{Named: "Fix login", Phase: "working", Epoch: 2, Seq: 9, RemoteURL: "https://claude.ai/code/session_fixture", RemotePID: 43},
 	}}}
 	if err := Write(path, f); err != nil {
 		t.Fatal(err)

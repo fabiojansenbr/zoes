@@ -29,6 +29,10 @@ for spec in "$@"; do
     restore-*) scenario=restored ;;
     agents-chat*) scenario=agents-chat ;;
     agents*) scenario=agents ;;
+    conversation-context*) scenario=chat extra="FIXTURE_CONVERSATION=high FIXTURE_CHAT=workflow-long" ;;
+    conversation-popover*) scenario=chat extra="FIXTURE_CONVERSATION=popover FIXTURE_CHAT=workflow-long" ;;
+    conversation-list*|conversation-search*) scenario=chat extra="FIXTURE_CONVERSATION=many FIXTURE_CHAT=workflow-long" ;;
+    conversation-*) scenario=chat extra="FIXTURE_CONVERSATION=few FIXTURE_CHAT=workflow-long" ;;
     chat*|delegate*) scenario=chat ;;
     card|drawer) scenario=activity ;;
     *) scenario=sessions ;;

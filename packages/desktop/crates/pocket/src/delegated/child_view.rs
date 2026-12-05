@@ -102,7 +102,7 @@ impl Render for Crumb {
 }
 
 impl Desktop {
-    fn delegated_parent(&self, agent: &str) -> Option<&Summary> {
+    pub(crate) fn delegated_parent(&self, agent: &str) -> Option<&Summary> {
         parent_of(&self.agents.list, agent)
     }
 
@@ -164,6 +164,9 @@ impl Desktop {
 
     pub(crate) fn delegated_forget(&mut self, agent: &str) {
         self.delegated.crumbs.remove(agent);
+        self.delegated.panels.remove(agent);
+        self.delegated.remote_pending.remove(agent);
+        self.delegated.legacy_remote.remove(agent);
     }
 
     pub(crate) fn delegated_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

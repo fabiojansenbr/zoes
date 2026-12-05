@@ -34,20 +34,22 @@ var (
 // hint is a saved Agent waiting for its provider to come back in its Terminal.
 // Its fields change under Daemon.mu.
 type hint struct {
-	a       *agent.Agent
-	saved   state.Terminal
-	started time.Time
-	pr      *presence
-	live    agent.Driver // pr's driver, which takes over once the restore settles
-	over    bool
-	late    bool // failed for want of its agent in time, which may still come
-	settled bool // finish has returned: the agent shows how its restore went
-	timer   *time.Timer
-	handoff bool   // handed down by the pocketd before exec; its agent never stopped
-	carried bool   // saved is what the pocketd before handed down, launch included, not its state file
-	read    int64  // how far a handed-down agent's transcript is in its timeline
-	moved   bool   // a switch restarted the agent on another account; it stayed listed throughout
-	resend  string // the prompt a moved agent sends once it settles
+	a         *agent.Agent
+	saved     state.Terminal
+	started   time.Time
+	pr        *presence
+	live      agent.Driver // pr's driver, which takes over once the restore settles
+	over      bool
+	late      bool // failed for want of its agent in time, which may still come
+	settled   bool // finish has returned: the agent shows how its restore went
+	timer     *time.Timer
+	handoff   bool  // handed down by the pocketd before exec; its agent never stopped
+	carried   bool  // saved is what the pocketd before handed down, launch included, not its state file
+	read      int64 // how far a handed-down agent's transcript is in its timeline
+	remotePID int   // process that owned the carried Remote Control link
+	remoteURL string
+	moved     bool   // a switch restarted the agent on another account; it stayed listed throughout
+	resend    string // the prompt a moved agent sends once it settles
 }
 
 // pending drives an Agent whose provider hasn't come back.
@@ -179,6 +181,13 @@ func (d *Daemon) expect(e state.Terminal, t *terminal.Terminal, reason string, c
 	if carried != nil {
 		x.Named, x.Phase, x.Epoch, x.Seq, x.Background = carried.Named, carried.Phase, carried.Epoch, carried.Seq, carried.Background
 		h.read = carried.Read
+		if t != nil && reason == "" && carried.RemotePID > 0 && carried.RemoteURL != "" {
+			h.remotePID, h.remoteURL = carried.RemotePID, carried.RemoteURL
+			_, procs, _ := foreground(t)
+			if provider, p, ok := agentProc(procs); ok && provider == providers.Claude.ID && p.Pid == h.remotePID && piped(invoked(p.Argv)) != nil {
+				x.RemoteURL = h.remoteURL
+			}
+		}
 	}
 	if t != nil {
 		x.Terminal = t.Info().ID
@@ -349,7 +358,12 @@ func (d *Daemon) finish(h *hint, reason string) {
 	}
 	if reason == "" {
 		delete(d.restoring, h.saved.TerminalID)
-		h.a.SetDriver(h.live)
+		_, remote := h.live.(agent.RemoteController)
+		if remote && h.remoteURL != "" && h.pr != nil && h.pr.pid == h.remotePID {
+			h.a.ReattachDriver(h.live, h.remoteURL)
+		} else {
+			h.a.SetDriver(h.live)
+		}
 	}
 	d.mu.Unlock()
 	if reason == "" && h.pr != nil {

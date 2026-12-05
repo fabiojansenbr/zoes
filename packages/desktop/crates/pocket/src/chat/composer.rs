@@ -15,6 +15,7 @@ mod switch_agent;
 use super::question::{self, Wizard};
 use crate::composer::model_menu::focus_search;
 use crate::composer::{Draft, Held, Menu};
+use crate::delegated::RemoteRequestError;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::id;
 use crate::explorer::toast::Notice;
@@ -394,6 +395,7 @@ pub(crate) struct Frame {
     face: Option<prompt_box::Face>,
     tray: Option<queue::Tray>,
     transcript: Option<std::sync::Arc<chat::Transcript>>,
+    events: Option<Div>,
     map: Option<AnyElement>,
     chip: Option<account_chip::Chip>,
     said: Option<(&'static str, String)>,
@@ -403,7 +405,7 @@ pub(crate) struct Frame {
 
 impl ComposerState {
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host } = frame;
+        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, events, chip, said, branch, host } = frame;
         let agent = &agent;
         let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
         let input = self.input.read(cx).focus_handle(cx);
@@ -460,6 +462,7 @@ impl ComposerState {
             .flex_col()
             .children(map)
             .children(btw)
+            .children(events)
             .children(background)
             .children(tray)
             .child(body)
@@ -888,8 +891,21 @@ impl Desktop {
         .detach();
     }
 
+    pub(crate) fn chat_request_remote_control(&mut self, agent: &str, on: bool, cx: &mut Context<Self>) {
+        if self.agents.observe_only() {
+            return;
+        }
+        let text = match self.delegated.request_remote(&self.outbox, agent, on) {
+            Ok(()) => return cx.notify(),
+            Err(RemoteRequestError::Pending) => "A Remote Control request is already pending.",
+            Err(RemoteRequestError::Unsent) => "Couldn't send the Remote Control request.",
+        };
+        self.show_notice(Notice::InChat { agent: agent.into(), icon: "warning", text: text.into() }, cx);
+    }
+
     /// Remote Control's answer for `agent`'s chat: its link goes to the clipboard and the footer says so.
     pub(crate) fn chat_remote_controlled(&mut self, agent: String, url: Result<String, String>, cx: &mut Context<Self>) {
+        self.delegated.remote_answered(&self.agents, &agent, url.as_ref().ok().map(|url| !url.is_empty()));
         match url {
             Ok(url) => {
                 if !url.is_empty() {
@@ -897,11 +913,9 @@ impl Desktop {
                 }
                 self.show_notice(Notice::InChat { agent, icon: "check", text: remote_control_said(&url).into() }, cx);
             }
-            Err(reason) => {
-                self.fail(reason, cx);
-                cx.notify();
-            }
+            Err(reason) => self.fail(reason, cx),
         }
+        cx.notify();
     }
 
     /// Runs a command the desktop does itself: a picker without its argument opens the model pill on its side, and
@@ -924,7 +938,7 @@ impl Desktop {
             (Local::Btw, question) => self.chat_btw_ask(agent, question, cx),
             (Local::Mcp, query) => self.manage_mcp(agent, query, cx),
             (Local::RemoteControl, arg) => match remote_control_on(arg) {
-                Some(on) => self.outbox.remote_control(agent, on),
+                Some(on) => self.chat_request_remote_control(agent, on, cx),
                 None => self.show_notice(Notice::InChat { agent: agent.into(), icon: "warning", text: "/remote-control takes on or off.".into() }, cx),
             },
         }
@@ -1039,6 +1053,7 @@ impl Desktop {
             tray,
             transcript,
             map,
+            events: self.delegated_event_rows(&agent.id, cx),
             chip,
             said,
             branch,

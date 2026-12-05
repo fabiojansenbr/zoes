@@ -352,6 +352,19 @@ impl Desktop {
         cx.notify();
     }
 
+    pub(crate) fn chat_open_workflow(&mut self, agent: &str, call: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.chats.dock.update(cx, |d, cx| {
+            if d.open() == Some((agent, call)) {
+                d.pick.back();
+                d.focus.focus(window, cx);
+                cx.notify();
+            } else {
+                d.toggle(agent, call, window, cx);
+            }
+        });
+        cx.notify();
+    }
+
     /// Esc on the session on screen goes back from a workflow's agent, else closes its dock; true when it did either.
     pub(crate) fn chat_escape_dock(&mut self, cx: &mut Context<Self>) -> bool {
         let session = self.session().filter(|_| self.screen == Screen::Sessions && self.overlay.is_none() && !self.new_form.read(cx).shown());

@@ -17,6 +17,9 @@ const CapRegistry = "registry.v1"
 
 const CapSummaryV2 = "summary.v2"
 
+// CapRemoteControlState says agent summaries carry the current Remote Control state.
+const CapRemoteControlState = "remote-control-state.v1"
+
 // CapSubagents gates timeline items carrying parentToolUseId.
 const CapSubagents = "subagents.v1"
 
@@ -36,7 +39,7 @@ const CapSkills = "skills.v1"
 const CapFront = "front.v1"
 
 // ServerCaps are the optional features this pocketd speaks, named <area>.v<n>.
-var ServerCaps = []string{"pair.v1", CapScopes, CapHost, CapRegistry, CapSummaryV2, CapLaunch, CapRestore, CapOpen, CapNames, CapAutomations, CapLocals, CapFork, CapAccounts, CapSubagents, CapSettings, CapCommands, CapAccess, CapTerminal, CapWorkspace, CapGit, CapGitHub, CapFiles, CapPush, CapSkills, CapCompare, CapGhState, CapFront, CapBoard, CapOrchestrator, CapHosts, CapRegistryV2, CapWorktrees, CapDelivery, CapCloud, CapBots}
+var ServerCaps = []string{"pair.v1", CapScopes, CapHost, CapRegistry, CapSummaryV2, CapLaunch, CapRestore, CapOpen, CapNames, CapAutomations, CapLocals, CapFork, CapAccounts, CapSubagents, CapSettings, CapCommands, CapAccess, CapTerminal, CapWorkspace, CapGit, CapGitHub, CapFiles, CapPush, CapSkills, CapCompare, CapGhState, CapFront, CapBoard, CapOrchestrator, CapHosts, CapRegistryV2, CapWorktrees, CapDelivery, CapCloud, CapBots, CapRemoteControlState}
 
 // Versions is the client's protocol range; a hello without one speaks only protocolVersion.
 func (m ClientMessage) Versions() Range {

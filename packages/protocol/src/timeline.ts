@@ -134,6 +134,7 @@ export const AgentSummary = Schema.Struct({
   restore: Schema.optional(Schema.String),
   compacting: Schema.optional(Schema.Boolean),
   pinned: Schema.optional(Schema.Boolean),
+  remoteUrl: Schema.optional(Schema.String),
   epoch: Schema.Number,
   maxSeq: Schema.Number,
   resets: Schema.optional(Schema.Number),

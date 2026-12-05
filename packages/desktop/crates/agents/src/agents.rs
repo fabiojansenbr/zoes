@@ -43,7 +43,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 use automations::Automations;
 use caps::{
     ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
-    REGISTRY_CAP, SETTINGS_CAP, WORKTREES_CAP,
+    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -87,6 +87,8 @@ pub struct Agents {
     pub queues: Queues,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
     pub holders: HashSet<String>,
+    /// The pocketds that publish Remote Control state, keyed like `holders`.
+    pub remote_control_reporters: HashSet<String>,
     /// Whether each pocketd that said hello, this Mac's as "" and a host's by its id, takes registry changes.
     pub registries: HashMap<String, bool>,
     /// Whether each pocketd that said hello, keyed as `registries`, deletes its worktrees for this client.
@@ -150,6 +152,14 @@ impl Agents {
     pub fn apply_from(&mut self, source: Option<&str>, ev: Event) {
         let mine = |id: &str| id.split_once('/').map(|(h, _)| h) == source;
         let my_name = |path: &str| host_of_path(path) == source;
+        if let Event::Connected { caps, .. } = &ev {
+            let host = source.unwrap_or_default();
+            if caps.iter().any(|c| c == REMOTE_CONTROL_STATE_CAP) {
+                self.remote_control_reporters.insert(host.into());
+            } else {
+                self.remote_control_reporters.remove(host);
+            }
+        }
         let lineage = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::Delegations { .. } | Event::Delegated { .. });
         match ev {
             Event::Agents(list) => {
@@ -425,6 +435,12 @@ impl Agents {
     pub fn holds_queue(&self, agent_id: &str) -> bool {
         let host = agent_id.split_once('/').map_or("", |(h, _)| h);
         self.holders.contains(host) && !self.observe_only()
+    }
+
+    /// The pocketd for `agent_id` publishes state even when its summaries omit the off URL.
+    pub fn reports_remote_control(&self, agent_id: &str) -> bool {
+        let host = agent_id.split_once('/').map_or("", |(h, _)| h);
+        self.remote_control_reporters.contains(host)
     }
 
     /// pocketd links the SSH hosts and takes their messages.

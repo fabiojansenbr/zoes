@@ -3,10 +3,12 @@
 package daemon
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
 
+	"pocketd/internal/agent"
 	"pocketd/internal/handoff"
 	"pocketd/internal/proto"
 	"pocketd/internal/state"
@@ -82,6 +84,75 @@ func TestAHandedOverAgentKeepsItsIDAndShowsNoRestoreNotice(t *testing.T) {
 	}
 	if d.hintOf(pr) != nil {
 		t.Fatal("the hint is still waiting")
+	}
+}
+
+func TestAHandedOverRemoteControlLinkBelongsToTheSamePipe(t *testing.T) {
+	const url = "https://claude.ai/code/session_fixture"
+	d := newDaemon(t)
+	pr := chatIn(t, d)
+	pr.a.SetConversation("c1")
+	done := make(chan error, 1)
+	go func() { _, err := pr.a.RemoteControl(true); done <- err }()
+	var req struct {
+		ID      string `json:"request_id"`
+		Request struct {
+			Subtype string `json:"subtype"`
+		} `json:"request"`
+	}
+	eventually(t, "the Remote Control request", func() bool {
+		pr.stream.mu.Lock()
+		defer pr.stream.mu.Unlock()
+		for _, line := range pr.stream.inbox {
+			if json.Unmarshal([]byte(line), &req) == nil && req.Request.Subtype == "remote_control" {
+				return true
+			}
+		}
+		return false
+	})
+	pr.stream.replied(req.ID, "success", "", json.RawMessage(`{"session_url":"`+url+`"}`))
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	terms := d.Carry()
+	d.Release()
+	if len(terms) != 1 || terms[0].Agent == nil || terms[0].Agent.RemoteURL != url || terms[0].Agent.RemotePID != pr.pid {
+		t.Fatalf("carried %+v, want Remote Control tied to pipe %d", terms, pr.pid)
+	}
+	carried := terms[0]
+	for _, same := range []bool{true, false} {
+		name, want := "new pipe", ""
+		if same {
+			name, want = "same pipe", url
+		}
+		t.Run(name, func(t *testing.T) {
+			next := newDaemon(t)
+			term := pr.t
+			if !same {
+				var err error
+				term, err = next.Terminals.Spawn(terminal.Spec{ID: carried.Saved.TerminalID, Cmd: fakeAgent(t, "pocketd"), Args: []string{"pipe", "claude", "-p"}, Env: []string{"PATH=/bin:/usr/bin"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(term.Close)
+			}
+			next.expect(carried.Saved, term, "", carried.Agent)
+			a, err := next.Agents.Get(carried.Saved.AgentID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := a.Summary().RemoteURL; got != want {
+				t.Fatalf("waiting URL = %q, want %q", got, want)
+			}
+			eventually(t, "the pipe driver", func() bool {
+				next.observe(term)
+				_, ready := a.Driver().(agent.RemoteController)
+				return ready
+			})
+			if got := a.Summary().RemoteURL; got != want {
+				t.Fatalf("attached URL = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

@@ -5,18 +5,20 @@ mod delivery;
 mod panel;
 mod push;
 mod reports;
+mod session;
 
 pub(crate) use delivery::{Arrivals, delivered};
-pub(crate) use panel::{Material, material};
+pub(crate) use panel::{EventRow, Material, material};
 pub(crate) use reports::{Group, Report, drawn, group, reading, spans, standing};
 
 use crate::desktop::Desktop;
 use crate::fleet::Links;
-use agents::Summary;
 use agents::delegations::{Delegation, Phase};
 use agents::hosts::Link;
+use agents::{Agents, Summary};
 use gpui_kit::*;
 use hosts::Host;
+use hosts::session::Outboxes;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -25,9 +27,18 @@ struct Slot<V> {
     _sub: Subscription,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RemoteRequestError {
+    Pending,
+    Unsent,
+}
+
 pub(crate) struct DelegatedState {
     /// Each delegating chat's panel, by agent id.
-    panels: HashMap<String, Slot<panel::PanelView>>,
+    panels: HashMap<String, Entity<panel::PanelView>>,
+    remote_pending: HashMap<String, bool>,
+    /// Successful toggle replies from pocketds that only report state to the requester.
+    legacy_remote: HashMap<String, bool>,
     crumbs: HashMap<String, Slot<child_view::Crumb>>,
     /// The chats whose delegations were asked for on this connection.
     asked: HashSet<String>,
@@ -45,6 +56,8 @@ impl DelegatedState {
     pub(crate) fn new() -> Self {
         Self {
             panels: HashMap::new(),
+            remote_pending: HashMap::new(),
+            legacy_remote: HashMap::new(),
             crumbs: HashMap::new(),
             asked: HashSet::new(),
             cleared: HashMap::new(),
@@ -54,13 +67,48 @@ impl DelegatedState {
         }
     }
 
+    pub(crate) fn request_remote(&mut self, outbox: &Outboxes, agent: &str, on: bool) -> Result<(), RemoteRequestError> {
+        if self.remote_pending.contains_key(agent) {
+            return Err(RemoteRequestError::Pending);
+        }
+        if !outbox.remote_control(agent, on) {
+            return Err(RemoteRequestError::Unsent);
+        }
+        self.remote_pending.insert(agent.to_string(), on);
+        Ok(())
+    }
+
+    pub(crate) fn remote_answered(&mut self, agents: &Agents, agent: &str, on: Option<bool>) {
+        self.remote_pending.remove(agent);
+        if !agents.reports_remote_control(agent)
+            && let Some(on) = on
+        {
+            self.legacy_remote.insert(agent.into(), on);
+        }
+    }
+
+    fn remote(&self, agents: &Agents, summary: &Summary) -> Option<session::Remote> {
+        if !summary.chat_only {
+            return None;
+        }
+        let id = &summary.id;
+        let confirmed = if agents.reports_remote_control(id) {
+            Some(summary.remote_url.as_deref().is_some_and(|url| !url.is_empty()))
+        } else {
+            self.legacy_remote.get(id).copied()
+        };
+        session::remote_for(&summary.provider, self.remote_pending.get(id).copied(), confirmed)
+    }
+
     fn clear_settled(&mut self, list: &[Delegation]) {
         self.cleared.extend(list.iter().filter(|d| d.phase().settled()).map(|d| (d.task_id.clone(), d.settled_at)));
     }
 
-    /// A new pocketd connection has told nothing yet.
-    fn reconnected(&mut self) {
+    /// Drops pending requests and legacy replies from the previous connection.
+    fn reconnected(&mut self, host: Option<&str>) {
         self.asked.clear();
+        self.remote_pending.retain(|id, _| hosts::session::untag(id).0 != host);
+        self.legacy_remote.retain(|id, _| hosts::session::untag(id).0 != host);
     }
 
     /// Shows `agent` in its owner's tab, or the owner's own chat when it has a tab of its own.
@@ -188,8 +236,8 @@ impl Desktop {
         }
     }
 
-    pub(crate) fn delegated_reconnected(&mut self) {
-        self.delegated.reconnected();
+    pub(crate) fn delegated_reconnected(&mut self, host: Option<&str>) {
+        self.delegated.reconnected(host);
     }
 
     pub(crate) fn delegated_open(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -208,13 +256,15 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{DelegatedState, session_link, shown, unasked, unlisted_host, unreachable_host};
+    use super::{DelegatedState, RemoteRequestError, session_link, shown, unasked, unlisted_host, unreachable_host};
     use crate::fleet::Links;
-    use agents::Summary;
     use agents::delegations::Delegation;
     use agents::hosts::{Failure, Link, Target};
+    use agents::{Agents, Summary};
     use hosts::Host;
+    use hosts::session::Outboxes;
     use std::collections::HashSet;
+    use std::sync::mpsc::{TryRecvError, channel};
 
     fn child(id: &str, parent: &str, relationship: &str) -> Summary {
         Summary { id: id.into(), parent: parent.into(), relationship: relationship.into(), ..Default::default() }
@@ -232,8 +282,57 @@ mod tests {
         let mut state = DelegatedState::new();
         assert_eq!(state.ask(["p".to_string(), "q".to_string()]), ["p", "q"]);
         assert!(state.ask(["p".to_string()]).is_empty());
-        state.reconnected();
+        state.reconnected(None);
         assert_eq!(state.ask(["p".to_string()]), ["p"]);
+    }
+
+    #[test]
+    fn a_reply_or_the_agents_reconnect_releases_a_pending_remote_control_request() {
+        let mut state = DelegatedState::new();
+        let (tx, _rx) = channel();
+        let outbox = Outboxes::new(tx.into());
+        let (host, _host_rx) = channel();
+        outbox.add("devbox", host.into());
+        assert_eq!(state.request_remote(&outbox, "local", true), Ok(()));
+        state.remote_answered(&Agents::default(), "local", Some(true));
+        assert_eq!(state.request_remote(&outbox, "local", false), Ok(()));
+        assert_eq!(state.request_remote(&outbox, "devbox/remote", true), Ok(()));
+        state.reconnected(Some("devbox"));
+        assert!(!state.remote_pending.contains_key("devbox/remote"));
+        assert_eq!(state.remote_pending.get("local"), Some(&false));
+    }
+
+    #[test]
+    fn a_pending_remote_control_request_blocks_a_second_send() {
+        let mut state = DelegatedState::new();
+        let (tx, rx) = channel();
+        let outbox = Outboxes::new(tx.into());
+        assert_eq!(state.request_remote(&outbox, "a1", true), Ok(()));
+        assert_eq!(state.request_remote(&outbox, "a1", false), Err(RemoteRequestError::Pending));
+        assert_eq!(rx.try_recv().unwrap()["enabled"], true);
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+        assert_eq!(state.remote_pending.get("a1"), Some(&true));
+    }
+
+    #[test]
+    fn an_unsent_remote_control_request_leaves_the_switch_available() {
+        let mut state = DelegatedState::new();
+        let (local, _local_rx) = channel();
+        let outbox = Outboxes::new(local.into());
+        let agent = "devbox/a1";
+        assert_eq!(state.request_remote(&outbox, agent, false), Err(RemoteRequestError::Unsent));
+        let (closed, closed_rx) = channel();
+        drop(closed_rx);
+        outbox.add("devbox", closed.into());
+        assert_eq!(state.request_remote(&outbox, agent, false), Err(RemoteRequestError::Unsent));
+        assert!(!state.remote_pending.contains_key(agent));
+
+        let (host, host_rx) = channel();
+        outbox.add("devbox", host.into());
+        assert_eq!(state.request_remote(&outbox, agent, false), Ok(()));
+        let request = host_rx.try_recv().unwrap();
+        assert_eq!(request["agentId"], "a1");
+        assert_eq!(request["enabled"], false);
     }
 
     #[test]
@@ -314,7 +413,7 @@ mod tests {
         let mut state = DelegatedState::new();
         let list = [task("a", "completed"), task("b", "working")];
         state.clear_settled(&list);
-        state.reconnected();
+        state.reconnected(None);
         assert_eq!(ids(&state, &list), ["b"]);
         let later = [task("a", "completed"), task("b", "completed"), task("c", "completed")];
         assert_eq!(ids(&state, &later), ["b", "c"], "only what was cleared stays cleared");

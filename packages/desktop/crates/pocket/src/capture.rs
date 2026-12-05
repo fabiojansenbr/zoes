@@ -45,22 +45,37 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 419] = [
+const STEPS: [(&str, Step); 422] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
         chat_session(d, window, cx);
         fixture(d, "delegate");
     }),
-    ("delegate-panel", |d, _, cx| {
+    ("delegate-panel", |d, window, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, true, cx);
+            d.delegated_set_open(&agent, true, window, cx);
         }
     }),
-    ("delegate-capsule", |d, _, cx| {
+    ("delegate-capsule", |d, window, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, false, cx);
+            d.delegated_set_open(&agent, false, window, cx);
         }
+    }),
+    ("conversation-list", |d, window, cx| {
+        if let Some(agent) = d.session().map(str::to_string) {
+            d.capture_delegated_list(&agent, "", window, cx);
+        }
+    }),
+    ("conversation-search", |d, window, cx| {
+        if let Some(agent) = d.session().map(str::to_string) {
+            d.capture_delegated_list(&agent, "failed", window, cx);
+        }
+    }),
+    ("conversation-child", |d, window, cx| {
+        let Some(parent) = d.session() else { return };
+        let Some(child) = d.agents.delegations.of(parent).iter().find(|task| task.phase() == agents::delegations::Phase::Asking) else { return };
+        d.delegated_open(&child.child_id.clone(), window, cx);
     }),
     ("delegate-push-mid", |d, window, cx| {
         let Some(child) = d.agents.list.iter().find(|a| crate::status::is_child(a)).map(|a| a.id.clone()) else { return };
@@ -73,10 +88,10 @@ const STEPS: [(&str, Step); 419] = [
         }
     }),
     ("reduce-motion", |_, _, cx| cx.set_reduce_motion(true)),
-    ("delegate-solid", |d, _, cx| {
+    ("delegate-solid", |d, window, cx| {
         cx.set_global(crate::desktop::ReduceTransparency(true));
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, true, cx);
+            d.delegated_set_open(&agent, true, window, cx);
         }
     }),
     ("compose", |d, window, cx| d.new_session(Some("Fix the flaky parser test".into()), true, window, cx)),
@@ -2103,6 +2118,8 @@ fn chat_session(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>)
     if let Some(Tab::Term(t)) = d.pane_tab(d.focused_pane(cx), cx) {
         d.store.chats.insert(t.clone());
         d.focus_chat_or_terminal(t, window, cx);
+        // The hidden window only paints at the end of the step. Request the timeline before that settle.
+        d.sync_view(window, cx);
     }
 }
 

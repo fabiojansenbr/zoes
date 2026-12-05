@@ -873,6 +873,7 @@ impl Render for Desktop {
                     || this.close_menus(cx)
                     || this.chat_escape_dock(cx)
                     || this.chat_close_find(window, cx)
+                    || this.session_panel_escape(window, cx)
                     || this.delegated_escape(window, cx)
                 {
                     cx.notify();

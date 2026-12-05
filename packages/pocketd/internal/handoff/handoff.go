@@ -49,6 +49,9 @@ type Agent struct {
 	Phase string `json:"phase"`
 	Epoch int64  `json:"epoch"`
 	Seq   int64  `json:"seq"`
+	// Remote Control belongs to the running pipe process, whose PID must match on reattach.
+	RemoteURL string `json:"remoteUrl,omitempty"`
+	RemotePID int    `json:"remotePid,omitempty"`
 	// Read is how far its Claude transcript is in its timeline: to the end of a whole line.
 	Read       int64               `json:"read,omitempty"`
 	Background timeline.Background `json:"background,omitzero"`

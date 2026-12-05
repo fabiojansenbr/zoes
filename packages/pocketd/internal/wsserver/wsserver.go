@@ -788,13 +788,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		}()
 		return nil
 	case "agent.remote_control":
-		rc, ok := a.Driver().(agent.RemoteController)
-		if !ok {
-			return errors.New("This agent has no Remote Control")
-		}
 		// Turning it on registers the session with claude.ai; the conn's other messages don't wait.
 		go func() {
-			url, err := rc.RemoteControl(m.Enabled)
+			url, err := a.RemoteControl(m.Enabled)
 			if err != nil {
 				c.send(errorReply(m.ID, err))
 				return

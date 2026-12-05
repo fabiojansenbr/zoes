@@ -19,6 +19,7 @@ pub struct Summary {
     pub restore: String,
     pub compacting: bool,
     pub pinned: bool,
+    pub remote_url: Option<String>,
     pub provider_session_id: Option<String>,
     pub tokens_used: u64,
     pub context_window: Option<u64>,

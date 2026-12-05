@@ -375,8 +375,9 @@ impl Outboxes {
         self.by_id(agent_id, |o, id| o.mcp_act(id, action, server));
     }
 
-    pub fn remote_control(&self, agent_id: &str, on: bool) {
-        self.by_id(agent_id, |o, id| o.remote_control(id, on));
+    pub fn remote_control(&self, agent_id: &str, on: bool) -> bool {
+        let (host, theirs) = untag(agent_id);
+        self.to(host).is_some_and(|out| out.remote_control(theirs, on))
     }
 
     pub fn btw(&self, agent_id: &str, question: &str) -> Option<String> {

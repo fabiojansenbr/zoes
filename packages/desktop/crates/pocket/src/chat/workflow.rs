@@ -4,7 +4,7 @@ use super::sub_agent::{self, Mark, Picks};
 use super::working::format_elapsed;
 use crate::util::now_ms;
 use chat::workflow::{Group, Stage, Workflow, current, dense, folded, phase_line, waits_on};
-use chat::{ToolCall, ToolStatus};
+use chat::{Block, ToolCall, ToolKind, ToolStatus, Transcript};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashSet;
@@ -22,14 +22,48 @@ pub(crate) fn mark(call: &ToolCall, w: &Workflow) -> Mark {
     }
 }
 
-/// "Working · 2/5 agents · 41.2k tokens · 1m 14s".
-pub(crate) fn summary(call: &ToolCall, w: &Workflow, now: i64) -> String {
-    let status = match call.status {
+pub(crate) struct SessionMark {
+    pub id: String,
+    pub name: String,
+    pub mark: Mark,
+    status: &'static str,
+    phase: Option<(usize, usize)>,
+}
+
+impl SessionMark {
+    pub(crate) fn progress(&self) -> Option<String> {
+        self.phase.map(|(current, total)| format!("{current}/{total}"))
+    }
+
+    pub(crate) fn accessible(&self) -> String {
+        let name = if self.name.is_empty() { String::new() } else { format!(" {}", self.name) };
+        let phase = self.progress().map_or_else(String::new, |p| format!(", phase {p}"));
+        format!("workflow{name} {}{phase}", self.status.to_ascii_lowercase())
+    }
+}
+
+pub(crate) fn pick_workflow(t: &Transcript) -> Option<SessionMark> {
+    let mut calls = t.turns.iter().rev().flat_map(|turn| turn.blocks.iter().rev()).filter_map(|block| match block {
+        Block::Tool(call @ ToolCall { kind: ToolKind::Workflow(w), .. }) => Some((call, w)),
+        _ => None,
+    });
+    let (call, w) = calls.clone().find(|(call, _)| call.status == ToolStatus::Running).or_else(|| calls.next())?;
+    let groups = w.groups();
+    let phase = (!groups.is_empty()).then(|| (current(&groups).unwrap_or(0) + 1, groups.len()));
+    Some(SessionMark { id: call.id.clone(), name: w.name.clone(), mark: mark(call, w), status: status(call), phase })
+}
+
+fn status(call: &ToolCall) -> &'static str {
+    match call.status {
         ToolStatus::Running => "Working",
         ToolStatus::Ok if call.output.as_deref() == Some("Stopped") => "Stopped",
         ToolStatus::Ok => "Done",
         ToolStatus::Failed => "Failed",
-    };
+    }
+}
+
+pub(crate) fn summary(call: &ToolCall, w: &Workflow, now: i64) -> String {
+    let status = status(call);
     let (done, all) = w.tally();
     let tokens: u64 = w.agents().map(|(_, a)| a.tokens).sum();
     let mut parts = vec![status.to_string(), format!("{done}/{all} agents")];
@@ -320,7 +354,7 @@ pub(crate) fn inspector(i: Inspect, actions: Vec<AnyElement>, on_agent: OnAgent,
 
 #[cfg(test)]
 mod tests {
-    use super::summary;
+    use super::{pick_workflow, summary};
     use chat::workflow::{Phase, Workflow};
     use chat::{Block, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
 
@@ -341,6 +375,24 @@ mod tests {
             phases: vec![Phase { title: "Plan".into(), detail: String::new() }],
             transcript: Transcript { turns: vec![Turn { blocks, ..Turn::default() }] },
         }
+    }
+
+    #[test]
+    fn the_session_shows_the_active_workflows_phase_and_falls_back_to_the_latest_result() {
+        let mut running = workflow(&[(ToolStatus::Ok, 1_200)]);
+        running.name = "Review changes".into();
+        running.phases.push(Phase { title: "Review".into(), detail: String::new() });
+        running.transcript.turns[0].blocks.push(Block::Tool(call(
+            "review",
+            ToolStatus::Running,
+            ToolKind::Agent(SubAgent { phase: "Review".into(), ..SubAgent::default() }),
+        )));
+        let recent = call("failed", ToolStatus::Failed, ToolKind::Workflow(Workflow { name: "Checks".into(), ..Workflow::default() }));
+        let current = call("active", ToolStatus::Running, ToolKind::Workflow(running));
+        let t = |calls: Vec<ToolCall>| Transcript { turns: vec![Turn { blocks: calls.into_iter().map(Block::Tool).collect(), ..Turn::default() }] };
+        assert_eq!(pick_workflow(&t(vec![current, recent.clone()])).unwrap().accessible(), "workflow Review changes working, phase 2/2");
+        assert_eq!(pick_workflow(&t(vec![recent])).unwrap().accessible(), "workflow Checks failed");
+        assert!(pick_workflow(&Transcript::default()).is_none());
     }
 
     #[test]

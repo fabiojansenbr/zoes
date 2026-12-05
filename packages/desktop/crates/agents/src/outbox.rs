@@ -136,9 +136,9 @@ impl Outbox {
         id
     }
 
-    /// Turns Remote Control on or off for the agent's session.
-    pub fn remote_control(&self, agent_id: &str, on: bool) {
-        self.send(json!({"type": "agent.remote_control", "id": format!("{REMOTE_CONTROL}{agent_id}"), "agentId": agent_id, "enabled": on}));
+    /// Queues a Remote Control change and returns whether the queue accepted it.
+    pub fn remote_control(&self, agent_id: &str, on: bool) -> bool {
+        self.0.send(json!({"type": "agent.remote_control", "id": format!("{REMOTE_CONTROL}{agent_id}"), "agentId": agent_id, "enabled": on})).is_ok()
     }
 
     /// Switches the agent's model, effort or both; "" keeps one as it is.
@@ -648,6 +648,6 @@ mod tests {
 
     #[test]
     fn remote_control_sends_the_golden_frame_but_its_id() {
-        assert_eq!(sent_but_id(|o| o.remote_control("a1", true)), without_id(golden!("client/agent_remote_control.json")));
+        assert_eq!(sent_but_id(|o| assert!(o.remote_control("a1", true))), without_id(golden!("client/agent_remote_control.json")));
     }
 }

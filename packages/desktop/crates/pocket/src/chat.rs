@@ -195,6 +195,10 @@ impl Desktop {
         let transcript = match &agent {
             Some(agent) => {
                 if self.chats.transcripts.get(agent).is_none_or(|(t, _)| t != terminal) {
+                    // The composer and Session panel read the transcript before the cached region draws it.
+                    if !self.chats.views.contains_key(agent) {
+                        _ = self.chat_transcript(terminal, window, cx);
+                    }
                     let t = terminal.to_string();
                     let region = Region::new(cx, move |d, window, cx| match d.chat_transcript(&t, window, cx) {
                         Some(view) => view.into_any_element(),
@@ -310,7 +314,7 @@ impl Desktop {
             ShowHosts => self.show_hosts(window, cx),
             ShowPr => self.show_pr_side(cx),
             SendFix(checks, threads) => self.send_fix(checks, threads, cx),
-            Scrolled(away) => self.delegated_scrolled(agent, *away, cx),
+            Scrolled(away) => self.delegated_scrolled(agent, *away, window, cx),
             ReachedTop => self.outbox.older(agent),
         }
     }
@@ -356,7 +360,7 @@ impl Desktop {
         }
     }
 
-    /// The chat `from` as it was, sliding and fading out under the one arriving: the transcript as last drawn, with its breadcrumb and panel. None where it also shows in a pane, which draws it once.
+    /// The chat `from` as it was, sliding and fading out under the one arriving: the transcript as last drawn, with its breadcrumb. None where it also shows in a pane, which draws it once.
     fn chat_left(&mut self, from: &str, (across, shown): (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let terminal = self.agents.get(from)?.terminal_id.clone();
         let on_screen = self
@@ -368,21 +372,7 @@ impl Desktop {
         }
         let transcript = region::cached(&self.chats.transcripts.get(from)?.1, StyleRefinement::default().flex_1().min_h_0());
         let crumb = self.delegated_crumb(from, window, cx);
-        let panel = self.delegated_panel(from, window, cx);
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(px(across))
-                .right(px(-across))
-                .flex()
-                .flex_col()
-                .opacity(shown)
-                .child(transcript)
-                .children(crumb)
-                .children(panel),
-        )
+        Some(div().absolute().top_0().bottom_0().left(px(across)).right(px(-across)).flex().flex_col().opacity(shown).child(transcript).children(crumb))
     }
 }
 

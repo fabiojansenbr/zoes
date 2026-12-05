@@ -107,9 +107,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		pr.launch = *h.saved.Launch
 	}
 	pr.a.SetTerminal(info.ID)
-	if s != nil {
-		pr.a.SetChatOnly()
-	}
+	pr.a.SetChatOnly(s != nil)
 	pr.a.SetEffort(pr.launch.Effort)
 	pr.a.SetAccess(pr.launch.Access)
 	pr.a.SetOptions(pr.launch.Options)

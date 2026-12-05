@@ -1,6 +1,7 @@
 //! A scroll area inside another one keeps the wheel until it reaches an end. GPUI's own scroll never stops the
 //! event, so without this the outer area moves along with the inner one.
 
+use gpui_kit::component::scroll::ScrollbarHandle;
 use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -29,7 +30,7 @@ pub fn outer_wheel(scroll: &ScrollHandle, outer: &Wheeled) -> impl Fn(&ScrollEve
 /// The `on_scroll` listener for an inner area tracking `scroll`. It keeps the outer area still while the wheel moves
 /// the inner one, and hands the outer the event once the inner one is at its end. A fling of the outer area's
 /// (`outer`) that carries the inner one under the pointer stays the outer's, and the inner offset is put back.
-pub fn inner_wheel(scroll: &ScrollHandle, last: &Wheeled, outer: &Wheeled) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+pub fn inner_wheel<H: ScrollbarHandle + Clone>(scroll: &H, last: &Wheeled, outer: &Wheeled) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
     let (scroll, last, outer) = (scroll.clone(), last.clone(), outer.clone());
     let before = Cell::new(clamped(&scroll));
     move |e, _, cx| {
@@ -40,15 +41,19 @@ pub fn inner_wheel(scroll: &ScrollHandle, last: &Wheeled, outer: &Wheeled) -> im
             return;
         }
         last.set(Some(now));
-        if moved(before.get(), f32::from(scroll.offset().y), f32::from(scroll.max_offset().y)) {
+        if moved(before.get(), f32::from(scroll.offset().y), max_y(&scroll)) {
             cx.stop_propagation();
         }
         before.set(clamped(&scroll));
     }
 }
 
-fn clamped(s: &ScrollHandle) -> f32 {
-    f32::from(s.offset().y).clamp(-f32::from(s.max_offset().y), 0.)
+fn max_y(s: &impl ScrollbarHandle) -> f32 {
+    f32::from(s.content_size().height - s.viewport_bounds().size.height).max(0.)
+}
+
+fn clamped(s: &impl ScrollbarHandle) -> f32 {
+    f32::from(s.offset().y).clamp(-max_y(s), 0.)
 }
 
 /// Whether a wheel moved the area's offset from `before` to `now`, given its `max` scroll: the area's own scroll

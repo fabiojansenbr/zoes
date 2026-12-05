@@ -41,6 +41,9 @@ func (d *Daemon) Carry() []handoff.Terminal {
 			d.mu.Lock()
 			h := d.restoring[info.ID]
 			a.LaunchUnchecked = h == nil || !h.carried
+			if h != nil && !h.over && h.a.ID() == e.AgentID {
+				a.RemotePID, a.RemoteURL = h.remotePID, h.remoteURL
+			}
 			d.mu.Unlock()
 		}
 		out = append(out, handoff.Terminal{Saved: e, Cmd: info.Cmd, Args: info.Args, Cwd: info.Cwd, Agent: a})
@@ -87,6 +90,9 @@ func (d *Daemon) carried(agentID string, pr *presence) *handoff.Agent {
 	c := &handoff.Agent{Named: a.Named(), Phase: phase, Epoch: s.Epoch, Seq: s.MaxSeq, Background: a.Timeline.Background()}
 	if pr != nil {
 		c.Read = pr.tailed.Load()
+		if pr.a == a && s.RemoteURL != "" {
+			c.RemotePID, c.RemoteURL = pr.pid, s.RemoteURL
+		}
 	}
 	return c
 }

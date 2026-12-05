@@ -117,23 +117,21 @@ pub(crate) fn step(call: &ToolCall) -> String {
 }
 
 pub(crate) fn glyph(id: &str, mark: Mark) -> AnyElement {
-    let spin = |svg: Svg| {
-        svg.with_animation(SharedString::from(format!("agent-spin-{id}")), Animation::new(Duration::from_secs(1)).repeat_synced().with_max_fps(20.), |s, t| {
-            s.with_transformation(Transformation::rotate(percentage(t)))
-        })
-    };
     match mark {
         Mark::Starting => icon("agent-starting", 14., TEXT_2).into_any_element(),
-        Mark::Running => div()
-            .size(px(14.))
-            .flex_none()
-            .relative()
-            .child(icon("agent-ring", 14., RAIL).absolute())
-            .child(spin(icon("agent-arc", 14., TEXT_2).absolute()))
-            .into_any_element(),
+        Mark::Running => running_glyph(id, RAIL, TEXT_2),
         Mark::Done => icon("agent-done", 14., TEXT_4).into_any_element(),
         Mark::Failed => icon("agent-failed", 14., FAILED).into_any_element(),
     }
+}
+
+pub(crate) fn running_glyph(id: &str, ring: impl Into<Hsla>, arc: Token) -> AnyElement {
+    let spin = icon("agent-arc", 14., arc).absolute().with_animation(
+        SharedString::from(format!("agent-spin-{id}")),
+        Animation::new(Duration::from_secs(1)).repeat_synced().with_max_fps(20.),
+        |s, t| s.with_transformation(Transformation::rotate(percentage(t))),
+    );
+    div().size(px(14.)).flex_none().relative().child(icon("agent-ring", 14., ring).absolute()).child(spin).into_any_element()
 }
 
 /// Shows a sub-agent's call in its chat's dock.

@@ -184,7 +184,7 @@ impl Desktop {
         };
         if connected {
             self.renames.connected(host);
-            self.delegated_reconnected();
+            self.delegated_reconnected(host);
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
@@ -200,8 +200,9 @@ impl Desktop {
         if connected {
             self.registry_connected(host);
         }
-        if listed.is_some() {
+        if let Some(before) = &listed {
             self.delegated_listed();
+            self.delegated_roles_changed(before, cx);
         }
         if let Some(parent) = delegating {
             self.delegated_changed(&parent, window, cx);
