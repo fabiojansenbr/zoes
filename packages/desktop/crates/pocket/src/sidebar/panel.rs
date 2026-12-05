@@ -15,7 +15,7 @@ use theme::*;
 use ui::icon_button_sized;
 use workspace::tree::Axis;
 
-const MIN: f32 = 280.;
+const MIN: f32 = 304.;
 const MAX: f32 = 600.;
 /// The design's width, until the user drags the edge.
 const OPEN: f32 = 334.;
