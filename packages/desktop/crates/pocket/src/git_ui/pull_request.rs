@@ -652,13 +652,13 @@ pub(crate) struct PrSide {
     pub(crate) conversation_scroll: ScrollHandle,
     /// The worktree whose PR the composer writes.
     pub(crate) composing: Option<String>,
+    composer: composer::Composer,
     pub(crate) writing: bool,
     /// The worktree `gh` works for, and what its composer's or card's button says meanwhile.
     pub(crate) busy: Option<(String, &'static str)>,
     pub(crate) error: Option<String>,
     pub(crate) ship_menu: bool,
     pub(crate) merge_menu: bool,
-    pub(crate) create_menu: bool,
     pub(crate) reviewers_menu: bool,
     /// The draft's Status row, offering Ready for review.
     pub(crate) status_menu: bool,
@@ -675,12 +675,19 @@ pub(crate) struct PrSide {
 impl PrSide {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
-        let body = cx.new(|cx| TextareaState::new(window, cx).placeholder("What this changes, and why").rows(8));
+        let body = cx.new(|cx| {
+            let mut body = TextareaState::new(window, cx).placeholder("What this changes, and why").auto_grow(5, 10);
+            body.set_scrollbar_renderer(Some(Rc::new(|_, _, _| div().into_any_element())));
+            body
+        });
         let reply = cx.new(|cx| TextareaState::new(window, cx).placeholder("Reply…").auto_grow(2, 8));
         let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder("Leave a comment").auto_grow(3, 10));
         let subs = vec![
-            cx.subscribe_in(&title, window, |_, _, ev: &InputEvent, _, cx| {
+            cx.subscribe_in(&title, window, |this, input, ev: &InputEvent, _, cx| {
                 if let InputEvent::Change = ev {
+                    if !input.read(cx).value().trim().is_empty() {
+                        this.composer.missing_title = false;
+                    }
                     cx.notify();
                 }
             }),
@@ -716,12 +723,12 @@ impl PrSide {
             images: images::Images::default(),
             lightbox: None,
             composing: None,
+            composer: composer::Composer::default(),
             writing: false,
             busy: None,
             error: None,
             ship_menu: false,
             merge_menu: false,
-            create_menu: false,
             reviewers_menu: false,
             status_menu: false,
             replying: None,
@@ -744,12 +751,12 @@ impl PrSide {
     }
 
     pub(crate) fn menu_open(&self) -> bool {
-        self.ship_menu || self.merge_menu || self.create_menu || self.reviewers_menu || self.status_menu
+        self.ship_menu || self.merge_menu || self.reviewers_menu || self.status_menu
     }
 
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
         if self.menu_open() {
-            (self.ship_menu, self.merge_menu, self.create_menu, self.reviewers_menu, self.status_menu) = (false, false, false, false, false);
+            (self.ship_menu, self.merge_menu, self.reviewers_menu, self.status_menu) = (false, false, false, false);
             cx.notify();
         }
     }
@@ -832,6 +839,7 @@ impl PrSide {
 
     pub(crate) fn open_composer(&mut self, tree: String, from_commits: Option<(String, String)>, window: &mut Window, cx: &mut Context<Self>) {
         self.composing = Some(tree);
+        self.composer = composer::Composer::default();
         self.error = None;
         if let Some((title, body)) = from_commits {
             self.fill_composer(title, body, window, cx);
@@ -847,6 +855,7 @@ impl PrSide {
 
     pub(crate) fn close_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composing = None;
+        self.composer = composer::Composer::default();
         self.error = None;
         self.fill_composer(String::new(), String::new(), window, cx);
         cx.notify();
@@ -857,6 +866,8 @@ impl PrSide {
             return false;
         }
         self.writing = true;
+        self.composer.preview_height = None;
+        self.composer.missing_title = false;
         self.error = None;
         cx.notify();
         true
@@ -885,6 +896,8 @@ impl PrSide {
         }
         let title = self.title.read(cx).value().trim().to_string();
         if title.is_empty() {
+            self.composer.missing_title = true;
+            self.composer.scroll.set_offset(point(px(0.), px(0.)));
             self.title.update(cx, |s, cx| s.focus(window, cx));
             cx.notify();
             return None;
@@ -901,7 +914,7 @@ impl PrSide {
             return false;
         }
         self.busy = Some((tree.to_string(), busy));
-        (self.merge_menu, self.create_menu) = (false, false);
+        self.merge_menu = false;
         cx.notify();
         true
     }

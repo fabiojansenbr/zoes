@@ -46,15 +46,13 @@ fn empty_state(glyph: &str, title: impl Into<SharedString>) -> Div {
 
 impl PrSide {
     /// The worktree's pull request: the composer while one is written, else the PR with its Conversation beside it, else how to open one.
-    fn pr_side(&self, cx: &mut Context<Self>) -> Div {
+    fn pr_side(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let panel = div().flex_1().min_h_0().flex().flex_col();
         let Some(repo) = self.frame.branch.clone() else {
             return panel.child(empty("Not a git repository."));
         };
-        if let Some(composer) = self.pr_composer(&repo, cx) {
-            return panel
-                .child(self.pr_actions(cx).h(px(40.)).px(px(8.)).justify_end())
-                .child(div().id("pr-side").flex_1().min_h_0().overflow_y_scroll().child(composer));
+        if let Some(composer) = self.pr_composer(&repo, window, cx) {
+            return panel.child(composer);
         }
         let Some((tree, pr)) = self.shown_pr() else {
             return panel
@@ -187,7 +185,7 @@ impl PrSide {
 
 impl Render for PrSide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let side = self.pr_side(cx);
+        let side = self.pr_side(window, cx);
         side.children(self.lightbox_view(window, cx)).text_selection_group(cx.entity_id())
     }
 }
