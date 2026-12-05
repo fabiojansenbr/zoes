@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.82
+
+- fix: sign-in shows its code, and the web pages move to app.zoes.app (#624): (471c7ce4)
+- Composer stays opaque and clone errors no longer overlap fields (#623): (78efa487)
+- Activity PR chips sit beside session titles (#621): (7698305b)
+- feat(desktop): float the PR merge bar as a rounded glass card (#620): (a51c6819)
+- fix(desktop): open the delete worktree sheet at the click (#619): (130da2c6)
+- A signed-out Zoes shows the sign-in screen instead of the app (#577): (b0362941)
+- fix(pocketd): reconcile running Codex calls on a shown resume (#612): (90326687)
+- fix(pocketd): a chat stays Working while its background Workflow runs (#611): (8a5856a2)
+- Glass backgrounds stay readable and settings rows stop jumping (#613): (664e2c54)
+- feat(desktop): rebuild Settings › Machines to the redesign and drop the relay UI (#594): (91fceebb)
+- feat(desktop): Settings › Projects as a filterable table with a machine picker (#588): (02f629d2)
+- fix(desktop): match Accounts to the design: neutral switch, state chips, confirm copy (#596): (36d9e369)
+- fix(desktop): blocks follow window opacity (#595): (7f92853f)
+- feat(desktop): redesign Settings › Accounts as a filterable list (#587): (387b38d2)
+- feat(desktop): dim the window behind modals and make sheets opaque (#583): (9934ac62)
+
 ## 0.1.81
 
 - iOS: ship iPhone-only for 1.0 (#579): (aa3db701)
