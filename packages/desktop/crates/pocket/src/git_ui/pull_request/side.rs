@@ -9,6 +9,9 @@ use gpui_kit::*;
 use std::time::{Duration, Instant};
 use theme::*;
 
+/// Room under the Overview so its last row scrolls clear of the floating merge card.
+const BAR_CLEARANCE: f32 = 148.;
+
 pub(super) fn icon_button(id: impl Into<ElementId>, glyph: impl IntoElement) -> Stateful<Div> {
     div()
         .id(id)
@@ -65,6 +68,7 @@ impl PrSide {
         let toward_conversation = move |t: f32| if to_conversation { t } else { 1. - t };
         let pane = || div().absolute().top_0().bottom_0().w_full().flex().flex_col();
         let main = (!to_conversation || sliding).then(|| {
+            let bar = self.merge_bar(tree, pr, cx);
             let content = pane()
                 .child(
                     div()
@@ -75,10 +79,10 @@ impl PrSide {
                         .track_scroll(&self.main_scroll)
                         .px(px(16.))
                         .pt(px(12.))
-                        .pb(px(24.))
+                        .pb(px(if bar.is_some() { BAR_CLEARANCE } else { 24. }))
                         .child(self.pr_main(tree, pr, &repo, cx)),
                 )
-                .children(self.merge_bar(tree, pr, cx));
+                .children(bar);
             flipped(content, "pr-slide-main", flips, SLIDE.as_millis() as u64, move |d, t| d.left(relative(-toward_conversation(t))))
         });
         let conversation = (to_conversation || sliding).then(|| {

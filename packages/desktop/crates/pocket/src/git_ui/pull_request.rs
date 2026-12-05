@@ -250,6 +250,27 @@ pub(crate) fn gate_text(gate: Gate, base: &str) -> String {
     }
 }
 
+/// The merge card's heading for an open PR: its glyph, what holds the merge back or that nothing does, its colour, and why.
+pub(crate) fn merge_head(pr: &Pr) -> (&'static str, &'static str, Token, String) {
+    // Asked-for changes need a person, so they head the card over checks an agent can fix.
+    let gate = match pr.gate() {
+        Gate::ChecksFailed | Gate::ChecksRunning if pr.review == Review::ChangesRequested => Gate::ChangesRequested,
+        gate => gate,
+    };
+    match gate {
+        Gate::Ready => ("circle-check", "Ready to merge", SUCCESS_TEXT, gate_text(gate, &pr.base)),
+        Gate::Conflicts => ("warning", "Conflicts", FAILED_TEXT, gate_text(gate, &pr.base)),
+        Gate::ChecksFailed => ("circle-x", "Checks failed", FAILED_TEXT, format!("{} failed", plural(pr.checks.failed.into(), "check"))),
+        Gate::ChecksRunning => ("clock", "Checks pending", WAITING_TEXT, format!("{} in progress", plural(pr.checks.pending.into(), "check"))),
+        Gate::ChangesRequested | Gate::ReviewRequired => {
+            let asked = review_lines(pr).into_iter().find(|(r, _)| *r == Review::ChangesRequested).map(|(_, t)| t);
+            ("people", "Review required", WAITING_TEXT, asked.unwrap_or_else(|| gate_text(gate, &pr.base)))
+        }
+        Gate::Checking => ("clock", "Checking", TEXT_3, gate_text(gate, &pr.base)),
+        Gate::Blocked | Gate::Draft | Gate::Done => ("lock", "Can't merge yet", TEXT_3, gate_text(gate, &pr.base)),
+    }
+}
+
 /// What was handed to an agent since the PR's head last moved.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Sent {
@@ -1046,7 +1067,7 @@ impl PrSide {
 mod tests {
     use super::{
         CLIP, Length, PrView, SLIDE, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits,
-        gate_text, hunk_tail, pr_ref, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        gate_text, hunk_tail, merge_head, pr_ref, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
@@ -1344,6 +1365,22 @@ mod tests {
         assert_eq!(gate_text(Gate::Ready, "main"), "No conflicts with main");
         assert_eq!(gate_text(Gate::Conflicts, "main"), "Conflicts with main");
         assert_eq!(gate_text(Gate::ChecksRunning, "main"), "Checks in progress");
+    }
+
+    #[test]
+    fn the_merge_card_heads_with_who_holds_the_merge_back() {
+        let asked = super::Pr { review: Review::ChangesRequested, reviews: vec![("kai".into(), Review::ChangesRequested)], ..super::Pr::default() };
+        assert_eq!(merge_head(&asked), ("people", "Review required", WAITING_TEXT, "kai requested changes".into()));
+        let unasked = super::Pr { review: Review::Required, mergeable: Mergeable::Clean, ..super::Pr::default() };
+        assert_eq!(merge_head(&unasked).3, "Needs an approving review");
+        let failing = super::Pr { checks: Checks { failed: 2, ..Checks::default() }, ..asked.clone() };
+        assert_eq!(merge_head(&failing).1, "Review required");
+        let failed = super::Pr { checks: Checks { failed: 2, ..Checks::default() }, ..super::Pr::default() };
+        assert_eq!(merge_head(&failed), ("circle-x", "Checks failed", FAILED_TEXT, "2 checks failed".into()));
+        let conflicted = super::Pr { mergeable: Mergeable::Conflicting, ..asked };
+        assert_eq!(merge_head(&conflicted).1, "Conflicts");
+        let ready = super::Pr { mergeable: Mergeable::Clean, base: "main".into(), ..super::Pr::default() };
+        assert_eq!(merge_head(&ready), ("circle-check", "Ready to merge", SUCCESS_TEXT, "No conflicts with main".into()));
     }
 
     #[test]
