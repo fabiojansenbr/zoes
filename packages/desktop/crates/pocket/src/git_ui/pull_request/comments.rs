@@ -1,6 +1,6 @@
 use super::PrSide;
 use super::body::{body_view, selectable_text};
-use super::card::{pill, small, thread_chip};
+use super::card::{small, thread_chip};
 use super::conversation::{button, fade_in, fade_into, field, gist, hover_actions, hover_button, key_hint, thread_button, who};
 use super::{CLIP, opening, place, spot};
 use crate::chat::markdown::{BODY_LINE, BODY_SIZE};
@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::ops::Range;
 use theme::*;
-use ui::Variant;
+use ui::{StatusMark, Variant, status_pill};
 
 const LATEST_SHOWN: usize = 2;
 
@@ -155,7 +155,7 @@ impl PrSide {
             .text_color(TEXT_3)
             .child(div().min_w_0().truncate().font_family(MONO).child(at))
             .children(thread_chip(state))
-            .when(t.outdated, |d| d.child(pill("Outdated", FILL_3, TEXT_3)))
+            .when(t.outdated, |d| d.child(status_pill("Outdated", StatusMark::None)))
             .child(div().flex_1());
         let comment = |c: &Comment| {
             let name = div()
@@ -298,7 +298,7 @@ impl PrSide {
                 }),
             )
         };
-        let outdated = t.outdated.then(|| pill("Outdated", FILL_2, TEXT_2).h(px(16.)).px(px(5.)).rounded_full().text_size(px(10.5)));
+        let outdated = t.outdated.then(|| status_pill("Outdated", StatusMark::None));
         if state == ThreadState::Resolved && !whole {
             return frame(div().id(("pr-thread-min", i)))
                 .child(

@@ -14,6 +14,7 @@ use std::time::Duration;
 use theme::*;
 
 const WIDTH: f32 = 340.;
+const SWITCH_WIDTH: f32 = 380.;
 /// How far a page slides in from beside the one it replaces.
 const SLIDE: f32 = 48.;
 
@@ -129,12 +130,12 @@ impl ComposerState {
     }
 
     fn account_menu(&self, chip: &Chip, cx: &mut Context<Self>) -> Div {
-        let page = match self.draft.menu {
-            Some(Menu::Switch) if chip.switch => slide("chat-account-switch-in", SLIDE, self.account_switch(chip, cx)),
-            Some(Menu::Usage { back: true }) => slide("chat-account-usage-back", -SLIDE, self.account_usage(chip, cx)),
-            _ => self.account_usage(chip, cx).into_any_element(),
+        let (page, width) = match self.draft.menu {
+            Some(Menu::Switch) if chip.switch => (slide("chat-account-switch-in", SLIDE, self.account_switch(chip, cx)), SWITCH_WIDTH),
+            Some(Menu::Usage { back: true }) => (slide("chat-account-usage-back", -SLIDE, self.account_usage(chip, cx)), WIDTH),
+            _ => (self.account_usage(chip, cx).into_any_element(), WIDTH),
         };
-        let pop = ui::pop(div().id("chat-account-menu")).w(px(WIDTH)).overflow_hidden().occlude().child(page).on_mouse_down_out(cx.listener(
+        let pop = ui::pop(div().id("chat-account-menu")).w(px(width)).overflow_hidden().occlude().child(page).on_mouse_down_out(cx.listener(
             |this, _: &MouseDownEvent, _, cx| {
                 this.close_menu(cx);
             },

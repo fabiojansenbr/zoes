@@ -15,7 +15,7 @@ use list::Mach;
 pub(crate) use list::Scope;
 use store::LaunchPick;
 use theme::*;
-use ui::Variant;
+use ui::{StatusMark, Variant, status_pill};
 
 mod list;
 mod sheet;
@@ -43,29 +43,6 @@ impl View {
         });
         (Self { filter, scope: Scope::default(), hint: String::new() }, sub)
     }
-}
-
-pub(crate) fn tag(label: String, tone: Tone) -> Div {
-    let (bg, ink) = match tone {
-        Tone::Plain | Tone::Tag => (FILL_3, TEXT_2),
-        Tone::Stale => (WAITING_BG, WAITING_TEXT),
-        Tone::Accent => (ACCENT_BG, ACCENT),
-        Tone::Warn => (WAITING_BG, WAITING_TEXT),
-        Tone::Bad => (FAILED_BG, FAILED_TEXT),
-    };
-    div()
-        .h(px(18.))
-        .px(px(6.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded(px(5.))
-        .bg(bg)
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(ink)
-        .whitespace_nowrap()
-        .child(label)
 }
 
 const METERS: f32 = 280.;
@@ -298,7 +275,7 @@ impl Settings {
                 .gap(px(8.))
                 .child(lead)
                 .child(div().child(name))
-                .child(div().flex().flex_1().items_center().justify_end().gap(px(8.)).children(state.map(state_chip)).child(count(n)))
+                .child(div().flex().flex_1().items_center().justify_end().gap(px(8.)).children(state.map(MachineState::pill)).child(count(n)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.menu = None;
                     this.accounts_view.scope = target.clone();
@@ -434,7 +411,7 @@ impl Settings {
             Some(input) => div().flex_1().min_w_0().child(Input::new(&input).appearance(false).p_0().text_size(px(13.))),
             None => div().truncate().text_size(px(13.)).line_height(px(18.)).font_weight(weight).text_color(ink).child(name.clone()),
         };
-        let tags = accounts::tags(a, shared, now, &Local).into_iter().map(|(label, tone)| chip(label, tone));
+        let tags = accounts::tags(a, shared, now, &Local).into_iter().map(|(label, tone)| tag(label, tone));
         let line = div().flex().items_center().gap(px(8.)).min_w_0().child(title).children(tags.collect::<Vec<_>>());
         let detail = accounts::subline(a, provider_name(&a.provider), &m.name);
         let sub = div()
@@ -538,63 +515,15 @@ impl Settings {
     }
 }
 
-/// How a chip marks its state: nothing, a dot, or a ring for one that has lapsed.
-#[derive(Clone, Copy)]
-enum Mark {
-    None,
-    Dot(Token),
-    Ring(Token),
-}
-
-/// A quiet chip: a neutral body with `mark` before its label.
-fn status_chip(label: impl Into<SharedString>, mark: Mark) -> Div {
-    let dot = |c: Token| match mark {
-        Mark::Ring(_) => ui::dot(6., c).bg(rgba(0x00000000)).border(px(1.5)).border_color(c),
-        _ => ui::dot(6., c),
-    };
-    let color = match mark {
-        Mark::None => None,
-        Mark::Dot(c) | Mark::Ring(c) => Some(c),
-    };
-    div()
-        .h(px(20.))
-        .pl(px(if color.is_some() { 7. } else { 8. }))
-        .pr(px(8.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .rounded(px(10.))
-        .bg(FILL_2)
-        .shadow(vec![ui::ring(SEPARATOR, 1.)])
-        .text_size(px(11.5))
-        .text_color(TEXT_2)
-        .whitespace_nowrap()
-        .children(color.map(dot))
-        .child(label.into())
-}
-
-/// A tag after an account's name: built-in logins in a ringed tag, the rest as chips that carry a dot for a warning.
-fn chip(label: String, tone: Tone) -> Div {
+pub(crate) fn tag(label: String, tone: Tone) -> Div {
     let mark = match tone {
         Tone::Tag => return ui::tag(label),
-        Tone::Bad => Mark::Dot(FAILED),
-        Tone::Warn => Mark::Dot(WAITING_DOT),
-        Tone::Stale => Mark::Ring(WAITING_DOT),
-        Tone::Plain | Tone::Accent => Mark::None,
+        Tone::Bad => StatusMark::Dot(FAILED),
+        Tone::Warn => StatusMark::Dot(WAITING_DOT),
+        Tone::Stale => StatusMark::Ring(WAITING_DOT),
+        Tone::Plain | Tone::Accent => StatusMark::None,
     };
-    status_chip(label, mark)
-}
-
-/// A machine's state as the picker words it: Local has no dot, as it is where you are rather than a state.
-fn state_chip(state: MachineState) -> Div {
-    let mark = match state {
-        MachineState::Local => Mark::None,
-        MachineState::Connected => Mark::Dot(SUCCESS),
-        MachineState::Connecting => Mark::Ring(WAITING_DOT),
-        MachineState::Offline => Mark::Dot(FAILED),
-    };
-    status_chip(state.label(), mark)
+    status_pill(label, mark)
 }
 
 /// The page's switch: neutral, where `ui::toggle` is green.

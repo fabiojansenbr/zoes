@@ -12,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashSet;
 use theme::*;
-use ui::Variant;
+use ui::{StatusMark, Variant, status_pill};
 
 /// The menu that asks which machine a new project goes on.
 pub(super) const ADD_MENU: &str = "add-project";
@@ -86,13 +86,14 @@ pub(crate) enum MachineState {
 }
 
 impl MachineState {
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::Local => "Local",
-            Self::Connected => "Connected",
-            Self::Connecting => "Connecting\u{2026}",
-            Self::Offline => "Offline",
-        }
+    pub(super) fn pill(self) -> Div {
+        let (label, mark) = match self {
+            Self::Local => ("Local", StatusMark::None),
+            Self::Connected => ("Connected", StatusMark::Dot(SUCCESS)),
+            Self::Connecting => ("Connecting\u{2026}", StatusMark::Ring(WAITING_DOT)),
+            Self::Offline => ("Offline", StatusMark::Dot(FAILED)),
+        };
+        status_pill(label, mark)
     }
 
     /// Whether a project there can be opened and added to.
@@ -363,28 +364,6 @@ impl View {
     }
 }
 
-pub(super) fn pill(text: &'static str, state: MachineState) -> Div {
-    let (bg, ink) = match state {
-        MachineState::Local => (FILL_3, TEXT_2),
-        MachineState::Connected => (ACCENT_BG, SUCCESS_TEXT),
-        MachineState::Connecting => (WAITING_BG, WAITING_TEXT),
-        MachineState::Offline => (FAILED_BG, FAILED_TEXT),
-    };
-    div()
-        .h(px(18.))
-        .px(px(6.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded(px(5.))
-        .bg(bg)
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(ink)
-        .whitespace_nowrap()
-        .child(text)
-}
-
 /// A pill-shaped control on the toolbar, as tall as a button.
 fn field_shell() -> Div {
     // A ring shadow would show through the translucent fill and darken it.
@@ -579,7 +558,7 @@ impl Settings {
                         .gap(px(8.))
                         .child(tile(m.glyph, m.colour, 18.))
                         .child(div().whitespace_nowrap().child(m.name.clone()))
-                        .child(div().ml_auto().pl(px(16.)).flex().items_center().gap(px(8.)).child(pill(m.state.label(), m.state)).child(count_text(n)))
+                        .child(div().ml_auto().pl(px(16.)).flex().items_center().gap(px(8.)).child(m.state.pill()).child(count_text(n)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_scope(on.clone(), cx)))
                 })
                 .collect();
@@ -739,7 +718,7 @@ pub(super) fn machine_heading(host: &Option<String>, machine: Option<&Machine>, 
         .gap(px(8.))
         .child(tile(glyph, colour, 18.))
         .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(name))
-        .child(pill(state.label(), state))
+        .child(state.pill())
         .child(div().text_size(px(12.)).text_color(TEXT_3).child(total.to_string()))
 }
 

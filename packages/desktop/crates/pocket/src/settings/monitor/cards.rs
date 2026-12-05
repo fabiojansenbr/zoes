@@ -311,28 +311,13 @@ fn cpu_card(now: &Sample, samples: &[Sample]) -> Div {
 }
 
 fn pressure_badge(p: Pressure) -> Option<Div> {
-    let (word, glyph, fg, bg) = match p {
+    let (word, color) = match p {
         Pressure::Unknown => return None,
-        Pressure::Normal => ("Normal", "check", SUCCESS_TEXT, SUCCESS_BG),
-        Pressure::Elevated => ("Elevated", "info", WAITING_TEXT, WAITING_BG),
-        Pressure::High => ("High", "info", WAITING_TEXT, WAITING_BG),
+        Pressure::Normal => ("Normal", SUCCESS),
+        Pressure::Elevated => ("Elevated", WAITING_DOT),
+        Pressure::High => ("High", WAITING_DOT),
     };
-    Some(
-        div()
-            .flex_none()
-            .h(px(24.))
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .rounded_full()
-            .bg(bg)
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(fg)
-            .child(icon(glyph, 12., fg))
-            .child(word),
-    )
+    Some(ui::status_pill(word, ui::StatusMark::Dot(color)))
 }
 
 fn part_color(kind: Kind) -> Hsla {

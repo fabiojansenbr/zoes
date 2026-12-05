@@ -4,7 +4,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::Path;
 use theme::*;
-use ui::Variant;
+use ui::{StatusMark, Variant, status_pill};
 
 pub(crate) fn small(id: impl Into<ElementId>, v: Variant, label: impl Into<SharedString>) -> Stateful<Div> {
     sized(ui::button(id, v, None, label.into()))
@@ -14,41 +14,12 @@ fn sized(b: Stateful<Div>) -> Stateful<Div> {
     b.h(px(24.)).px(px(9.)).gap(px(5.)).rounded(px(7.)).text_size(px(12.))
 }
 
-pub(super) fn pill(label: impl Into<SharedString>, bg: Token, fg: Token) -> Div {
-    div()
-        .h(px(18.))
-        .px(px(6.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded(px(5.))
-        .bg(bg)
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(fg)
-        .child(label.into())
-}
-
-/// Marks an item handed to the agent; the card's header carries who and the spinner.
-fn fixing_mark() -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(5.))
-        .text_size(px(11.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(WAITING_TEXT)
-        .child(ui::dot(6., WAITING))
-        .child("Fixing")
-}
-
 /// How far a thread has got, beside where it is; nothing while it's open.
 pub(super) fn thread_chip(state: ThreadState) -> Option<Div> {
     match state {
-        ThreadState::Sent => Some(fixing_mark()),
-        ThreadState::Replied => Some(pill("Replied", ACCENT_BG, TEXT)),
-        ThreadState::Resolved => Some(pill("Resolved", SUCCESS_BG, SUCCESS_TEXT)),
+        ThreadState::Sent => Some(status_pill("Fixing", StatusMark::Ring(WAITING_DOT))),
+        ThreadState::Replied => Some(status_pill("Replied", StatusMark::Dot(ACCENT))),
+        ThreadState::Resolved => Some(status_pill("Resolved", StatusMark::Dot(SUCCESS))),
         ThreadState::Open => None,
     }
 }

@@ -81,7 +81,7 @@ impl ComposerState {
 
     fn account_row(&self, agent: &Summary, host: &Host, a: &Account, current: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let why = if a.signed_in { accounts::back_at(a, now_ms(), &Local).map(|b| tag(b, Tone::Bad)) } else { Some(tag("Signed out".into(), Tone::Plain)) };
-        let plan = (!a.plan.is_empty() && accounts::alias(a) != Some(a.plan.as_str())).then(|| tag(a.plan.clone(), Tone::Plain));
+        let plan = (!a.plan.is_empty() && accounts::alias(a) != Some(a.plan.as_str())).then(|| ui::tag(a.plan.clone()));
         let name = div()
             .flex()
             .items_center()

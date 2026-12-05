@@ -7,7 +7,9 @@ use theme::*;
 pub mod ease;
 pub mod nested_scroll;
 mod scramble;
+mod status_pill;
 pub use scramble::{scramble, scramble_duration};
+pub use status_pill::{StatusMark, status_pill};
 
 pub fn shadow(color: impl Into<Hsla>, y: f32, blur: f32) -> BoxShadow {
     BoxShadow { color: color.into(), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }
@@ -335,25 +337,24 @@ pub enum Glyph {
     Cross,
 }
 
-/// How a status looks: its glyph, the glyph's colour, its label's colour and its fill.
+/// The colours and glyph of a session status.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tone {
     pub glyph: Glyph,
     pub mark: Token,
     pub text: Token,
-    pub bg: Token,
 }
 
 /// The one map from a status to its look. States that are not an agent's status have none.
 pub fn tone(state: State) -> Option<Tone> {
-    let (glyph, mark, text, bg) = match state {
-        State::NeedsYou => (Glyph::Matrix, WAITING, WAITING_TEXT, WAITING_BG),
-        State::Working | State::Moving => (Glyph::Spinner, WORKING, ACCENT, ACCENT_TINT),
-        State::Done(..) => (Glyph::Matrix, SUCCESS, SUCCESS_TEXT, SUCCESS_BG),
-        State::Failed => (Glyph::Cross, FAILED, FAILED_TEXT, FAILED_BG),
+    let (glyph, mark, text) = match state {
+        State::NeedsYou => (Glyph::Matrix, WAITING, WAITING_TEXT),
+        State::Working | State::Moving => (Glyph::Spinner, WORKING, ACCENT),
+        State::Done(..) => (Glyph::Matrix, SUCCESS, SUCCESS_TEXT),
+        State::Failed => (Glyph::Cross, FAILED, FAILED_TEXT),
         _ => return None,
     };
-    Some(Tone { glyph, mark, text, bg })
+    Some(Tone { glyph, mark, text })
 }
 
 pub fn glyph(id: impl Into<ElementId>, t: Tone) -> AnyElement {
@@ -379,28 +380,13 @@ fn word(state: State) -> &'static str {
 }
 
 pub fn status(id: impl Into<ElementId>, state: State) -> Div {
-    let pill = |bg: Token, fg: Token| {
-        div()
-            .h(px(20.))
-            .pl(px(7.))
-            .pr(px(8.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(5.))
-            .rounded(px(10.))
-            .bg(bg)
-            .text_size(px(11.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(fg)
-    };
     match (state, tone(state)) {
         (State::Done(added, removed), Some(t)) => div().flex().flex_none().items_center().gap(px(6.)).child(glyph(id, t)).child(diffstat(added, removed)),
-        (_, Some(t)) => pill(t.bg, t.text).child(glyph(id, t)).child(word(state)),
-        (State::Sent, _) => pill(FILL_3, TEXT_2).child(icon("check", 11., TEXT_2)).child("Sent"),
-        (State::Draft, _) => pill(ACCENT_BG, ACCENT).child(dot(6., ACCENT)).child("Draft"),
+        (_, Some(t)) => status_pill(word(state), StatusMark::Dot(t.mark)),
+        (State::Sent, _) => status_pill(word(state), StatusMark::Dot(SUCCESS)),
+        (State::Draft, _) => status_pill(word(state), StatusMark::Ring(ACCENT)),
         (State::Idle(added, removed), _) => diffstat(added, removed),
-        _ => pill(FILL_3, TEXT_2).child("Not attached"),
+        _ => status_pill(word(state), StatusMark::None),
     }
 }
 
@@ -1586,7 +1572,7 @@ pub fn value_row(id: impl Into<ElementId>, on: bool, lead: impl IntoElement, nam
 #[cfg(test)]
 mod tests {
     use super::{Glyph, MARQUEE_REST, MARQUEE_SPEED, Mark, State, Tone, count_text, lit, marquee_cycle, marquee_offset, named_keys, tone, word};
-    use theme::{ACCENT, ACCENT_TINT, SUCCESS, SUCCESS_BG, SUCCESS_TEXT, WORKING};
+    use theme::{ACCENT, SUCCESS, SUCCESS_TEXT, WORKING};
 
     #[test]
     fn an_emoji_fills_more_of_its_tile_than_letters_or_a_picture_s_fallback() {
@@ -1641,14 +1627,14 @@ mod tests {
 
     #[test]
     fn working_spins_orange_and_reads_working_in_accent() {
-        assert_eq!(tone(State::Working), Some(Tone { glyph: Glyph::Spinner, mark: WORKING, text: ACCENT, bg: ACCENT_TINT }));
+        assert_eq!(tone(State::Working), Some(Tone { glyph: Glyph::Spinner, mark: WORKING, text: ACCENT }));
         assert_eq!(word(State::Working), "Working");
         assert_eq!((tone(State::Moving), word(State::Moving)), (tone(State::Working), "Moving"));
     }
 
     #[test]
     fn finished_states_rest_as_the_working_grid() {
-        assert_eq!(tone(State::Done(0, 0)), Some(Tone { glyph: Glyph::Matrix, mark: SUCCESS, text: SUCCESS_TEXT, bg: SUCCESS_BG }));
+        assert_eq!(tone(State::Done(0, 0)), Some(Tone { glyph: Glyph::Matrix, mark: SUCCESS, text: SUCCESS_TEXT }));
         assert_eq!(tone(State::NeedsYou).map(|t| t.glyph), Some(Glyph::Matrix));
         assert_eq!(tone(State::Failed).map(|t| t.glyph), Some(Glyph::Cross));
     }
