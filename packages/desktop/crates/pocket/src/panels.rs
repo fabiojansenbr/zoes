@@ -266,7 +266,7 @@ impl Panels {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(SURFACE_SUNKEN)
+            .when(!see_through(), |d| d.bg(SURFACE_SUNKEN))
             .child(bar)
             .child(div().relative().flex_1().min_h_0().flex().child(measure).child(body).children(marks))
             .when_some(banner, |d, banner| d.child(banner))

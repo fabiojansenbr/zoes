@@ -130,6 +130,9 @@ pub(super) struct Who {
 /// The Machine column: the kind's glyph, then the name over its status line.
 fn who(w: Who) -> Div {
     let status = div()
+        .id(SharedString::from(format!("{}-status", w.id)))
+        .h(px(16.))
+        .flex_none()
         .flex()
         .items_start()
         .gap(px(6.))
@@ -137,7 +140,8 @@ fn who(w: Who) -> Div {
         .line_height(px(16.))
         .text_color(TEXT_2)
         .child(div().flex_none().mt(px(2.)).child(glyph(SharedString::from(format!("{}-glyph", w.id)), w.glyph, 12.)))
-        .child(div().min_w_0().child(w.line));
+        .child(div().flex_1().min_w_0().truncate().child(w.line.clone()))
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(w.line.clone()).build(window, cx));
     let text = div()
         .flex_1()
         .min_w_0()
@@ -301,6 +305,7 @@ type Pick = Box<dyn Fn(&mut Settings, &mut Context<Settings>)>;
 /// One of a ⋯ menu's rows.
 pub(super) struct Item {
     pub label: String,
+    pub enabled: bool,
     /// Red, under a rule: Remove.
     pub danger: bool,
     pub on: Pick,
@@ -308,7 +313,11 @@ pub(super) struct Item {
 
 impl Item {
     pub fn new(label: impl Into<String>, on: impl Fn(&mut Settings, &mut Context<Settings>) + 'static) -> Self {
-        Self { label: label.into(), danger: false, on: Box::new(on) }
+        Self { label: label.into(), enabled: true, danger: false, on: Box::new(on) }
+    }
+
+    pub fn enabled(self, enabled: bool) -> Self {
+        Self { enabled, ..self }
     }
 
     pub fn danger(self) -> Self {
@@ -355,17 +364,23 @@ pub(super) fn more(i: usize, owner: String, name: &str, items: Vec<Item>, s: &Se
                     .items_center()
                     .gap(px(8.))
                     .rounded(px(8.))
-                    .cursor_pointer()
                     .text_size(px(13.))
                     .line_height(relative(1.45))
-                    .text_color(if item.danger { FAILED_TEXT } else { TEXT })
-                    .hover(|d| d.bg(FILL_3))
+                    .text_color(if !item.enabled {
+                        TEXT_4
+                    } else if item.danger {
+                        FAILED_TEXT
+                    } else {
+                        TEXT
+                    })
                     .child(item.label)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.menu = None;
-                        on(this, cx);
-                        cx.notify();
-                    }));
+                    .when(item.enabled, |d| {
+                        d.cursor_pointer().hover(|d| d.bg(FILL_3)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.menu = None;
+                            on(this, cx);
+                            cx.notify();
+                        }))
+                    });
                 rule.into_iter().chain([row.into_any_element()])
             })
             .collect();
@@ -453,7 +468,7 @@ impl Settings {
 
     /// The Machines page: the table, then the picked machine's readings.
     pub(super) fn machines_page(&mut self, cx: &mut Context<Self>) -> Div {
-        let table = self.machines_table(cx);
+        let table = self.machines_table(cx).mt(px(16.));
         div().flex().flex_col().line_height(relative(1.45)).child(table).children(self.monitor_view(cx).map(|m| m.mt(px(24.))))
     }
 

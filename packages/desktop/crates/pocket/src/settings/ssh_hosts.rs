@@ -233,18 +233,18 @@ impl Settings {
             signing_in: typing && password_form.is_some_and(|p| p.signing_in),
         };
         let target = Target { id: h.id.clone(), name: shown.clone(), windows: h.windows };
-        let mut items: Vec<Item> = actions(&facts)
+        let available = actions(&facts);
+        let primary = available.iter().copied().find(|a| *a != HostAction::Reconnect).unwrap_or(HostAction::Install);
+        let mut items: Vec<Item> = [primary, HostAction::Reconnect]
             .into_iter()
             .map(|a| {
                 let t = target.clone();
-                Item::new(a.label(), move |this, cx| this.run_host_action(a, &t, cx))
+                Item::new(a.label(), move |this, cx| this.run_host_action(a, &t, cx)).enabled(available.contains(&a))
             })
             .collect();
         // A change reconnects the host, which would cut an install under way.
-        if install.as_ref().is_none_or(|l| l.outcome.is_some()) {
-            let id = h.id.clone();
-            items.push(Item::new("Change how it\u{2019}s reached", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::OpenEdit(id.clone())))));
-        }
+        let id = h.id.clone();
+        items.push(Item::new("Edit", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::OpenEdit(id.clone())))).enabled(!facts.installing));
         let address = h.address();
         items.push(Item::new("Copy address", move |this, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
@@ -331,14 +331,16 @@ impl Settings {
             }
         };
         let head = div()
+            .min_w_0()
+            .min_h(px(24.))
             .flex()
             .items_center()
             .gap(px(8.))
             .child(glyph(("host-install-glyph", i), lead, 14.))
-            .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
-            .child(div().flex().items_center().gap(px(8.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(buttons));
+            .child(div().flex_1().min_w_0().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
+            .child(div().flex().flex_none().items_center().gap(px(8.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(buttons));
         let failure = match &list.outcome {
-            Some(Outcome::Failed(e)) => Some(div().text_size(px(12.)).text_color(FAILED_TEXT).child(e.clone())),
+            Some(Outcome::Failed(e)) => Some(div().min_w_0().pl(px(22.)).text_size(px(12.)).line_height(relative(1.45)).text_color(TEXT_2).child(e.clone())),
             _ => None,
         };
         let warnings = list.warnings.iter().map(|w| div().text_size(px(12.)).text_color(TEXT_3).child(w.clone()));
@@ -346,12 +348,13 @@ impl Settings {
             .ml(px(40.))
             .mr(px(12.))
             .mb(px(12.))
-            .p(px(12.))
+            .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(10.))
-            .rounded(px(R_POPOVER))
-            .bg(WELL)
+            .gap(px(6.))
+            .border_t(px(0.5))
+            .border_color(SEPARATOR)
+            .pt(px(10.))
             .cursor_default()
             .child(head)
             .children(failure)

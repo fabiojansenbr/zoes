@@ -1,6 +1,7 @@
 use super::frame;
 use git::{Kind, Line};
 use gpui_kit::component::input::{Editor, EditorState, RopeExt};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::Rc;
 use theme::*;
@@ -88,10 +89,10 @@ fn hunks(code: Entity<EditorState>, marks: Rc<[(usize, Mark)]>) -> impl IntoElem
 pub fn code_pane(code: &Entity<EditorState>, marks: Rc<[(usize, Mark)]>, size: f32, readonly: bool) -> Div {
     frame()
         .relative()
-        .bg(SURFACE_SUNKEN)
+        .when(!see_through(), |d| d.bg(SURFACE_SUNKEN))
         .child(
             Editor::new(code)
-                .bordered(false)
+                .appearance(false)
                 .readonly(readonly)
                 .size_full()
                 .font_family(code_font())

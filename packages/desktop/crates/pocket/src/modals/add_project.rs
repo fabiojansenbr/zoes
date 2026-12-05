@@ -236,7 +236,7 @@ fn group(heading: Option<&str>, rows: Vec<AnyElement>, note: Option<&str>) -> Di
         .flex()
         .flex_col()
         .children(heading.map(|h| div().px(px(12.)).pb(px(7.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(h.to_string())))
-        .child(div().flex().flex_col().rounded(px(12.)).bg(FILL_1).shadow(vec![ui::ring(SEPARATOR, 0.5)]).children(rows))
+        .child(div().flex().flex_col().rounded(px(12.)).bg(SURFACE).border(px(0.5)).border_color(SEPARATOR).children(rows))
         .children(note.map(|n| div().px(px(12.)).pt(px(7.)).text_size(px(12.)).text_color(TEXT_4).child(n.to_string())))
 }
 

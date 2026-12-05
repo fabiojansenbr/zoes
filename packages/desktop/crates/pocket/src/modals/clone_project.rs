@@ -391,7 +391,6 @@ impl Render for CloneForm {
         let check = self.check(cx);
         let ready = self.ready(cx);
         let url = ui::field_box()
-            .when(check == Check::Invalid, |d| d.shadow(vec![ui::ring(FAILED, 1.)]))
             .child(icon("globe", 13., TEXT_3))
             .child(div().flex_1().font_family(MONO).child(Input::new(&self.url).appearance(false).p_0().text_size(px(13.))));
         let host = self.machine.host().map(str::to_string);
