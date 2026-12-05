@@ -49,6 +49,10 @@ type Session struct {
 	// started before then would show only its tail, so its completion shows it.
 	midTurn bool
 	live    map[string]bool // messages started since replay
+	// turning is whether a turn is under way, and begun whether it has shown
+	// an item: codex echoes a prompt sent mid-turn into it, a steer that
+	// leaves its calls running. A goal's turn starts with no prompt.
+	turning, begun bool
 	// thread is the one followed. Its sub-agents' threads send on the same
 	// connection; agents maps each to the call that spawned it.
 	thread string
@@ -235,12 +239,17 @@ func (s *Session) replay(r resumed) {
 		s.reconcile(r.Thread.Turns)
 	} else {
 		for _, t := range r.Thread.Turns {
+			s.turning, s.begun = true, false
 			s.replayItems(t, "")
 			if t.Status != "inProgress" {
 				s.turnDone(t, false)
 			}
 			s.midTurn = t.Status == "inProgress"
 		}
+	}
+	s.turning, s.begun = false, false
+	if n := len(r.Thread.Turns); n > 0 && r.Thread.Turns[n-1].Status == "inProgress" {
+		s.turning, s.begun = true, len(r.Thread.Turns[n-1].Items) > 0
 	}
 	for _, f := range s.queued {
 		f()
@@ -338,8 +347,11 @@ func (s *Session) Notify(method string, params json.RawMessage) {
 			}
 			s.streamed[p.ItemID] = true
 			s.sink.Apply(timeline.Event{Kind: "assistant_text", Text: p.Delta})
+		case "turn/started":
+			s.turning, s.begun = true, false
 		case "turn/completed":
 			s.midTurn = false
+			s.turning, s.begun = false, false
 			s.turnDone(p.Turn, true)
 		case "thread/name/updated":
 			if p.ThreadName != nil {
@@ -402,6 +414,10 @@ func (s *Session) apply(parent string, e timeline.Event) {
 }
 
 func (s *Session) started(it item, parent string) {
+	begun := s.begun
+	if parent == "" && s.turning {
+		s.begun = true
+	}
 	switch it.Type {
 	case "subAgentActivity":
 		switch it.Kind {
@@ -425,7 +441,11 @@ func (s *Session) started(it item, parent string) {
 				parts = append(parts, c.Text)
 			}
 		}
-		s.apply(parent, timeline.Event{Kind: "user", Text: strings.Join(parts, "\n")})
+		e := timeline.Event{Kind: "user", Text: strings.Join(parts, "\n")}
+		if parent == "" {
+			e.Steer = begun
+		}
+		s.apply(parent, e)
 	case "commandExecution", "fileChange", "mcpToolCall", "webSearch":
 		name, detail := tool(it)
 		s.details[it.ID] = detail
@@ -434,6 +454,9 @@ func (s *Session) started(it item, parent string) {
 }
 
 func (s *Session) completed(it item, parent string) {
+	if parent == "" && s.turning {
+		s.begun = true
+	}
 	switch it.Type {
 	case "agentMessage":
 		if parent != "" {

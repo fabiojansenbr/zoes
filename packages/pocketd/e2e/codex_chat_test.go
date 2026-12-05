@@ -111,6 +111,14 @@ func TestAPromptSentMidTurnSteersTheChatCodexTurn(t *testing.T) {
 	)
 }
 
+func TestACommandRunningWhenAPromptSteersTheChatCodexTurnEnds(t *testing.T) {
+	_, phone, _, id := chatCodex(t, nil)
+	phone.Prompt(id, "steered sleep 9")
+	phone.WaitFor("the call", itemOf(id, shellCall("running", "sleep 9")))
+	phone.Prompt(id, "second")
+	phone.WaitAll("the call's end", itemOf(id, shellCall("ok", "sleep 9")), streamOf(id, "assistant", "echo: ran sleep 9"), statusOf(id, "done"))
+}
+
 func TestAChatCodexSwitchesModelForItsNextTurn(t *testing.T) {
 	h, phone, term, id := chatCodex(t, nil)
 	phone.Send(map[string]any{"type": "agent.settings", "id": "s1", "agentId": id, "model": "gpt-6-sol", "effort": "high"})

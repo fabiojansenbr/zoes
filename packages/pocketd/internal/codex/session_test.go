@@ -54,6 +54,9 @@ func (s *sink) Apply(e timeline.Event) {
 			line += ":limit"
 		}
 	}
+	if e.Steer {
+		line = "steer:" + e.Text
+	}
 	if e.ParentToolUseID != "" {
 		line = e.ParentToolUseID + ">" + line
 	}
@@ -445,6 +448,90 @@ func TestResumeReplayEqualsTheLiveTimeline(t *testing.T) {
 		return map[string]any{}, ""
 	})
 	replayed.wait(t, want...)
+}
+
+const (
+	prompt   = `{"type":"userMessage","id":"u1","content":[{"type":"text","text":"run it"}]}`
+	running  = `{"type":"commandExecution","id":"c1","command":"sleep 9","status":"inProgress"}`
+	followUp = `{"type":"userMessage","id":"u2","content":[{"type":"text","text":"also this"}]}`
+	ran      = `{"type":"commandExecution","id":"c1","command":"sleep 9","status":"completed","exitCode":0,"aggregatedOutput":""}`
+	next     = `{"type":"userMessage","id":"u3","content":[{"type":"text","text":"next"}]}`
+	steered  = `{"id":"t1","status":"completed","durationMs":5,"items":[` + prompt + `,` + ran + `,` + followUp + `]}`
+)
+
+var replayedSteer = []string{"user:run it", "tool_start:shell:shell:sleep 9", "tool_end:c1:true:", "steer:also this", "result:true:5:"}
+
+func resumedWith(t *testing.T, turns string, shown bool) (*codextest.Server, *sink) {
+	t.Helper()
+	srv := codextest.Start(t, sock(t), func(method string, _ json.RawMessage) (any, string) {
+		if method == "thread/resume" {
+			return json.RawMessage(`{"thread":{"turns":[` + turns + `]}}`), ""
+		}
+		return map[string]any{}, ""
+	})
+	snk := &sink{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := Open(ctx, srv.Sock, "th1", "agent1", snk, broker.New(hub.New()), shown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return srv, snk
+}
+
+func TestAFollowUpCodexTakesIntoTheTurnUnderWaySteersIt(t *testing.T) {
+	srv, _, snk, _ := open(t, emptyThread)
+	srv.Push("turn/started", nil, `{"threadId":"th1","turn":{"id":"t1","items":[],"status":"inProgress"}}`)
+	for _, it := range []string{prompt, running, followUp} {
+		srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t1","item":`+it+`}`)
+	}
+	srv.Push("item/completed", nil, `{"threadId":"th1","turnId":"t1","item":`+ran+`}`)
+	srv.Push("turn/completed", nil, `{"threadId":"th1","turn":`+steered+`}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":`+next+`}`)
+	snk.wait(t, "user:run it", "tool_start:shell:shell:sleep 9", "steer:also this", "tool_end:c1:true:", "result:true:5:", "user:next")
+}
+
+func TestAFollowUpToAGoalsTurnSteersIt(t *testing.T) {
+	srv, _, snk, _ := open(t, emptyThread)
+	srv.Push("turn/started", nil, `{"threadId":"th1","turn":{"id":"t1","items":[],"status":"inProgress"}}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t1","item":`+running+`}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t1","item":`+followUp+`}`)
+	snk.wait(t, "tool_start:shell:shell:sleep 9", "steer:also this")
+}
+
+func TestAnItemBetweenTurnsLeavesTheNextPromptANewTurn(t *testing.T) {
+	srv, _, snk, _ := open(t, emptyThread)
+	srv.Push("turn/started", nil, `{"threadId":"th1","turn":{"id":"t1","items":[],"status":"inProgress"}}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t1","item":`+prompt+`}`)
+	srv.Push("turn/completed", nil, `{"threadId":"th1","turn":{"id":"t1","items":[],"status":"completed"}}`)
+	srv.Push("item/completed", nil, `{"threadId":"th1","turnId":"t1","item":{"type":"agentMessage","id":"a1","text":"late"}}`)
+	srv.Push("turn/started", nil, `{"threadId":"th1","turn":{"id":"t2","items":[],"status":"inProgress"}}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":`+next+`}`)
+	snk.wait(t, "user:run it", "result:true:0:", "assistant_text:late", "user:next")
+}
+
+func TestThePromptAfterAResumedTurnEndedStartsANewTurn(t *testing.T) {
+	srv, snk := resumedWith(t, steered, false)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":`+next+`}`)
+	snk.wait(t, append(replayedSteer, "user:next")...)
+}
+
+func TestAFollowUpToATurnUnderWayAtResumeSteersIt(t *testing.T) {
+	underWay := steered + `,{"id":"t2","status":"inProgress","items":[` + next + `]}`
+	srv, replayed := resumedWith(t, underWay, false)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":`+followUp+`}`)
+	replayed.wait(t, append(replayedSteer, "user:next", "steer:also this")...)
+
+	srv, shown := resumedWith(t, underWay, true)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":`+followUp+`}`)
+	shown.wait(t, "steer:also this")
+}
+
+func TestATurnResumedBeforeItShowsItsPromptStartsWithIt(t *testing.T) {
+	srv, snk := resumedWith(t, `{"id":"t1","status":"inProgress","items":[]}`, false)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t1","item":`+prompt+`}`)
+	snk.wait(t, "user:run it")
 }
 
 func TestTokenUsageReportsTheLastTurnAndTheWindow(t *testing.T) {
