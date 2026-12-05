@@ -911,6 +911,24 @@ func TestAWorkflowRunsInTheBackgroundUntilItsNotificationAndNamesItsRun(t *testi
 	}
 }
 
+func TestABackgroundWorkflowCountsAsABackgroundAgentUntilItEndsOrIsStopped(t *testing.T) {
+	launch := []string{
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Workflow","input":{"script":"export const meta = { name: 'probe' }"}}]}}`,
+		`{"type":"user","toolUseResult":{"status":"async_launched","taskId":"w1","taskType":"local_workflow","workflowName":"probe","runId":"wf_1"},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"Workflow launched in background. Task ID: w1"}]}}`,
+	}
+	if n := replay(launch...).BackgroundAgents(); n != 1 {
+		t.Fatalf("launched: %d background agents", n)
+	}
+	completed := notification("<task-id>w1</task-id>\n<tool-use-id>t1</tool-use-id>\n<status>completed</status>\n<summary>Dynamic workflow \"probe\" completed</summary>")
+	if n := replay(append(launch, completed)...).BackgroundAgents(); n != 0 {
+		t.Fatalf("completed: %d background agents", n)
+	}
+	stopped := `{"type":"user","toolUseResult":{"message":"Successfully stopped task: w1","task_id":"w1","task_type":"local_workflow"},"message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"stopped"}]}}`
+	if n := replay(append(launch, stopped)...).BackgroundAgents(); n != 0 {
+		t.Fatalf("stopped: %d background agents", n)
+	}
+}
+
 func TestAMonitorWatchesInTheBackgroundUntilItsStreamEndsOrItExpires(t *testing.T) {
 	monitor := func(id, task string) []string {
 		return []string{

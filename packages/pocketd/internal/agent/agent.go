@@ -139,7 +139,7 @@ type Agent struct {
 // characters at a time and every publish redraws each client.
 const draftEvery = 33 * time.Millisecond
 
-// holdGrace is how long a turn held for its background sub-agents waits, once
+// holdGrace is how long a turn held for its background sub-agents and workflows waits, once
 // they end, for the turn Claude starts on their reports.
 var holdGrace = 15 * time.Second
 
@@ -485,7 +485,7 @@ func (a *Agent) TurnEnded(failed bool) {
 
 func (a *Agent) turnEnded(failed bool) {
 	a.unhold()
-	// Claude reports on background sub-agents in a turn of its own once they end, so the work isn't Done yet.
+	// Claude reports on background sub-agents and workflows in a turn of its own once they end, so the work isn't Done yet.
 	if a.phase != "idle" && !failed && (a.Timeline.BackgroundAgents() > 0 || len(a.held) > 0) {
 		a.holding = true
 		return

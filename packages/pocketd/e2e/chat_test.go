@@ -292,9 +292,13 @@ func TestAWorkflowsAgentsReachThePhoneUnderItsCallAndAStopStopsIt(t *testing.T) 
 	if c := m.Item.Call; m.Item.ParentToolUseID == "" || c.Detail.Description != "probe:one" || c.Status != "running" {
 		t.Fatalf("the agent's call: %+v under %q", c, m.Item.ParentToolUseID)
 	}
-	phone.WaitStatus(id, "done")
+	phone.WaitAll("the held turn", streamOf(id, "assistant", "echo: done"), func(m Message) bool {
+		return m.Type == "agent.stream" && m.AgentID == id && m.Item.Kind == "result"
+	})
+	// The result item comes from the transcript; the held turn starts when pocketd reads claude's stream result, which phones can't see.
+	time.Sleep(time.Second)
 	phone.Send(map[string]any{"type": "agent.interrupt", "id": "i1", "agentId": id})
-	phone.WaitAll("the stop", func(m Message) bool { return m.Type == "ack" && m.ID == "i1" })
+	phone.WaitAll("the stop", func(m Message) bool { return m.Type == "ack" && m.ID == "i1" }, statusOf(id, "idle"))
 	h.WaitScreen(term, "stop_task: wf_")
 }
 
@@ -305,7 +309,9 @@ func TestAResumedWorkflowShowsItsRunsAgentsUnderItsOwnCall(t *testing.T) {
 	first := desk.WaitFor("the first launch's agent", func(m Message) bool {
 		return m.Type == "agent.stream" && m.AgentID == id && m.Item.Call.Detail.Phase == "Probe"
 	})
-	phone.WaitStatus(id, "done")
+	phone.WaitAll("the held turn", streamOf(id, "assistant", "echo: done"), func(m Message) bool {
+		return m.Type == "agent.stream" && m.AgentID == id && m.Item.Kind == "result"
+	})
 	phone.Prompt(id, "resume workflow")
 	desk.WaitFor("the agent under the resuming call", func(m Message) bool {
 		return m.Type == "agent.stream" && m.AgentID == id && m.Item.Call.Detail.Description == "probe:one" && m.Item.ParentToolUseID != first.Item.ParentToolUseID

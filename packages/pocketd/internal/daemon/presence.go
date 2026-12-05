@@ -494,8 +494,8 @@ type termDriver struct {
 
 var errNotForeground = errors.New("Agent is no longer in the foreground")
 
-// errAgentsRunOn refuses a stop between turns: Esc would stop no sub-agent.
-var errAgentsRunOn = errors.New("Claude has no turn to stop; its background agents keep running")
+// errAgentsRunOn refuses a stop between turns: Esc would stop no sub-agent or workflow.
+var errAgentsRunOn = errors.New("Claude has no turn to stop; its background agents and workflows keep running")
 
 // Prompt, Interrupt and Compact refuse once pid left the foreground: the
 // poller may not have noticed yet, and whatever they type would reach the shell.

@@ -674,13 +674,16 @@ func (t *Timeline) LastingAgents() []string {
 	defer t.mu.Unlock()
 	var ids []string
 	for id, n := range t.tasks {
-		if c := t.items[n].Call; t.lasting[c.ToolUseID] && (c.Detail.Kind == "task" || c.Name == "Workflow") {
+		if c := t.items[n].Call; t.lasting[c.ToolUseID] && runsAgents(c) {
 			ids = append(ids, id)
 		}
 	}
 	slices.SortFunc(ids, func(a, b string) int { return t.tasks[a] - t.tasks[b] })
 	return ids
 }
+
+// runsAgents says whether c is a sub-agent's or a workflow's call.
+func runsAgents(c *proto.ToolCall) bool { return c.Detail.Kind == "task" || c.Name == "Workflow" }
 
 // TaskOf is the task id of the call toolUseID, "" when it isn't a background task.
 func (t *Timeline) TaskOf(toolUseID string) string {
@@ -694,7 +697,6 @@ func (t *Timeline) TaskOf(toolUseID string) string {
 	return ""
 }
 
-// BackgroundAgents counts the sub-agents running on in the background past their turn whose end a turn waits for.
 // InBackground says whether id, a tool call's or a task's, names a call still running in the background.
 func (t *Timeline) InBackground(id string) bool {
 	t.mu.Lock()
@@ -706,12 +708,13 @@ func (t *Timeline) InBackground(id string) bool {
 	return ok && t.lasting[t.items[n].Call.ToolUseID] && t.items[n].Call.Status == "running"
 }
 
+// BackgroundAgents counts the sub-agents and workflows running on in the background past their turn whose end a turn waits for.
 func (t *Timeline) BackgroundAgents() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n := 0
 	for id := range t.lasting {
-		if i, ok := t.tools[id]; ok && t.items[i].Call.Detail.Kind == "task" && !t.detached[id] {
+		if i, ok := t.tools[id]; ok && runsAgents(t.items[i].Call) && !t.detached[id] {
 			n++
 		}
 	}

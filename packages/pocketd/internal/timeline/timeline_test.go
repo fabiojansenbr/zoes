@@ -612,11 +612,14 @@ func TestLastingNamesTheBackgroundCallsAndCountsItsAgents(t *testing.T) {
 	tl.Apply(Event{Kind: "tool_background", ToolUseID: "t1", TaskID: "b1"}, 1)
 	tl.Apply(Event{Kind: "tool_start", ToolUseID: "t2", Name: "Agent", Input: json.RawMessage(`{"description":"Look","run_in_background":true}`)}, 2)
 	tl.Apply(Event{Kind: "tool_background", ToolUseID: "t2", TaskID: "a2"}, 2)
+	tl.Apply(Event{Kind: "tool_start", ToolUseID: "t3", Name: "Workflow", Input: json.RawMessage(`{"script":"export const meta = {}"}`)}, 2)
+	tl.Apply(Event{Kind: "tool_background", ToolUseID: "t3", TaskID: "wf3"}, 2)
 	tl.StartEpoch()
-	if got := tl.Lasting(); !reflect.DeepEqual(got, []string{"t1", "t2"}) || tl.BackgroundAgents() != 1 {
+	if got := tl.Lasting(); !reflect.DeepEqual(got, []string{"t1", "t2", "t3"}) || tl.BackgroundAgents() != 2 {
 		t.Fatalf("%v, %d agents", got, tl.BackgroundAgents())
 	}
 	tl.Apply(Event{Kind: "tool_end", TaskID: "a2", OK: true}, 3)
+	tl.Apply(Event{Kind: "tool_end", TaskID: "wf3", OK: true}, 3)
 	if got := tl.Lasting(); !reflect.DeepEqual(got, []string{"t1"}) || tl.BackgroundAgents() != 0 {
 		t.Fatalf("%v, %d agents", got, tl.BackgroundAgents())
 	}

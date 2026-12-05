@@ -776,6 +776,26 @@ func TestATurnLeavingSubagentsInTheBackgroundEndsWithThem(t *testing.T) {
 	}
 }
 
+func TestATurnLeavingAWorkflowInTheBackgroundStaysWorkingUntilItEnds(t *testing.T) {
+	holdGrace = 20 * time.Millisecond
+	defer func() { holdGrace = 15 * time.Second }()
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.Working()
+	a.Record(timeline.Event{Kind: "tool_start", ToolUseID: "t1", Name: "Workflow", Input: json.RawMessage(`{"script":"export const meta = {}"}`)})
+	a.Record(timeline.Event{Kind: "tool_background", ToolUseID: "t1", TaskID: "wf1"})
+	if a.TurnEnded(false); state(a.Summary()) != "working" {
+		t.Fatalf("with its workflow running: %q", state(a.Summary()))
+	}
+	a.Record(timeline.Event{Kind: "tool_end", TaskID: "wf1", OK: true})
+	deadline := time.Now().Add(time.Second)
+	for state(a.Summary()) != "done" {
+		if time.Now().After(deadline) {
+			t.Fatalf("the workflow ended, still %q", state(a.Summary()))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // As Hermes's background delegations, whose end it takes no turn on.
 func TestEveryTurnEndsBesideADetachedSubagentStillRunning(t *testing.T) {
 	a := NewRegistry(hub.New()).Add("a1", "/w", "hermes", fakeDriver{})

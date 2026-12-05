@@ -27,6 +27,7 @@ import (
 //	capped <text>  reply, have a Stop hook block twice, then end the turn past its cap
 //	bg <cmd>     run a Bash tool in the background, then go on as slow
 //	agent <d>    start a sub-agent in the background, then go on as slow
+//	workflow <label>  launch a Workflow in the background, then go on as slow
 //	/compact     compact
 //	mcp <tool> <json>  call an Anywhere tool through --mcp-config, then reply its result
 //
@@ -195,6 +196,7 @@ func (c *chatter) turn(text string) {
 		failed = c.slow(model, "done")
 	case strings.HasPrefix(text, "workflow "):
 		c.workflow(model, id, strings.TrimPrefix(text, "workflow "))
+		failed = c.slow(model, "done")
 	case text == "resume workflow":
 		c.resumeWorkflow(model, id)
 	case strings.HasPrefix(text, "mcp "):
