@@ -16,6 +16,16 @@ describe("pocketd login", () => {
 		expect(body.verification_uri_complete).toBe(`https://api.test/device?code=${body.user_code}`);
 	});
 
+	it("moves the sign-in page to the web origin, keeping the code", async () => {
+		const res = await (await world({ webOrigin: "https://app.test" })).call("GET", "/device?code=WDJ-MJH&provider=github");
+		expect(res.status).toBe(302);
+		expect(res.headers.get("location")).toBe("https://app.test/device?code=WDJ-MJH&provider=github");
+	});
+
+	it("serves the sign-in page on the web origin itself", async () => {
+		expect((await (await world({ webOrigin: "https://api.test", providers: ["google"] })).call("GET", "/device")).status).toBe(200);
+	});
+
 	it("refuses a device code for a phone", async () => {
 		const w = await world();
 		expect((await w.call("POST", "/device/code", { body: { kind: "phone", name: "iPhone" } })).status).toBe(400);

@@ -1,6 +1,6 @@
 use super::{Attempt, Gate, Provider, SignIn, dither};
 use crate::desktop::Desktop;
-use agents::cloud::Account;
+use agents::cloud::{Account, Stage};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::sync::Arc;
@@ -232,11 +232,16 @@ impl Desktop {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_cloud_sign_in(cx)))
                 .child("Cancel")
         });
+        let code = match self.settings.read(cx).cloud.stage() {
+            Stage::Pending(p) if matches!(attempt, Attempt::Waiting(_)) => Some(code_boxes(&p.user_code)),
+            _ => None,
+        };
         div()
             .flex()
             .flex_col()
             .items_center()
             .gap(px(3.))
+            .children(code)
             .child(div().text_size(px(13.)).line_height(px(18.)).text_color(ink(INK)).child(head))
             .when(!line.is_empty(), |d| d.child(note(line)))
             .children(cancel)
@@ -272,6 +277,35 @@ const STILL_AT: f64 = 3.;
 
 fn note(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.)).line_height(px(17.)).text_color(ink(INK_3)).child(text.into())
+}
+
+/// The sign-in screen stays dark whatever the theme, so these don't use `ui::code_boxes`, and they fit its 340px column.
+fn code_boxes(code: &str) -> Div {
+    let letter = |c: char| {
+        div()
+            .size(px(40.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(8.))
+            .bg(alpha(FILL))
+            .border_1()
+            .border_color(alpha(LINE))
+            .font_family(theme::MONO)
+            .text_size(px(20.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(ink(INK))
+            .child(c.to_string())
+    };
+    let mut row = div().mb(px(16.)).flex().items_center().gap(px(8.));
+    for (i, group) in code.split('-').enumerate() {
+        if i > 0 {
+            row = row.child(div().w(px(10.)).flex().justify_center().text_color(ink(INK_3)).child("\u{2013}"));
+        }
+        row = row.children(group.chars().map(letter));
+    }
+    row
 }
 
 fn failure(provider: Option<Provider>, reason: Option<&str>) -> Div {

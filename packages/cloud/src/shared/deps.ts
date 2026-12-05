@@ -12,4 +12,6 @@ export interface Deps {
 	sealer: Sealer;
 	/** The scheme an app sign-in returns to, `zoes` or `zoes-dev`. */
 	appScheme: AppScheme;
+	/** Where people open the sign-in pages, such as `https://app.zoes.app`; the api's own origin when unset. */
+	webOrigin?: string;
 }

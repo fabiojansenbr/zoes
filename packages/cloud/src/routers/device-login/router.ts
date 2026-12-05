@@ -47,6 +47,9 @@ export function deviceLoginRouter(d: Deps) {
 	);
 
 	router.get("/device", valid("query", z.object({ provider: z.enum(PROVIDER_NAMES).optional() })), async (c) => {
+		// pocketd only opens links on the api's own site, so its link lands here and moves to the web origin, where the session cookie lives.
+		const url = new URL(c.req.url);
+		if (d.webOrigin && url.origin !== d.webOrigin) return c.redirect(`${d.webOrigin}${url.pathname}${url.search}`, 302);
 		const signedIn = await readSession(d, c);
 		const raw = c.req.query("code");
 		if (!signedIn) {

@@ -74,7 +74,7 @@ export interface Call {
 
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean; appScheme?: AppScheme } = {}) {
+export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean; appScheme?: AppScheme; webOrigin?: string } = {}) {
 	const pg = await freshDatabase();
 	const clock = { t: new Date("2026-12-02T08:00:00Z") };
 	const github = new StubGitHub();
@@ -93,6 +93,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		keys: loadSigningKeys(JSON.stringify(jwks)),
 		sealer: await sealer(STATE_KEY),
 		appScheme: opts.appScheme ?? "zoes",
+		webOrigin: opts.webOrigin,
 	});
 
 	async function call(method: string, path: string, c: Call = {}): Promise<Response> {
