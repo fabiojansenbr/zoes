@@ -156,6 +156,7 @@ impl Activity {
             .gap(px(8.))
             .child(div().size(px(14.)).flex_none().flex().items_center().justify_center().child(item_glyph(item, 14.)))
             .child(div().flex_none().max_w(relative(0.72)).truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(item.title.clone()))
+            .children((self.fit.pill && extra.pr.is_some()).then(|| self.activity_pill(extra)).flatten())
             .children(self.activity_say(item, extra));
         let wide = self.fit.wide.then(|| {
             let project = div()
@@ -173,7 +174,8 @@ impl Activity {
             });
             [project, agent, branch]
         });
-        let pill = self.fit.pill.then(|| div().w(px(PILL_W)).flex_none().min_w_0().flex().justify_end().children(self.activity_pill(extra)));
+        let pill =
+            (self.fit.pill && extra.pr.is_none()).then(|| div().w(px(PILL_W)).flex_none().min_w_0().flex().justify_end().children(self.activity_pill(extra)));
         let age = div().w(px(AGE_W)).flex_none().flex().justify_end().whitespace_nowrap().child(ago(item.at, now_ms()));
         let actions = div().w(px(ACTIONS_W)).flex_none().flex().justify_end().gap(px(6.)).children(self.activity_actions(item, extra, cx));
         div()
