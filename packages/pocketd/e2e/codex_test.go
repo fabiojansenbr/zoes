@@ -5,11 +5,14 @@ package e2e
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"pocketd/internal/codex/codextest"
 	"pocketd/internal/ops"
+	"pocketd/internal/proto"
 )
 
 const codexHistory = `{"thread":{"name":"Codex task","turns":[{"id":"t1","status":"completed","durationMs":3,"items":[
@@ -118,4 +121,57 @@ func TestATerminalCodexsThreadIsStoredAsItsTimelineShowsIt(t *testing.T) {
 	srv.Broadcast("thread/status/changed", `{"threadId":"th9","status":{"type":"idle"}}`)
 	phone.WaitStatus(a.ID, "done")
 	storedAsLive(h, a.ID)
+}
+
+func TestAnUpgradeEndsTheCommandsATerminalCodexCompletedMeanwhile(t *testing.T) {
+	h := Start(t)
+	codexHome := filepath.Join(h.Home, "codex")
+	h.Env = append(h.Env, "CODEX_HOME="+codexHome)
+	var done atomic.Bool
+	srv := codextest.Start(t, filepath.Join(codexHome, "app-server-control", "app-server-control.sock"), func(method string, _ json.RawMessage) (any, string) {
+		if method != "thread/resume" {
+			return map[string]any{}, ""
+		}
+		turn, c1 := `"status":"inProgress"`, `"status":"inProgress"`
+		if done.Load() {
+			turn, c1 = `"status":"completed"`, `"status":"completed","exitCode":0`
+		}
+		return json.RawMessage(`{"thread":{"turns":[{"id":"t1",` + turn + `,"items":[
+ {"type":"commandExecution","id":"c1","command":"make",` + c1 + `},
+ {"type":"commandExecution","id":"c2","command":"serve","status":"inProgress"}]}]}}`), ""
+	})
+	phone := h.Phone()
+	id := h.Spawn("codex")
+	h.WaitScreen(id, "fake codex ready")
+	a := phone.WaitFor("the codex's agent", func(m Message) bool { return m.Type == "agent.update" && m.Agent.TerminalID == id }).Agent
+	phone.Prompt(a.ID, "build")
+	h.WaitScreen(id, "typed: build")
+	srv.Broadcast("thread/status/changed", `{"threadId":"th9","status":{"type":"active","activeFlags":[]}}`)
+	h.eventually("both commands running", func() bool {
+		return callStatus(phone, a.ID, "c1") == "running" && callStatus(phone, a.ID, "c2") == "running"
+	})
+
+	done.Store(true)
+	h.Upgrade()
+
+	again := h.Phone()
+	h.eventually("the completed command ended", func() bool {
+		srv.Broadcast("thread/status/changed", `{"threadId":"th9","status":{"type":"active","activeFlags":[]}}`)
+		return callStatus(again, a.ID, "c1") == "ok"
+	})
+	if s := callStatus(again, a.ID, "c2"); s != "running" {
+		t.Fatalf("the running command is %s", s)
+	}
+	srv.Broadcast("item/completed", `{"threadId":"th9","item":{"type":"commandExecution","id":"c2","command":"serve","status":"completed","exitCode":1}}`)
+	h.eventually("the running command ended when codex said so", func() bool { return callStatus(again, a.ID, "c2") == "error" })
+}
+
+func callStatus(p *Phone, agent, call string) string {
+	var items []proto.Item
+	json.Unmarshal([]byte(itemsOf(p, agent)), &items)
+	i := slices.IndexFunc(items, func(it proto.Item) bool { return it.Call != nil && it.Call.ToolUseID == call })
+	if i < 0 {
+		return ""
+	}
+	return items[i].Call.Status
 }

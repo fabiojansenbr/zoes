@@ -242,6 +242,8 @@ func (d *Daemon) codexSink(pr *presence) codexSink {
 	return codexSink{pr.a, func() { go d.limitHit(pr) }}
 }
 
+func (s codexSink) Running() []string { return s.Timeline.Running() }
+
 func (s codexSink) Apply(e timeline.Event) {
 	s.Record(e)
 	if e.Limit {

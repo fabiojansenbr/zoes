@@ -21,6 +21,7 @@ type sink struct {
 	events        []string
 	title         string
 	model, effort string
+	running       []string
 }
 
 func (s *sink) Apply(e timeline.Event) {
@@ -83,6 +84,12 @@ func (s *sink) SetEffort(effort string) {
 	s.effort = effort
 }
 
+func (s *sink) Running() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
 func (s *sink) wait(t *testing.T, want ...string) {
 	t.Helper()
 	for range 200 {
@@ -139,6 +146,24 @@ func TestAThreadItsAgentAlreadyShowsReplaysNoneOfItsHistory(t *testing.T) {
 	if len(snk.events) != 0 || snk.title != "Fix build" {
 		t.Fatalf("events %q, title %q", snk.events, snk.title)
 	}
+}
+
+func TestAThreadItsAgentAlreadyShowsEndsOnlyTheRunningCallsItsHistoryEnded(t *testing.T) {
+	srv := codextest.Start(t, sock(t), func(method string, _ json.RawMessage) (any, string) {
+		if method == "thread/resume" {
+			return json.RawMessage(history), ""
+		}
+		return map[string]any{}, ""
+	})
+	snk := &sink{running: []string{"c1"}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := Open(ctx, srv.Sock, "th1", "agent1", snk, broker.New(hub.New()), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	snk.wait(t, "tool_end:c1:true:a.go\n")
 }
 
 func TestReplaysHistoryAfterResumeRetries(t *testing.T) {

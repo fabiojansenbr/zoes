@@ -21,6 +21,8 @@ type Sink interface {
 	SetTokens(used, window int64)
 	SetModel(string)
 	SetEffort(string)
+	// Running is the calls the agent shows running.
+	Running() []string
 }
 
 // Session follows one thread: it maps app-server items to timeline events
@@ -229,15 +231,16 @@ func (s *Session) replay(r resumed) {
 	if r.ReasoningEffort != "" {
 		s.sink.SetEffort(r.ReasoningEffort)
 	}
-	for _, t := range r.Thread.Turns {
-		if s.Shown {
-			continue
+	if s.Shown {
+		s.reconcile(r.Thread.Turns)
+	} else {
+		for _, t := range r.Thread.Turns {
+			s.replayItems(t, "")
+			if t.Status != "inProgress" {
+				s.turnDone(t, false)
+			}
+			s.midTurn = t.Status == "inProgress"
 		}
-		s.replayItems(t, "")
-		if t.Status != "inProgress" {
-			s.turnDone(t, false)
-		}
-		s.midTurn = t.Status == "inProgress"
 	}
 	for _, f := range s.queued {
 		f()
@@ -250,10 +253,40 @@ func (s *Session) replay(r resumed) {
 func (s *Session) replayItems(t turn, parent string) {
 	for _, it := range t.Items {
 		s.started(it, parent)
-		if it.Status != "inProgress" || t.Status == "interrupted" || t.Status == "failed" {
+		if settled(it, t) {
 			s.completed(it, parent)
 		}
 	}
+}
+
+// reconcile settles the calls the agent shows running, which a thread it
+// already shows replays none of: those the thread ended while pocketd wasn't
+// following end now, and the rest when codex says so.
+func (s *Session) reconcile(turns []turn) {
+	running := map[string]bool{}
+	for _, id := range s.sink.Running() {
+		running[id] = true
+	}
+	for _, t := range turns {
+		for _, it := range t.Items {
+			switch it.Type {
+			case "commandExecution", "fileChange", "mcpToolCall", "webSearch":
+			default:
+				continue
+			}
+			if !running[it.ID] {
+				continue
+			}
+			_, s.details[it.ID] = tool(it)
+			if settled(it, t) {
+				s.completed(it, "")
+			}
+		}
+	}
+}
+
+func settled(it item, t turn) bool {
+	return it.Status != "inProgress" || t.Status == "interrupted" || t.Status == "failed"
 }
 
 // run applies live messages in order, holding them back until replay is done.
