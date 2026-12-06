@@ -285,7 +285,7 @@ themed! {
     /// The window colour where nothing shows through: floated panels and images.
     pub WINDOW_SOLID "window.solid" = Token::new(0xf4f4f5ff, 0x121212ff);
     pub SURFACE "surface" = Token::new(0xffffffff, 0x141414ff).glass(0x08);
-    pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1f1f1fff);
+    pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1f1f1fff).glass(0x08);
     /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// `SURFACE` with nothing showing through: Activity's cards.
@@ -1151,12 +1151,12 @@ pub fn window_background() -> WindowBackgroundAppearance {
 mod tests {
     use super::contrast::{over, ratio};
     use super::{
-        ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD, FAILED, FAILED_TEXT, FILL_1,
-        FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY, ON_TEXT, PAGE, PIXEL_PACK,
-        POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SOLID, SURFACE_SUNKEN,
-        SYN_COMMENT, SYN_FN, SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING, WAITING_TEXT, WHITE, WINDOW,
-        WINDOW_SOLID, WORKING, accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material, material_icon, nav_rgba,
-        pixel_icon, provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
+        ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, COMPOSER_SURFACE, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD, FAILED,
+        FAILED_TEXT, FILL_1, FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY,
+        ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
+        SURFACE_SOLID, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN, SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING,
+        WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING, accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material,
+        material_icon, nav_rgba, pixel_icon, provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
     };
     use gpui_kit::component::input::HighlightStyleResolver;
     use gpui_kit::{Hsla, SpringState, rgba};
@@ -1407,7 +1407,7 @@ mod tests {
     #[test]
     fn glass_tokens_use_ink_over_the_backdrop_without_dimming_solid_surfaces() {
         let (dark, light) = (Look { dark: true, ..Look::default() }, Look::default());
-        for token in [SURFACE, SURFACE_SUNKEN, BUBBLE] {
+        for token in [SURFACE, SURFACE_SUNKEN, BUBBLE, COMPOSER_SURFACE] {
             assert_eq!(token.painted(dark, glass_alpha(100)), token.pick(true), "full opacity");
             assert_eq!(token.painted(dark, glass_alpha(60)), scale_alpha(TEXT.pick(true), if token == BUBBLE { 0x1a } else { 0x08 }), "60%");
             assert_eq!(token.painted(light, glass_alpha(60)), token.pick(false), "light");
