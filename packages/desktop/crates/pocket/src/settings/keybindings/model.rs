@@ -66,6 +66,7 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "SettingsUp" => ("Up a level in Settings", App),
         "Save" => ("Save", App),
         "Quit" => ("Quit", App),
+        "Minimize" => ("Minimize", App),
         "CopySelection" => ("Copy", App),
         "SelectAll" => ("Select all", App),
         "Paste" => ("Paste", App),

@@ -55,7 +55,6 @@ const SYSTEM: &[(&str, &str)] = &[
     ("cmd-tab", "switching apps"),
     ("cmd-space", "Spotlight"),
     ("cmd-h", "Hide Zoes"),
-    ("cmd-m", "Minimize"),
     ("cmd-alt-h", "Hide others"),
     ("ctrl-cmd-q", "Lock Screen"),
     ("cmd-shift-3", "screenshots"),

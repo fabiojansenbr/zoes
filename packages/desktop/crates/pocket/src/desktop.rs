@@ -887,6 +887,7 @@ impl Render for Desktop {
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(Self::quit))
+            .on_action(|_: &crate::actions::Minimize, window, _| window.minimize_window())
             // Bound shortcuts run before `capture_key_down`, so under the welcome the app's own have no handler.
             .when(shown, |root| {
                 root.on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {

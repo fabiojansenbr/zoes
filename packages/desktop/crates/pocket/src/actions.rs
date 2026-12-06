@@ -49,6 +49,7 @@ actions!(
         ZoomOut,
         ResetZoom,
         CopyWorktreePath,
+        Minimize,
         FormatBold,
         FormatItalic,
         FormatCode,
@@ -200,6 +201,7 @@ pub fn bindings() -> Vec<KeyBinding> {
     ];
     if cfg!(target_os = "macos") {
         out.push(bind("cmd-shift-c", CopyWorktreePath, None));
+        out.push(bind("cmd-m", Minimize, None));
     }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
@@ -391,6 +393,12 @@ mod tests {
     fn cmd_shift_c_copies_the_worktree_path_on_macos_and_is_free_elsewhere() {
         let want: &[&str] = if cfg!(target_os = "macos") { &["desktop::CopyWorktreePath"] } else { &[] };
         assert_eq!(bound("cmd-shift-c"), want);
+    }
+
+    #[test]
+    fn cmd_m_minimizes_on_macos_and_is_free_elsewhere() {
+        let want: &[&str] = if cfg!(target_os = "macos") { &["desktop::Minimize"] } else { &[] };
+        assert_eq!(bound("cmd-m"), want);
     }
 
     #[test]
