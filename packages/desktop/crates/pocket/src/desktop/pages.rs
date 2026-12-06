@@ -41,7 +41,6 @@ page_list! {
     OpenActivity => Activity, "Activity", "radar", |_| true;
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
-    OpenBots => Bots, "Bots", "bot", Agents::bots_offered;
 }
 
 /// The page an action named `action` goes to.
@@ -127,13 +126,11 @@ mod tests {
     }
 
     #[test]
-    fn board_automations_and_bots_show_only_once_pocketd_runs_them() {
+    fn board_and_automations_show_only_once_pocketd_runs_them() {
         assert_eq!(screens(&Agents::default()), [Screen::Activity]);
         let mut a = Agents::default();
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
         assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations]);
-        a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into(), "bots.v1".into()], version: String::new() });
-        assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations, Screen::Bots]);
     }
 
     #[test]
