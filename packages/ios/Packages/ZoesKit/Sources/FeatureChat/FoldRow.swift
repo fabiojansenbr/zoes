@@ -16,7 +16,7 @@ struct FoldRow: View {
             Haptics.tap()
             toggle()
         } label: {
-            FoldLine(label: label, open: open).frame(minHeight: 32)
+            FoldLine(label: label, open: open).frame(minHeight: 36)
         }
         .buttonStyle(.plain)
         .opacity(shown ? 1 : 0)
@@ -43,7 +43,7 @@ struct LiveRow: View {
         }
         .font(ChatFont.fold)
         .foregroundStyle(Palette.text2.color)
-        .frame(minHeight: 32)
+        .frame(minHeight: 36)
         .accessibilityAddTraits(.updatesFrequently)
     }
 }

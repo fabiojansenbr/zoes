@@ -33,7 +33,7 @@ public struct SheetHeader: View {
                 Group {
                     if let actionTitle, let action {
                         Button(actionTitle, action: action)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle((actionEnabled ? Palette.text : Palette.text3).color)
                             .disabled(!actionEnabled)
                     }

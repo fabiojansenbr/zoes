@@ -35,9 +35,9 @@ public struct SegmentedControl: View {
                 Button { select(segment.id) } label: {
                     VStack(spacing: 2) {
                         Text(segment.title)
-                            .font(segment.mono ? .system(size: 12, weight: .semibold, design: .monospaced) : .system(size: 13, weight: tall ? .semibold : .medium))
+                            .font(segment.mono ? .system(size: 13, weight: .semibold, design: .monospaced) : .system(size: 14, weight: tall ? .semibold : .medium))
                             .lineLimit(1)
-                        if let hint = segment.hint { Text(hint).font(.system(size: 11)).foregroundStyle(Palette.text3.color).lineLimit(1) }
+                        if let hint = segment.hint { Text(hint).font(.system(size: 12)).foregroundStyle(Palette.text3.color).lineLimit(1) }
                     }
                     .foregroundStyle((on ? Palette.text : Palette.text2).color)
                     .padding(.horizontal, 6)

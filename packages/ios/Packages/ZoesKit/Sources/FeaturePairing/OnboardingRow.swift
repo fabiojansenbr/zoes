@@ -12,13 +12,13 @@ struct OnboardingRow: View {
         HStack(spacing: Space.m) {
             AgentTile(provider, size: 30, running: status == .working)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
+                Text(title).font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
                 HStack(spacing: 5) {
                     Text("Ferry")
                     Text("·").foregroundStyle(Palette.text3.color)
                     Text(status == .needsYou ? "Allow Bash?" : status.label ?? "").contentTransition(.opacity)
                 }
-                .font(.system(size: 12))
+                .font(.system(size: 13))
                 .foregroundStyle(Palette.text2.color)
                 .lineLimit(1)
             }

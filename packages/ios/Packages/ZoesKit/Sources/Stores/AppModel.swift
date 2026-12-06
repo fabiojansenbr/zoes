@@ -142,8 +142,7 @@ public final class AppModel {
 
     func syncCloud(_ machines: [CloudMachine]) {
         let paired = Set(hosts.filter { cloudHosts[$0.id] == nil }.compactMap { $0.hello?.hostId ?? saved[$0.id]?.hostId ?? $0.credentials.hostId })
-        let dialled = machines.filter(\.dialled)
-        let shown = Dictionary(CloudMachine.unpaired(dialled, paired: paired).map { (Self.cloudId($0.hostId), $0) }, uniquingKeysWith: { a, _ in a })
+        let shown = Dictionary(CloudMachine.unpaired(machines, paired: paired).map { (Self.cloudId($0.hostId), $0) }, uniquingKeysWith: { a, _ in a })
         for (id, dialing) in cloudHosts where shown[id]?.target != dialing.target {
             cloudHosts[id] = nil
             guard let at = hosts.firstIndex(where: { $0.id == id }) else { continue }
@@ -153,7 +152,7 @@ public final class AppModel {
             if !machines.contains(where: { $0.hostId == dialing.hostId }) { host.push.center.forget(mac: host.mac) }
         }
         guard let cloud, let clientId = cloud.clientId else { return }
-        for machine in CloudMachine.unpaired(dialled, paired: paired) where cloudHosts[Self.cloudId(machine.hostId)] == nil {
+        for machine in CloudMachine.unpaired(machines, paired: paired) where cloudHosts[Self.cloudId(machine.hostId)] == nil {
             let id = Self.cloudId(machine.hostId)
             let credentials = Credentials(
                 host: machine.addresses.first ?? "", deviceToken: "", deviceId: id, macName: machine.name, clientId: clientId, hostId: machine.hostId)

@@ -138,7 +138,7 @@ struct GitHubStoreTests {
         await s.merge(Sample.tree, method: .squash)
         let t = s.pullRequest(Sample.tree)
         #expect(t.pr?.state == "OPEN" && t.busy == nil)
-        #expect(t.mergeError == "Not connected to your Mac" && t.error == nil)
+        #expect(t.mergeError == "Not connected to your machine" && t.error == nil)
     }
 
     @Test("a merge failure stays through an answer that shows the same state, and goes once the PR's state is different")
@@ -159,7 +159,7 @@ struct GitHubStoreTests {
         await s.merge(Sample.tree, method: .squash)
         t.mergeError = "main moved while merging"
         await s.merge(Sample.tree, method: .squash)
-        #expect(t.mergeError == "Not connected to your Mac")
+        #expect(t.mergeError == "Not connected to your machine")
     }
 
     @Test("acting on a PR edits it as gh will report it next")

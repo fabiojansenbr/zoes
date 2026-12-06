@@ -1,9 +1,6 @@
 /// Times here are seconds on one clock, as `Date.timeIntervalSinceReferenceDate`.
 public typealias Seconds = Double
 
-/// 1 - (1 - t)³.
-public func easeOutCubic(_ t: Double) -> Double { 1 - (1 - t) * (1 - t) * (1 - t) }
-
 /// How much of a streaming message shows. What arrives is let out at an even pace,
 /// so a whole paragraph landing at once still reads as being written.
 public struct Reveal: Hashable, Sendable {
@@ -61,6 +58,12 @@ public struct Reveal: Hashable, Sendable {
         return utf8.count
     }
 
+    /// How fast it lets text out, in bytes a second, and how long since the last of it showed; nil once shown whole.
+    public func pace(_ now: Seconds) -> (rate: Double, since: Seconds)? {
+        guard took > 0, to > from else { return nil }
+        return (Double(to - from) / took, max(now - start - took, 0))
+    }
+
     /// Whether it's still letting text out, or fading in the last of it.
     public func moving(_ now: Seconds) -> Bool {
         now < start + took + Self.fade
@@ -77,110 +80,8 @@ public func jumpVisibility(wasShown: Bool, distance: Double) -> Bool {
     distance > (wasShown ? 2 : 320)
 }
 
-/// A sent prompt held a quarter down the chat while its reply grows under it, by room padded under the list's end.
-/// The chat glides it there from the list's end, keeping the end of what came before in sight. Once the reply fills
-/// what's under it the chat follows its tail again.
-public struct Pin: Hashable, Sendable {
-    /// The list's padding over and under its rows.
+/// The list's padding over and under its rows.
+public enum ListPadding {
     public static let top: Double = 8
     public static let bottom: Double = 24
-    /// How far down the viewport a sent prompt is held, under the end of what came before it.
-    static let hold = 0.25
-    /// How long the chat takes to glide a sent prompt to where it's held.
-    public static let glide: Seconds = 0.52
-
-    /// Until the prompt's row is measured.
-    var sent = true
-    /// Whether the list sits on the prompt rather than where the user scrolled.
-    public var anchored = false
-    /// What pads the list's end now.
-    public var spacer = 0.0
-    /// What holds the prompt where it's held, as last measured.
-    var room = 0.0
-    /// How far under the viewport's top the prompt is held.
-    var held = Pin.top
-    /// Where the prompt glides from, under the viewport's top, and since when.
-    var gliding: (from: Double, start: Seconds)?
-    /// Steers sent into the prompt's turn since, whose rows land under it.
-    var steers = 0
-
-    public init() {}
-
-    public static func == (a: Pin, b: Pin) -> Bool {
-        a.sent == b.sent && a.anchored == b.anchored && a.spacer == b.spacer && a.room == b.room && a.held == b.held
-            && a.gliding?.from == b.gliding?.from && a.gliding?.start == b.gliding?.start && a.steers == b.steers
-    }
-
-    public func hash(into h: inout Hasher) {
-        h.combine(spacer)
-        h.combine(steers)
-    }
-
-    /// A steer went into the held prompt's turn: the prompt stays held and the steer shows under its reply.
-    public mutating func steered() { steers += 1 }
-
-    /// The row of the held prompt: the last sent but for the steers under it.
-    public func row(_ rows: [Row]) -> Int? {
-        let prompts = rows.indices.reversed().filter {
-            switch rows[$0] {
-            case .prompt, .pending: true
-            default: false
-            }
-        }
-        return steers < prompts.count ? prompts[steers] : nil
-    }
-
-    /// The user moved the list: it stays on the prompt only if they left it at the end, where the prompt sits.
-    public mutating func moved(atEnd: Bool) {
-        sent = false
-        anchored = atEnd
-        spacer = room
-        gliding = nil
-    }
-
-    /// Whether the prompt's row is still to be measured: until then it shows at the list's end, not yet held.
-    public var unmeasured: Bool { sent }
-
-    /// Whether the list rests where the pin holds it, rather than where the user took it: then it's at its end, room
-    /// and all, and offers no jump there, however far the room's lagging layout puts the end for a frame.
-    public var holds: Bool { sent || anchored }
-
-    /// The height of the prompt and what follows it, for `step`: as measured now, else, until first held, as last laid
-    /// out once the prompt's own row was. A reply streaming in under it is remeasured on every update, so waiting for all
-    /// of it to measure at once would hold the prompt only once the reply stops.
-    public func below(measured: Double?, laidOut: Double?) -> Double? {
-        measured ?? (sent ? laidOut : nil)
-    }
-
-    /// Sizes the spacer from the height of the rows `above` the prompt and of the prompt and what follows it, nil while
-    /// any of it is unmeasured. Until it's measured the spacer fills what's under the prompt but for a point.
-    /// Once first measured, the prompt glides from the list's end unless `glide` is nil.
-    /// Returns false once the reply fills what's under the prompt and the pin lets go.
-    public mutating func step(viewport: Double, above: Double, below: Double?, glide: Seconds?) -> Bool {
-        held = Self.held(viewport: viewport, above: above)
-        if let below {
-            room = viewport - held - Self.bottom - below
-            if room <= 0 { return false }
-            if sent {
-                sent = false
-                anchored = true
-                gliding = glide.map { (viewport - Self.bottom - below, $0) }
-            }
-        }
-        if !sent { spacer = below != nil ? room : viewport - held - Self.bottom - 1 }
-        return true
-    }
-
-    /// How far under the viewport's top a prompt is held, under the end of the rows `above` it.
-    public static func held(viewport: Double, above: Double) -> Double {
-        min(viewport * hold, top + above)
-    }
-
-    /// How far under the viewport's top the prompt shows at `now`, and whether it's still gliding there.
-    public mutating func top(_ now: Seconds) -> (Double, Bool) {
-        guard let (from, start) = gliding else { return (held, false) }
-        let t = min(max(now - start, 0) / Self.glide, 1)
-        if t >= 1 { gliding = nil }
-        return (from + (held - from) * easeOutCubic(t), t < 1)
-    }
 }

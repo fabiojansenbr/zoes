@@ -1,5 +1,6 @@
 #if os(iOS)
     import SwiftUI
+    import UniformTypeIdentifiers
 
     extension View {
         /// Adds pasting an image to the edit menu of the text field this is on, where the system offers Paste only for text.
@@ -27,12 +28,14 @@
         }
     }
 
-    /// Stands in as the text view's delegate for the edit menu alone, passing everything else to SwiftUI's.
+    /// Stands in as the text view's delegate for the edit menu, and its paste delegate for images pasted another way (the
+    /// keyboard's Paste from Screenshots), passing everything else to SwiftUI's.
     @MainActor
-    private final class ImagePasteMenu: NSObject, UITextViewDelegate {
+    private final class ImagePasteMenu: NSObject, UITextViewDelegate, UITextPasteDelegate {
         var attach: AttachMenu.Attach = { _, _, _ in }
         private weak var field: UITextView?
         nonisolated(unsafe) private weak var swiftUI: (any UITextViewDelegate)?
+        nonisolated(unsafe) private weak var swiftUIPaste: (any UITextPasteDelegate)?
 
         /// Takes the text view under `view`, whose centre it shares; a window can hold the transcript's text views too.
         func hook(near view: UIView) {
@@ -44,6 +47,8 @@
                 if let found = Self.textView(in: at, at: center) {
                     if found.delegate !== self { swiftUI = found.delegate }
                     found.delegate = self
+                    if found.pasteDelegate !== self { swiftUIPaste = found.pasteDelegate }
+                    found.pasteDelegate = self
                     field = found
                     return
                 }
@@ -65,10 +70,40 @@
             return UIMenu(children: [paste] + (menu?.children ?? suggestedActions))
         }
 
-        override func responds(to selector: Selector!) -> Bool {
-            super.responds(to: selector) || swiftUI?.responds(to: selector) == true
+        /// An image the text view would drop goes to the attachments instead; text pastes as it would.
+        func textPasteConfigurationSupporting(_ supporting: any UITextPasteConfigurationSupporting, transform item: any UITextPasteItem) {
+            let provider = item.itemProvider
+            guard !provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                let type = [UTType.jpeg, .png, .image].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) })
+            else {
+                if let swiftUIPaste, swiftUIPaste.responds(to: #selector(UITextPasteDelegate.textPasteConfigurationSupporting(_:transform:))) {
+                    swiftUIPaste.textPasteConfigurationSupporting?(supporting, transform: item)
+                } else {
+                    item.setDefaultResult()
+                }
+                return
+            }
+            item.setNoResult()
+            let attach = attach
+            Task {
+                let loaded: Data? = await withCheckedContinuation { done in
+                    _ = provider.loadDataRepresentation(for: type) { data, _ in done.resume(returning: data) }
+                }
+                guard let data = loaded else { return }
+                if type == .jpeg || type == .png {
+                    AttachMenu.add(ext: type == .png ? "png" : "jpg", { data }, to: attach)
+                } else {
+                    AttachMenu.add(ext: "jpg", { UIImage(data: data)?.jpegData(compressionQuality: 0.85) }, to: attach)
+                }
+            }
         }
 
-        override func forwardingTarget(for selector: Selector!) -> Any? { swiftUI }
+        override func responds(to selector: Selector!) -> Bool {
+            super.responds(to: selector) || swiftUI?.responds(to: selector) == true || swiftUIPaste?.responds(to: selector) == true
+        }
+
+        override func forwardingTarget(for selector: Selector!) -> Any? {
+            swiftUI?.responds(to: selector) == true ? swiftUI : swiftUIPaste
+        }
     }
 #endif

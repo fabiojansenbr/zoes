@@ -40,7 +40,7 @@ struct MacSettingsView: View {
                 app.forget(host.id)
             }
         } message: {
-            Text("This iPhone stops connecting to \(host.name). To remove it on the Mac too, revoke it in Zoes → Settings → Phone.")
+            Text("This iPhone stops connecting to \(host.name). To remove it on the machine too, revoke it in Zoes → Settings → Phone.")
         }
     }
 
@@ -60,7 +60,7 @@ struct MacSettingsView: View {
             GroupCard(facts, separatorInset: Space.m) { fact in
                 GroupRow(fact.id, leading: { EmptyView() }, trailing: {
                     Text(fact.value)
-                        .font(fact.mono ? .system(size: 13, design: .monospaced) : Typography.body)
+                        .font(fact.mono ? .system(size: 14, design: .monospaced) : Typography.body)
                         .foregroundStyle((fact.failed ? Palette.red : Palette.text2).color)
                         .textSelection(.enabled)
                 })
@@ -106,14 +106,14 @@ struct MacSettingsView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(grant.allowed ? "Allowed" : "Not allowed")
             }
-            Text("The Mac decides these in Zoes → Settings → Phone.")
+            Text("The machine decides these in Zoes → Settings → Phone.")
                 .font(Typography.meta).foregroundStyle(Palette.text2.color).padding(.horizontal, Space.xs).padding(.top, Space.s)
         }
     }
 
     private var forget: some View {
         Button { forgetting = true } label: {
-            Text("Forget this Mac").font(Typography.rowTitle).foregroundStyle(Palette.red.color)
+            Text("Forget this machine").font(Typography.rowTitle).foregroundStyle(Palette.red.color)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.m)
                 .frame(minHeight: RowHeight.single)

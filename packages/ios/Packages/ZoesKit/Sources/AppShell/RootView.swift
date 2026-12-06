@@ -1,5 +1,6 @@
 import DesignSystem
 import Domain
+import FeatureChat
 import FeaturePairing
 import FeatureSettings
 import FileIcons
@@ -46,6 +47,13 @@ public struct RootView: View {
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
         .task { await Task.detached(priority: .utility) { MaterialIcons.preload() }.value }
+        #if os(iOS)
+            // A second after the sessions show, unless a chat is already open: the first push then costs ~40% less.
+            .task(id: app.needsPairing) {
+                guard !app.needsPairing, (try? await Task.sleep(for: .seconds(1))) != nil, navigator.chats.isEmpty else { return }
+                ChatPrewarm.run()
+            }
+        #endif
         .sheet(item: pairingSheet) { request in
             PairingView(app: app, link: request.link, knownHost: request.knownHost, onPaired: { navigator.pairing = nil })
         }

@@ -24,7 +24,7 @@ struct PromptBubble: View {
 @MainActor
 struct BubbleBody: View {
     static let maxWidth: CGFloat = 300
-    static let lineHeight: CGFloat = 21
+    static let lineHeight: CGFloat = 24
 
     let text: String
     let images: [String]
@@ -89,7 +89,7 @@ struct BubbleText: View {
         VStack(alignment: .leading, spacing: Space.s) {
             ForEach(Array(Bubble.blocks(text).enumerated()), id: \.offset) { _, block in
                 let line = Self.styled(block.segments)
-                    .lineSpacing(BubbleBody.lineHeight - 15 * 1.19)
+                    .lineSpacing(BubbleBody.lineHeight - 17 * 1.19)
                     .foregroundStyle((block.kind == .quote ? Palette.text2 : Palette.text).color)
                     .fixedSize(horizontal: false, vertical: true)
                     .promptChips(block.segments)
@@ -182,7 +182,7 @@ private struct ImageTile: View {
             } else {
                 VStack(spacing: 2) {
                     Icon.photo.image(size: 18).font(.system(size: 16))
-                    Text(FileChip.name(path)).font(.system(size: 9)).lineLimit(1).truncationMode(.middle)
+                    Text(FileChip.name(path)).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
                 }
                 .foregroundStyle(Palette.text2.color)
                 .padding(4)

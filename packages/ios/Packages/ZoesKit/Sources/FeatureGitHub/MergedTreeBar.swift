@@ -13,7 +13,7 @@ struct MergedTreeBar: View {
             VStack(alignment: .leading, spacing: Space.m) {
                 HStack(spacing: 10) {
                     Icon.worktree.image(size: 18).foregroundStyle(Palette.text2.color)
-                    Text("Delete the worktree \(Text(cleanup.name).font(.system(size: 13.5, weight: .medium, design: .monospaced)))?")
+                    Text("Delete the worktree \(Text(cleanup.name).font(.system(size: 14, weight: .medium, design: .monospaced)))?")
                         .font(TextStyle.rowTitle.weight(.semibold).font)
                         .foregroundStyle(Palette.text.color)
                         .lineLimit(2)

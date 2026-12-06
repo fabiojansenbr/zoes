@@ -84,7 +84,7 @@ public struct ProjectTile: View {
                         RoundedRectangle(cornerRadius: Radius.tile, style: .continuous).strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-0.5)
                     }
                 }
-            Text(name).font(.system(size: 12, weight: selected ? .semibold : .medium)).foregroundStyle(Palette.text.color).lineLimit(1).frame(maxWidth: 60)
+            Text(name).font(.system(size: 13, weight: selected ? .semibold : .medium)).foregroundStyle(Palette.text.color).lineLimit(1).frame(maxWidth: 60)
         }
         .frame(width: 60)
         .accessibilityElement()

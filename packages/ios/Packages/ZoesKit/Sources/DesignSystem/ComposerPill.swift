@@ -28,7 +28,7 @@ public struct ComposerPill<Leading: View>: View {
             leading
             if let title {
                 Text("\(Text(verbatim: title))\(Text(verbatim: detail == nil ? "" : Self.dot).foregroundStyle(Palette.text3.color))\(Text(verbatim: detail ?? ""))")
-                    .font(mono ? .system(size: 12, weight: .medium, design: .monospaced) : Typography.pill)
+                    .font(mono ? .system(size: 13, weight: .medium, design: .monospaced) : Typography.pill)
                     .foregroundStyle((state == .readOnly ? Palette.text2 : Palette.text).color)
                     .lineLimit(1)
             }

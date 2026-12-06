@@ -7,20 +7,20 @@ import SwiftUI
 @MainActor
 struct PhoneRoot: View {
     let app: AppModel
-    @Bindable var navigator: Navigator
+    let navigator: Navigator
     @State private var typing = false
 
     var body: some View {
+        let _ = BodyCount.hit("PhoneRoot")
         // Only the shown tab is built, so a hidden one's screens get onDisappear and stop streaming; its path stays in `navigator`.
-        section(navigator.tab).id(navigator.tab)
-            // An inset, not a sibling: hiding the bar then leaves the stack's frame alone, which UIKit grows only after a push ends.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !hidesTabBar {
-                    TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
-                        Haptics.tap()
-                        navigator.tab = Self.tab(id)
-                    }
-                }
+        let bar = !typing && Self.showsTabBar(navigator.path(navigator.tab))
+        PhoneSection(app: app, navigator: navigator, tab: navigator.tab).id(navigator.tab)
+            // Lists scroll on under the glass bar and stop clear of it. The margin reaches every screen's scroll view, pushed
+            // ones too; the safe-area inset it replaces left lists' ends under the bar.
+            .contentMargins(.bottom, bar ? TabBar.height : 0, for: .scrollContent)
+            // An overlay, not a sibling: hiding the bar then leaves the stack's frame alone, which UIKit grows only after a push ends.
+            .overlay(alignment: .bottom) {
+                if bar { PhoneTabBar(app: app, navigator: navigator) }
             }
         #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
@@ -28,17 +28,8 @@ struct PhoneRoot: View {
         #endif
     }
 
-    private var hidesTabBar: Bool {
-        typing || Self.hidesTabBar(navigator.path(navigator.tab).last)
-    }
-
-    /// A session takes the screen, as the composer sits where the tab bar would; a pull request's merge bar sits there too.
-    nonisolated static func hidesTabBar(_ route: Route?) -> Bool {
-        switch route {
-        case .chat, .subAgent, .pullRequest, .reviewThreads: true
-        default: false
-        }
-    }
+    /// Only a tab's root: a pushed screen may keep its own bar where the tab bar would float, as a chat's composer does.
+    nonisolated static func showsTabBar(_ path: [Route]) -> Bool { path.isEmpty }
 
     nonisolated static func items(upNext: Int) -> [TabItem] {
         [TabItem(Tab.sessions.title, icon: .sessions, badge: upNext), TabItem(Tab.settings.title, icon: .gear)]
@@ -48,32 +39,78 @@ struct PhoneRoot: View {
     nonisolated static func tab(_ id: String) -> Tab {
         Tab.allCases.first { $0.title == id } ?? .sessions
     }
+}
 
-    private var host: HostModel? {
-        navigator.macId.flatMap { id in app.hosts.first { $0.id == id } }
+/// Reads the Up next count here, so a status change redraws the bar alone.
+@MainActor
+private struct PhoneTabBar: View {
+    let app: AppModel
+    let navigator: Navigator
+
+    var body: some View {
+        TabBar(PhoneRoot.items(upNext: navigator.host(in: app)?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
+            Haptics.tap()
+            navigator.tab = PhoneRoot.tab(id)
+        }
     }
+}
 
-    private func section(_ tab: Tab) -> some View {
+/// Takes no closures, so a redraw of `PhoneRoot` finds it unchanged and leaves the stack's screens alone.
+@MainActor
+private struct PhoneSection: View {
+    let app: AppModel
+    let navigator: Navigator
+    let tab: Tab
+
+    var body: some View {
+        let _ = BodyCount.hit("PhoneSection")
         NavigationStack(path: Binding(get: { navigator.path(tab) }, set: { navigator.setPath($0, for: tab) })) {
-            Destination.root(tab, host: host, app: app, pair: pair, open: navigator.push, leave: navigator.leave)
+            PhoneHome(app: app, navigator: navigator, tab: tab)
                 .macSwitcher(app: app, navigator: navigator, shown: tab != .settings)
-                .routeDestinations(app: app, navigator: navigator, banner: tab != .settings, pair: pair)
+                .routeDestinations(app: app, navigator: navigator, banner: tab != .settings)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if tab == .sessions, let text = HeldLinkRow.text(navigator.held, app: app) {
-                HeldLinkRow(text: text, dismiss: navigator.dropHeld)
-            }
+            if tab == .sessions { PhoneHeldLink(app: app, navigator: navigator) }
         }
     }
+}
 
-    private func pair() { navigator.pairing = PairingRequest() }
+@MainActor
+private struct PhoneHome: View {
+    let app: AppModel
+    let navigator: Navigator
+    let tab: Tab
+
+    var body: some View {
+        Destination.root(
+            tab, host: navigator.host(in: app), app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push,
+            leave: navigator.leave)
+    }
+}
+
+@MainActor
+private struct PhoneHeldLink: View {
+    let app: AppModel
+    let navigator: Navigator
+
+    var body: some View {
+        if let text = HeldLinkRow.text(navigator.held, app: app) {
+            HeldLinkRow(text: text, dismiss: navigator.dropHeld)
+        }
+    }
+}
+
+extension Navigator {
+    /// The selected Mac.
+    func host(in app: AppModel) -> HostModel? {
+        macId.flatMap { id in app.hosts.first { $0.id == id } }
+    }
 }
 
 extension Tab {
     var title: String {
         switch self {
         case .sessions: "Sessions"
-        case .terminals: "Terminals"
         case .settings: "Settings"
         }
     }

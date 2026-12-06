@@ -52,7 +52,7 @@ public struct NotificationsSection: View {
             ])
             if !rows.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionHeader("Alerts from Each Mac").id(Self.alertsId)
+                    SectionHeader("Alerts from Each Machine").id(Self.alertsId)
                     GroupCard(rows) { row in macRow(row) }
                 }
             }
@@ -121,7 +121,7 @@ public struct NotificationsSection: View {
 
     nonisolated static func status(_ state: PushStore.State, permission: PushCenter.Permission) -> String {
         switch state {
-        case .unsupported: "Update Zoes on this Mac to get notifications"
+        case .unsupported: "Update Zoes on this machine to get notifications"
         case .cloud: "No push over Zoes Cloud yet"
         case .waiting: permission == .denied ? "Notifications are off" : "Not registered yet"
         case .registering: "Registering…"

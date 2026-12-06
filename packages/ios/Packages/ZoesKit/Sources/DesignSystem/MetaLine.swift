@@ -68,7 +68,7 @@ public struct MetaLine: View {
             .layoutPriority(1)
         case .branch(let branch):
             HStack(spacing: 3) {
-                Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
+                Icon.branch.image(size: 12).foregroundStyle(Palette.text3.color)
                 Text(branch).font(Typography.branch).truncationMode(.middle)
             }
         case .text(let text):

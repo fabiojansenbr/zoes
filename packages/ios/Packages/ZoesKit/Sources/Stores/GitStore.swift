@@ -57,6 +57,9 @@ public final class GitStore: HostStore {
         return t
     }
 
+    /// The tree's changes if something already made them; unlike `changes`, safe to call while a view builds its body.
+    public func existingChanges(_ tree: String) -> TreeChanges? { changes[tree] }
+
     public func history(_ tree: String) -> TreeHistory {
         if let h = histories[tree] { return h }
         let h = TreeHistory(tree: tree)

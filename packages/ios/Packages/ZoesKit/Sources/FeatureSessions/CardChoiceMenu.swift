@@ -48,7 +48,7 @@ private struct CardChoiceRow: View {
                 choice.leading.frame(width: 20)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(choice.title)
-                        .font(choice.mono ? .system(size: 15, weight: .medium, design: .monospaced) : choice.hint == nil ? Typography.body : Typography.rowTitle)
+                        .font(choice.mono ? .system(size: 16, weight: .medium, design: .monospaced) : choice.hint == nil ? Typography.body : Typography.rowTitle)
                         .lineLimit(1)
                     if let hint = choice.hint { Text(hint).font(Typography.meta).foregroundStyle(Palette.text2.color) }
                 }

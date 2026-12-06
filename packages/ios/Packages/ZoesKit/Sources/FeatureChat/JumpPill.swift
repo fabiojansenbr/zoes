@@ -15,7 +15,7 @@ struct JumpPill: View {
                 Image(systemName: "arrow.down").font(.system(size: 12, weight: .medium))
                 Text("Scroll to bottom")
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 14, weight: .medium))
             .foregroundStyle(Palette.text.color)
             .padding(.horizontal, 12)
             .frame(height: 32)

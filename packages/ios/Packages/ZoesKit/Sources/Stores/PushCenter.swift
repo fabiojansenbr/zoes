@@ -11,13 +11,12 @@ import Wire
 #endif
 
 extension PushEnv {
-    /// Xcode builds get development tokens; TestFlight and the App Store, production.
+    /// Xcode builds get development tokens; TestFlight and the App Store, production. Told by the build's profile, not
+    /// its configuration: a Release build run from Xcode is signed for development too. A store build carries none.
     public static var current: PushEnv {
-        #if DEBUG
-            .development
-        #else
-            .production
-        #endif
+        Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+            .flatMap { try? Data(contentsOf: $0) }
+            .flatMap(PushEnv.init(profile:)) ?? .production
     }
 }
 

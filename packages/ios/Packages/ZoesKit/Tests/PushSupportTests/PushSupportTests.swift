@@ -167,4 +167,16 @@ struct PushSupportTests {
             try await relay.register(token: "00", kind: .alert, env: .production)
         }
     }
+
+    @Test("a profile's aps-environment tells its tokens' environment, and a profile granting none tells nothing")
+    func profileTellsTheEnvironment() {
+        func profile(_ entitlements: String) -> Data {
+            let plist = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Entitlements</key><dict>\(entitlements)</dict></dict></plist>"
+            return Data([0x30, 0x82, 0x01]) + Data(plist.utf8) + Data([0xA0, 0x00])
+        }
+        #expect(PushEnv(profile: profile("<key>aps-environment</key><string>development</string>")) == .development)
+        #expect(PushEnv(profile: profile("<key>aps-environment</key><string>production</string>")) == .production)
+        #expect(PushEnv(profile: profile("")) == nil)
+        #expect(PushEnv(profile: Data("garbage".utf8)) == nil)
+    }
 }

@@ -22,7 +22,6 @@ struct CloudSection: View {
             }
             if account.state == .signedIn { machines }
         }
-        .cloudSignOut($signingOut, account: account)
     }
 
     private var accountRow: some View {
@@ -38,16 +37,13 @@ struct CloudSection: View {
         .disabled(account.signingOut)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .cardBackground()
+        // On the row: iOS 26 points the dialog's popover at the view it hangs on.
+        .cloudSignOut($signingOut, account: account)
     }
 
     private var machines: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("Machines on your account") {
-                HStack(spacing: Space.s) {
-                    Text("Zoes relay · \(account.relay.used) of \(account.relay.limit)").font(Typography.meta)
-                    RelayMeter(usage: account.relay)
-                }
-            }
+            SectionHeader("Machines on your account")
             if !account.machines.isEmpty {
                 GroupCard(account.machines) { machine in
                     NavigationLink { CloudMachineView(app: app, account: account, hostId: machine.hostId) } label: {
@@ -57,7 +53,7 @@ struct CloudSection: View {
                     .buttonStyle(.plain)
                 }
             }
-            Text("Phones don't use a slot. Add a machine from Zoes on your Mac, or run \(Text("pocketd login").font(.system(size: 12, design: .monospaced))) on it.")
+            Text("Add a machine from the Zoes desktop app, or run \(Text("pocketd login").font(.system(size: 13, design: .monospaced))) on it.")
                 .font(Typography.meta).foregroundStyle(Palette.text2.color).padding(.top, Space.s).padding(.horizontal, Space.xs)
         }
     }
@@ -68,7 +64,7 @@ extension View {
         confirmationDialog("Sign out of Zoes Cloud?", isPresented: isPresented, titleVisibility: .visible) {
             Button("Sign out of Zoes Cloud", role: .destructive) { Task { await account.signOut() } }
         } message: {
-            Text("This iPhone stops reaching the account's machines. Macs paired by QR code stay.")
+            Text("This iPhone stops reaching the account's machines. Machines paired by QR code stay.")
         }
     }
 }
@@ -78,7 +74,7 @@ struct StatusLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            LinkDot(status.tone == .connected ? .up : status.tone == .idle ? .off : .trying)
+            LinkDot(status.tone == .connected ? .up : .off)
             Text(status.text).font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1)
         }
     }
@@ -91,19 +87,6 @@ private struct Avatar: View {
         Text(initials).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.accent.color)
             .frame(width: 28, height: 28)
             .background(Palette.accentBackground.color, in: Circle())
-    }
-}
-
-struct RelayMeter: View {
-    let usage: RelayUsage
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<usage.limit, id: \.self) { slot in
-                Capsule().fill((slot < usage.used ? Palette.text2 : Palette.line2).color).frame(width: 14, height: 4)
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 

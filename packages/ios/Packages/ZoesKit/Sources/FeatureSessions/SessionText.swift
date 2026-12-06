@@ -94,8 +94,8 @@ enum SessionText {
     }
 
     static func creating(step: String?, waiting: Bool, provider id: String) -> String {
-        if waiting { return "Waiting for your Mac…" }
-        guard let step else { return "Asking your Mac…" }
+        if waiting { return "Waiting for your machine…" }
+        guard let step else { return "Asking your machine…" }
         if step == "agent" { return "Starting \(AgentName.label(id))…" }
         return Self.step(step) + "…"
     }

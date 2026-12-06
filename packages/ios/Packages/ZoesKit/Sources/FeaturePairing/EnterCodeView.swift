@@ -33,8 +33,8 @@ struct EnterCodeView: View {
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    field("Mac address", prompt: "100.101.102.103", text: $host, mono: true, caption: "The Mac’s Tailscale address or name. Port 4517 is added if you leave it out.")
-                    field("Code", prompt: "22 letters and digits", text: $code, caption: "Your Mac shows it under the QR code.", submit: next)
+                    field("Machine address", prompt: "100.101.102.103", text: $host, mono: true, caption: "The machine’s Tailscale address or name. Port 4517 is added if you leave it out.")
+                    field("Code", prompt: "22 letters and digits", text: $code, caption: "Your machine shows it under the QR code.", submit: next)
                         .padding(.top, Space.xl)
                     Button(action: paste) {
                         Label { Text("Paste") } icon: { Icon.clip.image(size: 16) }

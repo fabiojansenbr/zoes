@@ -29,7 +29,7 @@ public struct EffortSlider: View {
                 ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
                     Button { choose(index) } label: {
                         Text(level)
-                            .font(.system(size: 11, weight: index == shown ? .medium : .regular))
+                            .font(.system(size: 12, weight: index == shown ? .medium : .regular))
                             .foregroundStyle((index == shown ? Palette.text : Palette.text3).color)
                             .fixedSize()
                             .padding(.vertical, 6)
@@ -41,7 +41,7 @@ public struct EffortSlider: View {
             .frame(height: 14)
             .padding(.top, 8)
             if let hint {
-                Text(hint).font(.system(size: 11)).foregroundStyle(Palette.text3.color).lineLimit(1).padding(.top, 6)
+                Text(hint).font(.system(size: 12)).foregroundStyle(Palette.text3.color).lineLimit(1).padding(.top, 6)
             }
         }
         .accessibilityElement(children: .ignore)

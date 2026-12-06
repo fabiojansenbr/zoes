@@ -20,7 +20,7 @@ struct PrPropertyRow<Value: View>: View {
             HStack(spacing: 7) { value }
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 14))
+        .font(.system(size: 15))
         .foregroundStyle(Palette.text.color)
         .frame(minHeight: 38)
     }

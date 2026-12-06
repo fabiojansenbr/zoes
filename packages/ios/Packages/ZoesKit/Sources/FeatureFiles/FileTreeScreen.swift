@@ -105,9 +105,9 @@ struct FileTreeScreen: View {
     private var goTo: some View {
         Button { searching = true } label: {
             SearchBox {
-                Text("Go to file").font(.system(size: 14)).foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Go to file").font(.system(size: 15)).foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, alignment: .leading)
                 Text("⌘P")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .foregroundStyle(Palette.text2.color)
                     .padding(.horizontal, 9)
                     .frame(height: 22)

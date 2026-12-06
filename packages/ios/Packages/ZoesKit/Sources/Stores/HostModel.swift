@@ -35,8 +35,12 @@ public final class HostModel: Identifiable {
     public let github: GitHubStore
     public let files: FilesStore
     public let push: PushStore
-    /// One per chat on a stack, keyed by agent id; a chat's store goes once its screen is popped or its session closes.
-    public private(set) var chats: [String: ChatStore] = [:]
+    /// One per chat on a stack, keyed by agent id; a chat's store goes once its session closes, or once it is among
+    /// the oldest of the chats whose screens were popped past `retainedChats`.
+    @ObservationIgnored public private(set) var chats: [String: ChatStore] = [:]
+    static let retainedChats = 6
+    /// Agents whose chat screen is gone but whose store is kept, oldest release first.
+    @ObservationIgnored private var released: [String] = []
     /// The Mac has sent its session list since this host was made, so a session it lacks is gone.
     public private(set) var agentsListed = false
 
@@ -151,12 +155,21 @@ public final class HostModel: Identifiable {
     }
 
     public func closeChat(_ agentId: String) {
-        chats[agentId] = nil
+        drop(agentId)
     }
 
-    /// Releases the chat stores of agents not in `open`, the chats left on a stack.
+    /// Keeps the chat stores of agents in `open`, the chats left on a stack, and of the last few released, so
+    /// reopening one shows what it held at once.
     public func keepChats(_ open: Set<String>) {
-        for agentId in chats.keys where !open.contains(agentId) { chats[agentId] = nil }
+        released.removeAll { open.contains($0) || chats[$0] == nil }
+        for agentId in chats.keys.sorted() where !open.contains(agentId) && !released.contains(agentId) { released.append(agentId) }
+        for agentId in released.dropLast(Self.retainedChats) { chats[agentId] = nil }
+        released = Array(released.suffix(Self.retainedChats))
+    }
+
+    private func drop(_ agentId: String) {
+        chats[agentId] = nil
+        released.removeAll { $0 == agentId }
     }
 
     private var stores: [any HostStore] {
@@ -209,9 +222,9 @@ public final class HostModel: Identifiable {
         switch message {
         case .agentList:
             agentsListed = true
-            for agentId in chats.keys where sessions.session(agentId) == nil { chats[agentId] = nil }
+            for agentId in chats.keys where sessions.session(agentId) == nil { drop(agentId) }
         case .agentUpdate(let update) where update.agent.status == .closed:
-            chats[update.agent.id] = nil
+            drop(update.agent.id)
         default:
             break
         }

@@ -32,7 +32,7 @@ struct CheckRow: View {
             HStack(spacing: Space.m) {
                 mark.frame(width: 18)
                 VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(run.name).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
+                    Text(run.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
                     Text(Self.status(run.outcome)).textStyle(.meta).foregroundStyle(Palette.text2.color)
                 }
                 Spacer(minLength: 0)

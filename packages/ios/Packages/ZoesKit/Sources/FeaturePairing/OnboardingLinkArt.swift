@@ -11,7 +11,7 @@ struct OnboardingLinkArt: View {
         HStack(alignment: .top, spacing: 0) {
             device("iphone", "iPhone").arrives(live, from: .pop, delay: 0.05)
             wire.padding(.horizontal, 10)
-            device("laptopcomputer", "Mac").arrives(live, from: .pop, delay: 0.17)
+            device("laptopcomputer", "Machine").arrives(live, from: .pop, delay: 0.17)
         }
         .padding(.horizontal, 36)
         .padding(.top, 196)

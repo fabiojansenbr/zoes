@@ -77,7 +77,7 @@ struct HostModelTests {
         #expect(h.chats.isEmpty)
     }
 
-    @Test("a chat's store goes once no stack shows it, or once its session closes or goes unlisted")
+    @Test("a chat's store goes once its session closes or goes unlisted, even while kept after its screen")
     func releasesChats() {
         let h = host()
         h.apply([.connected(Sample.hello)] + Sample.snapshot.map(ConnectionEvent.message))
@@ -85,13 +85,60 @@ struct HostModelTests {
         let ids = Array(h.sessions.sessions.keys.sorted().prefix(3))
         for id in ids + ["gone"] { _ = h.chat(id) }
         h.keepChats(Set(ids))
-        #expect(Set(h.chats.keys) == Set(ids))
+        #expect(Set(h.chats.keys) == Set(ids + ["gone"]))
         var closed = h.sessions.session(ids[0])!.summary
         closed.status = .closed
         h.apply([.message(.agentUpdate(.init(agent: closed)))])
-        #expect(Set(h.chats.keys) == Set(ids.dropFirst()))
+        #expect(Set(h.chats.keys) == Set(ids.dropFirst() + ["gone"]))
         h.apply([.message(.agentList(.init(agents: Sample.agents.filter { $0.id != ids[1] })))])
         #expect(Set(h.chats.keys) == [ids[2]])
+    }
+
+    @Test("a chat released from its screen comes back as the same loaded store")
+    func reopensReleasedChat() {
+        let h = host()
+        h.apply([.connected(Sample.hello)])
+        let chat = h.chat("a1")
+        chat.appear()
+        h.apply([.message(.agentTimeline(Sample.timeline(agentId: "a1", turns: 1)))])
+        #expect(chat.loaded)
+        chat.disappear()
+        h.keepChats([])
+        let again = h.chat("a1")
+        #expect(again === chat)
+        #expect(again.loaded)
+    }
+
+    @Test("the seventh release drops the oldest released chat, and reopening one makes it the newest")
+    func evictsOldestReleased() {
+        let h = host()
+        let ids = (0..<7).map { "x\($0)" }
+        for id in ids { _ = h.chat(id) }
+        for (i, id) in ids.enumerated() {
+            h.keepChats(Set(ids.dropFirst(i + 1)))
+            #expect(h.chats[id] != nil)
+        }
+        #expect(Set(h.chats.keys) == Set(ids.dropFirst()))
+        let kept = h.chat("x1")
+        h.keepChats(["x1"])
+        _ = h.chat("y")
+        h.keepChats(["x1"])
+        #expect(Set(h.chats.keys) == Set(ids.dropFirst(2) + ["x1", "y"]))
+        #expect(h.chat("x1") === kept)
+    }
+
+    @Test("a released chat still takes its agent's messages and isn't reported as viewed")
+    func releasedChatIsNotViewed() {
+        let h = host()
+        h.apply([.connected(Sample.hello)])
+        let chat = h.chat("a1")
+        chat.appear()
+        #expect(h.sceneView(front: true) == .init(agentIds: ["a1"], front: true))
+        chat.disappear()
+        h.keepChats([])
+        #expect(h.sceneView(front: true) == .init(agentIds: [], front: true))
+        h.apply([.message(.agentTimeline(Sample.timeline(agentId: "a1", turns: 1)))])
+        #expect(chat.loaded)
     }
 
     @Test("a message names the agent it is about, so only that agent's chat sees it")

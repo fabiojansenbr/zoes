@@ -60,7 +60,7 @@ struct CommitScreen: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(GitText.short(sha)).font(.system(size: 14, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color)
+                Text(GitText.short(sha)).font(.system(size: 15, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color)
             }
             copyButton
         }

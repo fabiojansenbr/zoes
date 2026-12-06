@@ -84,7 +84,7 @@ struct LaunchProgress: View {
     }
 
     private static func where_(_ text: String) -> some View {
-        let mono = Font.system(size: 12, design: .monospaced)
+        let mono = Font.system(size: 13, design: .monospaced)
         let parts = text.components(separatedBy: " from ")
         return Group {
             if parts.count == 2 {
@@ -122,7 +122,7 @@ struct LaunchRow: Hashable {
         let waiting = creation?.waiting == true
         var rows: [LaunchRow] = []
         let reason = creation?.error.map { $0.detail.flatMap { $0.isEmpty ? nil : $0 } ?? $0.message }
-        if steps.isEmpty && !waiting { rows.append(LaunchRow(label: "Asking your Mac", note: reason, mark: failed ? .failed : .running)) }
+        if steps.isEmpty && !waiting { rows.append(LaunchRow(label: "Asking your machine", note: reason, mark: failed ? .failed : .running)) }
         for (i, step) in steps.enumerated() {
             let mark: Mark = i < steps.count - 1 || creation?.done == true ? .done : failed ? .failed : waiting ? .done : .running
             let note = mark == .failed ? reason : step.note
@@ -172,7 +172,7 @@ private struct LaunchSteps: View {
                             Text(TimeText.stopwatch(seconds: Int((ended ?? context.date).timeIntervalSince(started))))
                         }
                     }
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.system(size: 13, design: .monospaced))
                 }
             }
             .font(Typography.meta)

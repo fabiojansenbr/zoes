@@ -4,7 +4,6 @@ import Fixtures
 import Foundation
 import Highlight
 import MarkdownModel
-import SwiftTerm
 import Wire
 
 // Timings of the hot paths at repo scale. Run in release: swift run -c release zoes-bench
@@ -31,22 +30,29 @@ try measure("decode git.status, 1200 files") { _ = try ServerFrame.decode(status
 try measure("decode git.diff, 6000 rows") { _ = try ServerFrame.decode(diff) }
 try measure("decode agent.timeline, \(Sample.timeline(turns: 40).items.count) items") { _ = try ServerFrame.decode(timeline) }
 
-/// Drops the emulator's replies, as the phone's terminal view does.
-final class Quiet: TerminalDelegate {
-    func send(source: SwiftTerm.Terminal, data: ArraySlice<UInt8>) {}
+// One agent.timeline page as pocketd would send it: bytes on the wire and decode time. chatPerf's tool outputs are
+// 2 bytes ("ok"), so each size also runs with 2 KB outputs, as shell and read results are.
+for n in [80, 200, 500] {
+    for (label, outputBytes) in [("tiny out", 0), ("2KB out", 2048)] {
+        var page = Sample.chatPerf(items: n)
+        if outputBytes > 0 {
+            for i in page.indices {
+                guard case .tool(var call) = page[i].body else { continue }
+                call.output = String((0..<outputBytes / 48 + 1).map { "   Compiling crate-\(i)-\($0) v0.1.0 (/dev/zoes)\n" }.joined().prefix(outputBytes))
+                page[i].body = .tool(call)
+            }
+        }
+        let bytes = try ServerFrame(id: "c4", .agentTimeline(.init(agentId: "a", epoch: 1, items: page, hasOlder: true, maxSeq: page.count))).encoded()
+        try measure("decode timeline \(page.count) items, \(bytes.count / 1024) KB, \(label)", runs: 10) { _ = try ServerFrame.decode(bytes) }
+    }
 }
 
 let log = Sample.terminalLog(bytes: 10 << 20)
 let terminalFrames = stride(from: 0, to: log.count, by: 32 << 10).map {
     TerminalFrame(kind: .output, terminalId: "t-bench", payload: log[$0..<min($0 + (32 << 10), log.count)]).encoded
 }
-let quiet = Quiet()
 try measure("10 MiB of terminal frames: parse alone", runs: 5) {
     for raw in terminalFrames { _ = try TerminalFrame(parsing: raw) }
-}
-try measure("10 MiB of terminal frames: parse + SwiftTerm", runs: 5) {
-    let terminal = SwiftTerm.Terminal(delegate: quiet, options: TerminalOptions(cols: 120, rows: 40, scrollback: 1000))
-    for raw in terminalFrames { terminal.feed(byteArray: [UInt8](try TerminalFrame(parsing: raw).payload)) }
 }
 try gitBench()
 let paths = Sample.repoPaths(50_000)

@@ -25,7 +25,7 @@ public enum Answering {
         public static var title: LocalizedStringResource { "Answer a session" }
         public static let isDiscoverable = false
 
-        @Parameter(title: "Mac") public var mac: String
+        @Parameter(title: "Machine") public var mac: String
         @Parameter(title: "Request") public var request: String
         /// allow or deny.
         @Parameter(title: "Decision") public var decision: String

@@ -114,7 +114,7 @@ public enum Pairer {
                         let reason = content.flatMap { String(data: $0, encoding: .utf8) }
                         return finish(.failure(reason == ErrorCode.serverTooOld.rawValue ? .updateMac : .updatePhone))
                     }
-                    return finish(.failure(.failed("The Mac closed the connection.")))
+                    return finish(.failure(.failed("The machine closed the connection.")))
                 }
                 if error != nil { return finish(.failure(.unreachable)) }
                 if metadata?.opcode == .text, let content, let reply = try? ServerFrame.decode(content), reply.id == frame.id {

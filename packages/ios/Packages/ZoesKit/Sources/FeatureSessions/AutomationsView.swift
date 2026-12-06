@@ -22,7 +22,7 @@ struct AutomationsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     LargeTitle("Automations").padding(.top, 6).padding(.bottom, Space.l)
                     if automations.isEmpty {
-                        EmptyState("No automations", figure: { Mascot(.waiting, size: 112) }, detail: "Make one on your Mac.")
+                        EmptyState("No automations", figure: { Mascot(.waiting, size: 112) }, detail: "Make one on your machine.")
                             .padding(.top, 96).padding(.horizontal, 24)
                     } else {
                         GroupCard(automations, separatorInset: Space.m) { automation in
@@ -142,7 +142,7 @@ struct RunNowSwipe<Content: View>: View {
             .background(alignment: .trailing) {
                 if offset < 0 {
                 HStack(spacing: 6) {
-                    Text("Run Now").font(.system(size: 13, weight: .semibold))
+                    Text("Run Now").font(.system(size: 14, weight: .semibold))
                     Icon.play.image(size: 16)
                 }
                 .foregroundStyle(.white)

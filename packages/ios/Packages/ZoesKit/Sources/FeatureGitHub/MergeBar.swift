@@ -61,7 +61,7 @@ struct MergeBar: View {
                 GradientSpinner(size: 14)
                 Text(model.busy ?? "")
             }
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(Palette.textInverse.color)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Palette.text.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
@@ -90,7 +90,7 @@ struct MergeBar: View {
                 .accessibilityValue(method.label)
             }
             .buttonStyle(.plain)
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 17, weight: .semibold))
             .lineLimit(1)
             .foregroundStyle(Palette.textInverse.color)
             .background(Palette.text.color)

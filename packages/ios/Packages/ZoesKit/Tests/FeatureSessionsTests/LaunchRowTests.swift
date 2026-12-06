@@ -17,7 +17,7 @@ struct LaunchRowTests {
         let marks = LaunchRow.rows(creation(["prepare", "verify", "fetch"])).map(\.mark)
         #expect(marks == [.done, .done, .running, .later, .later, .later, .later])
         #expect(LaunchRow.rows(creation(["prepare", "verify"], failed: true)).map(\.mark).prefix(2) == [.done, .failed])
-        #expect(LaunchRow.rows(nil).map(\.label) == ["Asking your Mac"])
+        #expect(LaunchRow.rows(nil).map(\.label) == ["Asking your machine"])
     }
 
     @Test("a failed launch gives its reason on the step that failed, or on the first row when no step ran")

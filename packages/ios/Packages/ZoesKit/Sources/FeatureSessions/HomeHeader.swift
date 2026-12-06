@@ -20,8 +20,8 @@ struct HomeHeader: View {
                     title
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Mac: \(host.name)")
-                .accessibilityValue(macSwitch.othersWaiting ? "Another Mac has sessions up next" : "")
+                .accessibilityLabel("Machine: \(host.name)")
+                .accessibilityValue(macSwitch.othersWaiting ? "Another machine has sessions up next" : "")
                 .popover(isPresented: $showsMacs, arrowEdge: .top) {
                     // A row's press switches Macs or pushes, and the card goes with it.
                     MacSwitcherCard(macSwitch)

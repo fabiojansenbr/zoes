@@ -117,7 +117,7 @@ struct PullRequestScreen: View {
                     if let branch = newPr.branch {
                         HStack(spacing: Space.xs) {
                             Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
-                            Text(branch).font(.system(size: 11, weight: .medium, design: .monospaced)).truncationMode(.middle)
+                            Text(branch).font(.system(size: 12, weight: .medium, design: .monospaced)).truncationMode(.middle)
                         }
                     }
                 }

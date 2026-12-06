@@ -82,7 +82,7 @@ struct CreatePullRequestSheet: View {
                 } label: {
                     GroupRow("Base", leading: { RowIcon(.branch) }, trailing: {
                         HStack(spacing: Space.s) {
-                            Text(base ?? "Default").font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                            Text(base ?? "Default").font(.system(size: 14, design: .monospaced)).foregroundStyle(Palette.text2.color)
                             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text3.color)
                         }
                     })

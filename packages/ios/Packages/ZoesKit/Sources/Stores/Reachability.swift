@@ -53,9 +53,9 @@ public enum Reachability: Hashable, Sendable {
         case .online: "Connected"
         case .connecting: "Connecting…"
         case .reconnecting: "Reconnecting…"
-        case .unreachable: "Can't reach this Mac"
-        case .revoked: "Removed from this Mac"
-        case .updateMac: "Update the Mac"
+        case .unreachable: "Can't reach this machine"
+        case .revoked: "Removed from this machine"
+        case .updateMac: "Update the machine"
         case .updatePhone: "Update this app"
         case .stopped: "Disconnected"
         }

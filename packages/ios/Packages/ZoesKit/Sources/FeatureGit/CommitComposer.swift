@@ -69,7 +69,7 @@ private struct CommitButton: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Palette.textInverse.color)
             .lineLimit(1)
             .padding(.horizontal, Space.m)

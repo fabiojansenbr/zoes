@@ -201,7 +201,7 @@ struct WorkspaceStoreTests {
         await s.remove(Removal(id: path, label: "Phone terminal", local: false))
         #expect(s.hidden.isEmpty)
         let failed = s.takeFailedRemoval()
-        #expect(failed?.error == "Not connected to your Mac")
+        #expect(failed?.error == "Not connected to your machine")
         #expect(failed?.label == "Phone terminal")
         #expect(s.takeFailedRemoval() == nil)
         #expect(s.projects == Sample.projects, "the worktree stays listed")
@@ -250,7 +250,7 @@ struct WorkspaceStoreTests {
         let tree = Sample.projects[0].path
         await #expect(throws: DaemonError.self) { try await s.loadBranches(tree: tree) }
         #expect(s.branches[tree] == nil)
-        #expect(s.branchErrors[tree] == "Not connected to your Mac")
+        #expect(s.branchErrors[tree] == "Not connected to your machine")
     }
 }
 

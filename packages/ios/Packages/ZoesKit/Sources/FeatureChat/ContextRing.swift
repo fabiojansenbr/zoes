@@ -59,8 +59,8 @@ struct ContextCard: View {
         HStack(spacing: 14) {
             ContextRing(percent: percent, tint: ContextRing.tint(used, window), size: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Context window").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color)
-                Text("\(percent)% used").font(.system(size: 12)).foregroundStyle(Palette.text2.color)
+                Text("Context window").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color)
+                Text("\(percent)% used").font(.system(size: 13)).foregroundStyle(Palette.text2.color)
             }
             Spacer(minLength: 0)
         }

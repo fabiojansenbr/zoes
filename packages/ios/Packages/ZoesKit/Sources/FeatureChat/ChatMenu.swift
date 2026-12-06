@@ -29,8 +29,8 @@ struct ChatMenu<Header: View>: View {
                 Button(action: item.action) {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title).font(.system(size: 15))
-                            if let hint = item.hint { Text(hint).font(.system(size: 12)).foregroundStyle(Palette.text2.color) }
+                            Text(item.title).font(.system(size: 17))
+                            if let hint = item.hint { Text(hint).font(.system(size: 13)).foregroundStyle(Palette.text2.color) }
                         }
                         Spacer(minLength: Space.s)
                         if let icon = item.icon {

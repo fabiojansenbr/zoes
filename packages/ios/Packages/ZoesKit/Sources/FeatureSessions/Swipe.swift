@@ -117,7 +117,7 @@ struct Swipe: ViewModifier {
                 .frame(minHeight: 18, maxHeight: 34)
                 .background(swipe.tint, in: Capsule())
             Text(swipe.title)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.text2.color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

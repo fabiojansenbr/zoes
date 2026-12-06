@@ -26,7 +26,6 @@ struct ComposerView: View {
     /// The field holding the keyboard; the chat screen lets it go on a tap or swipe down the transcript.
     var focus: FocusState<ChatField?>.Binding
     @Environment(\.openURL) private var openURL
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboard = HardwareKeyboard.attached
     /// The draft the suggest list was closed on; it opens again once the draft changes.
@@ -38,6 +37,7 @@ struct ComposerView: View {
     @State private var fullHeight: CGFloat = 0
     @State private var editing = false
     @State private var attachSource: AttachSource?
+    @State private var accountOpen = false
     @State private var confirmingFull = false
     #if os(iOS)
         @State private var selection: TextSelection?
@@ -145,8 +145,7 @@ struct ComposerView: View {
     private var closedNote: some View {
         VStack(spacing: 0) {
             Text("This session was closed").font(ChatFont.small.weight(.semibold)).foregroundStyle(Palette.text2.color)
-            Button { dismiss() } label: { Text("Go Back").hitTarget() }
-                .buttonStyle(.plain).font(ChatFont.small).foregroundStyle(Palette.accent.color)
+            GoBack()
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Space.s)
@@ -242,7 +241,7 @@ struct ComposerView: View {
                             Icon.target.image(size: 13).font(.system(size: 11, weight: .medium))
                             Text(words).accentShimmer(g.status == "active")
                         }
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Palette.accent.color)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
@@ -260,7 +259,7 @@ struct ComposerView: View {
                             Icon.layers.image(size: 13).font(.system(size: 11, weight: .medium))
                             Text("\(tasks) in background")
                         }
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle((open ? Palette.textInverse : Palette.text).color)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
@@ -284,7 +283,12 @@ struct ComposerView: View {
                     overlay = nil
                     attachSource = s
                 }
-            })
+            } + (account.map { _, current in
+                [ChatMenuItem(title: "Account", hint: "\(current.name) · \(Int(AccountPanel.peak(current)))% used", icon: .gauge) {
+                    overlay = nil
+                    accountOpen = true
+                }]
+            } ?? []))
             .menuTransition(.bottomLeading, reduce: reduceMotion)
         case .goal?:
             if let goal = store.summary?.goal { goalMenu(goal).menuTransition(.bottomLeading, reduce: reduceMotion) }
@@ -328,10 +332,10 @@ struct ComposerView: View {
         items.append(ChatMenuItem(title: "Clear the goal", icon: .trash, destructive: true) { sendGoal("clear") })
         return ChatMenu(items: items, width: 298) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Goal").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text2.color)
-                Text(goal.objective).font(.system(size: 13.5)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
+                Text("Goal").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
+                Text(goal.objective).font(.system(size: 14)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
                 if let spent = Self.spent(goal) {
-                    Text(spent).font(.system(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                    Text(spent).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
                 }
             }
             .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
@@ -435,7 +439,9 @@ struct ComposerView: View {
                 .padding(.vertical, -PromptEditor.inset)
                 .clipped()
                 .overlay(alignment: .topLeading) {
-                    if store.draft.text.isEmpty { Text(placeholder).foregroundStyle(Palette.text3.color).allowsHitTesting(false) }
+                    if store.draft.text.isEmpty {
+                        Text(placeholder).foregroundStyle(Palette.text3.color).padding(.leading, PromptEditor.lead).allowsHitTesting(false)
+                    }
                 }
         } else {
             #if os(iOS)
@@ -472,7 +478,13 @@ struct ComposerView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.armed)
-            .accessibilityLabel("Attach images")
+            .accessibilityLabel("Attach or switch account")
+            .popover(isPresented: $accountOpen, arrowEdge: .bottom) {
+                if let (agent, current) = account {
+                    AccountPanel(accounts: providerAccounts(agent), current: current, provider: agent.provider, machine: machine,
+                                 switchTo: { store.switchAccount($0) }, close: { accountOpen = false })
+                }
+            }
             ViewThatFits(in: .horizontal) {
                 settings(.all)
                 settings(.noEffort)
@@ -538,7 +550,7 @@ struct ComposerView: View {
                     StatusGlyph(live ? .working : .done, size: 11)
                     Text(fit <= .noEffort ? full : fit == .noModelName ? label : AgentMap.chipCount(map))
                 }
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.text.color)
                 .padding(.horizontal, 10)
                 .frame(height: 32)
@@ -553,19 +565,17 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var footer: some View {
-        let account = store.summary.flatMap { $0.chatOnly == true ? currentAccount($0).map { ($0, $1) } : nil }
-        if store.notice != nil || account != nil {
-            HStack(spacing: Space.s) {
-                if let (agent, current) = account {
-                    AccountChip(accounts: providerAccounts(agent), current: current, provider: agent.provider, machine: machine) { store.switchAccount($0) }
-                }
-                Spacer(minLength: 0)
-                if let notice = store.notice { Text(notice).foregroundStyle(Palette.amber.color).lineLimit(2) }
-            }
-            .font(.system(size: 11.5))
-            .foregroundStyle(Palette.text3.color)
-            .padding(.horizontal, Space.xs)
+        if let notice = store.notice {
+            Text(notice).foregroundStyle(Palette.amber.color).lineLimit(2)
+                .font(.system(size: 12))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, Space.xs)
         }
+    }
+
+    /// The agent and the account it runs on, for a chat agent on a Mac with several accounts for its provider.
+    private var account: (AgentSummary, Account)? {
+        store.summary.flatMap { $0.chatOnly == true ? currentAccount($0) : nil }
     }
 
     private func providerAccounts(_ agent: AgentSummary) -> [Account] {
@@ -586,13 +596,24 @@ enum PillFit: Comparable {
     case all, noEffort, noModelName, noWords
 }
 
+/// Its own view: `dismiss` changes as the chat is pushed, and the composer would redraw with it.
+@MainActor
+private struct GoBack: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: { Text("Go Back").hitTarget() }
+            .buttonStyle(.plain).font(ChatFont.small).foregroundStyle(Palette.accent.color)
+    }
+}
+
 /// The queue tray; its own view, so only it reads the session that every stream frame changes.
 @MainActor
 private struct QueueSlot: View {
     let store: ChatStore
     let canSteer: Bool
 
-    var shows: Bool { !Queue.waiting(store.session.outgoing.list).isEmpty }
+    var shows: Bool { store.queueing }
 
     var body: some View {
         let session = store.session
@@ -626,7 +647,8 @@ extension View {
 private struct EditorLines: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, macOS 26, *) {
-            content.lineHeight(.exact(points: BubbleBody.lineHeight))
+            // The text view's margins narrow its lines, so it wraps sooner than a `Text` as wide.
+            content.lineHeight(.exact(points: BubbleBody.lineHeight)).padding(.horizontal, PromptEditor.lead)
         } else {
             content
         }

@@ -36,12 +36,17 @@ public final class TestServer: @unchecked Sendable {
             let context = NWConnection.ContentContext(identifier: "slow", metadata: [metadata])
             let size = (data.count + pieces - 1) / pieces
             let gap = (Double(over.components.seconds) + Double(over.components.attoseconds) / 1e18) / Double(pieces)
-            for i in 0..<pieces {
+            // Each piece schedules the next: pieces timed independently on a concurrent queue can overtake one another,
+            // and a final piece sent early completes the message without the one it passed.
+            let order = DispatchQueue(label: "test.server.slow")
+            let start = DispatchTime.now()
+            @Sendable func send(_ i: Int) {
                 let piece = data.subdata(in: min(i * size, data.count)..<min((i + 1) * size, data.count))
-                DispatchQueue.global().asyncAfter(deadline: .now() + gap * Double(i)) { [connection] in
-                    connection.send(content: piece, contentContext: context, isComplete: i == pieces - 1, completion: .idempotent)
-                }
+                connection.send(content: piece, contentContext: context, isComplete: i == pieces - 1, completion: .idempotent)
+                guard i + 1 < pieces else { return }
+                order.asyncAfter(deadline: start + gap * Double(i + 1)) { send(i + 1) }
             }
+            order.async { send(0) }
         }
 
         /// Drops the socket without a close frame, as a sleeping Mac would.

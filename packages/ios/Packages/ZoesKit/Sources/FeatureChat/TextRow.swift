@@ -34,9 +34,11 @@ private struct RevealText: View {
 
     var body: some View {
         if let reveal = reveal(text.message) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !reveal.moving(Date.timeIntervalSinceReferenceDate))) { context in
-                let cut = reveal.cut(text.text, from: text.offset, context.date.timeIntervalSinceReferenceDate)
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !reveal.moving(Date.timeIntervalSinceReferenceDate))) { context in
+                let now = context.date.timeIntervalSinceReferenceDate
+                let cut = reveal.cut(text.text, from: text.offset, now)
                 MarkdownView(String(decoding: text.text.utf8.prefix(cut), as: UTF8.self), style: .chat, onLink: onLink)
+                    .environment(\.streamFade, reveal.pace(now).map { StreamFade(rate: $0.rate, since: $0.since, duration: Reveal.fade) })
             }
         } else {
             MarkdownView(text.text, style: .chat, onLink: onLink)

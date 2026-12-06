@@ -13,7 +13,7 @@ struct SessionRow: View {
     var nested = false
     @Environment(\.staleSince) private var stale
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .subheadline) private var titleScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var titleScale: CGFloat = 1
 
     var body: some View {
         let s = session.summary
@@ -22,9 +22,9 @@ struct SessionRow: View {
         let stacked = typeSize.isAccessibilitySize
         HStack(spacing: nested ? 10 : Space.m) {
             AgentTile(s.provider, running: status == .working && stale == nil)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(SessionText.title(s))
-                    .font(.system(size: (nested ? 14 : 15) * titleScale, weight: .medium))
+                    .font(.system(size: (nested ? 15 : 17) * titleScale, weight: .medium))
                     .foregroundStyle(Palette.text.color)
                     .lineLimit(stacked ? 3 : 1)
                     .shimmer(status == .working && stale == nil)
@@ -37,7 +37,7 @@ struct SessionRow: View {
         .padding(.leading, nested ? 38 : Space.m)
         .padding(.trailing, Space.m)
         .padding(.vertical, stacked ? Space.s : 0)
-        .frame(minHeight: nested ? 58 : (meta.isEmpty ? RowHeight.single : RowHeight.double) + 10)
+        .frame(minHeight: nested ? 64 : (meta.isEmpty ? RowHeight.single : RowHeight.double) + 10)
         .opacity(stale == nil ? 1 : 0.55)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

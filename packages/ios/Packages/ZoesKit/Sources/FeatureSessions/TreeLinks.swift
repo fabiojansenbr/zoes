@@ -38,6 +38,8 @@ struct TreeLinks: View {
                 Text("Browse")
             }
         }
+        // Every tile as tall as the tallest, so a two-line title doesn't leave its neighbours short.
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear { host.git.show(tree) }
         .onDisappear { host.git.hide(tree) }
         .task {
@@ -89,12 +91,12 @@ private struct TileLink<Detail: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 icon.image(size: 18).font(.system(size: 16)).foregroundStyle((tint ?? Palette.text).color).frame(height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(2)
-                    detail.textStyle(.meta).foregroundStyle(Palette.text2.color).lineLimit(2)
+                    Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(2)
+                    detail.textStyle(.meta).foregroundStyle(Palette.text2.color).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .padding(Space.m)
-            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity, alignment: .topLeading)
             .cardBackground()
             .contentShape(Rectangle())
         }

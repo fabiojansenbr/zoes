@@ -52,7 +52,7 @@ struct PrHeader: View {
                 Text(opened).lineLimit(1)
             }
         }
-        .font(.system(size: 13.5))
+        .font(.system(size: 14))
         .foregroundStyle(Palette.text2.color)
     }
 
@@ -140,10 +140,10 @@ struct PrHeader: View {
     private var branchRow: some View {
         PrPropertyRow(icon: Icon.branch.image(size: 15), label: "Branch") {
             if let branch {
-                Text(branch).font(.system(size: 13, weight: .medium, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                Text(branch).font(.system(size: 14, weight: .medium, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 Icon.chevronRight.image(size: 11).foregroundStyle(Palette.text3.color)
             }
-            Text(PullRequestText.baseBranch(pr.base)).font(.system(size: 13, weight: .medium, design: .monospaced)).lineLimit(1).layoutPriority(1)
+            Text(PullRequestText.baseBranch(pr.base)).font(.system(size: 14, weight: .medium, design: .monospaced)).lineLimit(1).layoutPriority(1)
             if pr.additions != nil || pr.deletions != nil {
                 HStack(spacing: Space.xs) {
                     Text("+\(pr.additions ?? 0)").foregroundStyle(Palette.green.color)

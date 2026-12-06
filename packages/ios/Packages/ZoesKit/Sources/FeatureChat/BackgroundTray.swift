@@ -35,7 +35,7 @@ struct BackgroundTray: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Hide")
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Palette.text2.color)
             .padding(.horizontal, Space.s)
             .frame(minHeight: 30)
@@ -49,13 +49,13 @@ struct BackgroundTray: View {
                         }
                         .frame(width: 14)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(Background.name(call)).font(call.agent == nil ? .system(size: 12.5, weight: .medium, design: .monospaced) : .system(size: 13.5))
+                            Text(Background.name(call)).font(call.agent == nil ? .system(size: 13, weight: .medium, design: .monospaced) : .system(size: 14))
                                 .foregroundStyle(Palette.text.color).lineLimit(1)
                             Ticking { now in
                                 let ran = TimeText.elapsed(seconds: AgentMap.ranMs(call, now) / 1000)
                                 Text([Background.doing(call) ?? Self.lastLine(call.output), ran].compactMap(\.self).joined(separator: " · ")).monospacedDigit()
                             }
-                            .font(.system(size: 11))
+                            .font(.system(size: 12))
                             .foregroundStyle(Palette.text2.color)
                             .lineLimit(1)
                         }

@@ -18,7 +18,7 @@ struct SubAgentRow: View {
             HStack(spacing: Space.m) {
                 AgentTile(provider, size: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Agent.name(agent)).font(.system(size: 15)).foregroundStyle(Palette.text.color).lineLimit(1)
+                    Text(Agent.name(agent)).font(.system(size: 17)).foregroundStyle(Palette.text.color).lineLimit(1)
                     Text(SubAgentLine.status(call, agent)).font(ChatFont.caption).foregroundStyle(Palette.text2.color).lineLimit(1)
                 }
                 Spacer(minLength: Space.s)

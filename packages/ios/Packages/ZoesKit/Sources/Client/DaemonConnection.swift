@@ -68,8 +68,14 @@ public actor DaemonConnection {
 
     private struct Pending {
         let continuation: CheckedContinuation<ServerMessage, any Error>
-        let timeout: Task<Void, Never>
+        var timeout: Task<Void, Never>
+        /// Bytes received since the timer was armed.
+        var arriving: NWConnection.PendingDataTransferReport?
+        var extended = 0
     }
+
+    /// A request whose timer fires while bytes still arrive gets the timer again this many times.
+    private static let maxExtensions = 2
 
     private let queue = DispatchSerialQueue(label: "dev.mingo.anywhere.connection")
     private let continuation: AsyncStream<ConnectionEvent>.Continuation
@@ -252,17 +258,42 @@ public actor DaemonConnection {
         let id = nextId()
         try write(ClientFrame(id: id, message))
         let limit = timeout ?? config.requestTimeout
+        let arriving = connection?.startDataTransferReport()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let timer = Task { [weak self] in
-                    try? await Task.sleep(for: limit)
-                    await self?.abandon(id, .timedOut)
-                }
-                pending[id] = Pending(continuation: continuation, timeout: timer)
+                pending[id] = Pending(continuation: continuation, timeout: timer(id, limit), arriving: arriving)
             }
         } onCancel: {
             Task { await self.abandon(id, .cancelled) }
         }
+    }
+
+    private func timer(_ id: String, _ limit: Duration) -> Task<Void, Never> {
+        Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            await self?.expired(id, limit)
+        }
+    }
+
+    /// A big reply crawling in over a slow link outlasts the timer, so bytes on the socket since it was armed buy another round.
+    private func expired(_ id: String, _ limit: Duration) {
+        guard var waiting = pending[id] else { return }
+        guard waiting.extended < Self.maxExtensions, let report = waiting.arriving else { return abandon(id, .timedOut) }
+        waiting.arriving = nil
+        pending[id] = waiting
+        report.collect(queue: queue) { [weak self] report in
+            let received = report.pathReports.contains { $0.receivedApplicationByteCount > 0 }
+            self?.assumeIsolated { $0.extend(id, limit, received: received) }
+        }
+    }
+
+    private func extend(_ id: String, _ limit: Duration, received: Bool) {
+        guard var waiting = pending[id] else { return }
+        guard received, let connection else { return abandon(id, .timedOut) }
+        waiting.extended += 1
+        waiting.arriving = connection.startDataTransferReport()
+        waiting.timeout = timer(id, limit)
+        pending[id] = waiting
     }
 
     /// Sends without waiting; any reply arrives on `events`. Returns the message's id.

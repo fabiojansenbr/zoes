@@ -13,7 +13,7 @@ public struct TopBarTitle<Detail: View>: View {
     public var body: some View {
         VStack(spacing: Space.xxs) {
             Text(title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Palette.text.color)
                 .lineLimit(1)
                 .truncationMode(.middle)

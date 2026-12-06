@@ -259,7 +259,7 @@ extension NewSessionView {
             }
         }
         let none = CardChoice(
-            id: "none", title: "No project", hint: "Its own folder on the Mac", checked: draft.project.isEmpty,
+            id: "none", title: "No project", hint: "Its own folder on the machine", checked: draft.project.isEmpty,
             leading: Self.glyph(.folder)
         ) {
             draft.pick(project: "")

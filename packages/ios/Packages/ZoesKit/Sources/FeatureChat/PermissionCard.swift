@@ -27,12 +27,12 @@ struct PermissionCard: View {
                     .frame(width: 32, height: 32)
                     .background(Palette.amberBackground.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Allow \(ask.toolName)?").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color)
+                    Text("Allow \(ask.toolName)?").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color)
                     Text("\(who) is paused until you answer").font(ChatFont.caption).foregroundStyle(Palette.text2.color)
                 }
             }
             ScrollView {
-                Text(what).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Palette.text.color)
+                Text(what).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.text.color)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                     .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))

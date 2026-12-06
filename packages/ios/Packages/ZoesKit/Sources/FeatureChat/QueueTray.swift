@@ -25,17 +25,17 @@ struct QueueTray: View {
                         .accessibilityHint("Sends the queued messages in order")
                 }
             }
-            .font(.system(size: 13))
+            .font(.system(size: 14))
             .foregroundStyle(Palette.text2.color)
             .padding(.horizontal, Space.s)
             .frame(minHeight: 28)
             ForEach(sends, id: \.id) { p in
                 HStack(spacing: Space.s) {
-                    Text(Sticky.oneLine(p.text)).font(.system(size: 13.5)).foregroundStyle(Palette.text.color).lineLimit(1)
+                    Text(Sticky.oneLine(p.text)).font(.system(size: 14)).foregroundStyle(Palette.text.color).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if canSteer {
                         Button { steer(p.id) } label: { Text("Steer").hitPad() }
-                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.accent.color)
+                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent.color)
                             .accessibilityHint("Sends it into the turn underway")
                     }
                     Button { edit(p.id) } label: { Icon.edit.image(size: 14).font(.system(size: 13)).hitPad() }.accessibilityLabel("Edit queued message")

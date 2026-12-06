@@ -62,7 +62,7 @@ public struct EndedView: View {
             switch reachability {
             case .revoked:
                 Button("Pair again") { pairing = true }.buttonStyle(.action(.primary, fullWidth: true))
-                Button("Forget this Mac") { forgetting = true }.buttonStyle(.action(.destructive, fullWidth: true))
+                Button("Forget this machine") { forgetting = true }.buttonStyle(.action(.destructive, fullWidth: true))
             case .updatePhone:
                 Link("Open the App Store", destination: Self.appStore).buttonStyle(.action(.primary, fullWidth: true))
             default:
@@ -85,9 +85,9 @@ public struct EndedView: View {
     nonisolated static func copy(_ reachability: Reachability, mac: String) -> Copy {
         switch reachability {
         case .revoked:
-            Copy(title: "Removed from \(mac)", message: "This iPhone was removed in Zoes on the Mac. Pair again with a new code to come back.")
+            Copy(title: "Removed from \(mac)", message: "This iPhone was removed in Zoes on the machine. Pair again with a new code to come back.")
         case .updateMac:
-            Copy(title: "Update Zoes on \(mac)", message: "The Mac’s Zoes is older than this app. Update it on the Mac, then try again.")
+            Copy(title: "Update Zoes on \(mac)", message: "The machine’s Zoes is older than this app. Update it on the machine, then try again.")
         case .updatePhone:
             Copy(title: "Update this app", message: "\(mac) runs a newer Zoes than this app speaks. Update it from the App Store.")
         default:

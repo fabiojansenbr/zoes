@@ -42,7 +42,7 @@ struct CreationProgress: View {
         if let creation, waiting {
             rows.append(LaunchRow(label: SessionText.creating(creation), mark: .running))
         } else if steps.isEmpty && !failed {
-            rows.append(LaunchRow(label: "Asking your Mac", mark: .running))
+            rows.append(LaunchRow(label: "Asking your machine", mark: .running))
         }
         return rows
     }

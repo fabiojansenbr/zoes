@@ -20,7 +20,7 @@ struct ConflictCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s) {
                 DotMatrix(DotMatrix.cross, color: Palette.red, size: 12).frame(width: 16)
-                Text("Conflicts with \(Text(base).font(.system(size: 14, design: .monospaced)))")
+                Text("Conflicts with \(Text(base).font(.system(size: 15, design: .monospaced)))")
                     .font(TextStyle.rowTitle.weight(.semibold).font)
                     .foregroundStyle(Palette.text.color)
             }

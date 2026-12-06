@@ -15,6 +15,14 @@ private func page(_ status: GitStatus, from: Int, count: Int) -> GitStatus {
 @Suite("Git store")
 @MainActor
 struct GitStoreTests {
+    @Test("looking a tree up makes nothing, and showing it makes its changes")
+    func existingChanges() {
+        let store = GitStore()
+        #expect(store.existingChanges(Sample.tree) == nil)
+        store.show(Sample.tree)
+        #expect(store.existingChanges(Sample.tree) === store.changes(Sample.tree))
+    }
+
     @Test("the first page replaces the list and later pages extend it while the rev holds")
     func pages() {
         let store = GitStore()

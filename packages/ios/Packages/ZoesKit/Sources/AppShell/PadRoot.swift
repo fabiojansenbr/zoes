@@ -37,7 +37,7 @@ struct PadRoot: View {
             sidebar
         } detail: {
             NavigationStack(path: path) {
-                SettingsView(app: app, pair: pair).routeDestinations(app: app, navigator: navigator, pair: pair)
+                SettingsView(app: app, pair: pair).routeDestinations(app: app, navigator: navigator)
             }
         }
     }
@@ -61,7 +61,7 @@ struct PadRoot: View {
         } detail: {
             NavigationStack(path: path) {
                 EmptyState("Pick a session", mood: .waiting).frame(maxHeight: .infinity).screenBackground()
-                .routeDestinations(app: app, navigator: navigator, pair: pair)
+                .routeDestinations(app: app, navigator: navigator)
             }
         }
     }

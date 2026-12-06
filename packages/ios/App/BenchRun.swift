@@ -39,6 +39,11 @@ final class BenchDriver {
     private var stream = Frames()
     private var scroll = Frames()
     private var moved: CGFloat = 0
+    /// The mark of the update run on the last tick, whose frame this tick times.
+    private var marking: String?
+    private var marked: [String: [Double]] = [:]
+    /// The worst frame between marked ones, where work a mark put off lands.
+    private var unmarked = 0.0
 
     private enum Phase {
         case streaming(Int)
@@ -84,6 +89,8 @@ final class BenchDriver {
         if last != 0 {
             let cpu = Double(now - last) / 1e6
             let late = link.timestamp - lastStamp > (link.targetTimestamp - link.timestamp) * 1.5
+            if let mark = marking { marked[mark, default: []].append(cpu) } else if case .streaming = phase, !marked.isEmpty { unmarked = max(unmarked, cpu) }
+            marking = nil
             switch phase {
             case .streaming:
                 stream.cpu.append(cpu)
@@ -98,6 +105,7 @@ final class BenchDriver {
         if (stream.cpu.count + scroll.cpu.count) % 120 == 0 { NSLog("IOSBENCH-progress %d stream, %d scroll frames", stream.cpu.count, scroll.cpu.count) }
         switch phase {
         case .streaming(let n) where n < screen.updates.count:
+            marking = screen.marks[n]
             screen.updates[n]()
             phase = .streaming(n + 1)
         case .streaming where Self.hold:
@@ -132,11 +140,12 @@ final class BenchDriver {
     private func finish() {
         link?.invalidate()
         let fromEnd = mainScroll().map { $0.contentSize.height - $0.bounds.maxY + $0.adjustedContentInset.bottom } ?? 0
-        let line = [
+        let line = ([
             "IOSBENCH", scenario.name, String(format: "load %.0f ms", load), "stream cpu p50/p95/max \(stream.line())",
             "scroll cpu p50/p95/max \(scroll.line()) over \(Int(moved)) pt, ending \(Int(fromEnd)) pt above the end", String(format: "memory %.0f MB", Self.footprint()),
             "\(UIScreen.main.maximumFramesPerSecond) Hz",
-        ].joined(separator: "|")
+        ] + marked.keys.sorted().map { Self.markLine($0, marked[$0]!) } + (marked.isEmpty ? [] : [String(format: "unmarked max %.1f ms", unmarked)]))
+            .joined(separator: "|")
         print(line)
         NSLog("%@", line)
         exit(0)
@@ -149,6 +158,13 @@ final class BenchDriver {
     static let scrollFrames = Int(ProcessInfo.processInfo.environment["UIBENCH_SCROLL"] ?? "") ?? 240
 
     /// The main thread's own CPU time, so the host's other processes don't blur the numbers.
+    /// A mark's first frame, then the median and worst of the rest: the first push pays for what later ones reuse.
+    static func markLine(_ name: String, _ cpu: [Double]) -> String {
+        let rest = cpu.dropFirst().sorted()
+        let tail = rest.isEmpty ? "" : String(format: ", then p50/max %.1f/%.1f over %d", rest[rest.count / 2], rest.last!, rest.count)
+        return String(format: "%@ first %.1f ms", name, cpu[0]) + tail
+    }
+
     static func clock() -> UInt64 { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
 
     static func footprint() -> Double {

@@ -16,6 +16,8 @@ struct PromptEditor: View {
     @State private var before: (text: String, point: Int?) = ("", nil)
     /// The text view's own margin above and below the text.
     static let inset: CGFloat = 8
+    /// The text view's own margin left of the text, where the caret sits in an empty draft.
+    static let lead: CGFloat = 5
 
     var body: some View {
         TextEditor(text: $shown, selection: $selection)

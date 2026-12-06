@@ -69,14 +69,6 @@ struct PadSidebar: View {
         TreeSidebar(host: host, selected: selection, folded: $folds.foldedProjects, projectIndent: Self.indent, treeIndent: narrow ? 40 : 48) {
             PadRoot.Item(tab: .sessions, mac: host.id, tree: $0)
         }
-        let terminals = PadRoot.Item(tab: .terminals, mac: host.id)
-        SidebarRow("Terminals", selected: terminals == selection) {
-            Icon.terminal.image(size: 16)
-        } trailing: {
-            EmptyView()
-        }
-        .sidebarListRow(selected: terminals == selection, indent: Self.indent)
-        .tag(terminals)
     }
 
     private func header(_ host: HostModel) -> some View {
@@ -103,7 +95,7 @@ struct PadSidebar: View {
                     SidebarChevron(open: isOpen)
                 }
                 .padding(.horizontal, Space.m)
-                .frame(height: 36)
+                .frame(height: 40)
                 .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 .contentShape(Rectangle())
             }
@@ -113,7 +105,7 @@ struct PadSidebar: View {
         .listRowBackground(Color.clear)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(host.reachability(at: .now).label)
-        .accessibilityHint(isOpen ? "Hides this Mac's sessions" : "Shows this Mac's sessions")
+        .accessibilityHint(isOpen ? "Hides this machine's sessions" : "Shows this machine's sessions")
     }
 
     private var settings: some View {

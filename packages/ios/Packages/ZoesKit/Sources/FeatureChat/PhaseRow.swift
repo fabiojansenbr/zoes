@@ -19,16 +19,16 @@ struct PhaseRow: View {
                     actions.toggle(phase.id, true)
                 } label: {
                     HStack(spacing: 6) {
-                        Text(phase.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(phase.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                             .foregroundStyle((phase.live ? Palette.accent : Palette.text).color)
                             .accentShimmer(phase.live)
-                        Text("· \(phase.count) step\(phase.count == 1 ? "" : "s")").font(.system(size: 13)).foregroundStyle(Palette.text3.color)
+                        Text("· \(phase.count) step\(phase.count == 1 ? "" : "s")").font(.system(size: 14)).foregroundStyle(Palette.text3.color)
                             .fixedSize()
                         if !phase.open {
                             Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text3.color)
                         }
                     }
-                    .frame(minHeight: 18)
+                    .frame(minHeight: 22)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -85,7 +85,7 @@ struct ThinkingStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Button(action: toggle) {
-                FoldLine(label: live ? "Thinking" : thought ?? "Thought", open: open, shimmer: live).frame(minHeight: 24)
+                FoldLine(label: live ? "Thinking" : thought ?? "Thought", open: open, shimmer: live).frame(minHeight: 28)
             }
             .buttonStyle(.plain)
             if open {

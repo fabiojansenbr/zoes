@@ -20,7 +20,7 @@ struct WelcomeView: View {
 
     private static let points = [Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .lock, title: "Private link over Tailscale")]
     private static let cloudPoints = [
-        Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .remote, title: "Reach each machine on your network or by Zoes relay"),
+        Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .remote, title: "Reach each machine on your network"),
     ]
 
     var body: some View {
@@ -28,7 +28,7 @@ struct WelcomeView: View {
             VStack(spacing: 0) {
                 Mascot(.waiting, size: 120).padding(.top, -12)
                 Text("Zoes").textStyle(.largeTitle).foregroundStyle(Palette.text.color).padding(.top, 18)
-                Text("Watch and drive the coding agents on your \(cloud == nil ? "Mac" : "machines"), from your iPhone")
+                Text("Watch and drive the coding agents on your \(cloud == nil ? "machine" : "machines"), from your iPhone")
                     .textStyle(.body).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).frame(maxWidth: 290).padding(.top, Space.s)
             }
             .padding(.horizontal, 32)
@@ -59,7 +59,7 @@ struct WelcomeView: View {
 
     private var actions: some View {
         VStack(spacing: Space.s) {
-            Text("On your Mac, open Zoes → Settings → Phone → Pair a phone.")
+            Text("On your machine, open Zoes → Settings → Phone → Pair a phone.")
                 .textStyle(.meta).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).padding(.bottom, 6)
             Button {
                 Haptics.tap()

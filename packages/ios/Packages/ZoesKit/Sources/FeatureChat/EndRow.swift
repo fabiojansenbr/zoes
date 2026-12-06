@@ -17,11 +17,11 @@ struct EndRow: View {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Palette.red.color)
                         .frame(width: 24, height: 24).background(Palette.redBackground.color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    Text("Error").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text.color)
+                    Text("Error").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color)
                     Spacer()
                     CopyButton(text: error)
                 }
-                Text(error).font(.system(size: 14)).foregroundStyle(Palette.text.color).textSelection(.enabled)
+                Text(error).font(.system(size: 15)).foregroundStyle(Palette.text.color).textSelection(.enabled)
             }
             .padding(Space.m)
             .cardBackground()

@@ -19,7 +19,7 @@ struct StickyPrompt: View {
         Button(action: jump) {
             HStack(spacing: Space.s) {
                 Icon.arrowUp.image(size: 14).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
-                Text(one.isEmpty ? Sticky.imageCount(images) : one).font(.system(size: 13)).foregroundStyle(Palette.text.color)
+                Text(one.isEmpty ? Sticky.imageCount(images) : one).font(.system(size: 14)).foregroundStyle(Palette.text.color)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Text(TimeText.clock(ms: at)).font(ChatFont.caption).monospacedDigit().foregroundStyle(Palette.text2.color)
             }

@@ -126,7 +126,7 @@ struct OnboardingPagerTests {
         let moved = [pager.advance(), pager.advance(), pager.advance()]
         #expect(moved == [true, true, true])
         #expect(pager.slide == .privateLink && pager.isLast)
-        #expect(pager.primaryTitle == "Pair with your Mac")
+        #expect(pager.primaryTitle == "Pair with your machine")
         let past = pager.advance()
         #expect(!past)
         #expect(pager.slide == .privateLink)

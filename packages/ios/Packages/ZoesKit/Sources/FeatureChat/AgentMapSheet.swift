@@ -21,7 +21,7 @@ struct AgentMapSheet: View {
             ZStack {
                 Text("Agents").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color)
                 Button("Done") { dismiss() }
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color).buttonStyle(.plain)
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color).buttonStyle(.plain)
                     .frame(maxWidth: .infinity, minHeight: HitTarget.minimum, alignment: .trailing)
             }
             .padding(.horizontal, Space.l)
@@ -55,7 +55,7 @@ struct AgentMapSheet: View {
             row(selected: false) {
                 AgentTile(provider, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color)
+                    Text(title).font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.text.color)
                     Text("Main · \(AgentMap.mainLine(transcript, map))").font(ChatFont.caption).foregroundStyle(Palette.text2.color)
                 }
                 .lineLimit(1)
@@ -73,7 +73,7 @@ struct AgentMapSheet: View {
                             .frame(width: 28, height: 28)
                             .cardBackground(Palette.fill2, radius: 8)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(Agent.name(s.agent)).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color)
+                            Text(Agent.name(s.agent)).font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.text.color)
                             Ticking { now in Text(Self.meta(s, now: now)).monospacedDigit() }
                             .font(ChatFont.caption)
                             .foregroundStyle((s.call.status == .failed ? Palette.red : Palette.text2).color)

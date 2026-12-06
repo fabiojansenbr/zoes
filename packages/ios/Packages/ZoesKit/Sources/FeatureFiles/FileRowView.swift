@@ -26,7 +26,7 @@ struct FileRowView: View, Equatable {
             .frame(width: 13)
             icon
             Text(row.entry.name)
-                .font(.system(size: 14, weight: row.entry.dir ? .medium : .regular))
+                .font(.system(size: 15, weight: row.entry.dir ? .medium : .regular))
                 .foregroundStyle((row.entry.ignored == true ? Palette.text3 : Palette.text).color)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -40,11 +40,11 @@ struct FileRowView: View, Equatable {
             if let failure = row.failure {
                 Text(failure).font(Typography.footnote).foregroundStyle(Palette.red.color).lineLimit(1)
             } else if let count, row.entry.git == nil {
-                Text("\(count)").font(.system(size: 12)).foregroundStyle(Palette.text2.color)
+                Text("\(count)").font(.system(size: 13)).foregroundStyle(Palette.text2.color)
             }
             if let letter = row.entry.git {
                 Text(letter)
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
                     .foregroundStyle(GitLetter.color(letter).color)
                     .accessibilityLabel(GitLetter.word(letter))
             }

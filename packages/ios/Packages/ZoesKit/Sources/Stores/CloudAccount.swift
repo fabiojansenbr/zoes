@@ -13,10 +13,7 @@ public final class CloudAccount {
 
     public private(set) var state: State
     public private(set) var machines: [CloudMachine] = []
-    public private(set) var relay = RelayUsage(used: 0)
     public private(set) var profile: CloudProfile?
-    /// The machine whose route is being changed on the `api`.
-    public private(set) var choosing: String?
     public private(set) var awaitingList: Bool
     public private(set) var failure: String?
     public private(set) var signingOut = false
@@ -43,7 +40,6 @@ public final class CloudAccount {
             api: CloudAPI(base: URL(string: "http://127.0.0.1:9")!),
             store: MemoryCloudSession(machines.map { _ in CloudSession(refreshToken: "preview", deviceId: "preview", clientId: "preview") }))
         account.machines = machines ?? []
-        account.relay = RelayUsage(used: account.machines.count { $0.route == .relay })
         account.profile = profile
         account.awaitingList = false
         return account
@@ -111,52 +107,10 @@ public final class CloudAccount {
     }
 
     private func apply(_ list: CloudMachines) {
-        relay = list.relay
         guard list.machines != machines else { return }
         machines = list.machines
         onMachines?(list.machines)
     }
-
-    public enum RouteResult: Hashable, Sendable {
-        case done
-        /// Both relay slots are held; the prompt says which, and why the user is asked.
-        case full(RelayFullPrompt)
-        case failed
-    }
-
-    /// Sets how the account reaches `machine`, on every device. `relay` with `from` moves that machine's slot here. Asking
-    /// for a slot the account hasn't got free, or the `api` finding none, answers `.full` for the user to choose.
-    public func choose(_ route: CloudRoute, for machine: CloudMachine, from: String? = nil) async -> RouteResult {
-        guard let tokens, choosing == nil else { return .failed }
-        let held = relayHolders
-        if route == .relay, from == nil, machine.route != .relay, relay.isFull {
-            return .full(RelayFullPrompt(machine: machine, known: held.map(\.hostId), holders: held))
-        }
-        choosing = machine.hostId
-        defer { choosing = nil }
-        let client = client
-        do {
-            let list = try await tokens.withAPI { try await client.route(route, for: machine.hostId, from: from, access: $0) }
-            guard tokens === self.tokens else { return .failed }
-            refreshes += 1
-            awaitingList = false
-            failure = nil
-            apply(list)
-            return .done
-        } catch CloudError.relayFull(let ids) {
-            await refresh()
-            let holders = ids.compactMap { id in machines.first { $0.hostId == id } }
-            return .full(RelayFullPrompt(machine: machine, known: held.map(\.hostId), holders: holders))
-        } catch CloudError.signedOut {
-            if tokens === self.tokens { signedOut() }
-            return .failed
-        } catch {
-            failure = "Couldn't change how it's reached."
-            return .failed
-        }
-    }
-
-    public var relayHolders: [CloudMachine] { machines.filter { $0.route == .relay } }
 
     /// Signs this phone out on the `api`, then forgets it here whether or not the `api` answered. Until the Keychain
     /// lets go of the token, it stays signed in with a failure.
@@ -177,7 +131,6 @@ public final class CloudAccount {
         tokens = nil
         state = .signedOut
         machines = []
-        relay = RelayUsage(used: 0)
         profile = nil
         onMachines?([])
     }

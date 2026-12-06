@@ -52,7 +52,7 @@ struct PrDescription: View {
                         Text(open ? "Show less" : "Show more")
                         Icon.chevronDown.image(size: 12).rotationEffect(.degrees(open ? 180 : 0))
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.text.color)
                     .frame(minHeight: 36)
                     .contentShape(Rectangle())

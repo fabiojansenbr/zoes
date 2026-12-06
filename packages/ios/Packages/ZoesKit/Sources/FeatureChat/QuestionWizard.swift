@@ -27,7 +27,7 @@ struct QuestionWizard: View {
                 if !q.header.isEmpty { Chip(q.header) }
                 Spacer(minLength: 0)
                 if wizard.questions.count > 1 {
-                    Text("\(wizard.page + 1) of \(wizard.questions.count)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                    Text("\(wizard.page + 1) of \(wizard.questions.count)").font(.system(size: 13, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(Palette.text2.color)
                 }
             }
@@ -49,7 +49,7 @@ struct QuestionWizard: View {
                     TextField(wizard.currentPlaceholder, text: Binding(get: { wizard.currentTyped }, set: { text in change { w in w.setTyped(text); return .stay } }), axis: .vertical)
                         .lineLimit(1...4)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 15))
+                        .font(.system(size: 17))
                         .focused(focus, equals: .answer)
                         .disabled(!answerable)
                 }
@@ -134,12 +134,12 @@ struct OptionCard: View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         Button(action: action) {
             HStack(spacing: 12) {
-                Text("\(n)").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                Text("\(n)").font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle((picked ? Palette.textInverse : Palette.text2).color)
                     .frame(width: 22, height: 22)
                     .background((picked ? Palette.text : Palette.fill).color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(choice.label).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color)
+                    Text(choice.label).font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.text.color)
                     if !choice.description.isEmpty { Text(choice.description).font(ChatFont.caption).foregroundStyle(Palette.text2.color) }
                 }
                 Spacer(minLength: 0)

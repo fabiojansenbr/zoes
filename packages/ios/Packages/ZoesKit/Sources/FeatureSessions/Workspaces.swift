@@ -17,7 +17,7 @@ struct SessionPlaces {
     init(_ built: HomeList.Built) {
         for section in built.sections {
             for tree in section.trees {
-                for id in tree.sessions { places[id] = SessionPlace(project: section.name, tree: tree.branch ?? tree.place ?? tree.label) }
+                for id in tree.sessions { places[id] = SessionPlace(project: section.name, tree: tree.sessionPlace) }
             }
         }
         threads = Set(built.elsewhere)
@@ -72,5 +72,13 @@ enum Workspaces {
         if locals > 0 { parts.append("\(locals) Local\(locals == 1 ? "" : "s")") }
         if parts.isEmpty { parts.append("No worktrees") }
         return parts.joined(separator: " · ")
+    }
+}
+
+extension HomeList.Tree {
+    /// What a session's meta line calls where it runs: a worktree's name, its branch until renamed on any client, as
+    /// the desktop's row shows it; else the branch checked out, or a Local's name.
+    var sessionPlace: String {
+        kind == .worktree ? label : branch ?? place ?? label
     }
 }

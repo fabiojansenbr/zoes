@@ -38,22 +38,22 @@ public struct TextStyle: Hashable, Sendable {
     public static let largeTitle = TextStyle(34, .bold, line: 41, tracking: 0.34, relativeTo: .largeTitle)
     public static let title = TextStyle(22, .semibold, line: 28, relativeTo: .title2)
     public static let headline = TextStyle(17, .semibold, line: 22, relativeTo: .headline)
-    public static let rowTitle = TextStyle(15, .medium, line: 20, relativeTo: .subheadline)
-    public static let body = TextStyle(15, .regular, line: 21, relativeTo: .subheadline)
+    public static let rowTitle = TextStyle(17, .medium, line: 22, relativeTo: .body)
+    public static let body = TextStyle(17, .regular, line: 23, relativeTo: .body)
     /// "Up next", "Working".
-    public static let groupHeader = TextStyle(13, .semibold, line: 18, relativeTo: .footnote)
+    public static let groupHeader = TextStyle(15, .semibold, line: 20, relativeTo: .subheadline)
     public static let footnote = TextStyle(13, .regular, line: 18, relativeTo: .footnote)
     /// A row's second line, in `text2`.
-    public static let meta = TextStyle(12, .regular, line: 16, relativeTo: .caption)
+    public static let meta = TextStyle(13, .regular, line: 18, relativeTo: .footnote)
     /// Tab labels.
-    public static let micro = TextStyle(10, .medium, line: 12)
+    public static let micro = TextStyle(11, .medium, line: 13)
     /// The composer's pills.
-    public static let pill = TextStyle(12.5, .medium, line: 16)
-    public static let branch = TextStyle(11.5, .medium, line: 14, mono: true)
-    public static let diffStat = TextStyle(12, .medium, line: 16, mono: true)
+    public static let pill = TextStyle(13, .medium, line: 16)
+    public static let branch = TextStyle(12.5, .medium, line: 16, mono: true)
+    public static let diffStat = TextStyle(13, .medium, line: 16, mono: true)
     public static let code = TextStyle(12, .regular, line: 18, mono: true)
     /// Menu section titles: "ACCESS", in capitals with tracking.
-    public static let caps = TextStyle(11, .semibold, line: 13, tracking: 0.66)
+    public static let caps = TextStyle(12, .semibold, line: 14, tracking: 0.66)
 }
 
 extension View {

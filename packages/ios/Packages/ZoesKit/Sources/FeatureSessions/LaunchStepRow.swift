@@ -21,7 +21,7 @@ struct LaunchStepRow: View {
 
     @ViewBuilder
     private var took: some View {
-        if let took = row.took { Text(TimeText.took(seconds: took)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text3.color) }
+        if let took = row.took { Text(TimeText.took(seconds: took)).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.text3.color) }
     }
 
     @ViewBuilder

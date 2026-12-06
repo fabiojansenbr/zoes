@@ -20,9 +20,6 @@ public struct MacSwitchMenu: View {
             }
         }
         Divider()
-        Button("Pair another Mac", systemImage: Icon.plus.systemName, action: macSwitch.pair)
-        if let terminals = macSwitch.terminals {
-            Button("Terminals", systemImage: Icon.terminal.systemName, action: terminals)
-        }
+        Button("Pair another machine", systemImage: Icon.plus.systemName, action: macSwitch.pair)
     }
 }

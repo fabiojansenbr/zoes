@@ -21,14 +21,14 @@ extension Glyph {
 }
 
 enum ChatFont {
-    static let body = Font.system(size: 15)
-    static let bubble = Font.system(size: 15)
-    static let fold = Font.system(size: 13, weight: .medium)
-    static let tool = Font.system(size: 13.5)
-    static let small = Font.system(size: 13)
-    static let mono = Font.system(size: 12, weight: .medium, design: .monospaced)
-    static let monoSmall = Font.system(size: 11.5, weight: .medium, design: .monospaced)
-    static let caption = Font.system(size: 12)
+    static let body = Font.system(size: 17)
+    static let bubble = Font.system(size: 17)
+    static let fold = Font.system(size: 14, weight: .medium)
+    static let tool = Font.system(size: 15)
+    static let small = Font.system(size: 14)
+    static let mono = Font.system(size: 13, weight: .medium, design: .monospaced)
+    static let monoSmall = Font.system(size: 12, weight: .medium, design: .monospaced)
+    static let caption = Font.system(size: 13)
 }
 
 extension View {

@@ -135,7 +135,7 @@ public struct CodeBlockView: View {
     private var header: some View {
         HStack(spacing: 2) {
             Text(label)
-                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(Palette.text2.color)
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -156,7 +156,7 @@ public struct CodeBlockView: View {
             Button(action: copy) {
                 HStack(spacing: 4) {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11, weight: .medium))
-                    if copied { Text("Copied").font(.system(size: 10.5)) }
+                    if copied { Text("Copied").font(.system(size: 12)) }
                 }
                 .foregroundStyle(Palette.text2.color)
                 .padding(.horizontal, 6)

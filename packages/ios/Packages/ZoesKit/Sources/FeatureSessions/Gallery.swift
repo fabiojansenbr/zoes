@@ -102,7 +102,7 @@ public enum SessionsGallery {
             .init(id: "mini", name: "Mac mini", detail: "0 up next · Connected", tone: .up, current: false),
             .init(id: "studio", name: "Studio", detail: "1 up next · Asleep", tone: .off, current: false),
         ],
-        select: { _ in }, pair: {}, terminals: nil)
+        select: { _ in }, pair: {})
 
     @MainActor static func tree(_ host: HostModel, _ key: String) -> some View {
         phone(TreeView(host: host, mac: Sample.mac, key: key, open: { _ in }, bar: { _, _ in

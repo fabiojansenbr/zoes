@@ -23,11 +23,11 @@ struct Metrics: Equatable, Sendable {
         let m: Metrics
         switch style {
         case .chat:
-            m = Metrics(body: 15, line: 22, headings: [(20, 26), (17, 24), (15, 22), (15, 22)], gap: 12, itemGap: 4, indent: 15 * 1.6, codeSize: 12, codeLine: 18)
+            m = Metrics(body: 18, line: 29, headings: [(23, 31), (20, 29), (18, 29), (18, 29)], gap: 20, itemGap: 5, indent: 18 * 1.6, codeSize: 13, codeLine: 19)
         case .compact:
-            m = Metrics(body: 13, line: 20, headings: [(16, 22), (14.5, 21), (13.5, 20), (13, 20)], gap: 10, itemGap: 6, indent: 13 * 1.9, codeSize: 12, codeLine: 17)
+            m = Metrics(body: 15, line: 22, headings: [(18, 24), (16.5, 23), (15.5, 22), (15, 22)], gap: 12, itemGap: 6, indent: 15 * 1.9, codeSize: 13, codeLine: 18)
         case .document:
-            m = Metrics(body: 15, line: 25, headings: [(24, 32), (20, 28), (17, 24), (15, 23)], gap: 16, itemGap: 8, indent: 15 * 1.9, codeSize: 13, codeLine: 19)
+            m = Metrics(body: 17, line: 27, headings: [(26, 34), (22, 30), (19, 26), (17, 25)], gap: 18, itemGap: 8, indent: 17 * 1.9, codeSize: 14, codeLine: 21)
         }
         guard scale != 1 else { return m }
         return Metrics(

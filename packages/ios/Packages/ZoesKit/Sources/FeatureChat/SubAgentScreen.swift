@@ -25,7 +25,7 @@ struct SubAgentScreen: View {
         let found = subAgent(store.session.transcript, callId)
         VStack(spacing: 0) {
             ScreenBar(back: { dismiss() }) {
-                Text(found.map { Agent.name($0.1) } ?? "Agent").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
+                Text(found.map { Agent.name($0.1) } ?? "Agent").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
             } trailing: {
                 if found != nil {
                     Button("Show in chat", action: showInChat).buttonStyle(ActionButtonStyle(.secondary, size: .small, shape: .capsule))
@@ -64,8 +64,8 @@ struct SubAgentScreen: View {
                     let (tool, arg) = AgentMap.step(latest)
                     HStack(spacing: 6) {
                         StatusGlyph(.working, size: 11)
-                        Text("Now").font(.system(size: 13, weight: .medium))
-                        Text("\(tool) \(arg)").font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                        Text("Now").font(.system(size: 14, weight: .medium))
+                        Text("\(tool) \(arg)").font(.system(size: 14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                     }
                     .foregroundStyle(Palette.text.color)
                     .padding(.horizontal, Space.m)
@@ -76,7 +76,7 @@ struct SubAgentScreen: View {
                 if let brief = Agent.brief(agent) {
                     section("Prompt")
                     ClippedText(lines: Agent.briefLines, estimate: Agent.lineCount(brief)) {
-                        Text(brief).font(.system(size: 14)).lineSpacing(22 - 14 * 1.19).foregroundStyle(Palette.text.color)
+                        Text(brief).font(.system(size: 15)).lineSpacing(24 - 15 * 1.19).foregroundStyle(Palette.text.color)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(Space.m)
@@ -131,7 +131,7 @@ struct SubAgentScreen: View {
             Text(title).foregroundStyle(Palette.text2.color)
             if let count { Text("\(count)").foregroundStyle(Palette.text3.color) }
         }
-        .font(.system(size: 13, weight: .semibold))
+        .font(.system(size: 14, weight: .semibold))
         .padding(.top, Space.section)
         .padding(.bottom, Space.s)
         .padding(.horizontal, Space.xs)
@@ -140,7 +140,7 @@ struct SubAgentScreen: View {
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).font(.system(size: 17, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.text.color)
-            Text(label).font(.system(size: 12)).foregroundStyle(Palette.text2.color)
+            Text(label).font(.system(size: 13)).foregroundStyle(Palette.text2.color)
         }
         .padding(.horizontal, Space.m)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)

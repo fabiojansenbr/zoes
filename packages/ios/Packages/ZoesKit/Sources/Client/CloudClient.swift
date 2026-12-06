@@ -114,9 +114,6 @@ public struct CloudMachine: Codable, Hashable, Sendable, Identifiable {
 
     public var target: Target { Target(hostId: hostId, name: name, publicKey: publicKey, addresses: addresses) }
 
-    /// A machine with no route isn't dialled until the account chooses one; `relay` is dialled directly until the relay carries traffic.
-    public var dialled: Bool { route != nil }
-
     public static func unpaired(_ machines: [CloudMachine], paired: Set<String>) -> [CloudMachine] {
         var seen = paired
         return machines.filter { seen.insert($0.hostId).inserted }
@@ -232,13 +229,6 @@ public struct CloudClient: Sendable {
 
     public func profile(access: String) async throws -> CloudProfile {
         try await call("GET", "account", access: access)
-    }
-
-    /// With `from`, moves that machine's relay slot to `hostId`. A full relay is `CloudError.relayFull`.
-    public func route(_ route: CloudRoute, for hostId: String, from: String? = nil, access: String) async throws -> CloudMachines {
-        var body = ["route": route.rawValue]
-        if let from { body["from"] = from }
-        return try await call("PUT", "machines/\(hostId)/route", body: body, access: access)
     }
 
     public func revoke(device: String, access: String) async throws {

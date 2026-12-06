@@ -70,7 +70,7 @@ struct NewSessionView: View {
     var taken: Set<String> { Places.taken(project: project, branches: branches) }
     var canSpawn: Bool { host.hello?.scopes?.contains(.spawn) ?? true }
     var problem: String? {
-        canSpawn ? draft.problem(taken: taken) : "Your Mac doesn't let this phone start sessions"
+        canSpawn ? draft.problem(taken: taken) : "Your machine doesn't let this phone start sessions"
     }
     var places: [Places.Option] { Places.options(canManage: workspace.canManage, canSpawn: canSpawn) }
     var existing: Places.Option? {
@@ -123,7 +123,7 @@ struct NewSessionView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 16))
+                    .font(.system(size: 17))
                     .foregroundStyle(Palette.text.color)
                     .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum, alignment: .leading)
                     .padding(EdgeInsets(top: 6, leading: Space.l, bottom: 0, trailing: Space.l))
@@ -166,7 +166,7 @@ struct NewSessionView: View {
                     ProjectIcon(face(project.name), size: 16).accessibilityHidden(true)
                     Text(project.name)
                     Text("·").foregroundStyle(Palette.text3.color)
-                    Text(ProjectPath.short(project.path)).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                    Text(ProjectPath.short(project.path)).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 } else {
                     Icon.folder.image(size: 14).foregroundStyle(Palette.text3.color)
                     Text("No project")

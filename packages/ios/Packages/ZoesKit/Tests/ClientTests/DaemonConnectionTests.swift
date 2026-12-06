@@ -340,6 +340,37 @@ struct DaemonConnectionTests {
         #expect(await recorder.events == [.connected(helloOk)])
     }
 
+    @Test("a reply that outlasts the request timeout but keeps arriving is returned")
+    func crawlingReply() async throws {
+        let big = String(repeating: "x", count: 4 << 20)
+        let server = try await TestServer { peer, frame in
+            switch frame.message {
+            case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(helloOk)))
+            default: peer.sendSlowly(ServerFrame(id: frame.id, .agentCommands(.init(agentId: big, commands: []))), pieces: 40, over: .milliseconds(800))
+            }
+        }
+        defer { server.stop() }
+        let (connection, recorder) = await connect(server)
+        defer { Task { await connection.stop() } }
+        #expect(await recorder.wait { $0.contains(where: \.isConnected) })
+        let reply = try await connection.request(.agentCommands(.init(agentId: "a")), timeout: .milliseconds(300))
+        #expect(reply == .agentCommands(.init(agentId: big, commands: [])))
+    }
+
+    @Test("a request the server never answers still times out")
+    func silentServer() async throws {
+        let server = try await TestServer { peer, frame in
+            if case .hello = frame.message { peer.send(ServerFrame(id: frame.id, .helloOk(helloOk))) }
+        }
+        defer { server.stop() }
+        let (connection, recorder) = await connect(server)
+        defer { Task { await connection.stop() } }
+        #expect(await recorder.wait { $0.contains(where: \.isConnected) })
+        let start = ContinuousClock.now
+        await #expect(throws: DaemonError.timedOut) { try await connection.request(.agentList, timeout: .milliseconds(100)) }
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
+
     @Test("requests before hello.ok are refused as offline")
     func offline() async throws {
         let connection = DaemonConnection(config: .init(host: "127.0.0.1:9", token: nil, clientId: "c"))

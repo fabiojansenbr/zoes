@@ -45,6 +45,61 @@ Hitch counts vary between runs of the same build; run a scenario three times bef
 - **A Live Activity start blocked the main thread ~0.7 s** in ActivityKit's synchronous XPC; it now runs off it. `-check live-activity` starts one as a Mac turning busy would: the call returns in 0.2–1.2 ms, no frame gap over 17 ms, and the activity runs. It needs the app's push entitlement, so sign the build (ad hoc on a simulator: `CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=`); unsigned, ActivityKit refuses a push-token request (`PermissionsError 3`).
 - **`select-text`** (run by name) is the Select Text sheet over the 258 KB document: ~200 ms to open, scroll p95 ~4–5 ms, no hitches.
 
+## Opening a chat, and slow links
+
+`chat-open` (run by name) mounts a chat with nothing loaded, then lands its first page as one update (`UIBENCH_ITEMS`, 500 by default); `chat-reopen` pushes a chat whose store holds 500 items, pops it and pushes it again. `zoes-bench` prints a timeline page's encoded size: 80 items are 15 KB (71 KB with 2 KB tool outputs), 496 are 98 KB (453 KB). Real pages carry tool outputs up to 64 KB each, so they run larger.
+
+iPhone 17 simulator, iOS 27.0, Release `BENCH`, base (`origin/main` plus these scenes) and new installed in turn, medians of 3 rounds:
+
+| Scenario | Base | New |
+|---|---:|---:|
+| chat-open, landing frame (500 items) | 209 ms | 193 ms |
+| chat-open, landing frame (80 items) | 193 ms | 181 ms |
+| chat-open, scroll max (500 items) | 18.4 ms | 11.2 ms |
+| chat-reopen, push / pop / push max | 538 ms | 575 ms |
+| chat-5000, scroll max | 37.6 ms | 30.9 ms |
+| chat-agents, scroll max / hitches | 31.1 ms / 3 | 22.7 ms / 0 |
+| chat-5000 / chat-agents, load | 721–736 / 745–824 ms | 779–827 / 826–879 ms |
+
+Frame times are flat within noise: the scroll maxima are the worst of three runs, not a win, and the chat loads moved +50–100 ms in one run and by less than their spread in another (base 752–826, new 798–823 for chat-5000). `chat-reopen` can't show the kept stores, as both builds hold the page before the first push; `HostModelTests` pins that. Held on screen (`UIBENCH_HOLD`), `chat-open` at 80 and 500 items opens at its end in both builds, with no older-page spinner at first paint.
+
+The gains are in what the phone waits on, not frame time. `SLOWLINK=1 swift test --filter SlowLinkMeasure` times it: a real `DaemonConnection` and `ChatStore` (and `HostModel` for the reopen) against a loopback socket that answers after 150 ms each way at a capped bandwidth, over a 2000-item chat with 2 KB tool outputs, until the first rows fold. Base is `origin/main` with the same file dropped in.
+
+| Link | Base: first page | Base: rows after | New: first page | New: rows after |
+|---|---:|---:|---:|---:|
+| 1 Mbps | 500 items, 468 KB | 3965 ms | 80 items, 74 KB | 746 ms |
+| 256 kbps | 500 items, 468 KB | 15148 ms | 80 items, 74 KB | 2524 ms |
+| 128 kbps | 500 items, 468 KB | never: the 20 s timeout drops the reply | 80 items, 74 KB | 4933 ms |
+| Back out and into the same chat, 256 kbps | | 15130 ms (a new store fetches again) | | 0 ms (the kept store) |
+
+`UIBENCH_CYCLES=n` makes `chat-reopen` push and pop n times, after three idle seconds for a sampler to attach, and the IOSBENCH line then times the frame each push and pop lands in; `UIBENCH_ROOT=home` pushes from the Home screen instead of a bare root. Over 20 cycles (Release, iPhone simulator, 500 items, thread CPU of the main thread):
+
+| | First push | Later pushes, p50 / max | Pops, p50 / max |
+|---|---|---|---|
+| Bare root | 555–573 ms | 139–145 / 160–163 ms | 11 / 16–18 ms |
+| From Home | 552–582 ms | 142–149 / 166–172 ms | 15–16 / 27–30 ms |
+
+Reinstalling first adds a ~260 ms Metal pipeline compile to the first push under a sampler, but timed without one the first push costs about the same either way. On the Mac harness a push builds 31 rows: 14 at an estimated offset 20 rows above the end, then the 17 at the end, so about half are never seen. Mounting the composer's `UITextView` a frame later was tried before this timing existed and dropped as unmeasured.
+
+**Prewarm.** A second after the sessions show, unless a chat is already open, `ChatPrewarm` lays out a 12-item sample chat once, unseen, in the key window, then drops it. The first push then skips most of SwiftUI's and UIKit's first-use cost (`UIBENCH_PREWARM`, from Home, 6 cycles, 3 runs each):
+
+| | Prewarm frame | First push | Later pushes, p50 |
+|---|---|---|---|
+| Without | – | 538–609 ms | 143–157 ms |
+| With | 301–336 ms | 322–352 ms | 144–160 ms |
+
+The cost moves to one frame a second after launch, on Home. The sample's size doesn't matter (40 items cost the same), and building the chat through a pushed stack instead of a root saved nothing more.
+
+What changed:
+
+- **The first page is 80 items, not 500**, so the first paint waits on about a sixth of the bytes (table above). Older items page in as the reader scrolls up. A reconnect, or a chat already holding items, still asks for 500, as the gap rule drops what's held when more than a page was missed.
+- **The transcript mounts once its rows exist**, with a spinner until then, so the bottom anchor applies to real rows and the chat opens at its end. The older-page spinner loads only once the list has sat at its end, so the first layout doesn't pull 500 more items at once.
+- **The last 6 chats left stay in memory** (`HostModel.retainedChats`): going back into one shows what it held on the first frame and refreshes underneath. A chat that was hidden while the link dropped checks for a gap from the newest seq it held then.
+- **A slow reply isn't thrown away.** Timeline pages, prompts, stops and answers wait 60 s instead of 20, and a request whose timer runs out while bytes still arrive gets it again, up to 3× in all. A first page that fails is tried once more, then shows Retry; an older page that fails shows Load earlier. Before, a page that outlasted 20 s left the chat blank with nothing to tap.
+- **Fewer redraws** (from reading the code; no bench isolates them): an idle chat's 1 s ticker no longer touches `session`, finished reveals are dropped, the pin's spacer is read only by the end of the list, the chat store is made before the screen's first pass, the phone shell's keyboard, path and Up next reads sit in leaves, and Home rows keep their identity through a status change.
+
+What is left: the first push is one ~340 ms frame on the simulator after the prewarm, and each later push one ~145 ms frame, about half of it rows, half of those built at an estimated offset and never seen. On the Mac harness it spreads over rows (~40 ms), the composer (~40 ms, the settings pills most) and a fixed ~40 ms, with no single hot spot; what is left of it is spread through SwiftUI's own layout and needs Instruments on a device. Building only the last 16 rows on the push was tried: the warm push fell ~25% (193–216 → 152–160 ms), but 16 rows of a tool-heavy chat fill well under a phone's screen (they end 214–451 pt into a 705 pt viewport), so the gain was partly a half-empty slide; adding the rest after the push cost a ~45 ms frame and, with the rows put on above a live stream, broke following the end. Adding them only once the window's top shows builds them on the first layout anyway. Not kept; windowing by height, not count, is the version still to try. Redraws the push doesn't need are cut instead (body counts, Mac harness): the composer no longer reads `session` (through `busy`, `stopping` and the queue tray's check, now stored on the store and set only when they change) nor `dismiss`, so it builds 3 times as a chat opens, not 5, and not at all on a streamed item (was 1 in 5); a chat whose folder already has a Changes entry no longer lays itself out a second time once its `.task` runs. On `chat-reopen`, per push or pop: composer 2.3 → 1.7, chat screen and transcript 1.3 → 1.0. On pocketd, a long timeline write holds up the next request. The keepalive no longer kills a socket while a large page drains: a pong waits behind the bytes sent before its ping, so a missed one is forgiven once 128 KB or more went out since the last pong, for up to 2 minutes after it.
+
 ## How `zoes-bench ui` measures
 
 Each scenario runs in its own process (so memory is its own) and hosts the public entry view (`ChatView`, `GitView`, `FilesView`) in an `NSHostingView` inside an offscreen, ordered-in window at phone size (393×852; the split diff at 1024×768).

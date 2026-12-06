@@ -1,3 +1,4 @@
+import Client
 import Domain
 import Foundation
 import Stores
@@ -55,7 +56,7 @@ struct NavigatorTests {
         nav.push(.project(mac: "studio", path: "/p"))
         #expect(nav.held == nil)
         nav.open(link, macs: [online, offline])
-        nav.tab = .terminals
+        nav.tab = .settings
         #expect(nav.held == nil)
         nav.open(link, macs: [online, offline])
         nav.tree = .worktree(mac: "studio", path: "/p/wt")
@@ -125,11 +126,9 @@ struct NavigatorTests {
         let nav = Navigator()
         let tree = Route.worktree(mac: "mbp", path: "/p/wt")
         nav.sessionsPath = [.project(mac: "mbp", path: "/p"), tree, .pullRequest(mac: "mbp", tree: "/p/wt"), .chat(mac: "mbp", agentId: "a1")]
-        nav.terminalsPath = [.terminal(mac: "mbp", terminalId: "t1")]
         nav.tree = tree
         nav.leave(tree: "/p/wt")
         #expect(nav.sessionsPath == [.project(mac: "mbp", path: "/p")])
-        #expect(nav.terminalsPath == [.terminal(mac: "mbp", terminalId: "t1")])
         #expect(nav.tree == nil)
 
         nav.tree = .local(mac: "mbp", id: "l1")
@@ -152,7 +151,7 @@ struct NavigatorTests {
     func chats() {
         let nav = Navigator()
         nav.sessionsPath = [.project(mac: "mbp", path: "/p"), .chat(mac: "mbp", agentId: "a1")]
-        nav.terminalsPath = [.chat(mac: "mbp", agentId: "a2")]
+        nav.settingsPath = [.chat(mac: "mbp", agentId: "a2")]
         #expect(nav.chats == ["a1", "a2"])
     }
 
@@ -168,12 +167,10 @@ struct NavigatorTests {
         let nav = Navigator()
         nav.select(mac: "d1")
         nav.sessionsPath = [.project(mac: "mbp", path: "/p"), .chat(mac: "mbp", agentId: "gone"), .file(mac: "mbp", tree: "/p", path: "a.rs")]
-        nav.terminalsPath = [.chat(mac: "mbp", agentId: "kept")]
         let back = Navigator()
         back.restore(try #require(nav.encoded()), macs: [online])
         back.dropClosedChats(listed: ["kept"])
         #expect(back.sessionsPath == [.project(mac: "mbp", path: "/p")])
-        #expect(back.terminalsPath == [.chat(mac: "mbp", agentId: "kept")])
         back.sessionsPath = [.chat(mac: "mbp", agentId: "new")]
         back.dropClosedChats(listed: [])
         #expect(back.sessionsPath == [.chat(mac: "mbp", agentId: "new")], "only the restored place is checked")
@@ -199,12 +196,11 @@ struct NavigatorTests {
         let nav = Navigator()
         nav.select(mac: "d1")
         nav.sessionsPath = [.chat(mac: "mbp", agentId: "a1")]
-        nav.terminalsPath = [.terminal(mac: "mbp", terminalId: "t1")]
         nav.settingsPath = [.settings]
         nav.select(mac: "d1")
         #expect(!nav.sessionsPath.isEmpty, "selecting the same Mac keeps its place")
         nav.select(mac: "d2")
-        #expect(nav.sessionsPath.isEmpty && nav.terminalsPath.isEmpty)
+        #expect(nav.sessionsPath.isEmpty)
         #expect(nav.settingsPath == [.settings])
     }
 
@@ -239,7 +235,7 @@ struct NavigatorTests {
         let nav = Navigator()
         nav.select(mac: "d2")
         nav.tab = .settings
-        nav.terminalsPath = [.terminal(mac: "studio", terminalId: "t1")]
+        nav.sessionsPath = [.chat(mac: "studio", agentId: "a1")]
         nav.tree = .worktree(mac: "studio", path: "/p/wt")
         let data = try #require(nav.encoded())
 
@@ -250,7 +246,7 @@ struct NavigatorTests {
         let gone = Navigator()
         gone.restore(data, macs: [online])
         #expect(gone.macId == "d1")
-        #expect(gone.terminalsPath.isEmpty)
+        #expect(gone.sessionsPath.isEmpty)
         #expect(gone.tree == nil)
         #expect(gone.tab == .settings)
     }
@@ -318,15 +314,6 @@ struct NavigatorTests {
         #expect(nav.tree == nil)
         #expect(nav.sessionsPath == [.chat(mac: "mbp", agentId: "a1")])
     }
-
-    @Test("a saved Terminals tab opens on Sessions, as the tab is gone")
-    func savedTerminalsTabOpensOnSessions() throws {
-        let nav = Navigator()
-        nav.tab = .terminals
-        let back = Navigator()
-        back.restore(try #require(nav.encoded()), macs: [online])
-        #expect(back.tab == .sessions)
-    }
 }
 
 @Suite("Held link row")
@@ -371,16 +358,26 @@ struct TabBarItemsTests {
 
 @Suite("Tab bar visibility")
 struct TabBarVisibilityTests {
-    @Test("a pull request and its review threads take the screen, as the merge bar sits where the tab bar would")
-    func pullRequestScreensHideTheBar() {
-        #expect(PhoneRoot.hidesTabBar(.pullRequest(mac: "mbp", tree: "/w")))
-        #expect(PhoneRoot.hidesTabBar(.reviewThreads(mac: "mbp", tree: "/w")))
+    @Test("the tab bar shows at a tab's root and on no screen pushed over it")
+    func onlyAtTheRoot() {
+        #expect(PhoneRoot.showsTabBar([]))
+        #expect(!PhoneRoot.showsTabBar([.pullRequests(mac: "mbp", project: "/p")]))
+        #expect(!PhoneRoot.showsTabBar([.project(mac: "mbp", path: "/p"), .file(mac: "mbp", tree: "/p", path: "a.swift")]))
     }
+}
 
-    @Test("a chat hides the bar, and the pull request list and a tab's root keep it")
-    func otherScreens() {
-        #expect(PhoneRoot.hidesTabBar(.chat(mac: "mbp", agentId: "a1")))
-        #expect(!PhoneRoot.hidesTabBar(.pullRequests(mac: "mbp", project: "/p")))
-        #expect(!PhoneRoot.hidesTabBar(nil))
+@Suite("Selected Mac")
+@MainActor
+struct SelectedHostTests {
+    @Test("the navigator's Mac is the host with its device id, and none while nothing is selected")
+    func host() {
+        let app = AppModel()
+        for id in ["d1", "d2"] {
+            app.add(Credentials(host: "100.64.0.1:4517", deviceToken: "t", deviceId: id, macName: id, clientId: "c"), start: false)
+        }
+        let nav = Navigator()
+        #expect(nav.host(in: app) == nil)
+        nav.select(mac: "d2")
+        #expect(nav.host(in: app)?.id == "d2")
     }
 }

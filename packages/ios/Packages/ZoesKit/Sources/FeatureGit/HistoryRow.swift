@@ -23,7 +23,7 @@ struct HistoryRow: View, Equatable {
                     Text(commit.subject).font(Typography.rowTitle).foregroundStyle(Palette.text.color).lineLimit(1)
                     ForEach(labels, id: \.self) { label in
                         Text(label.name)
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
                             .foregroundStyle(Palette.text.color)
                             .lineLimit(1)
                             .padding(.horizontal, 6)

@@ -44,7 +44,7 @@ struct ThreadRow: View {
                 Text(SessionText.title(s)).textStyle(.rowTitle).foregroundStyle(Palette.text.color).lineLimit(1)
                     .shimmer(session.status == .working && stale == nil)
                 if loose {
-                    Text(FileText.home(s.cwd)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text2.color).lineLimit(1)
+                    Text(FileText.home(s.cwd)).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.text2.color).lineLimit(1)
                         .truncationMode(.head)
                 }
             }

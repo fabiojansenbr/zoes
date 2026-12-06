@@ -167,7 +167,7 @@ struct FilePreviewScreen: View {
             TopBarTitle(FileText.baseName(preview.path)) {
                 if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) {
                     if case .code = shown {
-                        Text(subtitle).font(.system(size: 11, design: .monospaced)).truncationMode(.head)
+                        Text(subtitle).font(.system(size: 12, design: .monospaced)).truncationMode(.head)
                     } else {
                         Text(subtitle).truncationMode(.head)
                     }

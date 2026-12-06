@@ -11,7 +11,7 @@ struct ChatDiff: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in row(line) }
         }
-        .font(.system(size: 11.5, design: .monospaced))
+        .font(.system(size: 12, design: .monospaced))
         .padding(.vertical, Space.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

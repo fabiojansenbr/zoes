@@ -11,7 +11,7 @@ struct FilterField: View {
             Icon.filter.image(size: 15).foregroundStyle(Palette.text3.color)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.system(size: 15))
                 .autocorrectionDisabled()
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.text3.color).hitTarget() }

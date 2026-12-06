@@ -70,7 +70,7 @@ struct SendButton: View {
                 .frame(width: 32, height: 32)
                 .background(empty ? Palette.fill.color : choose == nil ? Palette.text.color : .clear, in: Circle())
         case .queue:
-            Text("Queue").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.textInverse.color)
+            Text("Queue").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.textInverse.color)
                 .padding(.horizontal, 12).frame(height: 32).background(Palette.text.color, in: Capsule())
         case .stop, .stopping:
             RoundedRectangle(cornerRadius: 2).fill(Palette.textInverse.color).frame(width: 10, height: 10)

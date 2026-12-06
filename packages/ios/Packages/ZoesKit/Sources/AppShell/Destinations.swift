@@ -7,7 +7,6 @@ import FeatureGitHub
 import FeaturePairing
 import FeatureSessions
 import FeatureSettings
-import FeatureTerminal
 import Stores
 import SwiftUI
 
@@ -41,7 +40,7 @@ struct Destination: View {
                         }
                     }
             } else {
-                EmptyState("This Mac isn’t paired", mood: .stuck, detail: "Pair it again from Settings.").fullScreen()
+                EmptyState("This machine isn’t paired", mood: .stuck, detail: "Pair it again from Settings.").fullScreen()
             }
         }
     }
@@ -57,8 +56,6 @@ struct Destination: View {
             ChatView(host: host, agentId: agentId, open: open)
         case .subAgent(_, let agentId, let callId):
             SubAgentView(host: host, agentId: agentId, callId: callId, open: open)
-        case .terminals, .terminal:
-            TerminalsView(host: host, route: route)
         case .changes, .diff, .history, .commit, .branches:
             GitView(host: host, route: route, open: open)
         case .pullRequest, .pullRequests, .reviewThreads:
@@ -80,21 +77,17 @@ struct Destination: View {
         switch tab {
         case .settings:
             SettingsView(app: app, pair: pair)
-        case .sessions, .terminals:
+        case .sessions:
             if let host {
                 if host.reachability(at: .now).isFinal {
                     EndedView(app: app, host: host)
-                } else if tab == .sessions {
-                    if upNext && tree == nil {
-                        UpNextList(host: host, open: open)
-                    } else {
-                        SessionsView(host: host, route: tree ?? .sessions(mac: host.mac), open: open, leave: leave)
-                    }
+                } else if upNext && tree == nil {
+                    UpNextList(host: host, open: open)
                 } else {
-                    TerminalsView(host: host, route: .terminals(mac: host.mac))
+                    SessionsView(host: host, route: tree ?? .sessions(mac: host.mac), open: open, leave: leave)
                 }
             } else {
-                EmptyState("No Mac selected", mood: .waiting).fullScreen()
+                EmptyState("No machine selected", mood: .waiting).fullScreen()
             }
         }
     }
@@ -102,11 +95,24 @@ struct Destination: View {
 
 extension View {
     /// Every `Route` a stack can push.
-    func routeDestinations(app: AppModel, navigator: Navigator, banner: Bool = false, pair: @escaping @MainActor () -> Void) -> some View {
-        navigationDestination(for: Route.self) {
-            // The iPad swaps the route in place: without the id, the next chat keeps the last one's store.
-            Destination(route: $0, app: app, pair: pair, open: navigator.push, leave: navigator.leave, banner: banner).id($0)
-        }
+    func routeDestinations(app: AppModel, navigator: Navigator, banner: Bool = false) -> some View {
+        // The iPad swaps the route in place: without the id, the next chat keeps the last one's store.
+        navigationDestination(for: Route.self) { RouteDestination(route: $0, app: app, navigator: navigator, banner: banner).id($0) }
+    }
+}
+
+/// A `Destination` with no closure props, so the stack building it again leaves a screen already pushed unchanged.
+@MainActor
+private struct RouteDestination: View {
+    let route: Route
+    let app: AppModel
+    let navigator: Navigator
+    let banner: Bool
+
+    var body: some View {
+        Destination(
+            route: route, app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push, leave: navigator.leave,
+            banner: banner)
     }
 }
 

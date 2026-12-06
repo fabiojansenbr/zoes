@@ -156,7 +156,7 @@ public final class FilesStore: HostStore {
             uploads[id] = Double(index + 1) / Double(count)
             if case .attachDone(let done) = reply { return done.path }
         }
-        throw DaemonError.encoding("The Mac didn't say where the image landed")
+        throw DaemonError.encoding("The machine didn't say where the image landed")
     }
 
     // MARK: Chat drafts

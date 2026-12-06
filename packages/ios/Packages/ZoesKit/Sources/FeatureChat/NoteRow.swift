@@ -58,7 +58,7 @@ struct CompactedRow: View {
     var body: some View {
         HStack(spacing: Space.s) {
             dash
-            Text(compactedLabel(auto: auto).uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.66)
+            Text(compactedLabel(auto: auto).uppercased()).font(.system(size: 12, weight: .semibold)).tracking(0.66)
                 .foregroundStyle(Palette.text3.color).fixedSize()
             dash
         }

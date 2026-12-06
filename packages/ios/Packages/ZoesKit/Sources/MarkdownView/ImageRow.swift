@@ -116,7 +116,7 @@ struct MarkdownImage: View {
 
     private func placeholder(_ symbol: String) -> some View {
         Label(image.alt.isEmpty ? image.source : image.alt, systemImage: symbol)
-            .font(.system(size: 12))
+            .font(.system(size: 13))
             .foregroundStyle(Palette.text2.color)
             .lineLimit(1)
             .padding(.horizontal, 8)

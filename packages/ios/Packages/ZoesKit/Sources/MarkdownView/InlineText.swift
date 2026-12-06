@@ -68,7 +68,7 @@ struct InlineText {
     }
 
     private func font(_ marks: Marks, mono: Bool = false) -> Font {
-        let size = mono ? style.size * 0.84 : style.size
+        let size = mono ? style.size * 0.86 : style.size
         var font = Font.system(size: size, weight: marks.bold ? .semibold : style.weight, design: mono ? .monospaced : .default)
         if marks.italic { font = font.italic() }
         return font
@@ -81,7 +81,7 @@ struct InlineText {
             pieces.append(Text(piece).customAttribute(CodeChip()))
         } else {
             var filled = piece
-            filled.backgroundColor = Palette.fill.color
+            filled.backgroundColor = Palette.codeChip.color
             pieces.append(Text(filled))
         }
     }
@@ -112,7 +112,7 @@ struct InlineText {
             case .softBreak: append(" ", marks)
             case .hardBreak: append("\n", marks)
             case .code(let code):
-                chip(styled(Self.padded(code), marks, mono: true))
+                chip(styled(Self.padded(code), marks, mono: true, color: Palette.codeChipText))
             case .path(let path, let folder):
                 var chip = marks
                 if !folder { chip.link = path }
@@ -159,17 +159,34 @@ struct InlineText {
 @available(macOS 15, *)
 struct CodeChip: TextAttribute {}
 
-/// Draws a fill with a hairline border and rounded corners under each `CodeChip` run: an attributed run carries a
-/// fill, but no border or corners.
+/// Draws a fill with a hairline border and rounded corners under each `CodeChip` run (an attributed run carries a
+/// fill, but no border or corners), and fades in the newest glyphs of a streaming block.
 @available(macOS 15, *)
 struct CodeChipRenderer: TextRenderer {
+    var fade: StreamFade?
+
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let total = layout.reduce(0) { $0 + $1.reduce(0) { $0 + $1.count } }
+        let fading = fade?.fading ?? 0
+        var drawn = 0
         for line in layout {
             for rect in Self.boxes(line.map { ($0.typographicBounds.rect, $0[CodeChip.self] != nil) }) {
-                let box = RoundedRectangle(cornerRadius: 5, style: .continuous).path(in: rect)
-                context.fill(box, with: .color(Palette.fill.color))
+                let box = RoundedRectangle(cornerRadius: 6, style: .continuous).path(in: rect.insetBy(dx: 0, dy: -1))
+                context.fill(box, with: .color(Palette.codeChip.color))
+                context.stroke(box, with: .color(Palette.codeChipLine.color), lineWidth: 1)
             }
-            for run in line { context.draw(run) }
+            for run in line {
+                defer { drawn += run.count }
+                guard let fade, total - drawn - run.count < fading else {
+                    context.draw(run)
+                    continue
+                }
+                for (i, glyph) in run.enumerated() {
+                    var faded = context
+                    faded.opacity = fade.opacity(back: total - 1 - drawn - i)
+                    faded.draw(glyph)
+                }
+            }
         }
     }
 
@@ -192,12 +209,12 @@ struct CodeChipRenderer: TextRenderer {
 }
 
 extension View {
-    /// Boxes the code and paths in `inlines`, drawn by the text under it. Only text holding them takes the renderer:
-    /// text drawn by one lays out through it, which a whole document can't afford.
+    /// Boxes the code and paths in `inlines`, drawn by the text under it, and fades in a streaming tail. Only text
+    /// holding either takes the renderer: text drawn by one lays out through it, which a whole document can't afford.
     @ViewBuilder
-    func codeChips(_ inlines: [MDInline]) -> some View {
-        if #available(macOS 15, *), inlines.contains(where: \.hasChip) {
-            textRenderer(CodeChipRenderer())
+    func codeChips(_ inlines: [MDInline], fade: StreamFade? = nil) -> some View {
+        if #available(macOS 15, *), inlines.contains(where: \.hasChip) || fade != nil {
+            textRenderer(CodeChipRenderer(fade: fade))
         } else {
             self
         }

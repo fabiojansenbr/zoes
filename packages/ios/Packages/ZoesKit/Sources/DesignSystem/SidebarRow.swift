@@ -4,7 +4,7 @@ import SwiftUI
 /// `detail` shows whole or not at all.
 @MainActor
 public struct SidebarRow<Icon: View, Trailing: View>: View {
-    public static var height: CGFloat { 32 }
+    public static var height: CGFloat { 36 }
 
     let title: String
     let detail: String?

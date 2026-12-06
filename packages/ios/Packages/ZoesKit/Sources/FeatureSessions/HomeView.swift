@@ -80,8 +80,10 @@ struct HomeView: View {
         .navigationTitle(only.flatMap { host.workspace.project($0)?.name } ?? host.name)
         .refreshable {
             var failed: (any Error)?
-            do { try await host.sessions.refresh() } catch { failed = error }
-            do { try await host.workspace.refreshProjects() } catch { failed = failed ?? error }
+            async let sessions: Void = host.sessions.refresh()
+            async let projects: Void = host.workspace.refreshProjects()
+            do { try await sessions } catch { failed = error }
+            do { try await projects } catch { failed = failed ?? error }
             if let note = Self.refreshNote(failed, mac: host.name, online: host.link == .online) { toast = Toast(note) }
         }
         .stale(host)
@@ -124,7 +126,7 @@ struct HomeView: View {
     private func all(_ built: HomeList.Built) -> some View {
         UpNextSections(host: host, mac: mac, places: SessionPlaces(built), action: $action, swiped: swiped)
         if projects && host.workspace.loaded && host.workspace.projects.isEmpty {
-            EmptyState("No projects yet", mood: .waiting, detail: "Add a project on your Mac to start sessions here.")
+            EmptyState("No projects yet", mood: .waiting, detail: "Add a project on your machine to start sessions here.")
                 .padding(.vertical, Space.xl)
                 .cardBackground()
                 .padding(.top, Space.xl)

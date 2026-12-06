@@ -55,6 +55,8 @@ struct ChatScreen: View {
                     branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), hasMore: !more.isEmpty,
                     overlay: $overlay)
                 TranscriptView(store: store, showing: $showing, openLink: openLink, openAgent: openAgent, startAt: startAt)
+                    // The tab bar's margin from the shell would land the list short of its end as the chat is pushed.
+                    .contentMargins(.bottom, 0, for: .scrollContent)
                     .overlay(alignment: .top) { Fade(down: true).frame(height: 20) }
                     .overlay(alignment: .bottom) { Fade(down: false).frame(height: 24) }
                     .opacity(asking ? 0.4 : 1)
@@ -86,6 +88,8 @@ struct ChatScreen: View {
         .screenBackground()
         .hidesNavigationBar()
         .viewed(store, live: live)
+        .onChange(of: store.sends) { _, _ in focus = nil }
+        .onChange(of: store.steers) { _, _ in focus = nil }
         .onChange(of: store.revealing, initial: true) { _, id in
             guard let id else { return }
             store.revealed()

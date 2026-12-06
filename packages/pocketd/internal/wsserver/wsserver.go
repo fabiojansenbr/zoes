@@ -46,6 +46,11 @@ const (
 	defaultHelloTimeout = 10 * time.Second
 	defaultPingInterval = 20 * time.Second
 	defaultPingTimeout  = 10 * time.Second
+	// A pong queues behind what went out before the ping, so on a weak link a large page holds it past the timeout.
+	// Pings missed after drainBytes went out are forgiven for drainLimit after the last pong; small messages to a
+	// dead peer don't add up to that before the first miss.
+	drainBytes        = 128 << 10
+	defaultDrainLimit = 2 * time.Minute
 
 	statusVersionMismatch websocket.StatusCode = 4426
 	statusUnpaired        websocket.StatusCode = 4401
@@ -127,6 +132,7 @@ type Server struct {
 	OpenSessions func() ([]orch.Session, error)
 
 	pingInterval, pingTimeout time.Duration
+	drainLimit                time.Duration
 	slowHandler               time.Duration
 	conns                     atomic.Int64
 	preauth                   atomic.Int64
@@ -147,8 +153,10 @@ type conn struct {
 	cancel func()
 	authed bool
 	// ready is authed for the reader goroutine; authed itself is the handler goroutine's.
-	ready     atomic.Bool
-	closing   atomic.Pointer[string]
+	ready   atomic.Bool
+	closing atomic.Pointer[string]
+	// sent counts the bytes of the messages handed to the socket.
+	sent      atomic.Int64
 	clientID  string
 	onAuth    func()
 	device    string
@@ -251,27 +259,39 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // keepalive closes a connection whose peer stopped answering, so a sleeping phone's view doesn't mark turns seen.
 func (c *conn) keepalive() {
+	heard, drained := time.Now(), int64(0)
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
 		case <-time.After(cmp.Or(c.s.pingInterval, defaultPingInterval)):
 		}
+		before := c.sent.Load()
 		ctx, cancel := context.WithTimeout(c.ctx, cmp.Or(c.s.pingTimeout, defaultPingTimeout))
 		err := c.ws.Ping(ctx)
 		cancel()
-		if err != nil {
-			why := "ping timeout: " + err.Error()
-			c.closing.Store(&why)
-			c.ws.CloseNow()
-			return
+		if err == nil {
+			heard, drained = time.Now(), before
+			continue
 		}
+		if c.sent.Load()-drained >= drainBytes && time.Since(heard) < cmp.Or(c.s.drainLimit, defaultDrainLimit) {
+			continue
+		}
+		why := "ping timeout: " + err.Error()
+		c.closing.Store(&why)
+		c.ws.CloseNow()
+		return
 	}
+}
+
+func (c *conn) write(typ websocket.MessageType, raw []byte) error {
+	c.sent.Add(int64(len(raw)))
+	return c.ws.Write(c.ctx, typ, raw)
 }
 
 func (c *conn) forward(msgs <-chan []byte) {
 	for raw := range msgs {
-		if c.ws.Write(c.ctx, websocket.MessageText, raw) != nil {
+		if c.write(websocket.MessageText, raw) != nil {
 			break
 		}
 	}
@@ -280,7 +300,7 @@ func (c *conn) forward(msgs <-chan []byte) {
 
 func (c *conn) send(msg any) {
 	raw, _ := json.Marshal(msg)
-	c.ws.Write(c.ctx, websocket.MessageText, raw)
+	c.write(websocket.MessageText, raw)
 }
 
 func (c *conn) handle(raw []byte) {

@@ -31,33 +31,45 @@ private struct HostedChat: View {
     let host: HostModel
     let agentId: String
     let open: (Route) -> Void
-    @State private var store: ChatStore?
+    @State private var store: ChatStore
+    /// Set once `show` has made the tree's entry, which `body` must not make.
+    @State private var changes: TreeChanges?
     @Environment(\.openURL) private var openURL
+
+    init(host: HostModel, agentId: String, open: @escaping (Route) -> Void) {
+        self.host = host
+        self.agentId = agentId
+        self.open = open
+        _store = State(initialValue: host.chat(agentId))
+    }
 
     private var mac: String { host.hello?.serverId ?? host.id }
 
     var body: some View {
-        if let store {
-            let cwd = store.summary?.cwd
-            ChatScreen(
-                store: store, machine: host.name, host: host, openAgent: { open(.subAgent(mac: mac, agentId: agentId, callId: $0)) },
-                openLink: { follow($0, in: store) }, git: cwd.map(host.git.changes), more: cwd.map(more) ?? [])
-            .task(id: cwd) {
-                guard let cwd else { return }
-                // Held open so `hide` runs when the chat leaves or moves to another folder.
-                host.git.show(cwd)
-                while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
-                host.git.hide(cwd)
+        let cwd = store.summary?.cwd
+        ChatScreen(
+            store: store, machine: host.name, host: host, openAgent: { open(.subAgent(mac: mac, agentId: agentId, callId: $0)) },
+            openLink: { follow($0, in: store) }, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
+        .task(id: cwd) {
+            guard let cwd else {
+                changes = nil
+                return
             }
-            .onChange(of: host.link == .online, initial: true) { _, online in store.follow(online: online, mac: host.name) }
-            .onChange(of: store.newSession) { _, ask in
-                guard let ask else { return }
-                store.openedNewSession()
-                let at = ask.cwd.flatMap(host.workspace.place(of:))
-                open(.newSession(mac: mac, project: at?.project, place: at?.tree, prompt: ask.prompt))
-            }
-        } else {
-            Color.clear.screenBackground().onAppear { store = host.chat(agentId) }
+            let shown = changes ?? host.git.existingChanges(cwd)
+            // Held open so `hide` runs when the chat leaves or moves to another folder.
+            host.git.show(cwd)
+            let made = host.git.changes(cwd)
+            // Setting what `body` already shows would lay the whole chat out again, mid-push.
+            if made !== shown { changes = made }
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
+            host.git.hide(cwd)
+        }
+        .onChange(of: host.link == .online, initial: true) { _, online in store.follow(online: online, mac: host.name) }
+        .onChange(of: store.newSession) { _, ask in
+            guard let ask else { return }
+            store.openedNewSession()
+            let at = ask.cwd.flatMap(host.workspace.place(of:))
+            open(.newSession(mac: mac, project: at?.project, place: at?.tree, prompt: ask.prompt))
         }
     }
 

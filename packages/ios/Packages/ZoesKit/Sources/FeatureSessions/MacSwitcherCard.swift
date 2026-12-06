@@ -16,10 +16,7 @@ public struct MacSwitcherCard: View {
                 Button { macSwitch.select(mac.id) } label: { MacRow(mac: mac) }
                     .accessibilityAddTraits(mac.current ? .isSelected : [])
             }
-            Button(action: macSwitch.pair) { action("Pair another Mac", icon: .plus) }
-            if let terminals = macSwitch.terminals {
-                Button(action: terminals) { action("Terminals", icon: .terminal) }
-            }
+            Button(action: macSwitch.pair) { action("Pair another machine", icon: .plus) }
         }
         .buttonStyle(MacRowButton())
         .frame(width: 290)

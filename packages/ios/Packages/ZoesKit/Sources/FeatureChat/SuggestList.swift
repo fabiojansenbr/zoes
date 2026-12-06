@@ -77,8 +77,8 @@ struct SuggestList: View {
 
     private func header(_ title: String, count: Int? = nil) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.system(size: 11, weight: .semibold)).tracking(0.66).textCase(.uppercase)
-            if let count { Text("\(count)").font(.system(size: 11, weight: .medium)) }
+            Text(title).font(.system(size: 12, weight: .semibold)).tracking(0.66).textCase(.uppercase)
+            if let count { Text("\(count)").font(.system(size: 12, weight: .medium)) }
         }
         .foregroundStyle(Palette.text3.color)
         .padding(EdgeInsets(top: 10, leading: 14, bottom: 6, trailing: 14))
@@ -108,9 +108,9 @@ struct SuggestList: View {
             .background((on ? Palette.surface : Palette.fill).color, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
             VStack(alignment: .leading, spacing: 3) {
-                Text("/\(before)\(Text(hit).fontWeight(.bold))\(after)").font(.system(size: 14, weight: .medium, design: .monospaced))
+                Text("/\(before)\(Text(hit).fontWeight(.bold))\(after)").font(.system(size: 15, weight: .medium, design: .monospaced))
                     .foregroundStyle(Palette.text.color)
-                Text(c.description).font(.system(size: 12.5)).foregroundStyle(Palette.text2.color)
+                Text(c.description).font(.system(size: 13)).foregroundStyle(Palette.text2.color)
             }
             .lineLimit(1)
             Spacer(minLength: 0)
@@ -144,10 +144,10 @@ struct SuggestList: View {
         return Group {
             FileTypeIcon(path, size: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(Text(name.prefix(bold)).fontWeight(.bold))\(Text(name.dropFirst(bold)))").font(.system(size: 14, weight: .medium))
+                Text("\(Text(name.prefix(bold)).fontWeight(.bold))\(Text(name.dropFirst(bold)))").font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Palette.text.color)
                 if !folder.isEmpty {
-                    Text(folder).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.text3.color).truncationMode(.head)
+                    Text(folder).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text3.color).truncationMode(.head)
                 }
             }
             .lineLimit(1)
@@ -160,12 +160,12 @@ struct SuggestList: View {
         return row(i, enabled: pickable) {
             BrandMark(provider, size: 14)
             VStack(alignment: .leading, spacing: 1) {
-                Text(s.name).font(.system(size: 14)).lineLimit(1)
-                Text(place.filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(Palette.text3.color).lineLimit(1)
+                Text(s.name).font(.system(size: 15)).lineLimit(1)
+                Text(place.filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(Palette.text3.color).lineLimit(1)
             }
             .foregroundStyle((pickable ? Palette.text : Palette.text3).color)
             Spacer(minLength: 4)
-            Text(label).font(.system(size: 11)).foregroundStyle(color(tone).color)
+            Text(label).font(.system(size: 12)).foregroundStyle(color(tone).color)
         }
     }
 

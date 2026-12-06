@@ -252,7 +252,7 @@ struct RowBuilder {
         if call.status == .failed { return true }
         guard live, call.agent == nil else { return false }
         switch call.kind {
-        case .edit, .write, .shell: return true
+        case .edit, .write: return true
         default: return false
         }
     }

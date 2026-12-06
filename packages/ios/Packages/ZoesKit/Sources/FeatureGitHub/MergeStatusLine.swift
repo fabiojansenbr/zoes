@@ -12,7 +12,7 @@ struct MergeStatusLine: View {
             words
             Spacer(minLength: 0)
         }
-        .font(.system(size: 13.5))
+        .font(.system(size: 14))
         .foregroundStyle(status.tone.text.color)
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
         .padding(.horizontal, 2)
@@ -30,6 +30,6 @@ struct MergeStatusLine: View {
 
     private var words: Text {
         guard let code = status.code else { return Text(status.text) }
-        return Text("\(Text(status.text))\(Text(code).font(.system(size: 12.5, design: .monospaced)))\(Text(status.suffix))")
+        return Text("\(Text(status.text))\(Text(code).font(.system(size: 13, design: .monospaced)))\(Text(status.suffix))")
     }
 }

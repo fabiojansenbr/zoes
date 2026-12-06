@@ -10,9 +10,9 @@ struct TasksCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s) {
                 Icon.todo.image(size: 14).font(.system(size: 13, weight: .medium))
-                Text("Tasks").font(.system(size: 14, weight: .semibold))
+                Text("Tasks").font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Text(todoProgress(todos)).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text2.color)
+                Text(todoProgress(todos)).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
             }
             .foregroundStyle(Palette.text.color)
             .padding(.horizontal, Space.m)
@@ -24,7 +24,7 @@ struct TasksCard: View {
                         .strikethrough(todo.status == .done, color: Palette.line2.color)
                         .foregroundStyle((todo.status == .done ? Palette.text3 : Palette.text).color)
                 }
-                .font(.system(size: 14))
+                .font(.system(size: 15))
                 .padding(.horizontal, Space.m)
                 .padding(.vertical, Space.s)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)

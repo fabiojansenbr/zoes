@@ -18,7 +18,7 @@ struct BranchCard: View {
                 HStack(spacing: 10) {
                     (head.detached ? Icon.draft : Icon.branch).image(size: 16).foregroundStyle(Palette.text2.color)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(GitText.branchName(head)).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color)
+                        Text(GitText.branchName(head)).font(.system(size: 14, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color)
                             .lineLimit(1).truncationMode(.middle)
                         if let distance = GitText.distance(head) {
                             Text(distance).font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1)

@@ -23,6 +23,19 @@ public struct AttachmentStrip: View {
                 HStack(spacing: 6) {
                     ForEach(images) { image in
                         AttachmentTile(image: image)
+                            .overlay(alignment: .topTrailing) {
+                                if !locked {
+                                    Button { detach(image.id) } label: {
+                                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                            .frame(width: 20, height: 20)
+                                            .background(.black.opacity(0.6), in: Circle())
+                                            .padding(4)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityHidden(true)
+                                }
+                            }
                             .contextMenu {
                                 if !locked { Button("Remove", systemImage: "xmark", role: .destructive) { detach(image.id) } }
                             }
@@ -42,7 +55,7 @@ public struct AttachmentStrip: View {
             Button { retry(image.id) } label: { Text("Retry").hitTarget() }
             if !locked { Button { detach(image.id) } label: { Text("Remove").hitTarget() } }
         }
-        .font(.system(size: 12))
+        .font(.system(size: 13))
         .buttonStyle(.plain)
         .foregroundStyle(Palette.text.color)
     }

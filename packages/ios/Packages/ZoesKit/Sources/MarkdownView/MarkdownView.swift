@@ -55,6 +55,7 @@ public struct MarkdownView: View {
 
     @State private var parsed: MarkdownDocument?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.streamFade) private var fade
 
     public init(_ source: String, style: MarkdownStyle = .chat, onLink: @escaping (MarkdownLink) -> Void = { _ in }) {
         self.source = source
@@ -102,7 +103,10 @@ public struct MarkdownView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: metrics.gap) {
-                ForEach(document.blocks) { block in TopBlockView(block: block, metrics: metrics).equatable() }
+                ForEach(document.blocks) { block in
+                    TopBlockView(block: block, metrics: metrics).equatable()
+                        .environment(\.streamFade, block.id == document.blocks.last?.id ? fade : nil)
+                }
             }
         }
     }

@@ -53,7 +53,7 @@ struct ToolRow: View {
             trailing
         }
         .font(ChatFont.tool)
-        .frame(minHeight: 32)
+        .frame(minHeight: 36)
     }
 
     private var trailing: some View {
@@ -92,8 +92,8 @@ struct ToolOutput: View {
                 Text(lines.lines.joined(separator: "\n")).foregroundStyle((failed ? Palette.red : Palette.text2).color)
                 if let more = lines.moreLabel { Text(more).foregroundStyle(Palette.text3.color) }
             }
-            .font(.system(size: 11.5, design: .monospaced))
-            .lineSpacing(17 - 11.5 * 1.19)
+            .font(.system(size: 12, design: .monospaced))
+            .lineSpacing(18 - 12 * 1.19)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.m)

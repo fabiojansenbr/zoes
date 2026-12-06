@@ -166,6 +166,9 @@ public struct Outgoing: Sendable {
         }
     }
 
+    /// Whether something waits on the clock, so `settle` has to run again though nothing else changed.
+    public var settling: Bool { !sends.isEmpty || command != nil || stoppingAt != nil || sentNow != nil || afterStop }
+
     /// The sends steered into the turn that the agent hasn't taken yet; it takes them all at its next step. A command
     /// echoes nothing, so it never shows as waiting.
     public var waiting: [Pending] {

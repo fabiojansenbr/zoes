@@ -4,8 +4,8 @@ import SwiftUI
 enum PromptStyle {
     enum Chip { case chip, code }
 
-    static let chipSize: CGFloat = 13.5
-    static let codeSize: CGFloat = 13
+    static let chipSize: CGFloat = 15
+    static let codeSize: CGFloat = 14.5
     static let chipRadius: CGFloat = 6
     static let codeRadius: CGFloat = 4
     static let barWidth: CGFloat = 3

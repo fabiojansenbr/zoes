@@ -139,7 +139,7 @@ private struct Swipe: ViewModifier {
             a.action()
         } label: {
             Text(a.title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .lineLimit(1)
                 .foregroundStyle(.white)
                 .padding(.horizontal, Space.l)

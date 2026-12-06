@@ -21,8 +21,11 @@ private struct FromScreenEdge: ViewModifier {
         content
             .padding(edge, max(0, distance - inset))
             .background {
+                // Never shrinks: in a sheet the padding moves this off the edge, which reads 0 and grew the padding back, forever.
                 Color.clear.ignoresSafeArea(edges: edge)
-                    .onGeometryChange(for: CGFloat.self) { edge == .top ? $0.safeAreaInsets.top : $0.safeAreaInsets.bottom } action: { inset = $0 }
+                    .onGeometryChange(for: CGFloat.self) { edge == .top ? $0.safeAreaInsets.top : $0.safeAreaInsets.bottom } action: {
+                        inset = max(inset, $0)
+                    }
             }
     }
 }

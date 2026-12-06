@@ -5,7 +5,6 @@ import Observation
 /// The app's top-level sections: tabs on iPhone, sidebar rows on iPad.
 public enum Tab: String, Codable, CaseIterable, Hashable, Sendable {
     case sessions
-    case terminals
     case settings
 }
 
@@ -50,7 +49,6 @@ public final class Navigator {
     /// The selected Mac's device id.
     public private(set) var macId: String?
     public var sessionsPath: [Route] = []
-    public var terminalsPath: [Route] = []
     public var settingsPath: [Route] = []
     /// On iPad, the project, worktree or Local (a `.project`, `.worktree` or `.local` route) the sessions list is narrowed to.
     public var tree: Route? {
@@ -71,7 +69,6 @@ public final class Navigator {
     public func path(_ tab: Tab) -> [Route] {
         switch tab {
         case .sessions: sessionsPath
-        case .terminals: terminalsPath
         case .settings: settingsPath
         }
     }
@@ -81,7 +78,6 @@ public final class Navigator {
         if path != self.path(tab) { held = nil }
         switch tab {
         case .sessions: sessionsPath = path
-        case .terminals: terminalsPath = path
         case .settings: settingsPath = path
         }
     }
@@ -119,10 +115,7 @@ public final class Navigator {
     /// Leaves the screens of a tree being deleted, with what was opened over them, and on iPad stops narrowing to it.
     public func leave(tree: String) {
         if self.tree?.tree == tree { self.tree = nil }
-        for tab in [Tab.sessions, .terminals] {
-            let path = path(tab)
-            if let at = path.firstIndex(where: { $0.tree == tree }) { setPath(Array(path[..<at]), for: tab) }
-        }
+        if let at = sessionsPath.firstIndex(where: { $0.tree == tree }) { setPath(Array(sessionsPath[..<at]), for: .sessions) }
     }
 
     /// Opens a link from inside the app, as a new session's chat or an automation run's: a chat on the selected Mac is
@@ -136,7 +129,7 @@ public final class Navigator {
 
     /// The agent ids of every chat or sub-agent on a stack: the chats whose stores stay.
     public var chats: Set<String> {
-        Set((sessionsPath + terminalsPath + settingsPath).compactMap { route in
+        Set((sessionsPath + settingsPath).compactMap { route in
             switch route {
             case .chat(_, let agentId), .subAgent(_, let agentId, _): agentId
             default: nil
@@ -157,7 +150,6 @@ public final class Navigator {
         rememberPlace()
         macId = id
         sessionsPath = []
-        terminalsPath = []
         tree = nil
         restoredChats = false
     }
@@ -171,7 +163,6 @@ public final class Navigator {
         } else {
             macId = nil
             sessionsPath = []
-            terminalsPath = []
             tree = nil
         }
     }
@@ -225,23 +216,20 @@ public final class Navigator {
         public var tab: Tab
         public var macId: String?
         public var sessions: [Route]
-        public var terminals: [Route]
         public var settings: [Route]
         public var tree: Route?
     }
 
     public var saved: Saved {
-        Saved(tab: tab, macId: macId, sessions: sessionsPath, terminals: terminalsPath, settings: settingsPath, tree: tree)
+        Saved(tab: tab, macId: macId, sessions: sessionsPath, settings: settingsPath, tree: tree)
     }
 
     public func restore(_ saved: Saved, macs: [MacRef]) {
-        // Saved by a version that still had the Terminals tab.
-        tab = saved.tab == .terminals ? .sessions : saved.tab
+        tab = saved.tab
         settingsPath = saved.settings
         guard let id = saved.macId, macs.contains(where: { $0.id == id }) else { return keepSelection(macs) }
         macId = id
         sessionsPath = saved.sessions
-        terminalsPath = saved.terminals
         tree = saved.tree
         restoredChats = !chats.isEmpty
     }
@@ -251,13 +239,10 @@ public final class Navigator {
     public func dropClosedChats(listed: Set<String>) {
         guard restoredChats else { return }
         restoredChats = false
-        for tab in [Tab.sessions, .terminals] {
-            let path = path(tab)
-            let closed = path.firstIndex { route in
-                if case .chat(_, let agentId) = route { !listed.contains(agentId) } else { false }
-            }
-            if let closed { setPath(Array(path[..<closed]), for: tab) }
+        let closed = sessionsPath.firstIndex { route in
+            if case .chat(_, let agentId) = route { !listed.contains(agentId) } else { false }
         }
+        if let closed { setPath(Array(sessionsPath[..<closed]), for: .sessions) }
     }
 
     public func encoded() -> Data? { try? JSONEncoder().encode(saved) }

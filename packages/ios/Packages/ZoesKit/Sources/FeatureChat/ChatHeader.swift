@@ -18,8 +18,8 @@ struct ChatHeader: View {
     var body: some View {
         ScreenBar(back: { dismiss() }) {
             VStack(spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color).frame(maxWidth: 220)
-                HeaderDetail(subtitle: subtitle, branch: branch, git: git).frame(maxWidth: 200)
+                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color)
+                HeaderDetail(subtitle: subtitle, branch: branch, git: git)
             }
             .lineLimit(1)
             .accessibilityElement(children: .combine)
@@ -52,19 +52,19 @@ private struct HeaderDetail: View {
         } else if let branch, !branch.isEmpty {
             line(branch, nil)
         } else {
-            Text(subtitle).font(.system(size: 12)).foregroundStyle(Palette.text2.color)
+            Text(subtitle).font(.system(size: 13)).foregroundStyle(Palette.text2.color)
         }
     }
 
     private func line(_ branch: String, _ totals: GitTotals?) -> some View {
         HStack(spacing: 5) {
-            Text(branch).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.text2.color).truncationMode(.middle)
+            Text(branch).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text2.color).truncationMode(.middle)
             if let totals, totals.files > 0 {
                 Circle().fill(Palette.text3.color).frame(width: 2.5, height: 2.5)
                 if totals.added + totals.removed > 0 {
                     DiffStat(added: totals.added, removed: totals.removed).fixedSize()
                 } else {
-                    Text(ChatTitle.change(files: totals.files, added: 0, removed: 0) ?? "").font(.system(size: 12)).foregroundStyle(Palette.text2.color)
+                    Text(ChatTitle.change(files: totals.files, added: 0, removed: 0) ?? "").font(.system(size: 13)).foregroundStyle(Palette.text2.color)
                         .fixedSize()
                 }
             }

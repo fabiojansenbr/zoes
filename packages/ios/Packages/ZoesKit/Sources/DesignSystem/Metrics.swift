@@ -41,7 +41,7 @@ public enum Border {
 
 public enum RowHeight {
     public static let single: CGFloat = 44
-    public static let double: CGFloat = 56
+    public static let double: CGFloat = 62
     /// Where a row's separator starts: past a 28pt tile and its 12pt padding and gap.
     public static let separatorInset: CGFloat = 52
 }

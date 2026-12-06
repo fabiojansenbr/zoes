@@ -133,7 +133,7 @@ struct ToolRowTests {
         #expect(tools.contains { $0.verb == "Bash" && $0.arg.contains("pnpm test wallet") })
     }
 
-    @Test("edits and commands open while their phase is live, failures always, reads never")
+    @Test("edits open while their phase is live, failures always, reads and commands never")
     func opens() {
         let all = calls(WalletChat.running)
         let edit = all.first { $0.name == "Edit" }!
@@ -143,6 +143,7 @@ struct ToolRowTests {
         #expect(RowBuilder.opens(edit, live: true))
         #expect(!RowBuilder.opens(edit, live: false))
         #expect(!RowBuilder.opens(read, live: true))
+        #expect(!RowBuilder.opens(all.first { $0.name == "Bash" }!, live: true))
         #expect(RowBuilder.opens(failed, live: false))
     }
 
@@ -165,18 +166,6 @@ func agentTree() {
     #expect(rows.map(\.last) == [false, false, true, true, true])
     #expect(rows.first { $0.index == 4 }?.through == [true, true])
     #expect(rows.first { $0.index == 3 }?.through == [true])
-}
-
-@Test("a row on screen moving down means the list scrolled up; the last row growing or the end moving doesn't")
-func scrollingUpIsARowMovingDown() {
-    let before = [RowFrame(ix: 3, minY: 100, maxY: 300), RowFrame(ix: 4, minY: 300, maxY: 700), RowFrame(ix: RowFrame.end, minY: 700, maxY: 700)]
-    let seen = RowFrame.seen(before, viewport: 800)
-    #expect(seen?.ix == 4)
-    let grew = [RowFrame(ix: 3, minY: 100, maxY: 300), RowFrame(ix: 4, minY: 300, maxY: 900), RowFrame(ix: RowFrame.end, minY: 900, maxY: 900)]
-    #expect(!RowFrame.scrolledUp(from: seen, to: grew))
-    let up = before.map { RowFrame(ix: $0.ix, minY: $0.minY + 30, maxY: $0.maxY + 30) }
-    #expect(RowFrame.scrolledUp(from: seen, to: up))
-    #expect(!RowFrame.scrolledUp(from: nil, to: up))
 }
 
 @Test("layout scrolls to the end at most 120 times a second, and may again the next second")

@@ -15,6 +15,16 @@ public enum RelayKind: String, Codable, Sendable {
 public enum PushEnv: String, Codable, Sendable {
     case development
     case production
+
+    /// The environment a provisioning profile grants, from its `aps-environment` entitlement; nil when it grants none.
+    /// The profile is a signed envelope around a plain property list.
+    public init?(profile: Data) {
+        guard let start = profile.range(of: Data("<?xml".utf8)), let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
+            let plist = try? PropertyListSerialization.propertyList(from: profile[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+            let entitlements = plist["Entitlements"] as? [String: Any], let env = entitlements["aps-environment"] as? String
+        else { return nil }
+        self.init(rawValue: env)
+    }
 }
 
 extension Data {

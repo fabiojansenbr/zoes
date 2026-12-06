@@ -12,11 +12,11 @@ extension PairingFailure {
     public nonisolated func copy(mac: String) -> Copy {
         switch self {
         case .expired:
-            Copy(title: "This code expired", message: "Codes last 5 minutes. Make a new one on your Mac and try again.", suggestsTailscale: false)
+            Copy(title: "This code expired", message: "Codes last 5 minutes. Make a new one on your machine and try again.", suggestsTailscale: false)
         case .used:
-            Copy(title: "This code was already used", message: "Make a new one on your Mac and try again.", suggestsTailscale: false)
+            Copy(title: "This code was already used", message: "Make a new one on your machine and try again.", suggestsTailscale: false)
         case .invalid:
-            Copy(title: "This code doesn't match", message: "Check it against the code your Mac shows, or scan the QR code instead.", suggestsTailscale: false)
+            Copy(title: "This code doesn't match", message: "Check it against the code your machine shows, or scan the QR code instead.", suggestsTailscale: false)
         case .locked:
             Copy(title: "Too many wrong codes", message: "\(mac) stopped pairing for a minute. Make a new code then.", suggestsTailscale: false)
         case .rateLimited:
@@ -24,10 +24,10 @@ extension PairingFailure {
         case .unreachable:
             Copy(
                 title: "Can't reach \(mac)",
-                message: "Your iPhone reaches your Mac over Tailscale. Check that Tailscale is connected on both, and that the Mac is awake.",
+                message: "Your iPhone reaches your machine over Tailscale. Check that Tailscale is connected on both, and that the machine is awake.",
                 suggestsTailscale: true)
         case .updateMac:
-            Copy(title: "Update Zoes on \(mac)", message: "It's older than this app. Update it on the Mac, then pair again.", suggestsTailscale: false)
+            Copy(title: "Update Zoes on \(mac)", message: "It's older than this app. Update it on the machine, then pair again.", suggestsTailscale: false)
         case .updatePhone:
             Copy(title: "Update this app", message: "\(mac) runs a newer Zoes than this app speaks. Update it from the App Store.", suggestsTailscale: false)
         case .failed(let message):

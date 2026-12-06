@@ -16,9 +16,9 @@ struct ConfirmView: View {
     }
 
     private static let points = [
-        Point(icon: .eye, title: "See sessions", detail: "Chats, changes and files on this Mac."),
+        Point(icon: .eye, title: "See sessions", detail: "Chats, changes and files on this machine."),
         Point(icon: .hand, title: "Drive them", detail: "Send prompts, answer permissions and start new sessions."),
-        Point(icon: .shieldCheck, title: "Remove it any time", detail: "On the Mac, in Zoes → Settings → Phone."),
+        Point(icon: .shieldCheck, title: "Remove it any time", detail: "On the machine, in Zoes → Settings → Phone."),
     ]
 
     var body: some View {
@@ -34,7 +34,7 @@ struct ConfirmView: View {
                         .font(.system(size: 26, weight: .semibold)).foregroundStyle(Palette.text.color)
                         .multilineTextAlignment(.center).padding(.top, 20)
                         .accessibilityAddTraits(.isHeader)
-                    Text(link.host).font(.system(size: 12.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                    Text(link.host).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
                         .textSelection(.enabled).padding(.top, 6)
                     GroupCard(Self.points) { point in
                         HStack(spacing: Space.m) {

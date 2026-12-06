@@ -73,7 +73,7 @@ struct TreeView: View {
                 #endif
             } else {
                 EmptyState("It's gone", figure: { Icon.folder.image(size: 28).font(.system(size: 26)).foregroundStyle(Palette.text3.color) },
-                           detail: "This worktree or Local is no longer on the Mac.")
+                           detail: "This worktree or Local is no longer on the machine.")
                     .frame(maxHeight: .infinity)
                     .screenBackground()
             }

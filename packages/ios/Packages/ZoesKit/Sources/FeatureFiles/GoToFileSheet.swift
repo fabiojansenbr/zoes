@@ -30,7 +30,7 @@ struct GoToFileSheet: View {
             Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text3.color)
             TextField("File name", text: $search.query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14, design: .monospaced))
+                .font(.system(size: 15, design: .monospaced))
                 .focused($focused)
                 .autocorrectionDisabled()
                 .onSubmit { if let first = search.results.first { pick(first) } }
@@ -91,11 +91,11 @@ struct SearchHitRow: View, Equatable {
         HStack(spacing: Space.m) {
             FileTypeIcon(hit.name, size: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(Self.marked(hit.name, hit.marked, base: Palette.text2, marking: Palette.text, marked: .system(size: 15, weight: .bold)))
-                    .font(.system(size: 15))
+                Text(Self.marked(hit.name, hit.marked, base: Palette.text2, marking: Palette.text, marked: .system(size: 17, weight: .bold)))
+                    .font(.system(size: 17))
                     .lineLimit(1)
                 if !hit.folder.isEmpty {
-                    Text(Self.marked(hit.folder + "/", hit.folderMarked, base: Palette.text3, marking: Palette.text, marked: .system(size: 11.5, weight: .semibold, design: .monospaced)))
+                    Text(Self.marked(hit.folder + "/", hit.folderMarked, base: Palette.text3, marking: Palette.text, marked: .system(size: 12, weight: .semibold, design: .monospaced)))
                         .font(Typography.branch)
                         .lineLimit(1)
                         .truncationMode(.head)

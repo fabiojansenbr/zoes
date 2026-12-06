@@ -17,7 +17,7 @@ struct PairingBar<Trailing: View>: View {
             trailing
         }
         .overlay {
-            if let title { Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(titleColor).accessibilityAddTraits(.isHeader) }
+            if let title { Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(titleColor).accessibilityAddTraits(.isHeader) }
         }
         .padding(.horizontal, Space.l)
         .frame(height: 52)

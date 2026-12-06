@@ -8,10 +8,21 @@ extension View {
     @ViewBuilder
     func macSwitcher(app: AppModel, navigator: Navigator, shown: Bool) -> some View {
         if shown {
-            environment(\.macSwitch, MacMenu.macSwitch(app: app, navigator: navigator))
+            modifier(MacSwitcher(app: app, navigator: navigator))
         } else {
             self
         }
+    }
+}
+
+/// Builds the menu in its own body, so every Mac's Up next count and link are read here and a change redraws only what reads the menu.
+private struct MacSwitcher: ViewModifier {
+    let app: AppModel
+    let navigator: Navigator
+
+    @MainActor
+    func body(content: Content) -> some View {
+        content.environment(\.macSwitch, MacMenu.macSwitch(app: app, navigator: navigator))
     }
 }
 
@@ -32,17 +43,13 @@ enum MacMenu {
                 id: host.id, name: host.name, detail: detail(upNext: host.sessions.upNext.count, reachability: reachability),
                 tone: reachability.tone, current: host.id == navigator.macId)
         }
-        var terminals: (@MainActor () -> Void)?
-        if let mac = app.hosts.first(where: { $0.id == navigator.macId })?.mac {
-            terminals = { navigator.push(.terminals(mac: mac)) }
-        }
         return MacSwitch(
             othersWaiting: OtherMacs.waiting(upNext, selected: navigator.macId), macs: macs,
             select: { id in
                 Haptics.tap()
                 navigator.select(mac: id)
             },
-            pair: { navigator.pairing = PairingRequest() }, terminals: terminals)
+            pair: { navigator.pairing = PairingRequest() })
     }
 
     /// A Mac's line under its name: what waits on it and how its link reads.

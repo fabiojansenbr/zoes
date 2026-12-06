@@ -17,7 +17,7 @@ struct GitTitle: View {
             if let branch {
                 HStack(spacing: 5) {
                     Icon.branch.image(size: 12)
-                    Text(branch).font(.system(size: 11, weight: .regular, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                    Text(branch).font(.system(size: 12, weight: .regular, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 }
                 .foregroundStyle(Palette.text2.color)
             }

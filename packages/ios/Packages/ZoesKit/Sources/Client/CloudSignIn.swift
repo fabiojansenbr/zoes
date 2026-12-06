@@ -31,7 +31,7 @@ public enum CloudProvider: String, CaseIterable, Hashable, Sendable {
 }
 
 public struct CloudAPI: Hashable, Sendable {
-    public static let production = CloudAPI(base: URL(string: "https://api.zoes.app")!)
+    public static let production = CloudAPI(base: URL(string: "https://app.zoes.app")!)
     /// The schemes an `api` redirects an app sign-in to: the release app's and the Zoes Dev app's.
     static let callbackSchemes: Set = ["zoes", "zoes-dev"]
 

@@ -26,7 +26,7 @@ public struct Banner: View {
             case .working: GradientSpinner(size: 9)
             case .icon(let icon): icon.image(size: 16).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
             }
-            Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+            Text(text).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                 .padding(.vertical, Space.s)
             Spacer(minLength: 0)
             if let actionTitle, let action {
@@ -53,7 +53,7 @@ public struct Banner: View {
 private struct BannerActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Palette.text.color)
             .padding(.horizontal, Space.m)
             .frame(height: 28)

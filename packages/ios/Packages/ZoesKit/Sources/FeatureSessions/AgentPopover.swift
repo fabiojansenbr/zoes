@@ -68,7 +68,7 @@ struct AgentPopover: View {
                     .padding(2)
                     .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.text.color, lineWidth: 1.5).opacity(picked ? 1 : 0))
                 Text(Self.name(agent))
-                    .font(.system(size: 10.5, weight: picked ? .semibold : .medium))
+                    .font(.system(size: 12, weight: picked ? .semibold : .medium))
                     .foregroundStyle((picked ? Palette.text : Palette.text2).color)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -99,7 +99,7 @@ struct AgentPopover: View {
         Button { pickAccount(choice.id) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "person").font(.system(size: 15)).foregroundStyle(Palette.text2.color).frame(width: 20)
-                Text(choice.name).font(.system(size: 14.5, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
+                Text(choice.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
                 Spacer(minLength: Space.s)
                 if choice.id == account { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text.color) }
             }

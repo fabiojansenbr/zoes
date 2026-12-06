@@ -65,7 +65,7 @@ struct ThreadCard: View {
         HStack(spacing: Space.s) {
             FileTypeIcon(thread.path, size: 14)
             Text("\(Text(thread.path))\(Text(thread.line.map { ":\($0)" } ?? "").foregroundStyle(Palette.text3.color))")
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .font(.system(size: 13, weight: .medium, design: .monospaced))
                 .foregroundStyle(Palette.text2.color)
                 .lineLimit(1)
                 .truncationMode(.head)

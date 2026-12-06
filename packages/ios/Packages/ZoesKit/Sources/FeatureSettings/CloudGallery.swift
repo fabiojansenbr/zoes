@@ -19,7 +19,7 @@ enum CloudSample {
     static var machines: [CloudMachine] {
         [
             machine("Lena's MacBook Pro", .network, os: "macOS 15.1"), machine("studio-mini", .network, os: "macOS 15.1"),
-            machine("home-imac", .relay, os: "macOS 15.1"), machine("office-mini", .network, os: "macOS 14.7", seen: 3 * 3600 + 60),
+            machine("home-imac", .network, os: "macOS 15.1"), machine("office-mini", .network, os: "macOS 14.7", seen: 3 * 3600 + 60),
             machine("devbox-2", nil, os: "Ubuntu 24.04", seen: 2 * 86400),
         ]
     }
@@ -40,22 +40,6 @@ enum CloudSample {
     static var phone: CGSize { CGSize(width: 393, height: 852) }
 }
 
-private struct SheetOver: View {
-    let app: AppModel
-    let hostId: String
-    @State var prompt: RelayFullPrompt
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            NavigationStack { CloudMachineView(app: app, account: app.cloud!, hostId: hostId) }
-            Color.black.opacity(0.5).ignoresSafeArea()
-            RelayFullSheet(prompt: $prompt, status: { app.status(of: $0) }, useNetwork: {}, move: { _ in }, cancel: {})
-                .frame(height: 640)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous))
-        }
-    }
-}
-
 extension SettingsGallery {
     @MainActor static var cloudScenes: [GalleryScene] {
         [
@@ -70,25 +54,6 @@ extension SettingsGallery {
             GalleryScene("cloud-machine-detail-last-seen", size: CloudSample.phone, dark: true) {
                 let app = CloudSample.app(CloudSample.machines, connected: CloudSample.connected)
                 return AnyView(NavigationStack { CloudMachineView(app: app, account: app.cloud!, hostId: "office-mini") })
-            },
-            GalleryScene("cloud-relay-full", size: CloudSample.phone, dark: true) {
-                let held = [
-                    CloudSample.machine("studio-mini", .relay, os: "macOS 15.1"), CloudSample.machine("home-imac", .relay, os: "macOS 15.1"),
-                    CloudSample.machine("office-mini", .network, os: "macOS 14.7", seen: 3 * 3600 + 60),
-                ]
-                let app = CloudSample.app(held, connected: ["studio-mini", "home-imac"])
-                var prompt = RelayFullPrompt(machine: held[2], known: ["studio-mini", "home-imac"], holders: [held[0], held[1]])
-                prompt.pick("home-imac")
-                return AnyView(SheetOver(app: app, hostId: "office-mini", prompt: prompt))
-            },
-            GalleryScene("cloud-relay-taken", size: CloudSample.phone, dark: true) {
-                let held = [
-                    CloudSample.machine("home-imac", .relay, os: "macOS 15.1"), CloudSample.machine("devbox-2", .relay, os: "Ubuntu 24.04"),
-                    CloudSample.machine("office-mini", .network, os: "macOS 14.7", seen: 3 * 3600 + 60),
-                ]
-                let app = CloudSample.app(held, connected: ["home-imac", "devbox-2"])
-                let prompt = RelayFullPrompt(machine: held[2], known: ["home-imac"], holders: [held[0], held[1]])
-                return AnyView(SheetOver(app: app, hostId: "office-mini", prompt: prompt))
             },
         ]
     }

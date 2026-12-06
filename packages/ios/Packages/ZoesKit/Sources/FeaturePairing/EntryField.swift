@@ -13,7 +13,7 @@ struct EntryField: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Palette.text3.color))
-            .font(mono || !text.isEmpty ? .system(size: 14, design: .monospaced) : .system(size: 15))
+            .font(mono || !text.isEmpty ? .system(size: 15, design: .monospaced) : .system(size: 16))
             .foregroundStyle(Palette.text.color)
             .textFieldStyle(.plain)
             .plainEntry()

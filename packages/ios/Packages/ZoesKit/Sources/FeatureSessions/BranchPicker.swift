@@ -89,7 +89,7 @@ struct BranchPicker: View {
         return HStack(spacing: Space.m) {
             if let name = pick.name {
                 Icon.branch.image(size: 18).foregroundStyle(Palette.text2.color).frame(width: 20)
-                Text(name).font(.system(size: 13.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color).lineLimit(1)
+                Text(name).font(.system(size: 14, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color).lineLimit(1)
                 Spacer(minLength: Space.s)
                 if let detail = pick.detail { Text(detail).font(Typography.meta).foregroundStyle(Palette.text3.color) }
             } else {

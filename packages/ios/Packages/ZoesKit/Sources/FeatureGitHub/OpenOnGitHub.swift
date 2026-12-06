@@ -9,7 +9,7 @@ struct OpenOnGitHub: View {
         Link(destination: url) {
             HStack(spacing: Space.s) {
                 Icon.external.image(size: 15).font(.system(size: 13, weight: .medium))
-                Text("Open on GitHub").font(.system(size: 13, weight: .semibold))
+                Text("Open on GitHub").font(.system(size: 14, weight: .semibold))
             }
             .foregroundStyle(Palette.text.color)
             .padding(.horizontal, Space.m)

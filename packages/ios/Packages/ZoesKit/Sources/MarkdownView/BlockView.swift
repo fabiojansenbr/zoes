@@ -55,11 +55,13 @@ struct BlocksView: View {
     let metrics: Metrics
     var gap: CGFloat?
     var muted = false
+    @Environment(\.streamFade) private var fade
 
     var body: some View {
         VStack(alignment: .leading, spacing: gap ?? metrics.gap) {
             ForEach(blocks.indices, id: \.self) { i in
                 BlockView(block: blocks[i], metrics: metrics, muted: muted)
+                    .environment(\.streamFade, i == blocks.count - 1 ? fade : nil)
             }
         }
     }
@@ -71,6 +73,7 @@ struct ParagraphView: View {
     let inlines: [MDInline]
     let style: InlineStyle
     let line: CGFloat
+    @Environment(\.streamFade) private var fade
 
     enum Piece {
         case text([MDInline])
@@ -131,7 +134,7 @@ struct ParagraphView: View {
     func text(_ content: [MDInline]) -> some View {
         let spacing = Metrics.spacing(size: style.size, line: line)
         return InlineText.text(trimmed(content), style: style)
-            .codeChips(content)
+            .codeChips(content, fade: fade)
             .lineSpacing(spacing)
             .padding(.vertical, spacing / 2)
             .fixedSize(horizontal: false, vertical: true)
@@ -153,6 +156,7 @@ struct ListView: View {
     let list: MDList
     let metrics: Metrics
     let muted: Bool
+    @Environment(\.streamFade) private var fade
 
     var body: some View {
         VStack(alignment: .leading, spacing: list.tight ? metrics.itemGap : metrics.gap) {
@@ -163,6 +167,7 @@ struct ListView: View {
                         .frame(width: metrics.indent, alignment: list.ordered && item.checked == nil ? .trailing : .leading)
                     BlocksView(blocks: item.blocks, metrics: metrics, gap: metrics.itemGap, muted: muted || item.checked == true)
                         .padding(.leading, list.ordered && item.checked == nil ? 6 : 0)
+                        .environment(\.streamFade, i == list.items.count - 1 ? fade : nil)
                 }
             }
         }
@@ -284,7 +289,7 @@ struct FootnotesView: View {
     let metrics: Metrics
 
     var body: some View {
-        let small = Metrics.of(.chat, scale: metrics.body / 14 * 0.9)
+        let small = Metrics.of(.chat, scale: metrics.body / 18 * 0.9)
         VStack(alignment: .leading, spacing: small.itemGap) {
             Rectangle().fill(Palette.line.color).frame(height: 1).padding(.bottom, 4)
             ForEach(notes, id: \.number) { note in
