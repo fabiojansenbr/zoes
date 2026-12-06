@@ -119,7 +119,8 @@ pub(super) fn styled(id: &str, text: &str, found: &[(Range<usize>, Hsla)]) -> Di
             let line = layout.line_height();
             let span =
                 |r: &Range<usize>| Some(Bounds::from_corners(layout.position_for_index(r.start)?, layout.position_for_index(r.end)? + point(px(0.), line)));
-            for pill in pills.iter().filter_map(&span) {
+            let bounds = |r: &Range<usize>| pill_bounds(layout.position_for_index(r.start)?, layout.position_for_index(r.end)?, line);
+            for pill in pills.iter().filter_map(bounds) {
                 paint_pill(pill, line, window, cx);
             }
             for shade in code
@@ -151,11 +152,14 @@ pub(super) fn shown_text(prompt: &str) -> String {
     shown(split_attachments(typed(prompt)).text).text
 }
 
+/// Where the pill from `start` to `end` goes, unless it wraps. Compares the two `y`s, as `(y + line) - y` can round past `line`
+/// at a zoom.
+fn pill_bounds(start: Point<Pixels>, end: Point<Pixels>, line: Pixels) -> Option<Bounds<Pixels>> {
+    (start.y == end.y).then(|| Bounds::new(start, size(end.x - start.x, line)))
+}
+
 /// A skill's pill over `span`, sized as the composer's 20px pill on its 22px line.
 fn paint_pill(span: Bounds<Pixels>, line: Pixels, window: &mut Window, cx: &mut App) {
-    if span.size.height > line {
-        return;
-    }
     let ink = Hsla::from(COMMAND);
     let height = line * (20. / 22.);
     let pill = Bounds::new(point(span.left(), span.center().y - height / 2.), size(span.size.width, height));
@@ -431,7 +435,8 @@ pub(super) fn bubble(
 
 #[cfg(test)]
 mod tests {
-    use super::{needs_collapse, shown, shown_text, tween};
+    use super::{needs_collapse, pill_bounds, shown, shown_text, tween};
+    use gpui_kit::{point, px};
     use std::time::Duration;
 
     #[test]
@@ -497,5 +502,18 @@ mod tests {
     fn find_reads_a_quoted_prompt_as_its_bubble_shows_it_without_the_quotes() {
         let quote = crate::add_to_chat::Quote::code("src/a.rs", "let a = 1;\n", 0..10).unwrap();
         assert_eq!(shown_text(&quote.prompt("why?")), "why?");
+    }
+
+    #[test]
+    fn a_pill_on_one_line_paints_at_any_zoom() {
+        let line = px(22.095238);
+        let pill = pill_bounds(point(px(864.), px(404.5714)), point(px(923.16113), px(404.5714)), line);
+        assert_eq!(pill.map(|b| b.size.height), Some(line), "175% zoom put this pill's line at y 404.5714");
+    }
+
+    #[test]
+    fn a_pill_that_wraps_is_not_painted() {
+        let line = px(22.);
+        assert_eq!(pill_bounds(point(px(300.), px(10.)), point(px(20.), px(32.)), line), None);
     }
 }
