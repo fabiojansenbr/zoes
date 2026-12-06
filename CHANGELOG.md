@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.85
+
+- iOS slides a sent prompt to the top while its reply streams under it (#649): (d6ae8798c)
+- feat(pocketd): phones on the Mac's network connect over LAN before Tailscale (#651): (fd29e6879)
+- Board tickets get labels you can create, a ticket page, and activity (#648): (c8643c776)
+
 ## 0.1.84
 
 - Composer turns to glass when the window is see-through (#645): (4412d626)
