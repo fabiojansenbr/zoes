@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.83
+
+- perf(ios): open chats on a small first page, keep recent chats, survive slow links (#622): (98d506d1)
+- Remote Control state comes from pocketd, so every client shows the real switch (#633): (96aedaac)
+- feat(desktop): compact the pull request composer (#630): (740fa0b8)
+- The right sidebar stays at least 304 px wide when resized (#629): (4f0e5a0c)
+- fix(codex): tag a prompt Codex takes into the turn under way as a steer (#627): (b0ef1db5)
+- Desktop status pills use one consistent style (#628): (7d2f3b97)
+
 ## 0.1.82
 
 - fix: sign-in shows its code, and the web pages move to app.zoes.app (#624): (471c7ce4)
