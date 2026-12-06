@@ -41,18 +41,26 @@ final class ScrollState {
     var proxy: ScrollViewProxy?
     var viewport: CGFloat = 0
     var distance: CGFloat = .infinity
-    var rowsSeen: [Int: CGFloat] = [:]
     /// The list follows new rows only while the user left it at the end.
     var following = true
     /// The user's finger or a flick's momentum moves the list.
     var dragging = false
     /// A scroll to the end is animating: snapping to the end meanwhile would cut it short.
     var gliding = false
-    /// When the last prompt went out, and the store's count of sends then; nil until first read.
+    /// When the last prompt went out, and the store's counts of sends and steers then; nil until first read.
     var sentAt: Seconds = -.infinity
-    var sends: Int?
+    var seen: (sends: Int, steers: Int)?
+    /// The store's steers when the held prompt went out; nil once its reply fills the chat.
+    var heldSteers: Int?
+    /// A prompt went out, to come in once its row lands.
+    var arriving = false
+    /// The reply filled the chat under a held prompt: the list stays put as it streams on, even at its end and through
+    /// steers, so the words fade in where they land rather than under a moving list. Until the agent stops, the next
+    /// send or a jump to the end.
+    var parked = false
     var firstId: String?
     var snapLimit = SnapLimit()
+    var frames: [RowFrame] = []
     /// Scrolled to once the list first lays out, which lands it at the end.
     var start: String?
     /// The list has sat at its end once: the spinner above it then means a scroll up, not a first layout.
@@ -61,22 +69,15 @@ final class ScrollState {
     var olderBuilt = false
 }
 
-/// The jump pill and the sticky card, read only by their overlays: a change to them redraws those, not the list.
+/// The jump pill, read only by its overlay: a change to it redraws that, not the list.
 @MainActor
 @Observable
 final class Floating {
     var jump = false
-    var stuck: Stuck?
 }
 
-/// The prompt card over the list's top, and how far the next prompt pushed it.
-struct Stuck: Equatable {
-    let row: Int
-    let shift: Double
-}
-
-/// The transcript, bottom-anchored: it follows the tail while at the end, raises a sent prompt from behind the composer,
-/// offers a jump to the end once far from it, and floats the exchange's prompt over the top.
+/// The transcript, bottom-anchored: it follows the tail while at the end, holds a sent prompt at the top while its reply
+/// grows under it, and offers a jump to the end once far from it.
 @MainActor
 struct TranscriptView: View {
     let store: ChatStore
@@ -88,7 +89,8 @@ struct TranscriptView: View {
 
     @State private var scroll = ScrollState()
     @State private var floating = Floating()
-    @State private var lift = Lift()
+    @State private var entrance = Entrance()
+    @State private var room = Room()
     @State private var flash: String?
     @State private var halted = false
     @State private var made = Made()
@@ -164,8 +166,8 @@ struct TranscriptView: View {
                             // The end rides with the last row: built whenever it is, so a scroll to the end always lands.
                             VStack(alignment: .leading, spacing: 0) {
                                 RowSlot(box: rows.box(id), provider: store.provider, flash: flash == id, actions: actions)
-                                    // Inside the frame reader, which would otherwise report the lift as the rows moving.
-                                    .modifier(Lifted(lift: lift))
+                                    // Inside the frame reader, which would otherwise report the slide as the rows moving.
+                                    .modifier(Entering(entrance: entrance, ix: rows.index(id)))
                                     .background(frameReader(rows.index(id)))
                                     .onAppear { rows.appeared(id) }
                                     .onDisappear { rows.disappeared(id) }
@@ -205,7 +207,10 @@ struct TranscriptView: View {
                     }
                 }
                 .task { await reachEnd() }
-                .onChange(of: outer.size.height) { _, height in scroll.viewport = height }
+                .onChange(of: outer.size.height) { _, height in
+                    scroll.viewport = height
+                    hold(scroll.frames)
+                }
                 .onChange(of: showing) { _, id in
                     guard let id else { return }
                     showing = nil
@@ -213,8 +218,6 @@ struct TranscriptView: View {
                 }
                 .onChange(of: ids.first) { old, _ in keepTop(old) }
                 .overlay(alignment: .bottom) { JumpOverlay(floating: floating) { toEnd() } }
-                // Clipped: a card the next prompt pushes up slides out under the list's top, not over the header.
-                .overlay(alignment: .top) { StickyOverlay(store: store, floating: floating) { pinToTop($0) }.clipped() }
             }
         }
     }
@@ -239,9 +242,10 @@ struct TranscriptView: View {
     private var endId: String { transcriptRows.ids.list.last ?? Self.emptyEndId }
     private static let emptyEndId = "end"
 
-    /// The list's padding, then the end.
+    /// The room holding a sent prompt in place, the list's padding, then the end.
     private var end: some View {
         VStack(alignment: .leading, spacing: 0) {
+            RoomSpacer(room: room)
             Color.clear.frame(height: ListPadding.bottom)
             marker(RowFrame.end)
         }
@@ -249,7 +253,7 @@ struct TranscriptView: View {
 
     // MARK: Scrolling
 
-    /// Rows moved: the jump pill and the sticky card follow, and the list keeps to the tail if it was there.
+    /// Rows moved: the jump pill follows, and the list keeps to the tail if it was there.
     private func laidOut(_ frames: [RowFrame]) {
         if let start = scroll.start, !frames.isEmpty {
             scroll.start = nil
@@ -259,22 +263,20 @@ struct TranscriptView: View {
             return
         }
         noteSend()
+        scroll.frames = frames
+        hold(frames)
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
-        let moved = shift(frames)
         scroll.distance = distance
         if distance <= 2 && !scroll.settled { settle() }
-        if !scroll.dragging && distance <= 2 { scroll.following = true }
-        // Measured where the rows moved rather than foretold at the snap: a snap lands a frame or more later, by
-        // however far the end then is. Lifted in the update that moved them, so no frame shows the jump.
-        if scroll.following && !scroll.dragging && moved < -1 { rise(by: -moved) }
+        if scroll.parked && !store.busy { scroll.parked = false }
+        if !scroll.dragging && !scroll.parked && distance <= 2 { scroll.following = true }
         // Rows grew under a list that keeps to its end: it's back there below, so the pill stays as it was.
         // The end above the viewport's bottom: the viewport grew as the keyboard went down.
         let snaps = scroll.following && abs(distance) > 2 && !scroll.dragging && !scroll.gliding
         let showJump = snaps || scroll.following && scroll.gliding ? floating.jump : jumpVisibility(wasShown: floating.jump, distance: distance)
         if showJump != floating.jump { floating.jump = showJump }
-        updateSticky(frames)
         if snaps {
             if scroll.snapLimit.allows(at: .now) {
                 scroll.proxy?.scrollTo(endId, anchor: .bottom)
@@ -307,7 +309,11 @@ struct TranscriptView: View {
     private func userScrolls(_ moving: Bool) {
         guard moving != scroll.dragging else { return }
         scroll.dragging = moving
-        if moving { left() }
+        if moving {
+            left()
+            // Drawn on the screen rather than from its row, the prompt would stay put as the list moves under it.
+            entrance.from = nil
+        }
     }
 
     /// The list moved off the end by the user's doing: it follows the tail again once they bring it back.
@@ -316,42 +322,68 @@ struct TranscriptView: View {
         scroll.following = false
     }
 
-    /// A prompt went out: the chat goes back to its end, rising there once the prompt's row lands. Read off the store
+    /// A prompt went out: the chat goes back to its end, and the prompt comes in once its row is held. Read off the store
     /// wherever the list next looks rather than on a change: its row can land in the same update as the send, and
     /// a change handler runs after that update has laid the row out.
     private func noteSend() {
-        let sends = store.sends + store.steers
-        defer { scroll.sends = sends }
-        guard let seen = scroll.sends, sends != seen else { return }
+        let now = (sends: store.sends, steers: store.steers)
+        defer { scroll.seen = now }
+        guard let seen = scroll.seen, now != seen else { return }
+        let sent = now.sends != seen.sends
+        guard sent || !scroll.parked else { return }
         scroll.following = true
         scroll.sentAt = Date.timeIntervalSinceReferenceDate
-    }
-
-    /// Rows landed soon after a send and the list jumped to its end: they're drawn where they were and rise from
-    /// there, the prompt from behind the composer, as one push. Another landing midway adds to what's left of the rise.
-    private func rise(by distance: CGFloat) {
-        let now = Date.timeIntervalSinceReferenceDate
-        guard !reduceMotion, now - scroll.sentAt < Self.landing else { return }
-        let from = lift.y(now) + distance
-        guard from < scroll.viewport else { return }
-        lift.from = from
-        lift.at = now
-        lift.moving = true
+        scroll.parked = false
+        guard sent else { return }
+        scroll.heldSteers = now.steers
+        // Marked here, as this can run in the list's body; `hold` starts the entrance once layout has run.
+        scroll.arriving = !reduceMotion
+        let at = scroll.sentAt
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(Lift.duration))
-            if lift.at == now { lift.moving = false }
+            try? await Task.sleep(for: .seconds(Self.landing))
+            if scroll.sentAt == at { scroll.arriving = false }
         }
     }
 
-    /// How far the rows on screen moved since the last layout: the first row built in both, as rows under it can grow.
-    private func shift(_ frames: [RowFrame]) -> CGFloat {
-        let rows = frames.filter { $0.ix != RowFrame.end && $0.ix != RowFrame.top }
-        defer { scroll.rowsSeen = Dictionary(rows.map { ($0.ix, $0.minY) }, uniquingKeysWith: { a, _ in a }) }
-        guard let row = rows.min(by: { $0.ix < $1.ix }), let was = scroll.rowsSeen[row.ix] else { return 0 }
-        return row.minY - was
+    /// Pads the list's end so the sent prompt sits at the top with its reply growing under it, and lets go once the
+    /// reply fills the chat, parking the list there. A prompt scrolled out of the built rows keeps the room it had.
+    /// Not let go right after the send: until the prompt's row lands, the last one found is the turn before's.
+    private func hold(_ frames: [RowFrame]) {
+        guard let steers = scroll.heldSteers else { return }
+        let rows = store.session.rows
+        guard let ix = PromptHold.row(rows, steers: store.steers - steers),
+            let top = frames.first(where: { $0.ix == ix }),
+            let last = frames.first(where: { $0.ix == rows.count - 1 })
+        else { return }
+        let height = PromptHold.room(viewport: scroll.viewport, below: last.maxY - top.minY)
+        if height == 0 && Date.timeIntervalSinceReferenceDate - scroll.sentAt >= Self.landing {
+            scroll.heldSteers = nil
+            scroll.parked = true
+            scroll.following = false
+        }
+        if abs(height - room.height) > 0.5 { room.height = height }
+        // The store counts the send before its row lands, and layout can run between (the composer shrinking as its
+        // draft clears): the last prompt found then is the turn before's. The sent one shows as pending until echoed.
+        // Only onto a list that jumps to hold it: the prompt slides to the screen's top, where its row then is.
+        if scroll.arriving, case .pending = rows[ix], scroll.following, !scroll.dragging {
+            scroll.arriving = false
+            enter(ix)
+        }
     }
 
-    /// How long after a send rows landing still rise.
+    /// Starts the prompt's entrance from the update its row lands in, as Monocode's `riseIntoAnchor` does.
+    private func enter(_ ix: Int) {
+        let now = Date.timeIntervalSinceReferenceDate
+        entrance.from = ix
+        entrance.start = now
+        entrance.drop = scroll.viewport * PromptEntrance.drop
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(PromptEntrance.duration))
+            if entrance.start == now { entrance.from = nil }
+        }
+    }
+
+    /// How long after a send the reply may fill the chat without parking it.
     private static let landing: Seconds = 1
 
     private func toEnd() {
@@ -359,6 +391,7 @@ struct TranscriptView: View {
         halted = true
         Task { @MainActor in
             halted = false
+            scroll.parked = false
             scroll.following = true
             scroll.gliding = !reduceMotion
             withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
@@ -395,32 +428,6 @@ struct TranscriptView: View {
         Task { @MainActor in flash = rowId }
     }
 
-    // MARK: Sticky prompt
-
-    private func updateSticky(_ frames: [RowFrame]) {
-        let rows = store.session.rows
-        let built = frames.filter { $0.ix >= 0 && $0.ix < rows.count }.sorted { $0.ix < $1.ix }
-        let viewport = scroll.viewport
-        let shown = built.filter { $0.maxY > 0 && $0.minY < viewport }
-        // Rows built but none on screen: frames from before the lazy stack corrected its estimates, so keep the card.
-        if shown.isEmpty && !built.isEmpty { return }
-        guard let top = shown.first, let ix = Sticky.stuck(rows, top: top.ix, offset: Double(max(-top.minY, 0))) else {
-            if floating.stuck != nil { floating.stuck = nil }
-            return
-        }
-        let next = Sticky.nextPrompt(rows, top: top.ix).flatMap { n in built.first { $0.ix == n } }
-        let shift = Sticky.pushed(bottom: Sticky.marginTop + StickyPrompt.height, next: next.map { Double($0.minY) }).rounded()
-        let now = Stuck(row: ix, shift: shift)
-        if now != floating.stuck { floating.stuck = now }
-    }
-
-    private func pinToTop(_ id: String) {
-        scroll.following = false
-        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
-            scroll.proxy?.scrollTo(id, anchor: .top)
-        }
-    }
-
     // MARK: Rows
 
     private var transcriptRows: TranscriptRows {
@@ -455,31 +462,60 @@ private struct RowSlot: View {
     }
 }
 
-/// How far below their place the rows are drawn while they rise after a send. Its own object, read by `Lifted`
-/// alone: a change redraws that, not the list.
+/// A sent prompt coming in, and the rest of its turn after it: rows from `from` on. Its own object, read by
+/// `Entering` alone: a change redraws that, not the list.
 @MainActor
 @Observable
-final class Lift {
-    static let duration: Seconds = 0.4
-    var from: CGFloat = 0
-    var at: Seconds = -.infinity
-    var moving = false
+final class Entrance {
+    var from: Int?
+    var start: Seconds = 0
+    var drop: CGFloat = 0
 
-    /// easeOutCubic from `from` to 0.
-    func y(_ now: Seconds) -> CGFloat {
-        let left = 1 - min(max(now - at, 0) / Self.duration, 1)
-        return from * left * left * left
+    /// How a row shows at `now`: its opacity, and how far down it's drawn; for the prompt, where on the screen.
+    func look(_ ix: Int, _ now: Seconds) -> (opacity: Double, y: CGFloat, onScreen: Bool) {
+        guard let from, ix >= from else { return (1, 0, false) }
+        let t = now - start
+        if ix == from {
+            let (slide, fade) = PromptEntrance.prompt(t)
+            guard slide < 1 else { return (Self.easeOut(fade), 0, false) }
+            // On the screen, not from its row: the list jumps to hold it over the first updates, and the slide mustn't.
+            return (Self.easeOut(fade), drop * (1 - Self.curve.value(at: slide)), true)
+        }
+        let r = Self.curve.value(at: PromptEntrance.rest(t))
+        return (r, PromptEntrance.revealDrop * (1 - r), false)
     }
+
+    /// Monocode's `cubic-bezier(0.22, 1, 0.36, 1)`.
+    private static let curve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.22, y: 1), endControlPoint: UnitPoint(x: 0.36, y: 1))
+    private static func easeOut(_ t: Double) -> Double { UnitCurve.easeOut.value(at: t) }
 }
 
-/// Timed by hand, not by an animation: one would also carry the snap to the end that lands in the same update, and
-/// the lift and the snap must show in the same frame or the rows jump for one.
-private struct Lifted: ViewModifier {
-    let lift: Lift
+/// The room under the rows that holds a sent prompt in place. Its own object, read by `RoomSpacer` alone.
+@MainActor
+@Observable
+final class Room {
+    var height: CGFloat = 0
+}
+
+private struct RoomSpacer: View {
+    let room: Room
+
+    var body: some View { Color.clear.frame(height: room.height) }
+}
+
+/// Timed by hand, not by an animation: one would also carry the snap to the end that lands in the same update.
+private struct Entering: ViewModifier {
+    let entrance: Entrance
+    let ix: Int
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(paused: !lift.moving)) { context in
-            content.visualEffect { [y = lift.y(context.date.timeIntervalSinceReferenceDate)] content, _ in content.offset(y: y) }
+        TimelineView(.animation(paused: entrance.from.map { ix < $0 } ?? true)) { context in
+            let look = entrance.look(ix, context.date.timeIntervalSinceReferenceDate)
+            // Where the row is read as it draws: a frame reported through preferences lands an update late, and the
+            // list jumps under the prompt in its first updates.
+            content.opacity(look.opacity).visualEffect { [look] content, proxy in
+                content.offset(y: look.onScreen ? look.y - proxy.frame(in: .named("chat")).minY : look.y)
+            }
         }
     }
 }
@@ -495,41 +531,6 @@ private struct JumpOverlay: View {
             if floating.jump { JumpPill(action: action).padding(.bottom, Space.m) }
         }
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: floating.jump)
-    }
-}
-
-/// The prompt card over the list's top; its own view, so only it reads the session for the prompt.
-@MainActor
-private struct StickyOverlay: View {
-    let store: ChatStore
-    let floating: Floating
-    let tap: (_ id: String) -> Void
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            if let stuck = floating.stuck {
-                // Pushed out with the card: left behind, it would hide the prompt pushing it.
-                LinearGradient(stops: [.init(color: Palette.bg.color, location: 0.6), .init(color: Palette.bg.color.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 80)
-                    .offset(y: stuck.shift)
-                    .opacity(max(0, 1 + stuck.shift / (Sticky.marginTop + StickyPrompt.height)))
-                    .allowsHitTesting(false)
-                card(stuck)
-            }
-        }
-        .animation(.easeOut(duration: 0.22), value: floating.stuck?.row)
-    }
-
-    @ViewBuilder
-    private func card(_ stuck: Stuck) -> some View {
-        let session = store.session
-        if session.rows.indices.contains(stuck.row), case .prompt(let turn) = session.rows[stuck.row],
-            let prompt = session.transcript.turns[turn].prompt
-        {
-            let (text, images) = splitImages(prompt.text)
-            let id = session.ids[stuck.row]
-            StickyPrompt(text: text, images: images.count, at: prompt.at, shift: stuck.shift) { tap(id) }
-        }
     }
 }
 

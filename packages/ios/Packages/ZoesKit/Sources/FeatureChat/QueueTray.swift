@@ -31,7 +31,7 @@ struct QueueTray: View {
             .frame(minHeight: 28)
             ForEach(sends, id: \.id) { p in
                 HStack(spacing: Space.s) {
-                    Text(Sticky.oneLine(p.text)).font(.system(size: 14)).foregroundStyle(Palette.text.color).lineLimit(1)
+                    Text(PromptText.oneLine(p.text)).font(.system(size: 14)).foregroundStyle(Palette.text.color).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if canSteer {
                         Button { steer(p.id) } label: { Text("Steer").hitPad() }

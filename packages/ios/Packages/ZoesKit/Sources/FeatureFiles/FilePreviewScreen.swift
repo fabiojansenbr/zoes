@@ -111,12 +111,10 @@ struct FilePreviewScreen: View {
         case .markdown(let text):
             ScrollView {
                 MarkdownView(text, style: .document, onLink: open)
-                    .padding(Space.l)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardBackground()
-                    .frame(maxWidth: 760)
+                    .frame(maxWidth: 760, alignment: .leading)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, Space.l)
+                    .padding(.vertical, Space.s)
                     .padding(.bottom, Space.l)
             }
             .environment(\.repoImages, repoImages)

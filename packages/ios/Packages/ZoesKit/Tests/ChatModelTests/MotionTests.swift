@@ -95,3 +95,25 @@ func aBlockBeforeTheRevealIsWhole() {
     #expect(r.cut(first, 0) == first.utf8.count)
     #expect(r.reaches(before: first.utf8.count + 1))
 }
+
+@Test("a sent prompt is held by the room its reply doesn't yet fill")
+func aSentPromptIsHeldByTheRoomLeft() {
+    #expect(PromptHold.room(viewport: 800, below: 100) == 800 - ListPadding.bottom - 100)
+    #expect(PromptHold.room(viewport: 800, below: 900) == 0)
+}
+
+@Test("the held prompt is the last sent, but for steers into its turn")
+func theHeldPromptSkipsSteers() {
+    let rows: [Row] = [.prompt(turn: 0), .text(turn: 0, block: 0, range: 0..<4), .prompt(turn: 1), .fold(turn: 1), .pending(0)]
+    #expect(PromptHold.row(rows, steers: 0) == 4)
+    #expect(PromptHold.row(rows, steers: 1) == 2)
+    #expect(PromptHold.row([.fold(turn: 0)], steers: 0) == nil)
+}
+
+@Test("the rest of a turn waits for its prompt to land, then fades up")
+func theRestWaitsForThePrompt() {
+    #expect(PromptEntrance.prompt(0) == (0, 0))
+    #expect(PromptEntrance.rest(PromptEntrance.rise - 0.01) == 0)
+    #expect(PromptEntrance.prompt(PromptEntrance.rise) == (1, 1))
+    #expect(PromptEntrance.rest(PromptEntrance.duration) == 1)
+}

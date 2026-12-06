@@ -85,3 +85,51 @@ public enum ListPadding {
     public static let top: Double = 8
     public static let bottom: Double = 24
 }
+
+/// A sent prompt held at the chat's top while its reply grows under it, by room padded under the list's end: the list
+/// keeps to its end as ever. Its row sits flush with the top, its own gap over the bubble, so nothing of the turn
+/// before shows over it.
+public enum PromptHold {
+    /// The held prompt's row: the last sent but for the `steers` sent into its turn since, whose rows land under it.
+    public static func row(_ rows: [Row], steers: Int) -> Int? {
+        rows.indices.reversed().lazy.filter {
+            switch rows[$0] {
+            case .prompt, .pending: true
+            default: false
+            }
+        }.dropFirst(steers).first
+    }
+
+    /// The room under the list's last row that holds the prompt at the top of a `viewport` tall chat, when the prompt
+    /// and what follows it are `below` tall; 0 once they fill it.
+    public static func room(viewport: Double, below: Double) -> Double {
+        max(viewport - ListPadding.bottom - below, 0)
+    }
+}
+
+/// How a held prompt comes in, as Monocode's chat does: the list is already where it lands, the prompt alone slides up
+/// from 30% of the chat lower and fades in, and the rest of its turn waits for it, then fades up.
+public enum PromptEntrance {
+    public static let rise: Seconds = 0.56
+    public static let fade: Seconds = 0.48
+    public static let reveal: Seconds = 0.32
+    /// How far below its place the prompt starts, as a share of the chat's height.
+    public static let drop = 0.3
+    /// How far below its place the rest of the turn starts.
+    public static let revealDrop = 10.0
+    public static let duration: Seconds = rise + reveal
+
+    /// The prompt's progress `t` seconds in: how far along its slide and its fade, 0 to 1.
+    public static func prompt(_ t: Seconds) -> (slide: Double, fade: Double) {
+        (progress(t, rise), progress(t, fade))
+    }
+
+    /// The rest of the turn's progress `t` seconds in, 0 until the prompt has landed.
+    public static func rest(_ t: Seconds) -> Double {
+        progress(t - rise, reveal)
+    }
+
+    private static func progress(_ t: Seconds, _ over: Seconds) -> Double {
+        min(max(t / over, 0), 1)
+    }
+}
