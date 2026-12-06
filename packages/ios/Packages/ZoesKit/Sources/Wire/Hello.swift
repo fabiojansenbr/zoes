@@ -47,10 +47,13 @@ public struct HelloOk: Codable, Hashable, Sendable {
     public var version: String?
     /// The machine's id, as the cloud lists it; absent from a pocketd older than the cloud.
     public var hostId: String?
+    /// `ip:port` the Mac serves over TLS on its local network, whose key is `pin` (base64 SPKI DER).
+    public var lan: [String]?
+    public var pin: String?
 
     public init(
         serverId: String, hostname: String, protocolVersion: Int, caps: [String]? = nil, protocol: VersionRange? = nil,
-        scopes: [Scope]? = nil, host: HostState? = nil, version: String? = nil, hostId: String? = nil
+        scopes: [Scope]? = nil, host: HostState? = nil, version: String? = nil, hostId: String? = nil, lan: [String]? = nil, pin: String? = nil
     ) {
         self.serverId = serverId
         self.hostname = hostname
@@ -61,6 +64,8 @@ public struct HelloOk: Codable, Hashable, Sendable {
         self.host = host
         self.version = version
         self.hostId = hostId
+        self.lan = lan
+        self.pin = pin
     }
 
     public func has(_ cap: String) -> Bool { caps?.contains(cap) ?? false }

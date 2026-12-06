@@ -271,6 +271,18 @@ func serve(sock, handed string) error {
 	var live atomic.Pointer[reach.Listener]
 	tlsPortOpen := func() bool { return live.Load() != nil && live.Load().Mode() == "auto" }
 	direct := &cloud.Direct{Store: cloudStore, Addrs: systemAddrs, Port: settings.CloudPort, Enabled: tlsPortOpen}
+	phonePort := func() int {
+		if l := live.Load(); l != nil {
+			return l.Port()
+		}
+		return 0
+	}
+	lanPin, _, err := cloudStore.Identity()
+	if err != nil {
+		log.Printf("phones: no LAN port: %v", err)
+	}
+	lanOpen := func() bool { return lanPin != "" && tlsPortOpen() }
+	lan := &cloud.Direct{Store: cloudStore, Addrs: reach.SystemLANAddrs, Port: phonePort, Enabled: lanOpen, WithoutSignIn: true}
 	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: direct.ReportAddrs, OS: cloud.SystemOS}
 	cloudSvc := &cloud.Service{Store: cloudStore, HTTP: push.NewHTTP(), API: cloudAPI(), Name: cloudName, Ctx: ctx, OnSignIn: reporter.Wake}
 	reporter.OnSignedOut = cloudSvc.Poke
@@ -391,6 +403,9 @@ func serve(sock, handed string) error {
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
 	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	direct.Handler = ws.DirectHandler()
+	lan.Handler = ws
+	ws.LAN = lan.Bound
+	ws.Pin = lanPin
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry}
@@ -495,6 +510,7 @@ func serve(sock, handed string) error {
 	live.Store(phones)
 	startCloud := func() {
 		go direct.Run(ctx.Done())
+		go lan.Run(ctx.Done())
 		go reporter.Run(ctx)
 	}
 	startCloud()
@@ -575,6 +591,7 @@ func serve(sock, handed string) error {
 		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
 			mon.Set(func(s *proto.HostState) { s.Tailnet = live.Load().Tailnet() })
 			direct.Refresh()
+			lan.Refresh()
 		}, configSetter(l, settings, func() {
 			select {
 			case kick <- struct{}{}:

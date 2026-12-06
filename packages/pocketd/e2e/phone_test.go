@@ -101,6 +101,8 @@ type Message struct {
 	PhoneMaxAccess string             `json:"phoneMaxAccess"`
 	DeviceID       string             `json:"deviceId"`
 	Token          string             `json:"token"`
+	LAN            []string           `json:"lan"`
+	Pin            string             `json:"pin"`
 	Names          map[string]string  `json:"names"`
 	Automations    []proto.Automation `json:"automations"`
 	Runs           []proto.Run        `json:"runs"`

@@ -1,0 +1,18 @@
+{
+  "type": "hello.ok",
+  "id": "h1",
+  "serverId": "mac",
+  "hostname": "mac",
+  "protocolVersion": 3,
+  "caps": [
+    "pair.v1"
+  ],
+  "protocol": {
+    "min": 3,
+    "max": 3
+  },
+  "lan": [
+    "192.168.1.20:4517"
+  ],
+  "pin": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE"
+}

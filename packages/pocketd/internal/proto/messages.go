@@ -333,11 +333,15 @@ type HelloOK struct {
 	Version string `json:"version,omitempty"`
 	// HostID is the machine's id in pocketd.db, the one the cloud lists it by, so a phone paired by QR code knows it.
 	HostID string `json:"hostId,omitempty"`
+	// LAN are the ip:port this machine serves over TLS on its local network, whose certificate's key is Pin (base64
+	// SPKI DER), so a phone on the same network can skip Tailscale.
+	LAN []string `json:"lan,omitempty"`
+	Pin string   `json:"pin,omitempty"`
 }
 
 // NewHelloOK answers with the negotiated version and caps (see Negotiate) and this server's range.
 func NewHelloOK(id, hostname string, version int, caps []string) HelloOK {
-	return HelloOK{"hello.ok", id, hostname, hostname, version, caps, Range{MinVersion, MaxVersion}, nil, nil, "", ""}
+	return HelloOK{"hello.ok", id, hostname, hostname, version, caps, Range{MinVersion, MaxVersion}, nil, nil, "", "", nil, ""}
 }
 
 type PairOK struct {

@@ -13,14 +13,15 @@ import (
 
 const directRecheck = 30 * time.Second
 
-// Direct serves Handler over TLS 1.3 on the tailnet and LAN addresses while signed in.
+// Direct serves Handler over TLS 1.3 on Addrs while signed in, or always with WithoutSignIn.
 type Direct struct {
 	Store   *Store
 	Handler http.Handler
 	// Port and Enabled are read at every Refresh; a nil Enabled is always on.
-	Addrs   func() []netip.Addr
-	Port    func() int
-	Enabled func() bool
+	Addrs         func() []netip.Addr
+	Port          func() int
+	Enabled       func() bool
+	WithoutSignIn bool
 
 	// refresh runs one Refresh at a time, so one that read the settings earlier can't reopen what a later one closed.
 	refresh sync.Mutex
@@ -85,7 +86,7 @@ func (d *Direct) Refresh() {
 	var want []netip.Addr
 	port := d.Port()
 	row, err := d.Store.Get()
-	if err == nil && row.SignedIn() && port > 0 && (d.Enabled == nil || d.Enabled()) {
+	if err == nil && (d.WithoutSignIn || row.SignedIn()) && port > 0 && (d.Enabled == nil || d.Enabled()) {
 		want = d.Addrs()
 	}
 	d.mu.Lock()

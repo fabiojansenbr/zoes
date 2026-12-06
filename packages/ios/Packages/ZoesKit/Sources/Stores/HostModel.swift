@@ -55,7 +55,10 @@ public final class HostModel: Identifiable {
         self.now = now
         offlineSince = now()
         self.credentials = credentials
-        let connection = connection ?? DaemonConnection(config: .init(host: credentials.host, token: credentials.deviceToken, clientId: credentials.clientId))
+        let connection = connection ?? DaemonConnection(
+            config: .init(
+                host: credentials.host, token: credentials.deviceToken, clientId: credentials.clientId,
+                lan: LanRoute(addresses: credentials.lan, pin: credentials.pin)))
         self.connection = connection
         sessions = SessionsStore(connection: connection)
         workspace = WorkspaceStore(connection: connection)

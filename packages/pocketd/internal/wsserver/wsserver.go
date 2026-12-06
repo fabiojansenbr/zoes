@@ -87,6 +87,10 @@ type Server struct {
 	Names   *names.Names
 	// Version is the pocketd build, sent in hello.ok.
 	Version string
+	// LAN lists the ip:port this machine serves phones over TLS on its local network, and Pin that TLS key, both
+	// sent in hello.ok; a nil LAN sends neither.
+	LAN func() []string
+	Pin string
 	// Automations and Scheduler serve the owner's automation verbs and feed; nil serves none.
 	Automations *automation.Store
 	Scheduler   *automation.Scheduler
@@ -396,6 +400,11 @@ func (c *conn) handle(raw []byte) {
 		ok := proto.NewHelloOK(m.ID, c.s.Hostname, version, caps)
 		ok.Version = c.s.Version
 		ok.HostID = c.s.HostID
+		if c.s.LAN != nil {
+			if lan := c.s.LAN(); len(lan) > 0 {
+				ok.LAN, ok.Pin = lan, c.s.Pin
+			}
+		}
 		if slices.Contains(caps, proto.CapScopes) {
 			ok.Scopes = c.who.Names()
 		}

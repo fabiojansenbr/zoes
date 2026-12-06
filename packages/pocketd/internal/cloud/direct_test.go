@@ -75,6 +75,20 @@ func TestTheTLSPortOpensOnlyWhileSignedIn(t *testing.T) {
 	}
 }
 
+func TestADirectWithoutSignInOpensItsPortSignedOut(t *testing.T) {
+	e := newDirectEnv(t)
+	e.d.WithoutSignIn = true
+	e.d.Refresh()
+	if got := e.d.Bound(); len(got) != 1 || got[0] != e.addr() {
+		t.Fatalf("bound %v", got)
+	}
+	e.enabled.Store(false)
+	e.d.Refresh()
+	if got := e.d.Bound(); len(got) != 0 {
+		t.Fatalf("bound %v with the listen mode off", got)
+	}
+}
+
 func TestTheTLSPortFollowsItsSettingAndTheListenMode(t *testing.T) {
 	e := newDirectEnv(t)
 	e.store.SaveLogin("http://127.0.0.1:1", "dev-1", secret)

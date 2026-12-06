@@ -135,6 +135,8 @@ public final class AppModel {
             record.serverId = hello.serverId
             record.macName = hello.hostname
             record.hostId = hello.hostId ?? record.hostId
+            record.lan = hello.lan
+            record.pin = hello.pin
         }
         save(record)
         if named, let cloud { syncCloud(cloud.machines) }

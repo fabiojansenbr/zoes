@@ -214,3 +214,15 @@ func TestReportAddrsKeepTailnetAndLANAndDropLoopbackAndLinkLocal(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestLANAddrsAreThePrivateIPv4AddressesOffTheTailnet(t *testing.T) {
+	got := LANAddrs([]Iface{
+		{"lo0", addrs("127.0.0.1", "::1")},
+		{"en0", addrs("192.168.1.20", "fe80::1", "fd12:3456::1", "192.168.1.20", "169.254.3.4")},
+		{"utun4", addrs("100.101.102.103", "fd7a:115c:a1e0::1")},
+		{"en1", addrs("::ffff:10.0.0.7", "203.0.113.9", "172.31.255.1", "172.32.0.1")},
+	})
+	if want := addrs("10.0.0.7", "172.31.255.1", "192.168.1.20"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

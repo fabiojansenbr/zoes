@@ -169,6 +169,11 @@ var serverGolden = map[string]any{
 		h.Version = "0.1.0"
 		return h
 	}(),
+	"hello_ok_lan": func() HelloOK {
+		h := NewHelloOK("h1", "mac", 3, []string{"pair.v1"})
+		h.LAN, h.Pin = []string{"192.168.1.20:4517"}, "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE"
+		return h
+	}(),
 	"pair_offer":         NewPairOffer("b1", "anywhere://pair?v=1&h=100.64.0.1:4517&c=abcdefghijklmnopqrstuv", "abcdefghijklmnopqrstuv", 1790000000000),
 	"pair_done":          NewPairDone("d1", "iPhone"),
 	"error_scope_denied": NewErrorCode("r1", CodeScopeDenied, "permission.resolve needs approve; run it outside Pocket Terminals, or against a scratch pocketd (POCKETD_SOCK)"),

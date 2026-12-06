@@ -272,6 +272,24 @@ func TestHelloOkNamesTheHostID(t *testing.T) {
 	}
 }
 
+func TestHelloOkNamesTheLANAddressesAndTheirPin(t *testing.T) {
+	_, _, p := setup(t, func(s *Server) {
+		s.LAN, s.Pin = func() []string { return []string{"192.168.1.20:4517"} }, "pin"
+	})
+	p.send(`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":3}`)
+	if m := p.recv(); m["type"] != "hello.ok" || fmt.Sprint(m["lan"]) != "[192.168.1.20:4517]" || m["pin"] != "pin" {
+		t.Fatalf("%v", m)
+	}
+}
+
+func TestHelloOkLeavesOutThePinWithNoLANAddress(t *testing.T) {
+	_, _, p := setup(t, func(s *Server) { s.LAN, s.Pin = func() []string { return nil }, "pin" })
+	p.send(`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":3}`)
+	if m := p.recv(); m["type"] != "hello.ok" || m["lan"] != nil || m["pin"] != nil {
+		t.Fatalf("%v", m)
+	}
+}
+
 func TestSecondHelloResendsSnapshot(t *testing.T) {
 	_, _, p := setup(t)
 	p.hello()

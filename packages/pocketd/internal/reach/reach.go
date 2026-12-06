@@ -48,6 +48,24 @@ func TailnetAddrs(ifaces []Iface) []netip.Addr {
 	return out
 }
 
+// LANAddrs are the private IPv4 addresses (10/8, 172.16/12, 192.168/16) a phone on the same network can reach,
+// outside Tailscale's interface, sorted and without repeats.
+func LANAddrs(ifaces []Iface) []netip.Addr {
+	var out []netip.Addr
+	for _, f := range ifaces {
+		for _, a := range f.Addrs {
+			if a = a.Unmap(); a.Is4() && a.IsPrivate() && !IsTailnet(a, f.Name) && !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	slices.SortFunc(out, netip.Addr.Compare)
+	return out
+}
+
+// SystemLANAddrs is LANAddrs for this machine's interfaces that are up.
+func SystemLANAddrs() []netip.Addr { return LANAddrs(systemIfaces()) }
+
 // maxReportAddrs is the most addresses the api takes in one report.
 const maxReportAddrs = 32
 

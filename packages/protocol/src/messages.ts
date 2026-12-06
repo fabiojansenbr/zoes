@@ -210,6 +210,8 @@ export const ServerMessage = Schema.Union(
     host: Schema.optional(HostState),
     version: Schema.optional(Schema.String),
     hostId: Schema.optional(Schema.String),
+    lan: Schema.optional(Schema.Array(Schema.String)),
+    pin: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("pair.ok"), id: Schema.String, deviceId: Schema.String, token: Schema.String }),
   Schema.Struct({
