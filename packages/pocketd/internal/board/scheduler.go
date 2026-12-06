@@ -62,7 +62,21 @@ func Spec(t proto.Ticket, requestID string) proto.LaunchSpec {
 	if t.Worktree != "" {
 		checkout = proto.Checkout{Worktree: t.Worktree}
 	}
-	return proto.LaunchSpec{Project: t.Folder, Checkout: checkout, Provider: t.Provider, Access: "settings", Prompt: t.Prompt, Chat: providers.Get(t.Provider).OnlyChats()}
+	s := proto.LaunchSpec{Project: t.Folder, Checkout: checkout, Provider: t.Provider, Access: "settings", Prompt: t.RunPrompt(), Chat: providers.Get(t.Provider).OnlyChats()}
+	if r := t.Run; r != nil {
+		s.Model, s.Effort, s.Access, s.Plan, s.Options = r.Model, r.Effort, cmp.Or(r.Access, "settings"), r.Plan, r.Options
+		if r.Local {
+			s.Checkout = proto.Checkout{Local: "board-" + t.ID}
+		} else if t.Worktree == "" {
+			if r.Name != "" {
+				s.Checkout.New.Name, s.Checkout.New.AutoName = r.Name, false
+			}
+			if r.PR != "" {
+				s.Checkout.New.Base, s.Checkout.New.PR, s.Checkout.New.AutoName = "", r.PR, false
+			}
+		}
+	}
+	return s
 }
 
 // AgentWatcher looks at agents in reg, reading a transcript only while a ticket starts.

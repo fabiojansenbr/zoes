@@ -11,6 +11,8 @@ pub(super) const CREATE: &str = "create-";
 pub(super) const SETTINGS: &str = "settings";
 pub(super) const AUTO: &str = "auto-";
 pub(super) const BOARD: &str = "board-";
+pub(super) const BOARD_PREPARE: &str = "board-prepare-";
+pub(super) const BOARD_MUTATION: &str = "board-mutation-";
 /// Not `team-`, which starts a team's own id.
 pub(super) const TEAM: &str = "teamreq-";
 pub(super) const PROMPT: &str = "prompt-";

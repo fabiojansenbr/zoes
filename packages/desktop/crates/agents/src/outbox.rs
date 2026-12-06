@@ -267,6 +267,56 @@ impl Outbox {
         self.send(json!({"type": "board.save", "id": board_id(), "ticket": draft, "start": start}));
     }
 
+    pub fn board_edit(&self, draft: TicketDraft, expected: Option<i64>) -> String {
+        self.board_mutation(json!({"type": "board.save", "ticket": draft, "start": false}), expected)
+    }
+
+    pub fn board_place(&self, ticket: &str, state: tickets::State, before: Option<&str>, expected: Option<i64>) -> String {
+        self.board_mutation(json!({"type": "board.move", "ticketId": ticket, "column": state, "before": before.unwrap_or_default()}), expected)
+    }
+
+    pub fn board_comments(&self, ticket: Option<&str>) {
+        self.send(json!({"type": "board.comments", "id": board_id(), "ticketId": ticket.unwrap_or_default()}));
+    }
+
+    pub fn board_comment_request() -> String {
+        format!("{}{}", crate::ids::BOARD_MUTATION, request_id())
+    }
+
+    pub fn board_comment(&self, request: &str, ticket: &str, text: &str, files: Vec<tickets::CommentFileUpload>) {
+        let mut frame = json!({"type": "board.comment", "id": request, "ticketId": ticket, "body": text});
+        if !files.is_empty() {
+            frame["files"] = json!(files);
+        }
+        self.send(frame);
+    }
+
+    pub fn board_comment_file(&self, ticket: &str, file: i64) {
+        self.send(json!({"type": "board.comment.file", "id": board_id(), "ticketId": ticket, "fileId": file}));
+    }
+
+    fn board_mutation(&self, mut frame: Value, expected: Option<i64>) -> String {
+        let request = format!("{}{}", crate::ids::BOARD_MUTATION, request_id());
+        frame["id"] = request.clone().into();
+        if let Some(expected) = expected {
+            frame["expectedChangedAt"] = expected.into();
+        }
+        self.send(frame);
+        request
+    }
+
+    pub fn board_prepare(&self, draft: TicketDraft) -> String {
+        let request = format!("{}{}", crate::ids::BOARD_PREPARE, board_id());
+        self.send(json!({"type": "board.save", "id": request, "ticket": draft, "start": false}));
+        request
+    }
+
+    pub fn board_run(&self, draft: TicketDraft, run: tickets::TicketRun) {
+        let mut ticket = json!(draft);
+        ticket["run"] = json!(run);
+        self.send(json!({"type": "board.save", "id": board_id(), "ticket": ticket, "start": true}));
+    }
+
     pub fn board_delete(&self, ticket_id: &str) {
         self.send(json!({"type": "board.delete", "id": board_id(), "ticketId": ticket_id}));
     }
@@ -286,6 +336,15 @@ impl Outbox {
     /// Puts the unstarted ticket in `column` before the ticket `before`, or last.
     pub fn board_move(&self, ticket_id: &str, column: tickets::State, before: Option<&str>) {
         self.send(json!({"type": "board.move", "id": board_id(), "ticketId": ticket_id, "column": column, "before": before.unwrap_or_default()}));
+    }
+
+    /// Shows the ticket under `column` (a desktop column's key) without starting or stopping anything.
+    pub fn board_pick(&self, ticket_id: &str, column: &str) {
+        self.send(json!({"type": "board.pick", "id": board_id(), "ticketId": ticket_id, "column": column}));
+    }
+
+    pub fn board_label(&self, name: &str) {
+        self.send(json!({"type": "board.label", "id": board_id(), "name": name}));
     }
 
     pub fn board_limit(&self, limit: usize) {

@@ -1,15 +1,43 @@
-use super::logic::{Action, Field, LABELS, PRIORITIES, action_field, column, menu_items, priority_name, status_actions};
-use super::parts::{label_dot, priority_glyph};
+use super::logic::{Action, Col, Field, PRIORITIES, action_field, change_reaches, column, menu_items, priority_name, status_actions};
+use super::parts::{priority_glyph, status_glyph};
 use super::values::Values;
 use super::{Board, BoardEvent, Menu};
 use crate::desktop::Desktop;
 use crate::models::listed_agents;
-use agents::tickets::Ticket;
+use agents::tickets::{Status, Ticket};
+use gpui_kit::component::input::Input;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use theme::*;
+
+const STATUS_CHOICES: [Col; 8] = [Col::NeedsYou, Col::InReview, Col::Working, Col::Queued, Col::Todo, Col::Closed, Col::Done, Col::Merged];
+
+/// What picking `choice` does: closing still closes; with pocketd taking picks, any other status only moves the card.
+enum StatusPick {
+    Act(Action),
+    Show,
+}
+
+fn status_pick(current: Col, choice: Col, pick_offered: bool) -> Option<StatusPick> {
+    match choice {
+        Col::Closed => status_choice(current, choice).map(StatusPick::Act),
+        _ if pick_offered && current != Col::Closed && current != Col::Merged => Some(StatusPick::Show),
+        _ => status_choice(current, choice).map(StatusPick::Act),
+    }
+}
+
+fn status_choice(current: Col, choice: Col) -> Option<Action> {
+    // Picking a status only moves the ticket; starting or queueing an agent stays on Start.
+    let action = match choice {
+        Col::Todo => Action::MoveBack,
+        Col::Closed => return change_reaches(current, Action::Close).then_some(Action::Close),
+        _ => return None,
+    };
+    status_actions(current).contains(&action).then_some(action)
+}
 
 fn action_row(a: Action) -> Option<(&'static str, &'static str, bool)> {
     Some(match a {
@@ -38,7 +66,7 @@ fn action_row(a: Action) -> Option<(&'static str, &'static str, bool)> {
 
 pub(crate) enum PropChange {
     Priority(u8),
-    Label { label: &'static str, on: bool },
+    Label { label: String, on: bool },
     Agent(String),
     Project(String),
 }
@@ -58,13 +86,14 @@ impl Desktop {
     /// Saves a change to each ticket, a started one taking only its priority and labels.
     pub(super) fn set_tickets_props(&mut self, ids: &[String], change: &PropChange, cx: &mut App) {
         for id in ids {
-            let Some(t) = Arc::make_mut(&mut self.agents.board).tickets.iter_mut().find(|t| t.id == *id) else { continue };
+            let Some(t) = self.agents.board.get(id) else { continue };
             let mut v = Values::of(t);
             change.apply(&mut v);
             let draft = v.draft(&t.title, &t.prompt);
+            self.edit_board_ticket(t, draft, cx);
             // The menu can stay open, so the next toggle must build on this one before the daemon echoes it.
+            let Some(t) = Arc::make_mut(&mut self.agents.board).tickets.iter_mut().find(|t| t.id == *id) else { continue };
             (t.priority, t.labels, t.provider, t.folder, t.base) = (v.priority, v.labels, v.provider, v.folder, v.base);
-            self.outbox.local.board_save(draft, false);
         }
         self.board_changed(cx);
     }
@@ -96,20 +125,11 @@ impl Board {
                         .into_any_element()
                 })
                 .collect(),
-            Field::Labels => LABELS
-                .into_iter()
-                .enumerate()
-                .map(|(i, label)| {
-                    let ids = ids.clone();
-                    let on = all(&|t| t.labels.iter().any(|l| l == label));
-                    ui::menu_pick(("board-label", i), label_dot(label), label, on)
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                            change(&ids, PropChange::Label { label, on: !on }, cx);
-                            cx.notify();
-                        }))
-                        .into_any_element()
-                })
-                .collect(),
+            Field::Labels => {
+                let ids = ids.clone();
+                let toggle = Rc::new(move |_: &mut Self, label: String, on: bool, cx: &mut Context<Self>| change(&ids, PropChange::Label { label, on }, cx));
+                self.label_rows(&|label| all(&|t| t.labels.iter().any(|l| l == label)), toggle, cx)
+            }
             Field::Agent => listed_agents(&self.side.offered, tickets.first().map(|t| t.provider.as_str()).filter(|p| all(&|t| t.provider == *p)).as_slice())
                 .into_iter()
                 .enumerate()
@@ -166,14 +186,57 @@ impl Board {
     }
 
     fn status_rows(&self, t: &Ticket, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let items = status_actions(column(t));
-        if items.is_empty() {
-            return vec![div().p(px(8.)).text_size(px(12.)).text_color(TEXT_3).child("Status follows the agent.").into_any_element()];
+        let real = column(t);
+        let current = super::logic::shown(t);
+        let query = self.filter_search.read(cx).value().trim().to_lowercase();
+        let mut rows = vec![
+            div().px(px(10.)).py(px(4.)).child(Input::new(&self.filter_search).appearance(false).p_0()).into_any_element(),
+            ui::menu_divider().mx(px(0.)).into_any_element(),
+        ];
+        let mut section = None;
+        for (i, choice) in STATUS_CHOICES.into_iter().enumerate() {
+            if !choice.name().to_lowercase().contains(&query) {
+                continue;
+            }
+            let closed = matches!(choice, Col::Closed | Col::Done | Col::Merged);
+            if section != Some(closed) {
+                section = Some(closed);
+                rows.push(ui::menu_label(if closed { "Closed" } else { "Open" }).pt(px(8.)).into_any_element());
+            }
+            let selected = choice == current;
+            let enabled = selected || status_pick(real, choice, self.side.pick_offered).is_some();
+            let status = if selected { t.status } else { Status::None };
+            let row = ui::menu_pick(("board-status-choice", i), status_glyph(choice, status), choice.name(), selected)
+                .h(px(28.))
+                .text_size(px(13.))
+                .child(div().w(px(9.)).text_right().text_size(px(12.)).text_color(TEXT_3).child((i + 1).to_string()))
+                .when(!enabled, |d| d.text_color(TEXT_3).cursor_default().hover(|s| s.bg(rgba(0x00000000))));
+            rows.push(row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_status(i, cx))).into_any_element());
         }
-        self.action_rows(items, &t.id, cx)
+        if section.is_none() {
+            rows.push(ui::menu_label("No matching statuses").pb(px(7.)).into_any_element());
+        }
+        rows
+    }
+
+    pub(super) fn pick_status(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(Menu::Status { id, .. }) = self.menu.as_ref() else { return };
+        let Some(ticket) = self.ticket(id) else { return };
+        let choice = STATUS_CHOICES[index];
+        let real = column(ticket);
+        if choice == super::logic::shown(ticket) {
+            cx.emit(BoardEvent::CloseMenus);
+            return;
+        }
+        match status_pick(real, choice, self.side.pick_offered) {
+            Some(StatusPick::Act(action)) => self.act(action, &id.clone(), cx),
+            Some(StatusPick::Show) => cx.emit(BoardEvent::Pick { id: id.clone(), col: choice }),
+            None => {}
+        }
     }
 
     pub(super) fn card_menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let status = matches!(self.menu, Some(Menu::Status { .. }));
         let (at, rows) = match self.menu.as_ref()? {
             Menu::Card { id, at, sub } => {
                 let t = self.ticket(id)?;
@@ -193,7 +256,7 @@ impl Board {
                 anchored()
                     .position(*at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(ui::menu_in("board-menu-in", self.popup("board-menu", 210., cx).children(rows))),
+                    .child(ui::menu_in("board-menu-in", self.popup("board-menu", if status { 224. } else { 210. }, cx).children(rows))),
             )
             .with_priority(2)
         })

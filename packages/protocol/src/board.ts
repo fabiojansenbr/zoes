@@ -1,7 +1,18 @@
 import { Schema } from "effect";
-import { ProviderId } from "./launch.js";
+import { Access, ProviderId } from "./launch.js";
 
 const Label = Schema.Literal("Bug", "Feature", "Docs", "Infra");
+const TicketRun = Schema.Struct({
+  model: Schema.optional(Schema.String),
+  effort: Schema.optional(Schema.String),
+  access: Schema.optional(Access),
+  plan: Schema.optional(Schema.Boolean),
+  name: Schema.optional(Schema.String),
+  pr: Schema.optional(Schema.String),
+  local: Schema.optional(Schema.Boolean),
+  message: Schema.optional(Schema.String),
+  options: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
+});
 
 export const Ticket = Schema.Struct({
   id: Schema.String,
@@ -39,8 +50,17 @@ export const TicketDraft = Schema.Struct({
   base: Schema.optional(Schema.String),
   priority: Schema.optional(Schema.Int),
   labels: Schema.optional(Schema.Array(Label)),
+  run: Schema.optional(TicketRun),
 });
 export type TicketDraft = typeof TicketDraft.Type;
+
+export const TicketComment = Schema.Struct({
+  id: Schema.Int,
+  author: Schema.String,
+  body: Schema.String,
+  createdAt: Schema.Number,
+  files: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.Int, name: Schema.String, size: Schema.Int, storageKey: Schema.optional(Schema.String) }))),
+});
 
 const TicketRef = (type: "board.delete" | "board.start" | "board.close" | "board.reopen") =>
   Schema.Struct({ type: Schema.Literal(type), id: Schema.String, ticketId: Schema.NonEmptyString });
@@ -51,6 +71,19 @@ export const BoardClient = [
   TicketRef("board.start"),
   TicketRef("board.close"),
   TicketRef("board.reopen"),
+  Schema.Struct({ type: Schema.Literal("board.comments"), id: Schema.String, ticketId: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("board.comment"),
+    id: Schema.String,
+    ticketId: Schema.NonEmptyString,
+    body: Schema.String,
+    files: Schema.optional(Schema.Array(Schema.Struct({
+      name: Schema.NonEmptyString,
+      data: Schema.optional(Schema.String),
+      stored: Schema.optional(Schema.Boolean),
+    }))),
+  }),
+  Schema.Struct({ type: Schema.Literal("board.comment.file"), id: Schema.String, ticketId: Schema.NonEmptyString, fileId: Schema.Int }),
   Schema.Struct({
     type: Schema.Literal("board.move"),
     id: Schema.String,

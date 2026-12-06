@@ -82,11 +82,11 @@ impl Desktop {
     }
 
     /// The page on screen's body; `None` for the sessions and Settings, which draw their own.
-    pub(crate) fn screen_view(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn screen_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         match self.screen {
             Screen::Activity => Some(self.activity_page(cx)),
             Screen::Automations => Some(self.automations_page(cx)),
-            Screen::Board => Some(self.board_page(cx)),
+            Screen::Board => Some(self.board_page(window, cx)),
             Screen::Bots => Some(self.bots_page(cx)),
             Screen::Sessions | Screen::Settings => None,
         }

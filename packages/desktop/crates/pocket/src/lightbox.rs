@@ -1,8 +1,6 @@
-use super::PrSide;
-use super::body::Picture;
-use super::images::Load;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use theme::icon;
 
@@ -70,9 +68,28 @@ pub(crate) fn clamp_pan(size: (f32, f32), view: (f32, f32), pan: (f32, f32)) -> 
     (pan.0.clamp(-mx, mx), pan.1.clamp(-my, my))
 }
 
+/// Whether `url` opens in a browser, rather than as a file or another app's link.
+pub(crate) fn web(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
 /// The last segment of `url`'s path, as the image's file name.
 fn file_name(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or_default().rsplit('/').next().unwrap_or_default()
+}
+
+/// An image to preview: its address or file, and what it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Picture {
+    pub(crate) alt: String,
+    pub(crate) url: String,
+}
+
+/// Where a picture stands: still loading, saved at a path with its size in pixels, or never coming.
+pub(crate) enum Loaded {
+    Waiting,
+    Ready(PathBuf, (f32, f32)),
+    Failed,
 }
 
 struct Drag {
@@ -86,6 +103,8 @@ pub(crate) struct Lightbox {
     group: SharedString,
     pictures: Vec<Picture>,
     at: usize,
+    /// The shown image's size once it loaded, for a pan to stop at its edge.
+    size: Option<(f32, f32)>,
     zoomed: bool,
     pan: (f32, f32),
     drag: Option<Drag>,
@@ -107,16 +126,26 @@ impl Lightbox {
     }
 }
 
-impl PrSide {
-    pub(super) fn open_lightbox(&mut self, group: SharedString, pictures: Vec<Picture>, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+/// A view that previews its images in a [`Lightbox`] it holds.
+pub(crate) trait Gallery: Sized + 'static {
+    fn lightbox(&mut self) -> &mut Option<Lightbox>;
+    fn image(&self, picture: &Picture, cx: &App) -> Loaded;
+    /// Where the thumbnail of `group`'s picture `at` was last drawn, for the preview to grow from.
+    fn thumb(&self, group: &SharedString, at: usize) -> Option<Bounds<Pixels>>;
+    /// Whether the bar offers to copy a picture's address and open it in a browser; a local file has neither.
+    fn links(&self) -> bool;
+    fn open_link(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>);
+
+    fn open_lightbox(&mut self, group: SharedString, pictures: Vec<Picture>, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let from = self.images.drawn.borrow().get(&(group.clone(), at)).copied().map(Rect::of);
+        let from = self.thumb(&group, at).map(Rect::of);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.lightbox = Some(Lightbox {
+        *self.lightbox() = Some(Lightbox {
             group,
             pictures,
             at,
+            size: None,
             zoomed: false,
             pan: (0., 0.),
             drag: None,
@@ -132,7 +161,7 @@ impl PrSide {
     }
 
     fn close_lightbox(&mut self, cx: &mut Context<Self>) {
-        let Some(lb) = self.lightbox.as_mut().filter(|lb| lb.closing.is_none()) else { return };
+        let Some(lb) = self.lightbox().as_mut().filter(|lb| lb.closing.is_none()) else { return };
         let now = Instant::now();
         lb.start_move(now);
         lb.closing = Some(now);
@@ -140,8 +169,9 @@ impl PrSide {
             cx.background_executor().timer(CLOSE).await;
             this.update(cx, |p, cx| {
                 // A preview opened during the close animation isn't the one this timer closes.
-                if p.lightbox.as_ref().is_some_and(|lb| lb.closing == Some(now)) {
-                    p.lightbox = None;
+                let lightbox = p.lightbox();
+                if lightbox.as_ref().is_some_and(|lb| lb.closing == Some(now)) {
+                    *lightbox = None;
                     cx.notify();
                 }
             })
@@ -152,7 +182,7 @@ impl PrSide {
     }
 
     fn toggle_zoom(&mut self, cx: &mut Context<Self>) {
-        let Some(lb) = self.lightbox.as_mut() else { return };
+        let Some(lb) = self.lightbox().as_mut() else { return };
         lb.start_move(Instant::now());
         lb.zoomed = !lb.zoomed;
         lb.pan = (0., 0.);
@@ -160,16 +190,16 @@ impl PrSide {
     }
 
     fn turn(&mut self, by: isize, cx: &mut Context<Self>) {
-        let Some(lb) = self.lightbox.as_mut() else { return };
+        let Some(lb) = self.lightbox().as_mut() else { return };
         let Some(at) = lb.at.checked_add_signed(by).filter(|&a| a < lb.pictures.len()) else { return };
-        (lb.at, lb.zoomed, lb.pan, lb.moving, lb.turns) = (at, false, (0., 0.), None, lb.turns + 1);
+        (lb.at, lb.size, lb.zoomed, lb.pan, lb.moving, lb.turns) = (at, None, false, (0., 0.), None, lb.turns + 1);
         cx.notify();
     }
 
     fn pan_by(&mut self, delta: (f32, f32), view: (f32, f32), cx: &mut Context<Self>) {
-        let Some(lb) = self.lightbox.as_mut().filter(|lb| lb.zoomed) else { return };
-        let Load::Ready(saved) = self.images.load(&lb.pictures[lb.at].url) else { return };
-        lb.pan = clamp_pan(saved.size, view, (lb.pan.0 + delta.0, lb.pan.1 + delta.1));
+        let Some(lb) = self.lightbox().as_mut().filter(|lb| lb.zoomed) else { return };
+        let Some(size) = lb.size else { return };
+        lb.pan = clamp_pan(size, view, (lb.pan.0 + delta.0, lb.pan.1 + delta.1));
         lb.moving = None;
         cx.notify();
     }
@@ -186,7 +216,7 @@ impl PrSide {
     }
 
     fn copy_image_link(&mut self, cx: &mut Context<Self>) {
-        let Some(lb) = self.lightbox.as_mut() else { return };
+        let Some(lb) = self.lightbox().as_mut() else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(lb.pictures[lb.at].url.clone()));
         lb.note = Some(Instant::now());
         cx.spawn(async move |this, cx| {
@@ -198,21 +228,24 @@ impl PrSide {
     }
 
     /// The preview over the window while one is open.
-    pub(super) fn lightbox_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn lightbox_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let viewport = window.viewport_size();
         let view: (f32, f32) = (viewport.width.into(), viewport.height.into());
         let now = Instant::now();
-        let lb = self.lightbox.as_mut()?;
-        let picture = lb.pictures[lb.at].clone();
-        let saved = match self.images.load(&picture.url) {
-            Load::Ready(s) => Some(s),
+        let (picture, group, at) = self.lightbox().as_ref().map(|lb| (lb.pictures[lb.at].clone(), lb.group.clone(), lb.at))?;
+        let image = self.image(&picture, cx);
+        let thumb = self.thumb(&group, at).map(Rect::of);
+        let links = self.links();
+        let lb = self.lightbox().as_mut()?;
+        let saved = match &image {
+            Loaded::Ready(path, size) => Some((path.clone(), *size)),
             _ => None,
         };
-        let thumb = self.images.drawn.borrow().get(&(lb.group.clone(), lb.at)).copied().map(Rect::of);
-        let target = saved.map(|s| match (lb.closing, lb.zoomed) {
-            (Some(_), _) => thumb.unwrap_or_else(|| fit(s.size, view).0),
-            (None, true) => zoomed(s.size, view, lb.pan),
-            (None, false) => fit(s.size, view).0,
+        lb.size = saved.as_ref().map(|(_, size)| *size);
+        let target = lb.size.map(|size| match (lb.closing, lb.zoomed) {
+            (Some(_), _) => thumb.unwrap_or_else(|| fit(size, view).0),
+            (None, true) => zoomed(size, view, lb.pan),
+            (None, false) => fit(size, view).0,
         });
         let length = if lb.closing.is_some() { CLOSE } else { MOVE };
         let glide = ui::ease::glide();
@@ -232,7 +265,7 @@ impl PrSide {
             window.request_animation_frame();
         }
         let multi = lb.pictures.len() > 1;
-        let scale = saved.map(|s| if lb.zoomed { zoom_scale(s.size, view) } else { fit(s.size, view).1 });
+        let scale = lb.size.map(|size| if lb.zoomed { zoom_scale(size, view) } else { fit(size, view).1 });
         let foot = match (lb.note.is_some_and(|at| now.duration_since(at) < NOTE), lb.zoomed, multi) {
             (true, ..) => "Copied the link",
             (_, true, _) => "Drag or scroll to pan · Space to fit",
@@ -303,10 +336,10 @@ impl PrSide {
                     })
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_zoom(cx))),
             )
-            .child(bar_button("pr-lb-copy", "link").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_image_link(cx))))
-            .when(super::images::web(&url), |d| {
+            .when(links, |d| d.child(bar_button("pr-lb-copy", "link").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_image_link(cx)))))
+            .when(links && web(&url), |d| {
                 d.child(
-                    bar_button("pr-lb-open", "external").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx))),
+                    bar_button("pr-lb-open", "external").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_link(url.clone(), window, cx))),
                 )
             })
             .child(bar_button("pr-lb-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_lightbox(cx))));
@@ -342,15 +375,16 @@ impl PrSide {
             })
             .child(div().absolute().left_0().right_0().bottom(px(14.)).text_center().text_size(px(11.5)).text_color(ink(0.62)).child(foot));
 
+        let failed = matches!(image, Loaded::Failed);
         let image = match (rect, saved) {
-            (Some(r), Some(s)) => div()
+            (Some(r), Some((path, _))) => div()
                 .absolute()
                 .left(px(r.x))
                 .top(px(r.y))
                 .w(px(r.w))
                 .h(px(r.h))
                 .shadow(vec![ui::shadow(rgba(0x0000008c), 24., 70.)])
-                .child(img(s.path.clone()).size_full())
+                .child(img(path).size_full())
                 .with_animation(
                     ElementId::NamedInteger("pr-lb-image".into(), turns as u64),
                     Animation::new(FADE).with_easing(ui::ease::css_ease()),
@@ -365,7 +399,7 @@ impl PrSide {
                 .justify_center()
                 .text_size(px(12.))
                 .text_color(ink(0.75))
-                .child(if self.images.load(&picture.url).is_failed() { "Image unavailable" } else { "Loading…" })
+                .child(if failed { "Image unavailable" } else { "Loading…" })
                 .into_any_element(),
         };
         let stage = div()
@@ -378,13 +412,13 @@ impl PrSide {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, _| {
-                    if let Some(lb) = this.lightbox.as_mut() {
+                    if let Some(lb) = this.lightbox().as_mut() {
                         lb.drag = Some(Drag { from: e.position, pan: lb.pan, moved: false });
                     }
                 }),
             )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                let Some(lb) = this.lightbox.as_mut() else { return };
+                let Some(lb) = this.lightbox().as_mut() else { return };
                 let Some(drag) = lb.drag.as_mut().filter(|_| e.pressed_button == Some(MouseButton::Left)) else { return };
                 let (dx, dy): (f32, f32) = ((e.position.x - drag.from.x).into(), (e.position.y - drag.from.y).into());
                 drag.moved |= dx.abs() > 3. || dy.abs() > 3.;
@@ -395,7 +429,7 @@ impl PrSide {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
-                    let Some(lb) = this.lightbox.as_mut() else { return };
+                    let Some(lb) = this.lightbox().as_mut() else { return };
                     let Some(drag) = lb.drag.take() else { return };
                     match (drag.moved, lb.shown.is_some_and(|r| r.holds(e.position))) {
                         (true, _) => {}

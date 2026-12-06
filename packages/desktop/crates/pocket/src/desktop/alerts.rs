@@ -155,6 +155,9 @@ impl Desktop {
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
+        if let Event::Asked(ask) = &ev {
+            self.board_needs_toast(ask, cx);
+        }
         if let (Event::Connected { version, .. }, None) = (&ev, host) {
             self.cloud_connected(cx);
             self.terminals.update(cx, |t, _| t.link.connected(channel::version(), version, channel::is_release(), Instant::now()));
@@ -233,6 +236,7 @@ impl Desktop {
             self.leave_unoffered_automations();
             self.leave_unoffered_board();
             self.leave_unoffered_bots();
+            self.reconnect_board_activity(window, cx);
         }
         if locals {
             self.leave_gone_local(cx);
@@ -243,7 +247,8 @@ impl Desktop {
             self.automations_changed(cx);
         }
         if board {
-            self.board_changed(cx);
+            self.board_received(cx);
+            self.board_sent_selection(window, cx);
         }
         self.activity_changed(cx);
         self.sync_alerts(cx);
@@ -263,6 +268,14 @@ impl Desktop {
                 self.on_hosts(ev, window, cx)
             }
             ev @ (Event::Creating { .. } | Event::Progress { .. } | Event::Created { .. } | Event::CreateFailed { .. }) => self.on_launch(ev, window, cx),
+            Event::BoardPrepared { request, result } => self.board_prepared(&request, result, window, cx),
+            Event::BoardComments { ticket, comments, events } => self.receive_board_comments(&ticket, comments, events, cx),
+            Event::BoardCommentFile { name, data } => self.save_board_comment_file(name, data, cx),
+            Event::BoardMutation { request, result } => {
+                if !self.settle_board_comment(&request, &result, window, cx) {
+                    self.board_mutation_settled(&request, result, cx);
+                }
+            }
             Event::SettingsFailed(message)
             | Event::AutomationError(message)
             | Event::BoardError(message)

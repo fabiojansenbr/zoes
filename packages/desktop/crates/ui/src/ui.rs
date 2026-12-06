@@ -1,4 +1,3 @@
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -1443,14 +1442,6 @@ pub fn failure(message: String, detail: String) -> Div {
         .when(!detail.is_empty(), |d| d.child(div().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(detail)))
 }
 
-/// How round a Board or Activity card is.
-pub const CARD_RADIUS: f32 = 9.;
-
-/// A Board or Activity card's surface, before what it shows.
-pub fn card(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).px(px(10.)).py(px(9.)).rounded(px(CARD_RADIUS)).bg(SURFACE).shadow(row_shadow())
-}
-
 /// A small outlined tag on a card: its PR, its diff.
 pub fn card_pill() -> Div {
     div()
@@ -1465,19 +1456,6 @@ pub fn card_pill() -> Div {
         .border_color(SEPARATOR)
         .text_size(px(11.5))
         .text_color(TEXT_2)
-}
-
-/// A column's mark, name and count.
-pub fn column_heading(glyph: impl IntoElement, name: &'static str, count: String) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .child(glyph)
-        .child(name)
-        .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(count))
 }
 
 /// What an empty column says in place of its cards.
@@ -1500,22 +1478,6 @@ pub fn empty_hint(hint: &'static str) -> Div {
         .line_height(px(18.))
         .text_color(TEXT_4)
         .child(hint)
-}
-
-/// The agent on a card, where a person's avatar would go.
-pub fn agent_avatar(id: impl Into<ElementId>, provider: &str, name: String) -> Stateful<Div> {
-    let name = SharedString::from(name);
-    div()
-        .id(id)
-        .size(px(18.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(9.))
-        .bg(FILL_2)
-        .child(theme::provider_icon(provider, 11., TEXT_2))
-        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
 }
 
 /// A card's small action button.

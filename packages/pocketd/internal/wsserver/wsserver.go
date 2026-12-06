@@ -174,7 +174,10 @@ type conn struct {
 	stopAutomations func()
 	stopBoard       func()
 	// boardMu keeps a verb's ack ahead of the snapshot it causes.
-	boardMu sync.Mutex
+	boardMu         sync.Mutex
+	boardCommentsID string
+	boardComments   []proto.TicketComment
+	boardEvents     []proto.TicketEvent
 	// automationMu keeps a verb's ack ahead of the snapshot its change triggers.
 	automationMu sync.Mutex
 
@@ -309,9 +312,13 @@ func (c *conn) handle(raw []byte) {
 		c.send(proto.NewError(m.ID, err.Error()))
 		return
 	}
+	if len(raw) > authedReadLimit && m.Type != "board.comment" {
+		c.send(proto.NewError(m.ID, proto.ErrMalformed.Error()))
+		return
+	}
 	if m.Type == "hello" {
 		version, caps, code := proto.Negotiate(m.Versions(), m.Caps, proto.ServerCaps)
-		c.caps, c.clientID = caps, m.ClientID
+		c.clientID = m.ClientID
 		if code == "" && m.ClientID == proto.ClientDesktop && !slices.Contains(caps, proto.CapRegistryV2) {
 			c.send(proto.NewErrorCode(m.ID, proto.CodeClientTooOld, "Update Zoes on this computer"))
 			c.ws.Close(statusVersionMismatch, proto.CodeClientTooOld)
@@ -363,6 +370,12 @@ func (c *conn) handle(raw []byte) {
 			who = peer.FromDevice(d)
 		}
 		c.who = who
+		if !local || who.Kind != peer.Owner || who.Pid <= 0 {
+			caps = slices.DeleteFunc(caps, func(cap string) bool {
+				return cap == proto.CapBoardCommentFiles || cap == proto.CapBoardCommentStorage
+			})
+		}
+		c.caps = caps
 		// Subscribing before the snapshot means no update falls in the gap;
 		// the channel buffers them until hello.ok and agent.list are out.
 		var msgs <-chan []byte
@@ -374,8 +387,12 @@ func (c *conn) handle(raw []byte) {
 			}
 			c.authed = true
 			c.onAuth()
-			c.ws.SetReadLimit(authedReadLimit)
 		}
+		readLimit := int64(authedReadLimit)
+		if slices.Contains(caps, proto.CapBoardCommentFiles) {
+			readLimit = 12 << 20
+		}
+		c.ws.SetReadLimit(readLimit)
 		ok := proto.NewHelloOK(m.ID, c.s.Hostname, version, caps)
 		ok.Version = c.s.Version
 		ok.HostID = c.s.HostID
@@ -691,7 +708,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.cloudVerb(m)
 	case "automation.save", "automation.enable", "automation.delete", "automation.run":
 		return c.automation(m)
-	case "board.save", "board.delete", "board.start", "board.move", "board.close", "board.reopen", "board.limit":
+	case "board.save", "board.delete", "board.start", "board.move", "board.pick", "board.label", "board.close", "board.reopen", "board.limit", "board.comments", "board.comment", "board.comment.file":
 		return c.boardVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)

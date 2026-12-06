@@ -1,12 +1,13 @@
-use super::logic::{Action, Col, Field, Landing, Quick, Slot, Tone, action_field, column, landing, note, opens, quick, reorders_nothing};
-use super::parts::{label_dot, priority_glyph, prop_chip, status_glyph};
+use super::logic::{Action, Col, Field, Landing, Quick, Slot, Tone, action_field, activity, column, landing, note, quick, reorders_nothing};
+use super::parts::{agent_mark, note_kind, priority_glyph, project_mark, status_glyph};
 use super::{Board, BoardEvent, Menu, Message};
 use crate::desktop::alerts::answer_row;
+use crate::util::{ago, now_ms};
 use agents::tickets::{ClosedWhy, Ticket};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
-use ui::{CARD_RADIUS, agent_avatar, card_pill as pill, quick_button};
+use ui::{card_pill as pill, quick_button};
 
 #[derive(Clone)]
 pub(super) struct DragTicket {
@@ -39,18 +40,24 @@ fn closed_label(why: ClosedWhy) -> &'static str {
 }
 
 impl Board {
-    pub(super) fn ticket_note(&self, t: &Ticket, slot: Slot) -> Option<(String, Token)> {
+    pub(super) fn ticket_note(&self, t: &Ticket, slot: Slot) -> Option<(String, Tone)> {
         let extra = self.extra(t);
-        let (text, tone) = note(t, slot, extra.activity.as_deref(), extra.asking.clone())?;
-        Some((
-            text,
-            match tone {
-                Tone::Dim => TEXT_4,
-                Tone::Asking => WAITING_TEXT,
-                Tone::Failed => FAILED_TEXT,
-                Tone::Quiet => TEXT_3,
-            },
-        ))
+        note(t, slot, extra.activity.as_deref(), extra.asking.clone())
+    }
+
+    /// A card's note: a needs-you note leads with its kind and mark, the rest is a quiet line.
+    fn note_line(&self, t: &Ticket, slot: Slot) -> Option<Div> {
+        let (text, tone) = self.ticket_note(t, slot)?;
+        let line = div().text_size(px(12.)).line_height(px(16.)).line_clamp(2);
+        Some(match note_kind(tone) {
+            Some((mark, kind, ink)) => {
+                let lead = HighlightStyle { color: Some(ink.into()), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
+                let said = StyledText::new(format!("{kind}  {text}")).with_highlights([(0..kind.len(), lead)]);
+                let mark = div().h(px(16.)).flex().flex_none().items_center().child(icon(mark, 12., if tone == Tone::Failed { FAILED } else { TEXT }));
+                div().flex().items_start().gap(px(5.)).child(mark).child(line.flex_1().min_w_0().text_color(TEXT).child(said))
+            }
+            None => line.text_color(TEXT_3).child(text),
+        })
     }
 
     pub(super) fn act(&mut self, action: Action, id: &str, cx: &mut Context<Self>) {
@@ -67,6 +74,7 @@ impl Board {
             return;
         }
         match landing(id, from, to, before) {
+            Some(Landing::Start) if to == Col::Working => cx.emit(BoardEvent::Review(vec![id.to_string()])),
             Some(Landing::Start) => cx.emit(BoardEvent::Send(Message::Start(id.to_string()))),
             Some(Landing::Move { column, before }) => cx.emit(BoardEvent::Send(Message::Move { id: id.to_string(), to: column, before })),
             None => {}
@@ -75,7 +83,7 @@ impl Board {
     }
 
     pub(super) fn ticket_labels(&self, t: &Ticket) -> Vec<Div> {
-        t.labels.iter().filter(|_| self.props.labels).map(|l| prop_chip().child(label_dot(l)).child(l.clone())).collect()
+        t.labels.iter().filter(|_| self.props.labels).map(|l| self.label_tag(l)).collect()
     }
 
     pub(super) fn open_card_menu(&mut self, id: &str, at: Point<Pixels>, sub: Option<Field>, cx: &mut Context<Self>) {
@@ -92,15 +100,23 @@ impl Board {
     }
 
     /// What the ticket offers at a glance, its buttons side by side.
-    pub(super) fn ticket_quick(&self, t: &Ticket, slot: Slot, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn ticket_quick(&self, t: &Ticket, col: Col, cx: &mut Context<Self>) -> Option<Div> {
         let id = &t.id;
         let button = |name: &str| SharedString::from(format!("ticket-{name}-{id}"));
         let extra = self.extra(t);
-        let found = quick(t, slot.col, extra.answer.is_some(), extra.reach, extra.pr.is_some())?;
+        if col == Col::NeedsYou && extra.question {
+            let ticket = id.clone();
+            let answer = ink_button(button("answer"), "reply", "Answer").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(BoardEvent::Peek(ticket.clone()));
+            }));
+            return Some(div().flex().items_center().child(answer));
+        }
+        let found = quick(t, col, extra.answer.is_some(), extra.reach, extra.pr.is_some())?;
         let request = extra.answer.as_deref().unwrap_or_default();
         let buttons = match found {
-            Quick::Start => vec![self.quick_click(quick_button(button("start"), Some("play"), "Start"), Action::Start, id, cx)],
-            Quick::StartAgain => vec![self.quick_click(quick_button(button("again"), Some("reload"), "Start again"), Action::StartAgain, id, cx)],
+            Quick::Start => vec![self.quick_click(quick_button(button("start"), Some("play"), "Start…"), Action::Start, id, cx)],
+            Quick::StartAgain => vec![self.quick_click(ink_button(button("again"), "reload", "Start again"), Action::StartAgain, id, cx)],
             Quick::CreatePr => vec![self.quick_click(quick_button(button("pr"), Some("pull-request"), "Create PR"), Action::CreatePr, id, cx)],
             Quick::Answer => answer_row("ticket", id)
                 .into_iter()
@@ -113,7 +129,7 @@ impl Board {
                 })
                 .collect(),
         };
-        Some(div().flex().flex_none().items_center().gap(px(4.)).children(buttons))
+        Some(div().flex().flex_none().items_center().gap(px(4.)).mt(px(1.)).children(buttons))
     }
 
     /// The pills for what the ticket has: its PR, its diff, how it closed.
@@ -123,9 +139,8 @@ impl Board {
             let (name, color) = pr.glyph;
             pill().child(icon(name, 12., color)).child(format!("#{}", pr.number)).when(pr.green, |d| d.child(ui::seal(12.)))
         });
-        let diff = extra.diff.map(|(added, removed)| pill().font_family(MONO).child(ui::meta_diff(added, removed, 11.)));
         let closed = (slot.col == Col::Closed).then(|| pill().child(closed_label(t.closed_why)));
-        [pr, diff, closed].into_iter().flatten().collect()
+        [pr, closed].into_iter().flatten().collect()
     }
 
     pub(super) fn ticket_status(&self, t: &Ticket, slot: Slot, cx: &mut Context<Self>) -> AnyElement {
@@ -170,34 +185,48 @@ impl Board {
 
     fn ticket_body(&self, t: &Ticket, slot: Slot, cx: &mut Context<Self>) -> Div {
         let props = self.props;
+        let meta_ink = if is_dark() { TEXT_2 } else { TEXT_3 };
         let title = div()
-            .min_w_0()
-            .flex_1()
             .text_size(px(13.))
             .line_height(px(18.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if slot.col.finished() { TEXT_3 } else { TEXT })
+            .text_color(if slot.col.finished() { meta_ink } else { TEXT })
             .line_clamp(2)
-            .child(t.title.clone());
+            .child(self.mark_search(&t.title));
+        let agent = props.agent.then(|| agent_mark(&t.provider, self.agent_name(&t.provider)).text_color(meta_ink));
+        let key = self.extra(t).key.clone().filter(|_| props.id).map(|k| div().font_family(MONO).text_size(px(11.5)).text_color(meta_ink).child(k));
+        let at_cursor = self.selection.cursor.as_ref() == Some(&t.id);
+        let menu_id = t.id.clone();
+        let open = matches!(&self.menu, Some(Menu::Card { id, .. }) if id == &t.id);
+        let more = ui::icon_button_sized(SharedString::from(format!("ticket-more-{}", t.id)), "more", 18., TEXT_3)
+            .when(!at_cursor, |button| button.opacity(0.).group_hover("board-ticket-card", |s| s.opacity(1.)))
+            .on_click(|_, _, cx| cx.stop_propagation());
+        let more = ui::popover_trigger(
+            more,
+            open,
+            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                this.open_card_menu(&menu_id, event.position, None, cx);
+            }),
+        );
         let top = div()
+            .h(px(18.))
             .flex()
             .items_center()
-            .min_h(px(20.))
-            .text_size(px(12.))
-            .text_color(TEXT_3)
-            .children(self.extra(t).key.clone().filter(|_| props.id))
+            .gap(px(6.))
+            .children(key)
+            .children(self.groups.active().then(|| status_glyph(slot.col, t.status)))
             .child(div().flex_1())
-            .children(props.agent.then(|| agent_avatar(SharedString::from(format!("ticket-agent-{}", t.id)), &t.provider, self.agent_name(&t.provider))));
-        let head = div()
-            .flex()
-            .items_start()
-            .min_h(px(20.))
-            .gap(px(7.))
-            .child(div().flex_none().h(px(18.)).flex().items_center().child(self.ticket_status(t, slot, cx)))
-            .child(title);
-        let note = self.ticket_note(t, slot).map(|(text, color)| div().text_size(px(12.)).line_height(px(16.)).text_color(color).line_clamp(2).child(text));
+            .children(agent)
+            .child(more);
+        // A To do card starts from its menu or ⌘↵; only cards that wait on you carry a button.
+        let quick = (slot.col != Col::Todo).then(|| self.ticket_quick(t, slot.col, cx)).flatten();
         let labels = self.ticket_labels(t);
-        let project = props.project.then(|| div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(self.repo_name(&t.folder)));
+        let project = props.project.then(|| project_mark(self.repo_name(&t.folder)));
+        let tail = match self.extra(t).diff {
+            Some((added, removed)) => Some(div().flex_none().font_family(MONO).child(ui::meta_diff(added, removed, 11.5)).into_any_element()),
+            None => props.updated.then(|| div().flex_none().text_size(px(11.5)).text_color(meta_ink).child(ago(activity(t), now_ms())).into_any_element()),
+        };
+        let pills = self.ticket_pills(t, slot);
         let meta = div()
             .flex()
             .flex_wrap()
@@ -207,12 +236,13 @@ impl Board {
             .children(props.priority.then(|| self.ticket_priority(t, cx)))
             .children(labels)
             .children(project)
-            .children(self.ticket_pills(t, slot))
-            .children(self.ticket_quick(t, slot, cx).map(|q| q.ml_auto()));
-        div().flex().flex_col().gap(px(6.)).child(top).child(head).children(note).child(meta)
+            .children(self.displayed_branch(t))
+            .children(pills)
+            .child(div().flex_1())
+            .children(tail);
+        div().flex().flex_col().gap(px(5.)).child(top).child(title).children(self.note_line(t, slot)).children(quick).child(meta)
     }
 
-    /// `row` as a ticket: opens it on click and offers its menu on right click.
     pub(super) fn ticket_shell(&self, row: Stateful<Div>, t: &Ticket, cx: &mut Context<Self>) -> Stateful<Div> {
         let (id, menu_id, hover_id) = (t.id.clone(), t.id.clone(), t.id.clone());
         let cursor_at = self.selection.cursor_at.clone();
@@ -224,10 +254,15 @@ impl Board {
                 cx.notify();
             }
         }));
-        row.when(opens(t, self.extra(t).reach).is_some(), |d| {
-            d.cursor_pointer().on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Open(id.clone()))))
-        })
-        .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_card_menu(&menu_id, e.position, None, cx)))
+        row.cursor_pointer()
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                if event.modifiers().shift {
+                    this.pick_range(&id, cx);
+                } else {
+                    cx.emit(BoardEvent::Peek(id.clone()));
+                }
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_card_menu(&menu_id, e.position, None, cx)))
     }
 
     pub(super) fn ticket_card(&self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -236,15 +271,26 @@ impl Board {
             return div().into_any_element();
         }
         let col = slot.col;
+        let dark = is_dark();
         let (picked, at_cursor) = (self.selection.picked.contains(&t.id), self.selection.cursor.as_ref() == Some(&t.id));
-        let hoverable = opens(t, self.extra(t).reach).is_some() && !picked;
-        let card = ui::card(SharedString::from(format!("ticket-{}", t.id)))
-            .when(col.finished(), |d| d.opacity(0.6))
-            .when(at_cursor, |d| d.shadow(vec![ui::ring(SEPARATOR_STRONG, 1.)]))
-            .when(picked, |d| d.bg(Hsla::from(INDIGO).opacity(0.12)).shadow(vec![ui::ring(Hsla::from(INDIGO).opacity(0.5), 1.)]))
-            .when(hoverable, |d| d.hover(|s| s.shadow(vec![ui::ring(SEPARATOR_STRONG, 1.)])))
+        let hoverable = !picked;
+        let rest = if col == Col::NeedsYou { card_shadow(SEPARATOR_STRONG, 1.) } else { card_shadow(SEPARATOR, 0.5) };
+        let card = div()
+            .id(SharedString::from(format!("ticket-{}", t.id)))
+            .group("board-ticket-card")
+            .pl(px(12.))
+            .pr(px(10.))
+            .py(px(7.))
+            .rounded(px(CARD_RADIUS))
+            .bg(if dark { POPOVER } else { SURFACE_RAISED })
+            .shadow(rest)
+            .when(col.finished() && !dark, |d| d.opacity(0.6))
+            .when(hoverable && !at_cursor, |d| d.hover(|s| s.shadow(card_shadow(SEPARATOR_STRONG, 0.5))))
+            .when(at_cursor, |d| d.shadow(vec![ui::ring(ACCENT_RING, 1.5)]))
+            .when(picked && !dark, |d| d.bg(ACCENT_TINT))
+            .when(picked, |d| d.shadow(vec![ui::ring(if dark { ACCENT_RING } else { TEXT_3 }, 1.5)]))
             .child(self.ticket_body(t, slot, cx));
-        let card = self.ticket_shell(card, t, cx).when(col.lifts(), |d| {
+        let card = self.ticket_shell(card, t, cx).when(col.lifts() && !self.groups.active(), |d| {
             let before = t.id.clone();
             d.on_drag(DragTicket { id: t.id.clone(), from: col, title: t.title.clone() }, |d, _, _, cx| cx.new(|_| d.clone())).on_drop(cx.listener(
                 move |this, d: &DragTicket, _, cx| {
@@ -255,4 +301,33 @@ impl Board {
         });
         div().w_full().px(px(8.)).pb(px(6.)).child(card).into_any_element()
     }
+}
+
+const CARD_RADIUS: f32 = 12.;
+
+fn card_shadow(edge: Token, width: f32) -> Vec<BoxShadow> {
+    vec![ui::ring(edge, width), ui::shadow(SHADOW, 1., 1.)]
+}
+
+/// A card's loud action: ink on the page's own colour.
+fn ink_button(id: SharedString, glyph: &'static str, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(24.))
+        .pl(px(7.))
+        .pr(px(9.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(5.))
+        .rounded(px(12.))
+        .cursor_pointer()
+        .bg(TEXT)
+        .hover(|s| s.opacity(0.9))
+        .text_size(px(11.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(ON_TEXT)
+        .whitespace_nowrap()
+        .child(icon(glyph, 11., ON_TEXT))
+        .child(label)
 }

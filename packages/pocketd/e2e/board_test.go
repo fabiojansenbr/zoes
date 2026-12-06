@@ -39,7 +39,7 @@ func (p *Phone) WaitTicket(what string, ok func(proto.Ticket) bool) proto.Ticket
 }
 
 func ticketDraft(h *Harness, prompt string) map[string]any {
-	return map[string]any{"title": "Review", "prompt": prompt, "provider": "claude", "folder": h.Repo}
+	return map[string]any{"title": prompt, "prompt": prompt, "provider": "claude", "folder": h.Repo}
 }
 
 func TestAStartedTicketRunsInItsOwnWorktreeAndReachesDone(t *testing.T) {

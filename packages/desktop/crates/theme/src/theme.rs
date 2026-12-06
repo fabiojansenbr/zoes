@@ -290,6 +290,8 @@ themed! {
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
+    /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.
+    pub SURFACE_RAISED "surface.raised" = Token::new(0xffffffff, 0xebebeb12);
     pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x141414ff).glass(0x08);
     pub PAGE "page" = Token::new(0xf7f7f7ff, 0x00000000);
     pub CANVAS "canvas" = Token::new(0xffffffff, 0x00000000);
@@ -986,11 +988,13 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "state-needs",
     "state-review",
     "state-working",
+    "status-asked",
     "status-closed",
     "status-full",
     "status-half",
     "status-merged",
     "status-needs",
+    "status-paused",
     "status-queued",
     "status-stopped",
     "status-three-quarters",

@@ -1,6 +1,7 @@
 use super::timeline::said;
 use super::{Branch, NoPr, PrSide, PrView, SLIDE, commits, flipped};
 use crate::desktop::chrome::empty;
+use crate::lightbox::Gallery as _;
 use git::github::{Pr, base_branch};
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::tooltip::Tooltip;

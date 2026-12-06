@@ -6,6 +6,49 @@ use theme::*;
 /// What starts the name of the file a long paste is kept in.
 pub(crate) const PASTED: &str = "pasted-";
 
+pub(crate) fn attachment_strip() -> Div {
+    div().flex().flex_wrap().items_center().gap(px(8.)).pt(px(14.)).px(px(16.))
+}
+
+pub(crate) fn image_card(source: impl Into<ImageSource>) -> Div {
+    div()
+        .relative()
+        .size(px(56.))
+        .flex_none()
+        .rounded(px(10.))
+        .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
+        .child(img(source).size_full().rounded(px(10.)).object_fit(ObjectFit::Cover))
+}
+
+pub(crate) fn sent_image(source: impl Into<ImageSource>, max_width: f32) -> Div {
+    let placeholder = || div().w(px(150.)).h_full().rounded(px(12.)).bg(FILL_3).into_any_element();
+    div()
+        .flex_none()
+        .rounded(px(13.))
+        .border_1()
+        .border_color(hairline(0.10))
+        .child(img(source).h(px(200.)).max_w(px(max_width)).rounded(px(12.)).with_loading(placeholder).with_fallback(placeholder))
+}
+
+pub(crate) fn remove_button(id: impl Into<ElementId>, remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .top(px(-6.))
+        .right(px(-6.))
+        .size(px(18.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.))
+        .bg(POPOVER)
+        .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
+        .cursor_pointer()
+        .active(|s| s.opacity(0.6))
+        .child(icon("x", 10., TEXT_2))
+        .on_click(remove)
+}
+
 /// What a card says of the file at `path`: its name and its kind. A long paste, kept among the attachments, has no
 /// name of its own.
 pub(crate) fn label(path: &Path) -> (String, String) {

@@ -1,12 +1,12 @@
-use super::logic::{COLS, Choice, FilterCat, Filters, LABELS, PRIORITIES, column, priority_name};
-use super::parts::{bar_button, label_dot, priority_glyph, status_glyph};
+use super::logic::{COLS, Choice, FilterCat, Filters, PRIORITIES, base_name, label_list, on_page, priority_name, shown};
+use super::parts::{bar_button, head_button, label_color, label_dot, priority_glyph, status_glyph};
 use super::{Board, BoardEvent, Menu};
 use crate::models::listed_agents;
 use agents::tickets::{Status, Ticket};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::collections::BTreeMap;
 use theme::*;
 use ui::{Variant, value_row};
 
@@ -20,7 +20,8 @@ fn cat_icon(cat: FilterCat) -> AnyElement {
         FilterCat::Agent => icon("bot", 13., TEXT_3).into_any_element(),
         FilterCat::Project => icon("folder", 13., TEXT_3).into_any_element(),
         FilterCat::Priority => priority_glyph(3).into_any_element(),
-        FilterCat::Label => label_dot("Feature").into_any_element(),
+        FilterCat::Label => icon("tag", 13., TEXT_3).into_any_element(),
+        FilterCat::Base => icon("branch", 13., TEXT_3).into_any_element(),
     }
 }
 
@@ -43,32 +44,20 @@ impl Board {
 
     fn focus_filter_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter_search.update(cx, |s, cx| {
+            s.set_placeholder("Add filter…", window, cx);
             s.set_value("", window, cx);
             s.focus(window, cx);
         });
         cx.notify();
     }
 
-    fn bar_toggle(&self, id: &'static str, glyph: &'static str, tip: &'static str, menu: Menu, open: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let toggle = div()
-            .id(id)
-            .size(px(26.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(13.))
-            .border_1()
-            .border_color(SEPARATOR)
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_2))
-            .when(open, |d| d.bg(FILL_3))
-            .child(icon(glyph, 13., TEXT_2))
-            .when(!open, |d| d.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx)));
+    fn bar_toggle(&self, toggle: Stateful<Div>, menu: Menu, open: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         ui::popover_trigger(
             toggle,
             open,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                 if menu == Menu::Filter {
+                    this.filter_in_row = false;
                     cx.emit(BoardEvent::OpenFilter(None));
                 } else {
                     this.toggle_board_menu(menu.clone(), cx);
@@ -96,7 +85,11 @@ impl Board {
     fn filter_values(&self, cat: FilterCat, cx: &mut Context<Self>) -> Vec<(String, Stateful<Div>)> {
         let tickets = &self.tickets.tickets;
         let filters = &self.filters;
-        let count = |has: &dyn Fn(&Ticket) -> bool| tickets.iter().filter(|t| has(t)).count();
+        let mut remaining = filters.clone();
+        remaining.clear(cat);
+        let keep = remaining.keeper();
+        let visible = |t: &Ticket| on_page(shown(t), self.tab, self.show_closed || cat == FilterCat::Status) && keep(t);
+        let count = |has: &dyn Fn(&Ticket) -> bool| tickets.iter().filter(|t| visible(t) && has(t)).count();
         match cat {
             FilterCat::Status => COLS
                 .iter()
@@ -107,7 +100,7 @@ impl Board {
                         filters.status.values.contains(c),
                         status_glyph(*c, Status::None),
                         c.name(),
-                        count(&|t| column(t) == *c),
+                        count(&|t| shown(t) == *c),
                     );
                     (c.name().to_string(), self.toggles_filter(row, *c, |f| &mut f.status, cx))
                 })
@@ -162,24 +155,61 @@ impl Board {
                     (priority_name(*p).to_string(), self.toggles_filter(row, *p, |f| &mut f.priority, cx))
                 })
                 .collect(),
-            FilterCat::Label => LABELS
-                .iter()
+            FilterCat::Label => label_list(&self.tickets)
+                .into_iter()
                 .enumerate()
                 .map(|(i, l)| {
                     let row = value_row(
                         ("board-filter-label", i),
-                        filters.label.values.iter().any(|v| v == l),
-                        label_dot(l),
-                        l,
-                        count(&|t| t.labels.iter().any(|v| v == l)),
+                        filters.label.values.contains(&l.name),
+                        label_dot(label_color(&l.color)),
+                        &l.name,
+                        count(&|t| t.labels.contains(&l.name)),
                     );
-                    (l.to_string(), self.toggles_filter(row, l.to_string(), |f| &mut f.label, cx))
+                    (l.name.clone(), self.toggles_filter(row, l.name, |f| &mut f.label, cx))
                 })
                 .collect(),
+            FilterCat::Base => {
+                let mut branches = BTreeMap::<&str, usize>::new();
+                for ticket in tickets {
+                    *branches.entry(&ticket.base).or_default() += usize::from(visible(ticket));
+                }
+                for base in &filters.base.values {
+                    branches.entry(base).or_default();
+                }
+                branches
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (base, count))| {
+                        let label = base_name(base);
+                        let row = value_row(
+                            ("board-filter-base", i),
+                            filters.base.values.iter().any(|value| value == base),
+                            icon("branch", 13., TEXT_2),
+                            label,
+                            count,
+                        );
+                        (label.to_string(), self.toggles_filter(row, base.to_string(), |f| &mut f.base, cx))
+                    })
+                    .collect()
+            }
         }
     }
 
     fn filter_menu(&self, cx: &mut Context<Self>) -> Div {
+        ui::dropdown_right(30., self.filter_panes(false, cx))
+    }
+
+    /// The filter menu as it opens under the filter row, from its left edge.
+    fn row_filter_menu(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .absolute()
+            .top(px(28.))
+            .left_0()
+            .child(deferred(anchored().anchor(Anchor::TopLeft).snap_to_window_with_margin(px(8.)).child(self.filter_panes(true, cx))).with_priority(1))
+    }
+
+    fn filter_panes(&self, left: bool, cx: &mut Context<Self>) -> AnyElement {
         let query = self.filter_search.read(cx).value().trim().to_lowercase();
         let field = div()
             .h(px(FIELD_H))
@@ -198,11 +228,18 @@ impl Board {
         let rows: Vec<Stateful<Div>> = if query.is_empty() {
             self.filter_cats(cx)
         } else {
+            let words = query.split_whitespace().collect::<Vec<_>>();
             FilterCat::ALL
                 .into_iter()
-                .flat_map(|cat| self.filter_values(cat, cx))
-                .filter(|(name, _)| name.to_lowercase().contains(&query))
-                .map(|(_, row)| row)
+                .flat_map(|cat| {
+                    self.filter_values(cat, cx)
+                        .into_iter()
+                        .filter_map(|(name, row)| {
+                            let words_in = format!("{} {name}", cat.name()).to_lowercase();
+                            words.iter().all(|word| words_in.contains(*word)).then_some(row)
+                        })
+                        .collect::<Vec<_>>()
+                })
                 .collect()
         };
         let none = rows.is_empty().then(|| div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(TEXT_3).child("No matching filters"));
@@ -216,12 +253,16 @@ impl Board {
             }
             _ => None,
         };
-        // The panes share one outside: a click on the other is not a click away.
-        let close = cx.listener(|_, _: &MouseDownEvent, _, cx| {
+        // The panes share one outside: a click on the other is not a click away. The empty corner their box spans
+        // beside the shorter pane is outside too; the panes occlude it, so only that corner reaches `on_mouse_down`.
+        let close = |_: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
             cx.emit(BoardEvent::CloseMenus);
             cx.notify();
-        });
-        ui::dropdown_right(30., ui::menu_in("board-filter-in", div().flex().items_start().gap(px(4.)).children(side).child(main).on_mouse_down_out(close)))
+        };
+        let panes = div().flex().items_start().gap(px(4.));
+        let panes = if left { panes.child(main).children(side) } else { panes.children(side).child(main) };
+        let panes = panes.on_mouse_down_out(cx.listener(close)).on_mouse_down(MouseButton::Left, cx.listener(close));
+        ui::menu_in("board-filter-in", panes).into_any_element()
     }
 
     fn filter_cats(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
@@ -249,40 +290,48 @@ impl Board {
             .collect()
     }
 
-    pub(super) fn board_tools(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn board_tools(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let open = matches!(self.menu, Some(Menu::Filter | Menu::FilterIn(_)));
-        let menu = open.then(|| self.filter_menu(cx));
-        let mark = self.filters.any().then(|| div().absolute().top(px(2.)).right(px(2.)).size(px(6.)).rounded(px(3.)).bg(INDIGO));
-        let filter = div().relative().child(self.bar_toggle("board-add-filter", "filter", "Filter", Menu::Filter, open, cx)).children(mark).children(menu);
+        let menu = (open && !self.filter_in_row).then(|| self.filter_menu(cx));
+        let filter = div()
+            .relative()
+            .child(self.bar_toggle(head_button("board-add-filter", "filter", "Filter", Some("F"), open, compact), Menu::Filter, open, cx))
+            .children(menu);
         let open = self.menu == Some(Menu::Display);
         let menu = open.then(|| self.display_menu(cx));
-        let display = div().relative().child(self.bar_toggle("board-display", "sliders", "Display", Menu::Display, open, cx)).children(menu);
-        div().flex().items_center().gap(px(6.)).child(filter).child(display)
+        let display = div()
+            .relative()
+            .child(self.bar_toggle(head_button("board-display", "sliders", "Display", None, open, compact), Menu::Display, open, cx))
+            .children(menu);
+        div().flex().items_center().gap(px(2.)).child(filter).child(display)
     }
 
-    /// A field's token's value: the one chosen, or how many.
-    fn filter_token_value(&self, cat: FilterCat) -> Div {
+    /// A field's token's value: up to two names, or the count.
+    pub(super) fn filter_token_value(&self, cat: FilterCat) -> Div {
         let f = &self.filters;
-        let one: Option<(AnyElement, String)> = match cat {
-            FilterCat::Status => {
-                f.status.values.first().filter(|_| f.count(cat) == 1).map(|c| (status_glyph(*c, Status::None).into_any_element(), c.name().to_string()))
-            }
-            FilterCat::Agent => {
-                f.agent.values.first().filter(|_| f.count(cat) == 1).map(|a| (theme::provider_icon(a, 13., TEXT_2).into_any_element(), self.agent_name(a)))
-            }
-            FilterCat::Project => {
-                f.project.values.first().filter(|_| f.count(cat) == 1).map(|p| (self.repo_tile_for(p, 14.).into_any_element(), self.repo_name(p)))
-            }
-            FilterCat::Priority => {
-                f.priority.values.first().filter(|_| f.count(cat) == 1).map(|p| (priority_glyph(*p).into_any_element(), priority_name(*p).to_string()))
-            }
-            FilterCat::Label => f.label.values.first().filter(|_| f.count(cat) == 1).map(|l| (label_dot(l).into_any_element(), l.clone())),
-        };
         let body = div().flex().items_center().gap(px(5.));
-        match one {
-            Some((lead, name)) => body.child(lead).child(name),
-            None => body.child(format!("{} {}", f.count(cat), cat.name().to_lowercase())),
+        let count = f.count(cat);
+        if count > 2 {
+            let plural = match cat {
+                FilterCat::Status => "statuses",
+                FilterCat::Agent => "agents",
+                FilterCat::Project => "projects",
+                FilterCat::Priority => "priorities",
+                FilterCat::Label => "labels",
+                FilterCat::Base => "branches",
+            };
+            return body.child(format!("{count} {plural}"));
         }
+        let values: Vec<(AnyElement, String)> = match cat {
+            FilterCat::Status => f.status.values.iter().map(|c| (status_glyph(*c, Status::None).into_any_element(), c.name().to_string())).collect(),
+            FilterCat::Agent => f.agent.values.iter().map(|a| (theme::provider_icon(a, 13., TEXT_2).into_any_element(), self.agent_name(a))).collect(),
+            FilterCat::Project => f.project.values.iter().map(|p| (icon("folder", 12., TEXT_3).into_any_element(), self.repo_name(p))).collect(),
+            FilterCat::Priority => f.priority.values.iter().map(|p| (priority_glyph(*p).into_any_element(), priority_name(*p).to_string())).collect(),
+            FilterCat::Label => f.label.values.iter().map(|l| (icon("tag", 12., TEXT_3).into_any_element(), l.clone())).collect(),
+            FilterCat::Base => f.base.values.iter().map(|b| (icon("branch", 12., TEXT_3).into_any_element(), base_name(b).to_string())).collect(),
+        };
+        let (icons, names): (Vec<_>, Vec<_>) = values.into_iter().unzip();
+        body.child(div().flex().items_center().gap(px(2.)).children(icons)).child(names.join(", "))
     }
 
     fn filter_token(&self, cat: FilterCat, i: usize, cx: &mut Context<Self>) -> Div {
@@ -295,30 +344,45 @@ impl Board {
                 .flex()
                 .items_center()
                 .border_l_1()
-                .border_color(SEPARATOR)
+                .border_color(HAIRLINE)
                 .cursor_pointer()
                 .text_color(TEXT_3)
                 .hover(|s| s.bg(FILL_2).text_color(TEXT))
         };
-        let verb = if f.is_not(cat) {
-            "is not"
-        } else if f.count(cat) > 1 {
-            "is any of"
-        } else {
-            "is"
+        let verb = match (f.is_not(cat), f.count(cat) > 1, cat == FilterCat::Label) {
+            (true, true, true) => "include none of",
+            (true, false, true) => "does not include",
+            (false, true, true) => "include any of",
+            (false, false, true) => "includes",
+            (true, true, false) => "is none of",
+            (true, false, false) => "is not",
+            (false, true, false) => "is any of",
+            (false, false, false) => "is",
         };
-        let flip = cell("board-token-verb").child(verb).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            let not = this.filters.is_not(cat);
-            this.filters.set_not(cat, !not);
-            cx.emit(BoardEvent::Changed);
-            cx.notify();
-        }));
-        let value = ui::popover_trigger(
-            cell("board-token-value").text_color(TEXT).font_weight(FontWeight::MEDIUM).child(self.filter_token_value(cat)),
-            self.menu == Some(Menu::FilterIn(cat)),
-            cx.listener(move |_, _: &MouseDownEvent, _, cx| cx.emit(BoardEvent::OpenFilter(Some(cat)))),
-        );
-        let remove = cell("board-token-x").child(icon("x", 11., TEXT_3)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+        let verb_open = self.menu == Some(Menu::FilterVerb(cat));
+        let flip = div()
+            .relative()
+            .h_full()
+            .child(ui::popover_trigger(
+                cell("board-token-verb").child(verb),
+                verb_open,
+                cx.listener(move |_, _: &MouseDownEvent, _, cx| cx.emit(BoardEvent::ToggleMenu(Menu::FilterVerb(cat)))),
+            ))
+            .children(verb_open.then(|| self.verb_menu(cat, cx)));
+        let value_open = self.filter_in_row && self.filter_at == Some(cat) && matches!(self.menu, Some(Menu::Filter | Menu::FilterIn(_)));
+        let value = div()
+            .relative()
+            .h_full()
+            .child(ui::popover_trigger(
+                cell("board-token-value").text_color(TEXT).font_weight(FontWeight::MEDIUM).child(self.filter_token_value(cat)),
+                self.menu == Some(Menu::FilterIn(cat)),
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    (this.filter_in_row, this.filter_at) = (true, Some(cat));
+                    cx.emit(BoardEvent::OpenFilter(Some(cat)));
+                }),
+            ))
+            .children(value_open.then(|| self.row_filter_menu(cx)));
+        let remove = cell("board-token-x").rounded_r(px(13.)).child(icon("x", 11., TEXT_3)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.filters.clear(cat);
             cx.emit(BoardEvent::Changed);
             cx.notify();
@@ -329,16 +393,14 @@ impl Board {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(6.))
-            .overflow_hidden()
-            .rounded(px(7.))
+            .rounded(px(13.))
+            .bg(FILL_2)
             .border_1()
             .border_color(SEPARATOR)
-            .text_size(px(12.))
+            .text_size(px(12.5))
             .text_color(TEXT_2)
             .whitespace_nowrap()
-            .child(cat_icon(cat))
-            .child(cat.name())
+            .child(div().pr(px(6.)).flex().items_center().gap(px(6.)).child(cat_icon(cat)).child(cat.name()))
             .child(flip)
             .child(value)
             .child(remove)
@@ -351,36 +413,74 @@ impl Board {
             FilterCat::ALL.into_iter().enumerate().filter(|(_, cat)| f.count(*cat) > 0).map(|(i, cat)| self.filter_token(cat, i, cx)).collect();
         (!tokens.is_empty()).then(|| {
             let open = matches!(self.menu, Some(Menu::Filter | Menu::FilterIn(_)));
-            let add = ui::popover_trigger(
-                ui::icon_button_sized("board-token-add", "plus", 22., TEXT_3),
-                open,
-                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(BoardEvent::OpenFilter(None))),
-            );
+            let add_open = open && self.filter_in_row && self.filter_at.is_none();
+            let add = div()
+                .relative()
+                .child(ui::popover_trigger(
+                    ui::icon_button_sized("board-token-add", "plus", 22., TEXT_3),
+                    add_open,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        (this.filter_in_row, this.filter_at) = (true, None);
+                        cx.emit(BoardEvent::OpenFilter(None));
+                    }),
+                ))
+                .children(add_open.then(|| self.row_filter_menu(cx)));
             let clear = bar_button("board-filters-clear", Variant::Ghost, None, "Clear")
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_filters(window, cx)));
             let save = self.side.can_save_view.then(|| {
-                bar_button("board-view-save", Variant::Secondary, None, "Save view")
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::SaveView)))
+                bar_button("board-view-save", Variant::Secondary, None, self.view_save_caption()).on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                    cx.emit(BoardEvent::OpenViewEditor { edit: super::views::ViewEdit::Save(this.active_view()), at: event.position() });
+                }))
             });
             div()
-                .mx(px(8.))
-                .mb(px(6.))
-                .min_h(px(40.))
                 .flex_none()
-                .px(px(8.))
-                .py(px(6.))
+                .px(px(16.))
+                .pb(px(10.))
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap(px(6.))
-                .rounded(px(8.))
-                .bg(FILL_1)
                 .children(tokens)
                 .child(add)
                 .child(div().flex_1())
                 .child(clear)
                 .children(save)
         })
+    }
+
+    /// Whether the token keeps or hides what it names.
+    fn verb_menu(&self, cat: FilterCat, cx: &mut Context<Self>) -> Div {
+        let label = cat == FilterCat::Label;
+        let many = self.filters.count(cat) > 1;
+        let not = self.filters.is_not(cat);
+        let names = match (label, many) {
+            (true, true) => ["include any of", "include none of"],
+            (true, false) => ["includes", "does not include"],
+            (false, true) => ["is any of", "is none of"],
+            (false, false) => ["is", "is not"],
+        };
+        let rows = names.into_iter().enumerate().map(|(i, name)| {
+            let pick = i == 1;
+            ui::menu_pick(("board-token-verb-pick", i), div(), name, pick == not).h(px(28.)).text_size(px(12.5)).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.filters.set_not(cat, pick);
+                    this.menu = None;
+                    cx.emit(BoardEvent::Changed);
+                    cx.notify();
+                },
+            ))
+        });
+        let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.menu = None;
+            cx.notify();
+        });
+        div().absolute().top(px(28.)).left_0().child(
+            deferred(anchored().anchor(Anchor::TopLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in(
+                "board-token-verb-in",
+                ui::pop(div().id("board-token-verb-menu")).w(px(170.)).p(px(5.)).flex().flex_col().occlude().children(rows).on_mouse_down_out(close),
+            )))
+            .with_priority(1),
+        )
     }
 
     pub(super) fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {

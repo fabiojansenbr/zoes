@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -326,6 +327,113 @@ func TestReopenUndoesClose(t *testing.T) {
 	}
 }
 
+func TestUndoOnlyChangesTheObservedUnstartedTicket(t *testing.T) {
+	s := openNew(t)
+	old := saved(t, s, "original", false)
+	changed := old
+	changed.Title = "edited"
+	observed, err := s.Save(changed, false, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Move(old.ID, proto.TicketQueued, "", at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveIfUnchanged(old, false, &observed.ChangedAt, at); !errors.Is(err, ErrBusy) {
+		t.Fatalf("stale edit undo: %v", err)
+	}
+	if err := s.MoveIfUnchanged(old.ID, proto.TicketTodo, "", &observed.ChangedAt, at); !errors.Is(err, ErrBusy) {
+		t.Fatalf("stale move undo: %v", err)
+	}
+	queued := got(t, s, old.ID)
+	if queued.State != proto.TicketQueued || queued.Title != changed.Title {
+		t.Fatalf("stale undo changed the ticket: %+v", queued)
+	}
+	if err := s.MoveIfUnchanged(old.ID, proto.TicketTodo, "", &queued.ChangedAt, at); err != nil {
+		t.Fatal(err)
+	}
+	todo := got(t, s, old.ID)
+	restored, err := s.SaveIfUnchanged(old, false, &todo.ChangedAt, at)
+	if err != nil || restored.State != proto.TicketTodo || restored.Title != old.Title {
+		t.Fatalf("undo did not restore the ticket: %+v, %v", restored, err)
+	}
+	s.Move(old.ID, proto.TicketQueued, "", at)
+	s.Claim(at)
+	started := got(t, s, old.ID)
+	if _, err := s.SaveIfUnchanged(old, false, &started.ChangedAt, at); !errors.Is(err, ErrBusy) {
+		t.Fatalf("undo changed an already started ticket: %v", err)
+	}
+}
+
+func TestReopenRestoresAnUnstartedTicketsColumnAfterReload(t *testing.T) {
+	db := newDB(t)
+	s := open(t, db)
+	for _, start := range []bool{false, true} {
+		ticket := saved(t, s, "close me", start)
+		if err := s.Close(ticket.ID, proto.ClosedByUser, at); err != nil {
+			t.Fatal(err)
+		}
+		s = open(t, db)
+		if err := s.Reopen(ticket.ID, at); err != nil {
+			t.Fatal(err)
+		}
+		restored := got(t, s, ticket.ID)
+		if restored.State != ticket.State || restored.Order != ticket.Order {
+			t.Fatalf("reopened ticket = %+v; want state %s and order %d", restored, ticket.State, ticket.Order)
+		}
+	}
+}
+
+func TestAReviewedRunStaysWithTheTicketThroughQueueReload(t *testing.T) {
+	db := newDB(t)
+	s := open(t, db)
+	if err := s.SetLimit(1); err != nil {
+		t.Fatal(err)
+	}
+	first := saved(t, s, "first", true)
+	s.Claim(at)
+	ticket := draft("Fix keyboard layout")
+	ticket.Run = &proto.TicketRun{Model: "opus", Effort: "high", Access: "ask", Plan: true, Name: "fix-keyboard", PR: "324", Message: "Check VoiceOver."}
+	reviewed, err := s.Save(ticket, true, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, db)
+	if c := s.Claim(at); len(c) != 0 {
+		t.Fatalf("claimed without a free slot: %+v", c)
+	}
+	s.Update(first.ID, func(t *proto.Ticket) { t.Status = proto.TicketDone })
+	claimed := s.Claim(at)
+	if len(claimed) != 1 || claimed[0].ID != reviewed.ID {
+		t.Fatalf("expected reviewed ticket %s, got %+v", reviewed.ID, claimed)
+	}
+	spec := Spec(claimed[0], "request")
+	if spec.Model != "opus" || spec.Effort != "high" || spec.Access != "ask" || !spec.Plan ||
+		spec.Checkout.New == nil || spec.Checkout.New.Name != "fix-keyboard" || spec.Checkout.New.PR != "324" ||
+		spec.Prompt != "Fix keyboard layout\n\ndo Fix keyboard layout\n\nCheck VoiceOver." {
+		t.Fatalf("wrong launch spec after reload: %+v", spec)
+	}
+}
+
+func TestEditingAQueuedTicketChecksTheRetainedRunMessage(t *testing.T) {
+	s := openNew(t)
+	ticket := draft("Fix the keyboard")
+	ticket.Run = &proto.TicketRun{Message: strings.Repeat("m", proto.MaxPrompt/2)}
+	reviewed, err := s.Save(ticket, true, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := ticket
+	edit.ID, edit.Run = reviewed.ID, nil
+	edit.Prompt = strings.Repeat("p", proto.MaxPrompt/2)
+	if _, err = s.Save(edit, false, at); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("accepted an oversized prompt after merging the run message: %v", err)
+	}
+	if got(t, s, reviewed.ID).Prompt != ticket.Prompt {
+		t.Fatal("invalid edit changed the queued ticket")
+	}
+}
+
 func TestReconcileFailsWhatARestartLeftStarting(t *testing.T) {
 	s := openNew(t)
 	a := saved(t, s, "a", true)
@@ -363,7 +471,7 @@ func TestTheBoardSurvivesARestart(t *testing.T) {
 
 func TestALimitOutsideTheRangeIsRefused(t *testing.T) {
 	s := openNew(t)
-	for _, n := range []int{0, 9} {
+	for _, n := range []int{0, 13} {
 		if err := s.SetLimit(n); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%d: %v", n, err)
 		}

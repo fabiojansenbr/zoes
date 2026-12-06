@@ -1,17 +1,25 @@
+mod activity;
 mod bulk_bar;
 mod card;
 mod card_menu;
 mod column;
+mod command;
 mod composer;
+mod description;
 mod display_menu;
 mod filter_bar;
 mod filter_notice;
 mod form;
 mod form_chips;
+mod groups;
 mod hidden_columns;
+mod label_menu;
+mod launch;
+mod loading;
 pub(crate) mod logic;
 mod page;
 mod parts;
+mod preview;
 mod row;
 mod selection;
 mod side;
@@ -29,11 +37,12 @@ use crate::util::drawn_cards;
 use agents::tickets::{Board as Snapshot, State, Ticket, TicketDraft};
 use agents::{Decision, Outbox};
 pub(crate) use card_menu::PropChange;
+pub(crate) use command::Command as BoardCommand;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use logic::{
-    Action, COLS, Col, Columns, Escape, Field, FilterCat, Filters, Key, Opens, Order, Props, Row, Slot, Surface, Tab, arrange, board_cols, board_key,
-    closed_note, column, drawn_rows, escape, hidden_by, opens, page_ids, rows, tab_count, ticket_key,
+    Action, COLS, Col, Columns, Drag, Escape, Field, FilterCat, Filters, Key, Opens, Order, Props, Row, Slot, Surface, Tab, arrange, board_cols, board_key,
+    busy, closed_note, column, drawn_rows, escape, hidden_by, opens, page_ids, rows, tab_count, ticket_key,
 };
 use selection::{Selection, walk};
 use side::{Extra, Pr, Project, Side};
@@ -61,8 +70,24 @@ pub(crate) enum Menu {
     Display,
     Filter,
     FilterIn(FilterCat),
+    FilterVerb(FilterCat),
     Pick(Surface, Field),
     Bulk { action: Action, at: Point<Pixels> },
+    Column { col: Col, at: Point<Pixels> },
+    Group { key: groups::GroupKey, at: Point<Pixels> },
+    ViewActions { index: usize, at: Point<Pixels> },
+    ViewEditor { edit: views::ViewEdit, at: Point<Pixels> },
+}
+
+impl Menu {
+    fn picks_labels(&self) -> bool {
+        match self {
+            Menu::Card { sub, .. } => *sub == Some(Field::Labels),
+            Menu::Bulk { action, .. } => logic::action_field(*action) == Some(Field::Labels),
+            Menu::Pick(_, field) => *field == Field::Labels,
+            _ => false,
+        }
+    }
 }
 
 pub(crate) enum Message {
@@ -70,6 +95,7 @@ pub(crate) enum Message {
     Reopen(String),
     Move { id: String, to: State, before: Option<String> },
     Limit(usize),
+    Label(String),
 }
 
 impl Message {
@@ -79,6 +105,7 @@ impl Message {
             Message::Reopen(id) => out.board_reopen(id),
             Message::Move { id, to, before } => out.board_move(id, *to, before.as_deref()),
             Message::Limit(limit) => out.board_limit(*limit),
+            Message::Label(name) => out.board_label(name),
         }
     }
 }
@@ -89,22 +116,33 @@ pub(crate) enum BoardEvent {
     ToggleMenu(Menu),
     CloseMenus,
     OpenFilter(Option<FilterCat>),
+    Pick { id: String, col: Col },
     FocusRoot,
     Send(Message),
     Layout(Layout),
+    Peek(String),
     Open(String),
     Action { action: Action, id: String },
     Close(Vec<String>),
+    Undo(toast::Undo),
     SetProps { ids: Vec<String>, change: PropChange },
     Answer { request: String, decision: Decision },
-    Create { start: bool },
+    Create(composer::Submit),
+    Review(Vec<String>),
+    LaunchModels(String),
+    DetachReviewTicket(usize),
+    FinishReview(bool),
     LoadBranches { surface: Surface, folder: String },
-    EditTicket(String),
-    LeavePage,
-    StartPage,
     MovePageBack,
     SavePage,
-    SaveView,
+    Comment,
+    AttachCommentFiles,
+    DownloadCommentFile { ticket: String, file: i64 },
+    PreviewCommentAttachment(std::path::PathBuf),
+    SaveCommentAttachment(std::path::PathBuf),
+    Detail(preview::DetailEvent),
+    OpenViewEditor { edit: views::ViewEdit, at: Point<Pixels> },
+    SaveView { edit: views::ViewEdit, update: bool },
     Filtered,
     ApplyView(usize),
     RemoveView(usize),
@@ -120,29 +158,46 @@ pub struct Board {
     hidden: usize,
     /// How many tickets each of `Tab::ALL` holds.
     counts: [usize; Tab::ALL.len()],
+    busy: usize,
+    asking: usize,
     /// The columns drawn, and those listed as hidden.
     shown: Vec<Col>,
     away: Vec<Col>,
     /// Columns folded away by hand.
     tucked: [bool; COLS.len()],
+    collapsed: [bool; COLS.len()],
+    /// Empty columns opened by hand; the others fold until a ticket lands in them.
+    unfolded: [bool; COLS.len()],
     /// The list's sections showing only their heads.
     folded: [bool; COLS.len()],
     props: Props,
     pub(crate) searching: bool,
     /// The tickets the open ticket page steps through; `None` shows the Board.
     page: Option<Vec<String>>,
+    preview: Option<preview::Preview>,
+    launch: launch::Launch,
     lists: Vec<ListState>,
     rows: Vec<Row>,
+    groups: groups::Groups,
+    view_editor: views::ViewEditor,
+    received: bool,
+    shortcuts: bool,
     pub(crate) rows_list: ListState,
     columns_scroll: ScrollHandle,
     selection: Selection,
     menu: Option<Menu>,
     search: Entity<InputState>,
     filter_search: Entity<InputState>,
+    /// Where the filter menu opens: under the top bar's Filter, or under the filter row's token or `+`.
+    filter_at: Option<FilterCat>,
+    filter_in_row: bool,
     form: form::Form,
     composer: composer::Composer,
-    toast: Option<Toast>,
+    toast: Vec<Toast>,
+    pending_undo: std::collections::HashMap<String, toast::PendingUndo>,
     toasts: u64,
+    /// Read only while a drag lasts.
+    drag: Option<Drag>,
     tickets: Arc<Snapshot>,
     side: Side,
     _subs: Vec<Subscription>,
@@ -152,14 +207,25 @@ impl EventEmitter<BoardEvent> for Board {}
 
 impl Board {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search tickets"));
         let filter_search = cx.new(|cx| InputState::new(window, cx).placeholder("Add filter…"));
         let (form, mut subs) = form::Form::new(window, cx);
         let (composer, composer_subs) = composer::Composer::new(window, cx);
         subs.extend(composer_subs);
-        subs.push(cx.subscribe(&search, |this, s, _: &InputEvent, cx| {
-            this.filters.query = s.read(cx).value().to_string();
-            cx.emit(BoardEvent::Changed);
+        let (launch, launch_sub) = launch::Launch::new(window, cx);
+        subs.push(launch_sub);
+        let (view_editor, view_sub) = views::ViewEditor::new(window, cx);
+        subs.push(view_sub);
+        subs.push(cx.subscribe(&search, |this, s, ev: &InputEvent, cx| {
+            match ev {
+                InputEvent::Change => {
+                    this.filters.query = s.read(cx).value().to_string();
+                    cx.emit(BoardEvent::Changed);
+                }
+                InputEvent::Focus => this.searching = true,
+                InputEvent::Blur => this.searching = false,
+                _ => return,
+            }
             cx.notify();
         }));
         subs.push(cx.subscribe(&filter_search, |_, _, _: &InputEvent, cx| cx.notify()));
@@ -172,32 +238,56 @@ impl Board {
             columns: Default::default(),
             hidden: 0,
             counts: Default::default(),
+            busy: 0,
+            asking: 0,
             shown: Vec::new(),
             away: Vec::new(),
             tucked: Default::default(),
+            collapsed: Default::default(),
+            unfolded: Default::default(),
             folded: Default::default(),
             props: Props::default(),
             searching: false,
             page: None,
+            preview: None,
+            launch,
             lists: COLS.iter().map(|_| ListState::new(0, ListAlignment::Top, px(OVERDRAW))).collect(),
             rows: Vec::new(),
+            groups: groups::Groups::default(),
+            view_editor,
+            received: false,
+            shortcuts: false,
             rows_list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             columns_scroll: ScrollHandle::new(),
             selection: Selection::default(),
             menu: None,
             search,
             filter_search,
+            filter_at: None,
+            filter_in_row: false,
             form,
             composer,
-            toast: None,
+            toast: Vec::new(),
+            pending_undo: Default::default(),
             toasts: 0,
+            drag: None,
             tickets: Arc::default(),
             side: Side::default(),
             _subs: subs,
         }
     }
 
-    fn set(&mut self, side: Side) {
+    fn set(&mut self, mut side: Side) {
+        if let Some(detail) = side.detail.as_mut()
+            && let Some(repo) = &detail.repo
+        {
+            detail.totals = self
+                .side
+                .detail
+                .as_ref()
+                .filter(|last| last.repo.as_ref().is_some_and(|last_repo| Arc::ptr_eq(last_repo, repo)))
+                .map_or_else(|| repo.totals(), |last| last.totals);
+        }
         self.side = side;
     }
 
@@ -207,14 +297,17 @@ impl Board {
         self.columns = arrange(&board.tickets, &self.filters, self.order);
         self.hidden = hidden_by(&board.tickets, &self.filters, self.tab, self.show_closed);
         self.counts = Tab::ALL.map(|tab| tab_count(&board.tickets, tab, self.show_closed));
+        self.busy = busy(&board.tickets);
+        self.asking = board.tickets.iter().filter(|t| column(t) == Col::NeedsYou).count();
         (self.shown, self.away) = board_cols(&self.columns, self.tab, self.show_closed, &self.tucked);
         // A ticket's height follows its content, so the lists measure afresh whenever the snapshot changes.
-        for (list, line) in self.lists.iter().zip(&self.columns) {
+        for (col, (list, line)) in COLS.into_iter().zip(self.lists.iter().zip(&self.columns)) {
             let top = list.logical_scroll_top();
-            list.reset(line.len());
+            list.reset(line.len() + usize::from(col == Col::Queued && !line.is_empty()));
             list.scroll_to(top);
         }
-        self.rows = rows(&self.columns, self.tab, self.show_closed, &self.folded);
+        self.rows = rows(&self.columns, self.tab, self.show_closed, &self.folded, !self.filters.any() && self.filters.query.is_empty());
+        self.regroup_display();
         let top = self.rows_list.logical_scroll_top();
         self.rows_list.reset(self.rows.len());
         self.rows_list.scroll_to(top);
@@ -224,11 +317,21 @@ impl Board {
             slots.iter().filter(|s| finished || !s.col.finished()).filter_map(|s| board.tickets.get(s.index)).map(|t| t.id.as_str()).collect()
         };
         self.selection.keep(&ids(true), &ids(false));
+        if self.composer_is_inline() {
+            self.hide_composer();
+        }
+        if self.preview.as_ref().is_some_and(|p| self.ticket(&p.id).is_none()) {
+            self.preview = None;
+        }
     }
 
     /// The tickets on the page in reading order.
     fn walk_slots(&self) -> Vec<Slot> {
-        walk(self.layout == Layout::List, &self.rows, &self.shown, &self.columns)
+        if self.layout == Layout::Board && self.groups.active() {
+            return self.grouped_slots();
+        }
+        let shown: Vec<Col> = self.shown.iter().copied().filter(|col| !self.collapsed[*col as usize]).collect();
+        walk(self.layout == Layout::List, &self.rows, &shown, &self.columns)
     }
 
     fn reveal(&self, slot: Slot) {
@@ -236,6 +339,8 @@ impl Board {
             if let Some(ix) = self.rows.iter().position(|r| *r == Row::Ticket(slot)) {
                 self.rows_list.scroll_to_reveal_item(ix);
             }
+        } else if self.groups.active() {
+            self.reveal_grouped(slot);
         } else {
             self.lists[slot.col as usize].scroll_to_reveal_item(slot.pos);
             if let Some(ix) = self.shown.iter().position(|c| *c == slot.col) {
@@ -250,7 +355,7 @@ impl Board {
 
     /// The ticket a column or list row shows, if the snapshot still has it there.
     fn shown_ticket(&self, col: Col, index: usize) -> Option<&Ticket> {
-        self.tickets.tickets.get(index).filter(|t| column(t) == col)
+        self.tickets.tickets.get(index).filter(|t| logic::shown(t) == col)
     }
 
     pub(super) fn popup(&self, id: &'static str, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -299,9 +404,12 @@ impl Board {
         };
         let drawn: Vec<usize> = if self.layout == Layout::List {
             drawn_rows(&self.rows, near(&self.rows_list, MIN_ROW_HEIGHT, self.rows.len()))
+        } else if self.groups.active() {
+            self.wanted_grouped()
         } else {
             self.shown
                 .iter()
+                .filter(|&&col| !self.collapsed[col as usize])
                 .flat_map(|&col| {
                     let line = &self.columns[col as usize];
                     line[near(&self.lists[col as usize], MIN_CARD_HEIGHT, line.len())].iter().copied()
@@ -313,7 +421,8 @@ impl Board {
             _ => None,
         };
         let page = self.page.as_ref().and(self.form.picks.values.id.as_deref());
-        let named = menu.into_iter().chain(page).filter_map(|id| self.tickets.tickets.iter().position(|t| t.id == id));
+        let preview = self.preview.as_ref().map(|p| p.id.as_str());
+        let named = menu.into_iter().chain(page).chain(preview).filter_map(|id| self.tickets.tickets.iter().position(|t| t.id == id));
         let mut wanted: Vec<usize> = drawn.into_iter().chain(named).collect();
         wanted.sort_unstable();
         wanted.dedup();
@@ -329,7 +438,7 @@ impl Board {
     }
 
     pub(crate) fn menu_open(&self) -> bool {
-        self.menu.is_some()
+        self.menu.is_some() || self.launch.menu_open()
     }
 
     pub(crate) fn menu(&self) -> Option<&Menu> {
@@ -338,6 +447,8 @@ impl Board {
 
     pub(crate) fn close_menu(&mut self) {
         self.menu = None;
+        self.groups.close_choices();
+        self.launch.close_menu();
     }
 
     pub(crate) fn toggle_menu(&mut self, menu: Menu, was: Option<Menu>) {
@@ -386,14 +497,22 @@ impl Board {
     }
 
     pub(crate) fn escape(&self, window: &Window, cx: &App) -> Escape {
-        let fields = [self.composer.text.focus_handle(cx), self.form.title.focus_handle(cx), self.form.prompt.focus_handle(cx), self.search.focus_handle(cx)];
+        let fields = [
+            self.composer.title.focus_handle(cx),
+            self.composer.description.focus_handle(cx),
+            self.form.title.focus_handle(cx),
+            self.form.prompt.focus_handle(cx),
+            self.search.focus_handle(cx),
+        ];
         let typing = fields.iter().any(|field| field.is_focused(window));
-        escape(self.page.is_some(), self.searching, typing, !self.selection.picked.is_empty())
+        let sheet = self.sheet_open() && !self.search.focus_handle(cx).is_focused(window);
+        escape(self.page.is_some(), sheet, self.searching, typing, !self.selection.picked.is_empty())
     }
 
     fn keys_free(&self, root_focused: bool, window: &Window, cx: &App) -> bool {
         // A field keeps the keyboard's focus after what held it closes: the filter menu's search, a ticket page that went away.
-        let stranded = self.page.is_none() && (self.form.title.focus_handle(cx).is_focused(window) || self.form.prompt.focus_handle(cx).is_focused(window));
+        let stranded =
+            self.detail_ticket_id().is_none() && (self.form.title.focus_handle(cx).is_focused(window) || self.form.prompt.focus_handle(cx).is_focused(window));
         stranded || root_focused || self.filter_search.focus_handle(cx).is_focused(window)
     }
 
@@ -408,11 +527,9 @@ impl Board {
     }
 
     fn open_page(&mut self, t: &Ticket, window: &mut Window, cx: &mut Context<Self>) -> String {
+        self.preview = None;
         self.page = Some(page_ids(&self.tickets.tickets, &self.columns));
-        let f = &mut self.form;
-        f.picks = values::Picks::new(values::Values::of(t));
-        f.title.update(cx, |s, cx| s.set_value(t.title.clone(), window, cx));
-        f.prompt.update(cx, |s, cx| s.set_value(t.prompt.clone(), window, cx));
+        self.form.load(t, window, cx);
         t.folder.clone()
     }
 
@@ -426,6 +543,7 @@ impl Board {
             return None;
         }
         let draft = t.and_then(|t| values::late_save(v, t));
+        self.preview = t.map(|ticket| preview::Preview { id: ticket.id.clone(), full: true });
         self.page = None;
         Some(draft)
     }
@@ -445,14 +563,21 @@ impl Desktop {
             self.close_overlay(window, cx);
         }
         self.screen = Screen::Board;
+        self.board.update(cx, |b, _| b.reset_board_overlays());
         let layout = if self.store.board_list { Layout::List } else { Layout::Board };
         self.board.update(cx, |b, _| b.set_layout(layout));
         self.aim_board_composer(cx);
         if self.board.read(cx).has_page() {
             self.leave_ticket_page(window, cx);
         }
+        self.show_board_activity(window, cx);
         self.board_changed(cx);
         window.focus(&self.root, cx);
+        self.board.update(cx, |b, cx| {
+            if b.received && b.tickets.tickets.is_empty() {
+                b.focus_composer(window, cx);
+            }
+        });
         cx.notify();
     }
 
@@ -461,7 +586,16 @@ impl Desktop {
         if self.screen == Screen::Board {
             let tickets = Arc::clone(&self.agents.board);
             self.board.update(cx, |b, _| b.regroup(tickets));
+            self.refresh_view_counts(cx);
             self.drop_stale_ticket_page(cx);
+        }
+    }
+
+    pub(crate) fn board_received(&mut self, cx: &mut App) {
+        self.board.update(cx, |b, _| b.received = true);
+        self.board_changed(cx);
+        if self.screen == Screen::Board {
+            self.board.update(cx, |b, cx| b.settle_board_undo(cx));
         }
     }
 
@@ -480,6 +614,15 @@ impl Desktop {
     }
 
     pub(crate) fn escape_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.board.read(cx).shortcuts {
+            return self.board.update(cx, |b, cx| b.set_shortcuts(false, cx));
+        }
+        if self.board.read(cx).launch.open() {
+            return self.finish_review(false, window, cx);
+        }
+        if self.board.read(cx).preview.is_some() && !self.board.read(cx).sheet_open() {
+            return self.leave_ticket_page(window, cx);
+        }
         match self.board.read(cx).escape(window, cx) {
             Escape::LeavePage => self.leave_ticket_page(window, cx),
             Escape::CloseSearch => self.board.update(cx, |b, cx| b.set_search(false, window, cx)),
@@ -488,36 +631,82 @@ impl Desktop {
                 cx.notify();
             }
             Escape::ClearPicks => self.board.update(cx, |b, cx| b.clear_picks(cx)),
+            Escape::CloseComposer => self.board.update(cx, |b, cx| b.close_composer(cx)),
             Escape::LeaveBoard => self.leave_board(window, cx),
         }
     }
 
     pub(crate) fn leave_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.board.read(cx).has_page() {
+        if self.board.read(cx).detail_ticket_id().is_some() {
             self.leave_ticket_page(window, cx);
         }
+        self.board.update(cx, |b, _| b.reset_board_overlays());
         self.screen = Screen::Sessions;
         cx.notify();
     }
 
     /// The Board's keys, unless a field has the keyboard.
     pub(crate) fn board_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if matches!(self.board.read(cx).menu, Some(Menu::Status { .. }))
+            && self.board.read(cx).filter_search.read(cx).value().is_empty()
+            && !key.modifiers.modified()
+            && let Ok(index @ 1..=8) = key.key.parse::<usize>()
+        {
+            self.board.update(cx, |b, cx| b.pick_status(index - 1, cx));
+            return true;
+        }
+        if self.detail_key(key, window, cx) {
+            return true;
+        }
         let command = key.modifiers == Modifiers::command();
         let b = self.board.read(cx);
-        let free = b.keys_free(self.root.is_focused(window), window, cx);
-        if self.screen != Screen::Board || self.overlay.is_some() || b.menu_open() || (!command && key.modifiers.modified()) || !free {
+        let free = b.keys_free(self.root.is_focused(window), window, cx) && !b.sheet_open();
+        if b.shortcuts {
+            if key.key == "?" || (key.key == "/" && key.modifiers.shift) {
+                self.board.update(cx, |b, cx| b.set_shortcuts(false, cx));
+                return true;
+            }
+            return false;
+        }
+        if self.screen != Screen::Board || self.overlay.is_some() || b.menu_open() || b.launch.open() || !free {
+            return false;
+        }
+        if key.key == "?" || (key.key == "/" && key.modifiers.shift && key.modifiers.number_of_modifiers() == 1) {
+            self.board.update(cx, |b, cx| b.set_shortcuts(true, cx));
+            return true;
+        }
+        if command && key.key == "z" {
+            return self.board.update(cx, |b, cx| b.undo_latest_toast(cx));
+        }
+        if b.preview.as_ref().is_some_and(|p| p.full) {
+            return false;
+        }
+        if key.modifiers.shift && key.modifiers.number_of_modifiers() == 1 && matches!(key.key.as_str(), "j" | "k") {
+            let delta = if key.key == "j" { 1 } else { -1 };
+            self.board.update(cx, |b, cx| b.extend_selection(delta, cx));
+            return true;
+        }
+        if !command && key.modifiers.modified() {
             return false;
         }
         let on_page = b.has_page();
         match board_key(&key.key, command, on_page) {
             Some(Key::Compose) => self.board.update(cx, |b, cx| b.focus_composer(window, cx)),
             Some(Key::Search) => self.board.update(cx, |b, cx| b.set_search(true, window, cx)),
-            Some(Key::Filter) => self.open_filter_menu(None, window, cx),
+            Some(Key::Filter) => {
+                self.board.update(cx, |b, _| b.filter_in_row = false);
+                self.open_filter_menu(None, window, cx)
+            }
             Some(Key::Next) => self.step_board(1, window, cx),
             Some(Key::Previous) => self.step_board(-1, window, cx),
             Some(Key::Open) => {
                 if let Some(id) = self.board.read(cx).cursor() {
-                    self.open_ticket(&id, window, cx);
+                    self.open_ticket_detail(&id, window, cx);
+                }
+            }
+            Some(Key::Peek) => {
+                if let Some(id) = self.board.read(cx).cursor() {
+                    self.peek_ticket(id, window, cx);
                 }
             }
             Some(Key::Pick) => self.board.update(cx, |b, cx| b.pick_cursor(cx)),
@@ -567,7 +756,12 @@ impl Desktop {
     }
 
     fn close_tickets(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
-        let message = closed_note(&ids.first().map_or_else(String::new, |id| self.delete_ticket_title(id)), ids.len());
+        let name = ids
+            .first()
+            .and_then(|id| self.ticket(id))
+            .map(|ticket| ticket_key(&self.repo_name(&ticket.folder), ticket.number).unwrap_or_else(|| ticket.title.clone()))
+            .unwrap_or_default();
+        let message = closed_note(&name, ids.len());
         for id in &ids {
             self.outbox.local.board_close(id);
         }
@@ -578,10 +772,10 @@ impl Desktop {
         self.close_menus(cx);
         let Some(t) = self.ticket(id).cloned() else { return };
         match action {
-            Action::Start | Action::StartAgain => self.outbox.local.board_start(id),
+            Action::Start | Action::StartAgain => self.review_existing_tickets(&[id.to_string()], window, cx),
             Action::Edit => self.edit_ticket(id, window, cx),
             Action::Delete => self.ask_delete_ticket(id.to_string(), window, cx),
-            Action::MoveBack => self.outbox.local.board_move(id, State::Todo, None),
+            Action::MoveBack => self.move_board_ticket(id, State::Todo, None, cx),
             Action::Open => self.open_ticket(id, window, cx),
             Action::CopyBranch => {
                 if let Some(branch) = self.board_tree(&t).map(|w| w.branch.clone()) {
@@ -597,7 +791,7 @@ impl Desktop {
                     self.close_pane(&terminal, cx);
                 }
             }
-            Action::Queue => self.outbox.local.board_move(id, State::Queued, None),
+            Action::Queue => self.move_board_ticket(id, State::Queued, None, cx),
             Action::CreatePr => {
                 self.open_ticket(id, window, cx);
                 self.open_pr_composer(window, cx);
@@ -630,35 +824,63 @@ impl Desktop {
             }
             BoardEvent::OpenMenu(menu) => {
                 self.close_menus(cx);
-                self.board.update(cx, |b, cx| b.show(menu.clone(), cx));
+                self.board.update(cx, |b, cx| {
+                    if matches!(menu, Menu::Status { .. }) {
+                        b.focus_menu_search("Change status…", window, cx);
+                    } else if menu.picks_labels() {
+                        b.focus_menu_search("Change labels…", window, cx);
+                    }
+                    b.show(menu.clone(), cx);
+                });
             }
             BoardEvent::ToggleMenu(menu) => {
                 let was = self.board.read(cx).menu().cloned();
                 self.close_menus(cx);
-                self.board.update(cx, |b, _| b.toggle_menu(menu.clone(), was));
+                self.board.update(cx, |b, cx| {
+                    b.toggle_menu(menu.clone(), was);
+                    if b.menu().is_some_and(Menu::picks_labels) {
+                        b.focus_menu_search("Change labels…", window, cx);
+                    }
+                });
             }
+            BoardEvent::Send(Message::Label(name)) => self.add_board_label(name, cx),
             BoardEvent::CloseMenus => _ = self.close_menus(cx),
             BoardEvent::OpenFilter(cat) => self.open_filter_menu(*cat, window, cx),
             BoardEvent::FocusRoot => window.focus(&self.root, cx),
+            BoardEvent::Send(Message::Move { id, to, before }) => self.move_board_ticket(id, *to, before.as_deref(), cx),
             BoardEvent::Send(message) => message.send_to(&self.outbox.local),
             BoardEvent::Layout(layout) => {
                 self.store.board_list = *layout == Layout::List;
                 self.store.save();
                 self.board_changed(cx);
             }
-            BoardEvent::Open(id) => self.open_ticket(id, window, cx),
+            BoardEvent::Peek(id) => self.peek_ticket(id.clone(), window, cx),
+            BoardEvent::Open(id) => self.open_ticket_detail(id, window, cx),
             BoardEvent::Action { action, id } => self.run_action(*action, id, window, cx),
+            BoardEvent::Pick { id, col } => {
+                self.outbox.local.board_pick(id, col.key());
+                self.close_menus(cx);
+            }
             BoardEvent::Close(ids) => self.close_tickets(ids.clone(), cx),
+            BoardEvent::Undo(undo) => self.undo_board_change(undo, window, cx),
             BoardEvent::SetProps { ids, change } => self.set_tickets_props(ids, change, cx),
             BoardEvent::Answer { request, decision } => self.answer_pending(request, *decision, cx),
-            BoardEvent::Create { start } => self.create_ticket(*start, window, cx),
+            BoardEvent::Create(submit) => self.create_ticket(*submit, window, cx),
+            BoardEvent::Review(ids) => self.review_existing_tickets(ids, window, cx),
+            BoardEvent::LaunchModels(provider) => self.load_models_of(provider, cx),
+            BoardEvent::DetachReviewTicket(index) => self.detach_review_ticket(*index, window, cx),
+            BoardEvent::FinishReview(send) => self.finish_review(*send, window, cx),
             BoardEvent::LoadBranches { surface, folder } => self.load_ticket_branches(*surface, folder.clone(), cx),
-            BoardEvent::EditTicket(id) => self.edit_ticket(id, window, cx),
-            BoardEvent::LeavePage => self.leave_ticket_page(window, cx),
-            BoardEvent::StartPage => self.start_from_page(window, cx),
             BoardEvent::MovePageBack => self.move_page_ticket_back(cx),
             BoardEvent::SavePage => self.save_ticket_page(cx),
-            BoardEvent::SaveView => self.save_board_view(cx),
+            BoardEvent::Comment => self.post_board_comment(cx),
+            BoardEvent::AttachCommentFiles => self.pick_board_comment_files(window, cx),
+            BoardEvent::DownloadCommentFile { ticket, file } => self.outbox.local.board_comment_file(ticket, *file),
+            BoardEvent::PreviewCommentAttachment(path) => self.preview_board_comment_attachment(path.clone(), cx),
+            BoardEvent::SaveCommentAttachment(path) => self.save_board_comment_attachment(path.clone(), cx),
+            BoardEvent::Detail(event) => self.on_detail_event(event, window, cx),
+            BoardEvent::OpenViewEditor { edit, at } => self.open_view_editor(*edit, *at, window, cx),
+            BoardEvent::SaveView { edit, update } => self.save_board_view(*edit, *update, cx),
             BoardEvent::ApplyView(i) => self.apply_board_view(*i, cx),
             BoardEvent::RemoveView(i) => self.remove_board_view(*i, cx),
         }
@@ -680,12 +902,14 @@ impl Desktop {
                     activity: self.agents.get(&t.agent_id).map(|a| a.activity.clone()),
                     asking: ask.map(|p| p.ask()),
                     answer: self.card_ask(&t.agent_id).map(|p| p.request_id.clone()),
+                    question: ask.is_some_and(|p| p.tool_name == "AskUserQuestion" && !self.agents.observe_only()),
                     pr: self.prs.get(&t.worktree).map(|pr| Pr {
                         glyph: pr_glyph(pr),
                         number: pr.number,
                         green: pr.checks.failed == 0 && pr.checks.pending == 0 && pr.checks.passed > 0,
                     }),
                     diff: self.repos.get(&t.worktree).filter(|r| !r.files.is_empty()).map(|r| r.totals()),
+                    branch: self.board_tree(t).map(|tree| tree.branch.clone()),
                 };
                 (t.id.clone(), extra)
             })
@@ -709,30 +933,73 @@ impl Desktop {
             installed: agents::providers::IDS.into_iter().filter(|p| self.installed(p)).collect(),
             offered: self.offered(),
             views: views.iter().map(|v| v.name.clone()).collect(),
-            view_on: views.iter().position(|v| views::view_is_on(v, &b.filters, b.tab)),
+            view_on: b.active_view().or_else(|| views.iter().position(|v| views::view_is_on(v, &b.filters, b.tab))),
             can_save_view: views::can_save_view(views, &b.filters),
             composer_repo: self.folder_is_repo(&b.composer.picks.values.folder),
+            pick_offered: self.agents.board_pick_offered(),
+            detail: self.board_detail(b.detail_ticket_id()),
         }
     }
 
     pub(crate) fn board_start_hook(cx: &mut Context<Self>) -> Subscription {
         let desktop = cx.entity().downgrade();
-        // Ahead of the keymap: a textarea's ⌘↵ would put a newline in the prompt first.
         cx.intercept_keystrokes(move |ev, window, cx| {
-            let k = &ev.keystroke;
-            if k.key == "enter" && k.modifiers.secondary(cx) && desktop.update(cx, |d, cx| d.start_key(window, cx)).unwrap_or(false) {
+            if desktop.update(cx, |d, cx| d.board_input_key(&ev.keystroke, window, cx)).unwrap_or(false) {
                 cx.stop_propagation();
             }
         })
     }
 
-    /// ⌘↵ on a ticket's page, whichever field has the keyboard.
-    fn start_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn board_input_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let b = self.board.read(cx);
-        if self.screen != Screen::Board || b.page.is_none() || self.overlay.is_some() || b.menu.is_some() {
+        if self.screen != Screen::Board || self.overlay.is_some() || b.menu.is_some() {
             return false;
         }
-        self.start_from_page(window, cx);
+        let command_enter = key.key == "enter" && key.modifiers.secondary(cx) && key.modifiers.number_of_modifiers() == 1 + u8::from(key.modifiers.shift);
+        if b.launch.open() {
+            return self.board.update(cx, |b, cx| b.launch_key(key, window, cx));
+        }
+        if self.detail_key(key, window, cx) {
+            return true;
+        }
+        let b = self.board.read(cx);
+        if b.page.is_some() {
+            if command_enter {
+                self.start_from_page(key.modifiers.shift, window, cx);
+            }
+            return command_enter;
+        }
+        let composer_visible = b.sheet_open() || b.composer_is_inline();
+        if composer_visible && self.board.update(cx, |b, cx| b.composer_key(key, window, cx)) {
+            return true;
+        }
+        let b = self.board.read(cx);
+        if !command_enter || b.sheet_open() || !b.keys_free(self.root.is_focused(window), window, cx) {
+            return false;
+        }
+        let mut ids = b.bulk_ids(Action::Start);
+        if ids.is_empty() {
+            ids.extend(b.preview.as_ref().map(|p| p.id.clone()).or_else(|| b.cursor()));
+        }
+        if ids.is_empty() {
+            return false;
+        }
+        if key.modifiers.shift {
+            for id in ids {
+                self.start_board_ticket_now(&id, window, cx);
+            }
+        } else {
+            self.review_existing_tickets(&ids, window, cx);
+        }
         true
+    }
+
+    fn start_board_ticket_now(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ticket) = self.ticket(id) else { return };
+        if ticket.state == State::Queued {
+            self.on_detail_event(&preview::DetailEvent::StartQueued(id.to_string()), window, cx);
+        } else if ticket.state == State::Todo || logic::actions(ticket, self.ticket_reach(ticket)).contains(&Action::StartAgain) {
+            self.outbox.local.board_start(id);
+        }
     }
 }

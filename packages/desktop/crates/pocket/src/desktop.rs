@@ -686,7 +686,7 @@ impl Desktop {
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.screen == Screen::Sessions && self.locked_space().is_some() => self.offline_page(&self.space(), cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => self.new_session_page(cx),
-            None => match self.screen_view(cx) {
+            None => match self.screen_view(window, cx) {
                 Some(page) => page,
                 None => self.blank_page(cx),
             },
@@ -853,7 +853,8 @@ impl Render for Desktop {
                 if this.type_tree_menu(&ev.keystroke, cx) {
                     return cx.stop_propagation();
                 }
-                if ev.keystroke.key != "escape" {
+                // The open image preview takes its own Esc.
+                if ev.keystroke.key != "escape" || this.screen == Screen::Board && this.board.read(cx).previewing_image() {
                     return;
                 }
                 if this.dismiss_consent(cx)

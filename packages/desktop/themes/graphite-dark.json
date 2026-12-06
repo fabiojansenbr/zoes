@@ -17,6 +17,7 @@
     "composer.surface": "#1f1f1f",
     "card": "#ebebeb0b",
     "surface.solid": "#141414",
+    "surface.raised": "#ebebeb12",
     "surface.sunken": "#141414",
     "page": "#00000000",
     "canvas": "#00000000",

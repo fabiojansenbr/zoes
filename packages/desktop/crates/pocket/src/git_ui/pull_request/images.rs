@@ -1,5 +1,6 @@
 use super::PrSide;
 use super::body::{Block, Picture, blocks};
+use crate::lightbox::{Gallery, Lightbox, Loaded};
 use git::github::{self, Pr};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -63,12 +64,6 @@ pub(crate) struct Images {
     pub(super) drawn: Rc<RefCell<Drawn>>,
 }
 
-impl Load<'_> {
-    pub(crate) fn is_failed(&self) -> bool {
-        matches!(self, Load::Failed)
-    }
-}
-
 impl Images {
     pub(crate) fn load(&self, url: &str) -> Load<'_> {
         match self.saved.get(url) {
@@ -114,10 +109,7 @@ fn more_label(n: usize) -> Div {
         .child(format!("+{n}"))
 }
 
-/// Whether `url` opens in a browser, rather than as a file or another app's link.
-pub(super) fn web(url: &str) -> bool {
-    url.starts_with("https://") || url.starts_with("http://")
-}
+pub(super) use crate::lightbox::web;
 
 /// Every image the PR's description, reviews and comments show.
 fn pictures_of(pr: &Pr) -> Vec<String> {
@@ -194,6 +186,32 @@ fn read(path: &Path) -> Result<Saved, Unsaved> {
     }
     let shown = if count > playable { still.clone() } else { path.to_path_buf() };
     Ok(Saved { path: shown, still, size: (w as f32, h as f32), gif: format == ImageFormat::Gif && count > 1 })
+}
+
+impl Gallery for PrSide {
+    fn lightbox(&mut self) -> &mut Option<Lightbox> {
+        &mut self.lightbox
+    }
+
+    fn image(&self, picture: &Picture, _: &App) -> Loaded {
+        match self.images.load(&picture.url) {
+            Load::Ready(saved) => Loaded::Ready(saved.path.clone(), saved.size),
+            Load::Waiting => Loaded::Waiting,
+            Load::Failed => Loaded::Failed,
+        }
+    }
+
+    fn thumb(&self, group: &SharedString, at: usize) -> Option<Bounds<Pixels>> {
+        self.images.drawn.borrow().get(&(group.clone(), at)).copied()
+    }
+
+    fn links(&self) -> bool {
+        true
+    }
+
+    fn open_link(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_pr(url, window, cx);
+    }
 }
 
 impl PrSide {

@@ -60,6 +60,11 @@ pub(super) struct Frame {
     pub(super) runs: Vec<Run>,
     #[serde(deserialize_with = "automations::readable_items")]
     pub(super) tickets: Vec<Ticket>,
+    pub(super) comments: Vec<tickets::Comment>,
+    pub(super) ticket_events: Vec<tickets::TicketEvent>,
+    pub(super) board_labels: Vec<tickets::Label>,
+    pub(super) file_data: String,
+    pub(super) ticket_id: String,
     pub(super) limit: Option<usize>,
     pub(super) teams: Vec<Team>,
     pub(super) state: String,
@@ -178,9 +183,27 @@ pub enum Event {
     Board {
         tickets: Vec<Ticket>,
         limit: usize,
+        labels: Vec<tickets::Label>,
     },
     /// pocketd refused a board message.
     BoardError(String),
+    BoardComments {
+        ticket: String,
+        comments: Vec<tickets::Comment>,
+        events: Vec<tickets::TicketEvent>,
+    },
+    BoardCommentFile {
+        name: String,
+        data: String,
+    },
+    BoardMutation {
+        request: String,
+        result: Result<(), String>,
+    },
+    BoardPrepared {
+        request: String,
+        result: Result<String, String>,
+    },
     /// This Mac's Software house teams, sent whole.
     Teams(Vec<Team>),
     /// pocketd refused a team message.
@@ -366,8 +389,19 @@ pub(super) fn delegation_event(kind: &str, raw: &str) -> Option<Event> {
 }
 
 pub(super) fn board_event(f: &Frame) -> Option<Event> {
+    let preparing = f.id.starts_with(crate::ids::BOARD_PREPARE);
+    let mutation = f.id.starts_with(crate::ids::BOARD_MUTATION);
     match f.kind.as_str() {
-        "board" => Some(Event::Board { tickets: f.tickets.clone(), limit: f.limit.unwrap_or(tickets::DEFAULT_LIMIT) }),
+        "board" => Some(Event::Board { tickets: f.tickets.clone(), limit: f.limit.unwrap_or(tickets::DEFAULT_LIMIT), labels: f.board_labels.clone() }),
+        "board.comments" => Some(Event::BoardComments { ticket: f.ticket_id.clone(), comments: f.comments.clone(), events: f.ticket_events.clone() }),
+        "board.comment.file" if f.id.starts_with(BOARD) => Some(Event::BoardCommentFile { name: f.name.clone(), data: f.file_data.clone() }),
+        "ack" if preparing => Some(Event::BoardPrepared {
+            request: f.id.clone(),
+            result: (!f.ticket_id.is_empty()).then(|| f.ticket_id.clone()).ok_or_else(|| "The daemon did not return the new ticket".into()),
+        }),
+        "error" if preparing => Some(Event::BoardPrepared { request: f.id.clone(), result: Err(readable(&f.message)) }),
+        "ack" if mutation => Some(Event::BoardMutation { request: f.id.clone(), result: Ok(()) }),
+        "error" if mutation => Some(Event::BoardMutation { request: f.id.clone(), result: Err(readable(&f.message)) }),
         "error" if f.id.starts_with(BOARD) => Some(Event::BoardError(readable(&f.message))),
         _ => None,
     }
@@ -517,13 +551,13 @@ mod tests {
         let ev = |raw: &str| board_event(&serde_json::from_str::<Frame>(raw).unwrap());
         let snapshot = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/board.json");
         assert!(
-            matches!(ev(snapshot), Some(Event::Board { ref tickets, limit: 4 }) if (tickets[0].number, tickets[0].priority, tickets[0].labels.as_slice()) == (7, 2, ["Bug".to_string()].as_slice()) && (tickets[1].number, tickets[1].priority) == (0, 0))
+            matches!(ev(snapshot), Some(Event::Board { ref tickets, limit: 4, .. }) if (tickets[0].number, tickets[0].priority, tickets[0].labels.as_slice()) == (7, 2, ["Bug".to_string()].as_slice()) && (tickets[1].number, tickets[1].priority) == (0, 0))
         );
         assert!(
-            matches!(ev(snapshot), Some(Event::Board { tickets, limit: 4 }) if tickets.len() == 2 && tickets[0].status == tickets::Status::NeedsYou && tickets[1].closed_why == tickets::ClosedWhy::Merged)
+            matches!(ev(snapshot), Some(Event::Board { tickets, limit: 4, .. }) if tickets.len() == 2 && tickets[0].status == tickets::Status::NeedsYou && tickets[1].closed_why == tickets::ClosedWhy::Merged)
         );
         let newer = r#"{"type":"board","limit":2,"tickets":[{"id":"t2","state":"nonsense"}]}"#;
-        assert!(matches!(ev(newer), Some(Event::Board { tickets, limit: 2 }) if tickets.is_empty()));
+        assert!(matches!(ev(newer), Some(Event::Board { tickets, limit: 2, .. }) if tickets.is_empty()));
         assert!(matches!(ev(r#"{"type":"error","id":"board-3","message":"Nope"}"#), Some(Event::BoardError(m)) if m == "Nope"));
         assert!(ev(r#"{"type":"error","id":"auto-3","message":"Nope"}"#).is_none());
     }

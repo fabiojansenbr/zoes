@@ -71,6 +71,60 @@ impl NewForm {
     }
 }
 
+impl NewForm {
+    fn ticket_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.tickets
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let remove = ui::icon_button_sized(("form-ticket-remove", i), "x", 22., TEXT_3)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if i < this.tickets.len() {
+                            this.tickets.remove(i);
+                        }
+                        cx.notify();
+                    }));
+                let head = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .font_family(MONO)
+                    .text_size(px(11.5))
+                    .text_color(TEXT_3)
+                    .children(t.key.clone())
+                    .child(icon("branch", 11., TEXT_3))
+                    .child(div().flex_1().min_w_0().truncate().child(t.branch.clone()))
+                    .child(remove);
+                let meta = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(12.))
+                    .text_color(TEXT_3)
+                    .child(div().flex().items_center().gap(px(5.)).child(icon("folder", 12., TEXT_3)).child(t.project.clone()))
+                    .children(
+                        t.draft.labels.iter().map(|label| div().px(px(7.)).py(px(1.)).rounded(px(6.)).bg(FILL_3).text_color(TEXT_2).child(label.clone())),
+                    );
+                div()
+                    .mb(px(8.))
+                    .px(px(12.))
+                    .py(px(10.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .rounded(px(10.))
+                    .bg(FILL_2)
+                    .child(head)
+                    .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).truncate().child(t.draft.title.clone()))
+                    .child(meta)
+                    .into_any_element()
+            })
+            .collect()
+    }
+}
+
 impl Render for NewForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(side) = &self.side else { return div() };
@@ -98,7 +152,7 @@ impl Render for NewForm {
         };
         let link = (!scratch && pr.is_none() && side.opens).then(|| self.pr_select(cx));
         let prompt = &self.prompt;
-        let empty = prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text();
+        let empty = prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text() && self.tickets.is_empty();
         let typing = !empty || prompt.read(cx).focus_handle(cx).is_focused(window);
         let ready = self.ready() && side.blocker.is_none();
         let send = send_button("form-start".into(), Action::Send, empty, !ready)
@@ -137,8 +191,17 @@ impl Render for NewForm {
         });
         let textarea = Textarea::new(&self.prompt);
         let trailing = link.map(IntoElement::into_any_element).into_iter().collect();
-        let frame =
-            Frame { project: f.repo.clone(), typing, chips: &side.chips, attachments: &side.attachments, pills: pill.into_iter().collect(), trailing, send };
+        let cards = self.ticket_cards(cx);
+        let frame = Frame {
+            project: f.repo.clone(),
+            typing,
+            chips: &side.chips,
+            attachments: &side.attachments,
+            pills: pill.into_iter().collect(),
+            cards,
+            trailing,
+            send,
+        };
         let composer = self.composer.update(cx, |c, cx| c.frame(textarea, frame, cx));
         let (key, text) = self.suggesting(cx);
         let list = launch_list(

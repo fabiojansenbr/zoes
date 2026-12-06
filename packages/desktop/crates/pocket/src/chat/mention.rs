@@ -22,7 +22,7 @@ pub(crate) fn decorations(text: &str) -> Vec<TextDecoration> {
         chat::Code::Inline(r) => vec![TextDecoration::new(r.start..r.start + 1, hidden()), TextDecoration::new(r.end - 1..r.end, hidden())],
         chat::Code::Block { open, close, .. } => vec![TextDecoration::new(open, tint(TEXT_4)), TextDecoration::new(close, tint(TEXT_4))],
     });
-    let rich = chat::rich::spans(text).into_iter().map(|(r, style)| TextDecoration::new(r, crate::composer::rich::highlight(style)));
+    let rich = crate::composer::rich::markdown_decorations(text);
     marks.commands.into_iter().map(|r| TextDecoration::new(r, tint(COMMAND))).chain(mentions).chain(code).chain(rich).collect()
 }
 

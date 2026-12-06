@@ -24,6 +24,7 @@ mod glide;
 mod handoff;
 mod host_agents;
 mod inbox;
+mod lightbox;
 mod mascot;
 mod modals;
 mod models;

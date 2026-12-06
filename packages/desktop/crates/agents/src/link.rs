@@ -310,19 +310,21 @@ pub(crate) fn serve<S: Socket>(
     }
 }
 
-/// Stops and queue changes written to pocketd and not yet answered, so a refusal names the one it refused. Prompts
-/// are `Resend`'s.
+/// Sent requests that can fail when the connection closes. Prompts use `Resend`.
 #[derive(Default)]
 struct Requests(VecDeque<Value>);
 
 impl Requests {
     fn sent(&mut self, m: &Value) {
-        if matches!(m["type"].as_str(), Some("agent.interrupt" | "queue.edit" | "queue.cancel" | "queue.reorder" | "queue.send_now")) {
+        if matches!(
+            m["type"].as_str(),
+            Some("agent.interrupt" | "queue.edit" | "queue.cancel" | "queue.reorder" | "queue.send_now" | "board.comment" | "board.comment.file")
+        ) || prepares_ticket(m)
+        {
             self.0.push_back(m.clone());
         }
     }
 
-    /// Drops the request `f` answers; a refusal becomes `InterruptFailed` or `QueueFailed`.
     fn answer(&mut self, f: &Frame) -> Option<Event> {
         if !matches!(f.kind.as_str(), "ack" | "error") {
             return None;
@@ -337,6 +339,10 @@ impl Requests {
     }
 }
 
+fn prepares_ticket(m: &Value) -> bool {
+    m["type"] == "board.save" && m["id"].as_str().is_some_and(|id| id.starts_with(crate::ids::BOARD_PREPARE))
+}
+
 /// The failure event for requests that the app tracks.
 pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
     let field = |key: &str| m[key].as_str().unwrap_or_default().to_string();
@@ -348,6 +354,9 @@ pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
         "agent.prompt" => Some(Event::PromptFailed { agent: field("agentId"), request: field("id"), reason: reason.into() }),
         "agent.interrupt" => Some(Event::InterruptFailed { agent: field("agentId"), reason: reason.into() }),
         "agent.remote_control" => Some(Event::RemoteControl { agent: field("agentId"), url: Err(reason.into()) }),
+        "board.save" if prepares_ticket(m) => Some(Event::BoardPrepared { request: field("id"), result: Err(reason.into()) }),
+        "board.comment" => Some(Event::BoardMutation { request: field("id"), result: Err(reason.into()) }),
+        "board.comment.file" => Some(Event::BoardError(reason.into())),
         _ => None,
     }
 }
@@ -367,6 +376,16 @@ mod tests {
     use uds_windows::UnixListener;
 
     type Ws = tungstenite::WebSocket<UnixStream>;
+
+    #[test]
+    fn a_dropped_board_prepare_is_reported_without_resending_the_create() {
+        let prepare = json!({"type": "board.save", "id": "board-prepare-1", "ticket": {"title": "Review"}});
+        let mut requests = Requests::default();
+        requests.sent(&prepare);
+        let dropped = requests.refuse_all(UNSENT);
+        assert!(matches!(&dropped[..], [Event::BoardPrepared { request, result: Err(_) }] if request == "board-prepare-1"));
+        assert!(requests.refuse_all(UNSENT).is_empty());
+    }
 
     fn sock_path(name: &str) -> PathBuf {
         let dir = if cfg!(windows) { std::env::temp_dir() } else { PathBuf::from("/tmp") };
@@ -438,7 +457,7 @@ mod tests {
 
         assert_eq!(
             read(&mut ws),
-            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "automations.v1", "board.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "cloud.v1"]})
+            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "cloud.v1"]})
         );
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));

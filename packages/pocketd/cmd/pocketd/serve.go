@@ -366,10 +366,21 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
+	if err := tickets.OpenCommentFiles(filepath.Join(home, "attachments", "board")); err != nil {
+		return err
+	}
 	reloadOnRemove(reg, localStore, tickets, autos, teamStore)
 	boardScheduler := &board.Scheduler{Store: tickets, Now: time.Now, Watch: board.AgentWatcher(d.Agents),
 		Start: func(requestID string, t proto.Ticket, created func(string)) launch.Result {
-			return l.Create(launch.Who{Owner: true, Key: "board:" + t.ID}, requestID, board.Spec(t, requestID), func(string, string) {}, func(c launch.Creating) { created(c.Cwd) })
+			spec := board.Spec(t, requestID)
+			if id := spec.Checkout.Local; id != "" {
+				if _, exists := localStore.Get(id); !exists {
+					if err := localStore.Create(id, spec.Project, t.Title); err != nil {
+						return launch.Result{Err: &launch.Failure{Code: "local_create_failed", Message: err.Error()}}
+					}
+				}
+			}
+			return l.Create(launch.Who{Owner: true, Key: "board:" + t.ID}, requestID, spec, func(string, string) {}, func(c launch.Creating) { created(c.Cwd) })
 		}}
 	ownerTokens := &owners.Store{Path: owners.Path(home)}
 	skillStore, err := skills.Open(home)

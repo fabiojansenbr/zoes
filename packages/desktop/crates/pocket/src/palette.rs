@@ -1,3 +1,4 @@
+use crate::board::BoardCommand;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, Screen, state};
 use crate::desktop::pages;
@@ -8,6 +9,7 @@ use crate::util::{LOCAL_ICON, WORKTREE_ICON, basename, folder};
 use agents::Agents;
 use agents::locals::Local;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -38,6 +40,7 @@ pub enum Pick {
     /// Hands off the session in the focused pane, by agent id.
     Handoff(String),
     Sound(Cue),
+    Board(BoardCommand),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +58,16 @@ pub struct Entry {
     lead: Lead,
     title: String,
     detail: String,
+}
+
+impl Entry {
+    pub(crate) fn board(command: BoardCommand, title: impl Into<String>, icon: &'static str, detail: impl Into<String>) -> Self {
+        Self { pick: Pick::Board(command), lead: Lead::Icon(icon), title: title.into(), detail: detail.into() }
+    }
+
+    pub(crate) fn matches(&self, words: &[String]) -> bool {
+        matches(words, &[&self.title, &self.detail])
+    }
 }
 
 /// The action an entry does that a shortcut can run too, so its row shows that shortcut.
@@ -315,6 +328,7 @@ pub struct Palette {
     filter: Entity<InputState>,
     ix: usize,
     all: bool,
+    board: bool,
     files: Vec<String>,
     scroll: ScrollHandle,
     sections: Vec<(&'static str, Vec<Entry>)>,
@@ -334,7 +348,7 @@ impl Palette {
             }
             cx.notify()
         })];
-        Self { filter, ix: 0, all: true, files: Vec::new(), scroll: ScrollHandle::new(), sections: Vec::new(), _subs: subs }
+        Self { filter, ix: 0, all: true, board: false, files: Vec::new(), scroll: ScrollHandle::new(), sections: Vec::new(), _subs: subs }
     }
 
     pub(crate) fn search_project(&mut self) {
@@ -345,11 +359,13 @@ impl Palette {
         query(&self.filter.read(cx).value())
     }
 
-    fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn reset(&mut self, board: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.board = board;
         self.ix = 0;
         self.scroll.set_offset(Point::default());
         self.filter.update(cx, |s, cx| {
             s.set_value("", window, cx);
+            s.set_placeholder(if board { "Type a command or search tickets…" } else { "Search sessions, files and actions…" }, window, cx);
             s.focus(window, cx);
         });
     }
@@ -363,10 +379,12 @@ impl Palette {
                 self.scroll.scroll_to_item(row_child(&lens, ix));
             }
             Some(Nav::Scope) => {
-                self.all = !self.all;
-                self.ix = 0;
-                self.scroll.scroll_to_item(0);
-                cx.emit(PaletteEvent::Changed);
+                if !self.board {
+                    self.all = !self.all;
+                    self.ix = 0;
+                    self.scroll.scroll_to_item(0);
+                    cx.emit(PaletteEvent::Changed);
+                }
             }
             Some(Nav::Close) => cx.emit(PaletteEvent::Dismiss),
             Some(Nav::Open(ix)) => {
@@ -388,7 +406,16 @@ impl Render for Palette {
         let q = self.query(cx);
         let words = q.words();
         let mut n = 0;
-        let mut body = div().id("palette-results").max_h(px(460.)).overflow_y_scroll().track_scroll(&self.scroll).px(px(8.)).pb(px(8.)).flex().flex_col();
+        let board = self.board;
+        let mut body = div()
+            .id("palette-results")
+            .max_h(px(if board { 380. } else { 460. }))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(if board { 4. } else { 8. }))
+            .pb(px(8.))
+            .flex()
+            .flex_col();
         for (label, entries) in &self.sections {
             body = body.child(div().pt(px(12.)).pb(px(6.)).px(px(12.)).text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(*label));
             for e in entries {
@@ -407,6 +434,7 @@ impl Render for Palette {
                 let (title, detail) = (marked(e.title.clone(), words), marked(e.detail.clone(), words));
                 body = body.child(
                     ui::palette_row(("palette-row", i), i == selected, lead, title, detail, keys)
+                        .when(board, |row| row.h(px(36.)).rounded(px(8.)))
                         .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                             if this.ix != i {
                                 this.ix = i;
@@ -425,40 +453,64 @@ impl Render for Palette {
                     .flex_col()
                     .gap(px(4.))
                     .text_color(TEXT_2)
-                    .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child("No matches."))
-                    .child(div().text_size(px(12.5)).child("Try a session title, project, worktree or branch.")),
+                    .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child(if board { "No tickets or actions match" } else { "No matches." }))
+                    .children((!board).then(|| div().text_size(px(12.5)).child("Try a session title, project, worktree or branch."))),
             );
         }
         let input = div()
-            .h(px(60.))
-            .px(px(20.))
+            .h(px(if board { 50. } else { 60. }))
+            .px(px(if board { 14. } else { 20. }))
             .flex()
             .flex_none()
             .items_center()
             .gap(px(12.))
             .border_b(px(0.5))
             .border_color(SEPARATOR)
-            .child(icon("search", 17., TEXT_3))
-            .child(div().flex_1().text_size(px(17.)).child(Input::new(&self.filter).appearance(false).p_0().text_size(px(17.))))
-            .child(div().text_size(px(12.)).text_color(TEXT_2).child("esc"));
+            .children((!board).then(|| icon("search", 17., TEXT_3)))
+            .child(div().flex_1().min_w_0().child(Input::new(&self.filter).appearance(false).p_0().text_size(px(if board { 15. } else { 17. }))))
+            .children((!board).then(|| div().text_size(px(12.)).text_color(TEXT_2).child("esc")));
         let scope = if self.all { "Tab to filter by project" } else { "Tab to search all projects" };
-        let footer = div()
-            .h(px(40.))
-            .px(px(20.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(16.))
-            .border_t(px(0.5))
-            .border_color(SEPARATOR)
-            .text_size(px(11.5))
-            .text_color(TEXT_2)
-            .child(hint("↑↓", "Navigate"))
-            .child(hint("↵", "Open"))
-            .child(div().ml_auto().child(scope))
-            .child(hint("esc", "Close"));
-        div().absolute().top(px(120.)).left_0().right_0().flex().justify_center().child(
-            ui::sheet(div().w(px(660.)).overflow_hidden().flex().flex_col())
+        let footer = if board {
+            div()
+                .min_h(px(32.))
+                .px(px(12.))
+                .py(px(4.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.))
+                .border_t_1()
+                .border_color(HAIRLINE)
+                .text_size(px(11.5))
+                .text_color(TEXT_3)
+                .child(ui::kbd("↑ ↓"))
+                .child("move")
+                .child(ui::kbd("↵"))
+                .child("run")
+                .child(ui::kbd("Esc"))
+                .child("close")
+                .child(div().flex_1())
+                .child("Try “start 26”, “needs”, “list”")
+        } else {
+            div()
+                .h(px(40.))
+                .px(px(20.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(16.))
+                .border_t(px(0.5))
+                .border_color(SEPARATOR)
+                .text_size(px(11.5))
+                .text_color(TEXT_2)
+                .child(hint("↑↓", "Navigate"))
+                .child(hint("↵", "Open"))
+                .child(div().ml_auto().child(scope))
+                .child(hint("esc", "Close"))
+        };
+        div().absolute().top(px(120.)).when(board, |d| d.top(relative(0.12))).left_0().right_0().px(px(16.)).flex().justify_center().child(
+            ui::sheet(div().w_full().max_w(px(if board { 620. } else { 660. })).overflow_hidden().flex().flex_col())
+                .when(board, |sheet| sheet.bg(POPOVER))
                 .rounded(px(R_DIALOG))
                 .occlude()
                 .capture_key_down(cx.listener(Self::on_key))
@@ -482,7 +534,11 @@ impl Desktop {
     }
 
     pub fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.palette.update(cx, |p, cx| p.reset(window, cx));
+        let board = self.screen == Screen::Board;
+        self.palette.update(cx, |p, cx| p.reset(board, window, cx));
+        if board {
+            return;
+        }
         let Some(root) = self.explore_root(cx) else { return };
         let runner = hosts::runner_for(&root);
         let task = cx.background_executor().spawn(async move { git::ls_files(&runner, &root) });
@@ -512,6 +568,9 @@ impl Desktop {
         let palette = self.palette.read(cx);
         let q = palette.query(cx);
         let words = q.words();
+        if palette.board {
+            return self.board_commands(words, matches!(q, Query::All(_)), cx);
+        }
         let project = self.project.as_deref().map(|p| self.repo_name(p)).unwrap_or_default();
         let mut actions = action_entries(words, &project, &self.store.sounds, &self.agents);
         if let Some(entry) = self.handoff_entry(cx).filter(|e| matches(words, &[&e.title])) {
@@ -586,6 +645,7 @@ impl Desktop {
                 cue.flip(&mut self.store.sounds);
                 self.store.save();
             }
+            Pick::Board(command) => self.run_board_command(command, window, cx),
         }
         cx.notify();
     }

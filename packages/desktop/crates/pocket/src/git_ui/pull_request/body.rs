@@ -17,11 +17,7 @@ pub(crate) enum Block {
 }
 
 /// An image the Markdown shows, as `![alt](url)` or `<img src alt>`.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Picture {
-    pub(crate) alt: String,
-    pub(crate) url: String,
-}
+pub(crate) use crate::lightbox::Picture;
 
 /// Whether `at` in `line` falls inside inline code, between backticks.
 fn in_code(line: &str, at: usize) -> bool {

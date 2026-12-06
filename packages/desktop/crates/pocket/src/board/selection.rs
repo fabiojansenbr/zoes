@@ -10,6 +10,7 @@ use std::rc::Rc;
 pub(super) struct Selection {
     pub(super) cursor: Option<String>,
     pub(super) picked: HashSet<String>,
+    anchor: Option<String>,
     /// Under the cursor's ticket as last drawn, where a key opens its menu.
     pub(super) cursor_at: Rc<Cell<Point<Pixels>>>,
 }
@@ -24,16 +25,24 @@ impl Selection {
         Some(next)
     }
 
+    fn range(&mut self, ids: &[&str], at: usize) {
+        let anchor = self.anchor.as_deref().and_then(|id| ids.iter().position(|shown| *shown == id)).unwrap_or(at);
+        self.anchor = Some(ids[anchor].to_string());
+        self.picked.extend(ids[anchor.min(at)..=anchor.max(at)].iter().map(|id| id.to_string()));
+    }
+
     pub(super) fn toggle(&mut self, id: &str) {
         if !self.picked.remove(id) {
             self.picked.insert(id.to_string());
         }
+        self.anchor = Some(id.to_string());
     }
 
     /// Forgets what the page no longer shows, so a change never reaches a ticket out of sight, and what can no longer be picked.
     pub(super) fn keep(&mut self, shown: &HashSet<&str>, pickable: &HashSet<&str>) {
         self.picked.retain(|id| pickable.contains(id.as_str()));
         self.cursor = self.cursor.take().filter(|c| shown.contains(c.as_str()));
+        self.anchor = self.anchor.take().filter(|c| pickable.contains(c.as_str()));
     }
 }
 
@@ -46,6 +55,31 @@ pub(super) fn walk(list: bool, rows: &[Row], shown: &[Col], columns: &Columns) -
 }
 
 impl Board {
+    pub(super) fn pick_range(&mut self, id: &str, cx: &mut Context<Self>) {
+        let slots = self.walk_slots();
+        let ids: Vec<_> =
+            slots.iter().filter(|slot| !slot.col.finished()).filter_map(|slot| self.tickets.tickets.get(slot.index)).map(|ticket| ticket.id.as_str()).collect();
+        if let Some(at) = ids.iter().position(|candidate| *candidate == id) {
+            let cursor = self.selection.cursor.clone();
+            if self.selection.anchor.is_none() {
+                self.selection.anchor = cursor;
+            }
+            self.selection.range(&ids, at);
+            self.selection.cursor = Some(id.to_string());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn extend_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.selection.anchor.is_none() {
+            self.selection.anchor = self.selection.cursor.clone();
+        }
+        self.step(delta, cx);
+        if let Some(id) = self.selection.cursor.clone() {
+            self.pick_range(&id, cx);
+        }
+    }
+
     pub(super) fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
         let slots = self.walk_slots();
         let tickets = &self.tickets.tickets;

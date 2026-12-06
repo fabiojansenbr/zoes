@@ -1,6 +1,6 @@
 use crate::actions::{FormatBold, FormatCode, FormatItalic, FormatLink};
 use chat::rich::{self, Edit, Style};
-use gpui_kit::component::input::{Enter, IndentInline, InputEditsEvent, OutdentInline, TextareaState};
+use gpui_kit::component::input::{Enter, IndentInline, InputEditsEvent, OutdentInline, TextDecoration, TextareaState};
 use gpui_kit::*;
 use std::ops::Range;
 use theme::*;
@@ -21,7 +21,11 @@ pub(crate) fn highlight(style: Style) -> HighlightStyle {
     }
 }
 
-fn rich_edit(input: &Entity<TextareaState>, find: impl FnOnce(&str, Range<usize>) -> Option<Edit>, window: &mut Window, cx: &mut App) -> bool {
+pub(crate) fn markdown_decorations(text: &str) -> impl Iterator<Item = TextDecoration> {
+    rich::spans(text).into_iter().map(|(range, style)| TextDecoration::new(range, highlight(style)))
+}
+
+pub(crate) fn rich_edit(input: &Entity<TextareaState>, find: impl FnOnce(&str, Range<usize>) -> Option<Edit>, window: &mut Window, cx: &mut App) -> bool {
     let state = input.read(cx);
     let Some(edit) = find(&state.value(), state.selected_range()) else { return false };
     input.update(cx, |s, cx| {
@@ -49,6 +53,10 @@ fn rich_format(input: &Entity<TextareaState>, format: impl FnOnce(&str, Range<us
 /// `d` keeping a list going as `input`'s prompt is typed, and formatting its selection. After the suggestions' keys, so
 /// an open list takes Tab first.
 pub(crate) fn rich_keys<V: 'static>(input: &Entity<TextareaState>, d: Div, cx: &mut Context<V>) -> Div {
+    rich_keys_with_enter(input, d, false, cx)
+}
+
+pub(crate) fn rich_keys_with_enter<V: 'static>(input: &Entity<TextareaState>, d: Div, enter_continues_list: bool, cx: &mut Context<V>) -> Div {
     let stop = |cx: &mut App, taken: bool| {
         if taken {
             cx.stop_propagation();
@@ -57,7 +65,7 @@ pub(crate) fn rich_keys<V: 'static>(input: &Entity<TextareaState>, d: Div, cx: &
     d.capture_action(cx.listener({
         let input = input.clone();
         move |_, e: &Enter, window, cx| {
-            let taken = e.shift && !e.secondary && rich_edit(&input, rich::newline, window, cx);
+            let taken = (e.shift || enter_continues_list) && !e.secondary && rich_edit(&input, rich::newline, window, cx);
             stop(cx, taken);
         }
     }))

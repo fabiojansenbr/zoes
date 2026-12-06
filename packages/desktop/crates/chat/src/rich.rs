@@ -303,6 +303,42 @@ pub fn link(text: &str, selection: Range<usize>) -> Edit {
     Edit { range: selection, text, select: at..at }
 }
 
+pub fn toggle_bullets(text: &str, selection: Range<usize>) -> Edit {
+    let end = if !selection.is_empty() && text.as_bytes().get(selection.end - 1) == Some(&b'\n') { selection.end - 1 } else { selection.end };
+    let range = line_at(text, selection.start).start..line_at(text, end).end;
+    let source = &text[range.clone()];
+    let lines = source.split('\n');
+    let remove = lines.clone().all(|line| line.trim_start_matches([' ', '\t']).starts_with("- "));
+    let text = lines
+        .map(|line| {
+            let body = line.trim_start_matches([' ', '\t']);
+            let indent = &line[..line.len() - body.len()];
+            if remove {
+                format!("{indent}{}", &body[2..])
+            } else if body.starts_with("- ") {
+                line.to_string()
+            } else {
+                format!("{indent}- {body}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let select = if selection.is_empty() {
+        let marker = range.start + source.len() - source.trim_start_matches([' ', '\t']).len();
+        let at = if selection.start < marker {
+            selection.start
+        } else if remove {
+            selection.start.saturating_sub(2).max(marker)
+        } else {
+            selection.start + 2
+        };
+        at..at
+    } else {
+        range.start..range.start + text.len()
+    };
+    Edit { range, text, select }
+}
+
 /// An address pasted over selected words links them to it.
 pub fn pasted_link(picked: &str, pasted: &str) -> Option<String> {
     let url = pasted.trim();

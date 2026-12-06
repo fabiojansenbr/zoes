@@ -22,7 +22,7 @@ func TestTheBoardGoldenIsWhatTheServerWrites(t *testing.T) {
 }
 
 func TestAnEmptyBoardHasAnEmptyList(t *testing.T) {
-	got, _ := json.Marshal(NewBoard(nil, DefaultBoardLimit))
+	got, _ := json.Marshal(NewBoard(nil, DefaultBoardLimit, nil))
 	if string(got) != `{"type":"board","tickets":[],"limit":4}` {
 		t.Fatalf("%s", got)
 	}
@@ -43,7 +43,7 @@ func TestATicketNeedsATitleAPromptAKnownAgentAndAFolder(t *testing.T) {
 		"priority":       func(x *Ticket) { x.Priority = MaxTicketPriority + 1 },
 		"negative":       func(x *Ticket) { x.Priority = -1 },
 		"blank label":    func(x *Ticket) { x.Labels = []string{" "} },
-		"unknown label":  func(x *Ticket) { x.Labels = []string{"Perf"} },
+		"long label":     func(x *Ticket) { x.Labels = []string{strings.Repeat("a", MaxLabel+1)} },
 		"spaced label":   func(x *Ticket) { x.Labels = []string{" Bug "} },
 		"repeated label": func(x *Ticket) { x.Labels = []string{"Bug", "Bug"} },
 		"base flag":      func(x *Ticket) { x.Base = "--force" },

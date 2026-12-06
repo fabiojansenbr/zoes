@@ -90,39 +90,24 @@ impl Composer {
     }
 
     pub(crate) fn frame(&mut self, textarea: Textarea, f: Frame, cx: &mut Context<Self>) -> Div {
-        let Frame { project, typing, chips, attachments, pills, trailing, send } = f;
+        let Frame { project, typing, chips, attachments, pills, cards, trailing, send } = f;
         let (prompt, search, menu, slider) = (self.prompt.clone(), self.search.clone(), self.draft.menu, self.draft.slider.clone());
         let remove = |id: ElementId, take: fn(&mut Draft, usize), i: usize| {
-            div()
-                .id(id)
-                .absolute()
-                .top(px(-6.))
-                .right(px(-6.))
-                .size(px(18.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(9.))
-                .bg(POPOVER)
-                .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
-                .cursor_pointer()
-                .active(|s| s.opacity(0.6))
-                .child(icon("x", 10., TEXT_2))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            file_card::remove_button(
+                id,
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
                     take(&mut this.draft, i);
                     cx.notify();
-                }))
+                }),
+            )
         };
         let draft = &self.draft;
         let attached = (!pills.is_empty() || draft.has_attachments()).then(|| {
-            let images = draft.images.iter().enumerate().map(|(i, a)| {
-                let image = img(a.image.clone()).size_full().rounded(px(10.)).object_fit(ObjectFit::Cover);
-                div().relative().size(px(56.)).flex_none().rounded(px(10.)).shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)]).child(image).child(remove(
-                    ("image-remove", i).into(),
-                    |d, i| _ = d.images.remove(i),
-                    i,
-                ))
-            });
+            let images = draft
+                .images
+                .iter()
+                .enumerate()
+                .map(|(i, a)| file_card::image_card(a.image.clone()).child(remove(("image-remove", i).into(), |d, i| _ = d.images.remove(i), i)));
             let files = draft.files.iter().enumerate().map(|(i, path)| {
                 div().relative().flex_none().child(file_card::file_card(("composer-file", i), path)).child(remove(
                     ("file-remove", i).into(),
@@ -130,7 +115,7 @@ impl Composer {
                     i,
                 ))
             });
-            div().flex().flex_wrap().items_center().gap(px(8.)).pt(px(14.)).px(px(16.)).children(pills).children(images).children(files)
+            file_card::attachment_strip().children(pills).children(images).children(files)
         });
         let textarea = pills::with_pills(textarea, &prompt).appearance(false).text_size(px(INPUT_TEXT_SIZE)).line_height(px(INPUT_LINE_HEIGHT)).on_paste({
             let (this, prompt, attachments) = (cx.weak_entity(), prompt.clone(), attachments.to_path_buf());
@@ -189,6 +174,7 @@ impl Composer {
                     cx.notify();
                 }
             }))
+            .children(cards)
             .children(quotes)
             .children(attached)
             .child(prompt_text().child(textarea).child(marks_overlay(prompt)))
@@ -218,6 +204,8 @@ pub(crate) struct Frame<'a> {
     pub(crate) chips: &'a Chips,
     pub(crate) attachments: &'a Path,
     pub(crate) pills: Vec<AnyElement>,
+    /// Cards above the prompt, such as the Board tickets it starts.
+    pub(crate) cards: Vec<AnyElement>,
     pub(crate) trailing: Vec<AnyElement>,
     pub(crate) send: Stateful<Div>,
 }
@@ -588,7 +576,7 @@ fn split_block<'a>(prompt: &'a str, title: &str) -> (&'a str, Vec<&'a str>) {
     }
 }
 
-fn copied_files(item: &ClipboardItem) -> Option<&ExternalPaths> {
+pub(crate) fn copied_files(item: &ClipboardItem) -> Option<&ExternalPaths> {
     item.entries().iter().find_map(|e| match e {
         ClipboardEntry::ExternalPaths(paths) => Some(paths),
         _ => None,
@@ -596,7 +584,7 @@ fn copied_files(item: &ClipboardItem) -> Option<&ExternalPaths> {
 }
 
 /// The image a paste carries when it has no text; text pastes as itself.
-fn pasted_image(item: &ClipboardItem) -> Option<Image> {
+pub(crate) fn pasted_image(item: &ClipboardItem) -> Option<Image> {
     if item.text().is_some() {
         return None;
     }
@@ -607,7 +595,7 @@ fn pasted_image(item: &ClipboardItem) -> Option<Image> {
 }
 
 /// What both GPUI shows and the agents read.
-fn is_image(path: &Path) -> bool {
+pub(crate) fn is_image(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
 }

@@ -42,7 +42,36 @@ pub struct NewForm {
     draft: Draft,
     field: Field,
     side: Option<Side>,
+    detached_plan: Option<bool>,
+    /// Board tickets the send starts, shown as cards in the composer.
+    pub(crate) tickets: Vec<LaunchTicket>,
     _subs: Vec<Subscription>,
+}
+
+pub(crate) struct LaunchTicket {
+    pub draft: agents::tickets::TicketDraft,
+    pub key: Option<String>,
+    pub branch: String,
+    pub project: String,
+    /// Made for this launch rather than picked from the Board.
+    pub fresh: bool,
+}
+
+/// How the page checks out the tickets it starts.
+pub(crate) struct TicketCheckout {
+    pub plan: Option<bool>,
+    pub local: bool,
+    pub base: Option<String>,
+    pub pr: String,
+}
+
+pub(crate) struct DetachedBoardLaunch {
+    pub project: String,
+    pub pick: LaunchPick,
+    pub plan: bool,
+    pub local: bool,
+    pub base: Option<String>,
+    pub pr: String,
 }
 
 pub(crate) enum NewFormEvent {
@@ -520,7 +549,39 @@ impl NewForm {
     pub(crate) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.update(cx, |c, _| c.draft.clear());
         self.draft.copied = None;
+        self.detached_plan = None;
+        self.tickets.clear();
         self.prompt.update(cx, |s, cx| s.set_value("", window, cx));
+    }
+
+    pub(crate) fn draft_repo(&self) -> Option<&str> {
+        self.draft.repo.as_deref()
+    }
+
+    pub(crate) fn set_detached_plan(&mut self, plan: bool) {
+        self.detached_plan = Some(plan);
+    }
+
+    /// Picks `base` once the branches load, or now when they have.
+    pub(crate) fn want_base(&mut self, base: String) {
+        if let Some(position) = self.draft.branches.iter().position(|(branch, _)| *branch == base) {
+            self.draft.pick_base(position);
+        }
+        self.draft.want_base = Some(base);
+    }
+
+    pub(crate) fn ticket_checkout(&self) -> TicketCheckout {
+        let d = &self.draft;
+        let base = d.base_branch();
+        TicketCheckout {
+            plan: self.detached_plan,
+            local: d.target() == Target::NewLocal,
+            base: (!base.is_empty()).then_some(base),
+            pr: match &d.source {
+                Source::Pr(typed) => typed.clone(),
+                _ => String::new(),
+            },
+        }
     }
 
     pub(crate) fn reopen(
@@ -536,6 +597,8 @@ impl NewForm {
         let keep_project = keep && prompt.is_none();
         let text = appended(&typed, prompt);
         self.draft.seed = crate::util::now_ms() as usize;
+        self.detached_plan = None;
+        self.tickets.clear();
         self.field.hide();
         self.prompt.update(cx, |s, cx| {
             s.set_value(text, window, cx);
@@ -601,7 +664,20 @@ impl NewForm {
                 cx.notify()
             }),
         ];
-        Self { shown: false, composer, prompt, suggest: Suggest::default(), search, pr, draft: Draft::default(), field: Field::default(), side: None, _subs }
+        Self {
+            shown: false,
+            composer,
+            prompt,
+            suggest: Suggest::default(),
+            search,
+            pr,
+            draft: Draft::default(),
+            field: Field::default(),
+            side: None,
+            detached_plan: None,
+            tickets: Vec::new(),
+            _subs,
+        }
     }
 }
 
@@ -663,7 +739,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn pick_repo(&mut self, repo: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn pick_repo(&mut self, repo: String, window: &mut Window, cx: &mut Context<Self>) {
         let folders = self.store.worktrees_dir(&repo, &self.host_agents.shared_of(&repo));
         let scratch = self.store.is_scratch(&repo);
         self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_repo(Some(repo.clone()), scratch)));
@@ -679,7 +755,7 @@ impl Desktop {
         });
         cx.spawn_in(window, async move |this, cx| {
             let read = task.await;
-            this.update(cx, |d, cx| {
+            this.update_in(cx, |d, _, cx| {
                 d.new_form.update(cx, |f, cx| {
                     f.draft.branches_read(repo, read);
                     cx.notify();
@@ -765,6 +841,9 @@ impl Desktop {
             self.fail(link::UPDATING, cx);
             return cx.notify();
         }
+        if !self.new_form.read(cx).tickets.is_empty() {
+            return self.start_form_tickets(window, cx);
+        }
         if self.new_form.read(cx).draft.scratch {
             return self.start_in_scratch(window, cx);
         }
@@ -801,6 +880,10 @@ impl Desktop {
             spec["checkout"]["new"]["autoName"] = true.into();
         }
         self.fill_launch(&mut spec, pick, &project, cx);
+        if let Some(plan) = self.new_form.read(cx).detached_plan {
+            let provider = spec["provider"].as_str().unwrap_or_default();
+            spec["plan"] = (plan && self.agents.provider_info(provider).plan).into();
+        }
         if worktree {
             self.store.collapsed.remove(&project);
         }
@@ -1010,7 +1093,36 @@ impl Desktop {
         cx.notify();
     }
 
-    fn clear_new_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn can_open_detached_session(&self, cx: &App) -> bool {
+        let form = self.new_form.read(cx);
+        may_start(&self.agents)
+            && !form.draft.reply.waiting()
+            && form.prompt.read(cx).value().trim().is_empty()
+            && !form.composer.read(cx).draft.sends_without_text()
+    }
+
+    pub(crate) fn open_detached_board_session(&mut self, prompt: String, launch: DetachedBoardLaunch, window: &mut Window, cx: &mut Context<Self>) {
+        let DetachedBoardLaunch { project, pick, plan, local, base, pr } = launch;
+        self.new_session(None, !local, window, cx);
+        self.pick_repo(project.clone(), window, cx);
+        self.new_form.update(cx, |f, cx| {
+            f.prompt.update(cx, |s, cx| s.set_value(prompt, window, cx));
+            f.composer.update(cx, |c, _| c.draft.choose(Some(project.clone()), pick));
+            f.detached_plan = Some(plan);
+            f.draft.pick_checkout(if local { Target::NewLocal } else { Target::Worktree });
+            if let Some(base) = base {
+                if let Some(position) = f.draft.branches.iter().position(|(branch, _)| *branch == base) {
+                    f.draft.pick_base(position);
+                }
+                f.draft.want_base = Some(base);
+            }
+            if !pr.is_empty() {
+                f.draft.link_pr(&pr);
+            }
+        });
+    }
+
+    pub(crate) fn clear_new_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.new_form.update(cx, |f, cx| f.clear(window, cx));
     }
 

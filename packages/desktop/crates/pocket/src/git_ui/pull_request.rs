@@ -7,7 +7,6 @@ mod conversation;
 mod desktop;
 mod hero;
 mod images;
-mod lightbox;
 mod merge_bar;
 mod notice;
 mod side;
@@ -668,7 +667,7 @@ pub(crate) struct PrSide {
     pub(crate) track: Track,
     pub(crate) avatars: avatars::Avatars,
     pub(crate) images: images::Images,
-    pub(crate) lightbox: Option<lightbox::Lightbox>,
+    pub(crate) lightbox: Option<crate::lightbox::Lightbox>,
     _subs: Vec<Subscription>,
 }
 

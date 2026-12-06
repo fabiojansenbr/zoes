@@ -239,13 +239,17 @@ impl Agents {
                 snapshot.apply(automations, runs);
                 self.automations = Arc::new(snapshot);
             }
-            Event::Board { tickets, limit } => self.board = Arc::new(Board { tickets, limit }),
+            Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
             Event::Teams(teams) if source.is_none() => self.teams = Arc::new(teams),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
             Event::AutomationError(_)
             | Event::BoardError(_)
+            | Event::BoardMutation { .. }
+            | Event::BoardPrepared { .. }
+            | Event::BoardComments { .. }
+            | Event::BoardCommentFile { .. }
             | Event::Teams(_)
             | Event::TeamError(_)
             | Event::PromptFailed { .. }
@@ -386,6 +390,30 @@ impl Agents {
     /// pocketd keeps the Board and takes its messages.
     pub fn board_offered(&self) -> bool {
         self.caps.iter().any(|c| c == BOARD_CAP)
+    }
+
+    pub fn board_run_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_RUN_CAP)
+    }
+
+    pub fn board_comments_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENTS_CAP)
+    }
+
+    pub fn board_comment_files_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENT_FILES_CAP)
+    }
+
+    pub fn board_labels_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_LABELS_CAP)
+    }
+
+    pub fn board_pick_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_PICK_CAP)
+    }
+
+    pub fn board_comment_storage_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENT_STORAGE_CAP)
     }
 
     /// Notes whether the pocketd that connected as `source` (this Mac's for `None`) keeps its sessions' queues; its queues are asked for again.

@@ -16,6 +16,7 @@
     "window.solid": "#eee8d5",
     "surface": "#fdf6e3",
     "surface.solid": "#fdf6e3",
+    "surface.raised": "#fdf6e3",
     "surface.sunken": "#f6efdc",
     "page": "#f9f2df",
     "canvas": "#fdf6e3",

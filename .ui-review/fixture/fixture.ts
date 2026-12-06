@@ -619,6 +619,94 @@ const TICKETS = [
   ticket("t11", "Reveal worktree in Finder", "closed", "idle", 15, { closedWhy: "merged", closedAt: now - 15 * MIN, worktree: "/tmp/wt/reveal" }),
   ticket("t12", "Try a denser session list", "closed", "idle", 150, { closedWhy: "closed", closedAt: now - 150 * MIN, worktree: "/tmp/wt/denser" }),
 ];
+const boardMode = process.env.FIXTURE_BOARD;
+const boardTickets = boardMode === "empty" ? [] : TICKETS;
+let boardLimit = 4;
+let nextTicket = 13;
+const boardSnapshot = () => JSON.stringify({ type: "board", tickets: boardTickets, limit: boardLimit });
+const ticketComments = new Map<string, { id: number; author: string; body: string; createdAt: number }[]>();
+let nextComment = 1;
+const commentRequests = new Set<string>();
+if (process.env.FIXTURE_BOARD_COMMENTS) {
+  ticketComments.set("t1", [
+    { id: nextComment++, author: "Lena Okafor", body: "Please keep the current scroll position when the tree updates.", createdAt: now - 32 * MIN },
+  ]);
+}
+
+function boardVerb(ws: Ws, frame: { type: string; id: string; ticket?: typeof TICKETS[number]; ticketId?: string; start?: boolean; limit?: number; column?: string; before?: string; expectedChangedAt?: number; body?: string }) {
+  const reply = (ticketId?: string) => ws.send(JSON.stringify({ type: "ack", id: frame.id, ticketId }));
+  const fail = (message: string) => ws.send(JSON.stringify({ type: "error", id: frame.id, message }));
+  const id = frame.ticket?.id || frame.ticketId;
+  const current = boardTickets.find((entry) => entry.id === id);
+  const sendComments = (ticketId: string) => ws.send(JSON.stringify({ type: "board.comments", ticketId, comments: ticketComments.get(ticketId) ?? [] }));
+  if (frame.type === "board.comments") {
+    if (id) sendComments(id);
+    return reply();
+  }
+  if (frame.type === "board.comment") {
+    const body = frame.body?.trim();
+    if (!current || !body) return fail("A ticket and a comment are required");
+    if (!commentRequests.has(frame.id)) {
+      commentRequests.add(frame.id);
+      ticketComments.set(current.id, [...(ticketComments.get(current.id) ?? []), { id: nextComment++, author: "Lena Okafor", body, createdAt: Date.now() }]);
+    }
+    reply();
+    return sendComments(current.id);
+  }
+  if (frame.expectedChangedAt != null && (!current || current.changedAt !== frame.expectedChangedAt || !["todo", "queued"].includes(current.state))) {
+    return fail("This ticket has changed");
+  }
+  const queue = (entry: typeof TICKETS[number]) => {
+    const busy = boardTickets.filter((item) => item.state === "live" && ["working", "starting", "needsYou"].includes(item.status)).length;
+    entry.state = busy < boardLimit ? "live" : "queued";
+    entry.status = entry.state === "live" ? "starting" : "";
+  };
+  if (frame.type === "board.save" && frame.ticket) {
+    const draft = frame.ticket;
+    if (!draft.title.trim() || !draft.prompt.trim()) return fail("A title and a prompt are required");
+    if (id && !current) return fail("Ticket not found");
+    const number = current?.number ?? nextTicket++;
+    const written = current ?? ticket(`t${number}`, draft.title, "todo", "", 0);
+    const saved = { ...draft, id: written.id, number: written.number, state: written.state, status: written.status, order: written.order, createdAt: written.createdAt, changedAt: Math.max(Date.now(), written.changedAt + 1) };
+    Object.assign(written, saved);
+    if (frame.start) queue(written);
+    if (!current) boardTickets.push(written);
+    reply(written.id);
+  } else if (frame.type === "board.limit" && frame.limit) {
+    boardLimit = frame.limit;
+    reply();
+  } else if (current) {
+    switch (frame.type) {
+      case "board.start": queue(current); break;
+      case "board.move": {
+        if (!["todo", "queued"].includes(current.state) || !frame.column || !["todo", "queued"].includes(frame.column)) {
+          return fail("This ticket cannot move");
+        }
+        const column = boardTickets.filter((item) => item !== current && item.state === frame.column).sort((a, b) => a.order - b.order);
+        const before = column.findIndex((item) => item.id === frame.before);
+        if (frame.expectedChangedAt != null && frame.before && before < 0) return fail("The ticket order changed");
+        column.splice(before < 0 ? column.length : before, 0, current);
+        column.forEach((item, order) => { item.order = order; });
+        current.state = frame.column;
+        current.status = "";
+        current.changedAt = Math.max(Date.now(), current.changedAt + 1);
+        break;
+      }
+      case "board.close":
+        Object.assign(current, { state: "closed", closedWhy: "closed", closedAt: Date.now(), previousState: current.state });
+        break;
+      case "board.reopen":
+        Object.assign(current, { state: Reflect.get(current, "previousState") ?? "todo", closedWhy: "", closedAt: 0 });
+        break;
+      case "board.delete": boardTickets.splice(boardTickets.indexOf(current), 1); break;
+      default: return fail("Unsupported Board action");
+    }
+    reply(current.id);
+  } else {
+    return fail("Ticket not found");
+  }
+  ws.send(boardSnapshot());
+}
 const run = (id: string, automationId: string, status: string, ago: number, why: string, summary: string, took = 0, agent = "") =>
   ({ id, automationId, status, trigger: why === "Run now" ? "manual" : "schedule", why, summary, startedAt: now - ago * MIN, finishedAt: took ? now - (ago - took) * MIN : 0, agentId: agent, terminalId: agent });
 const RUNS = [
@@ -1556,6 +1644,8 @@ Bun.serve({
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
         const remoteState = f.caps?.includes("remote-control-state.v1") ? ["remote-control-state.v1"] : [];
+        if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
+        if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
         ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
@@ -1564,7 +1654,8 @@ Bun.serve({
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : AUTOMATIONS, runs: none ? [] : RUNS }));
         if (BOTS) ws.send(JSON.stringify({ type: "team.list", teams: TEAMS }));
-        ws.send(JSON.stringify({ type: "board", tickets: TICKETS, limit: 4 }));
+        if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
+        else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
         hostsWs = ws;
         // FIXTURE_SUBAGENT_CLOSE_MS=<ms>: the FIXTURE_SUBAGENT session and its subagent close after that long.
@@ -1579,10 +1670,12 @@ Bun.serve({
           }, Number(process.env.FIXTURE_SUBAGENT_CLOSE_MS));
         }
         for (const a of scenario.agents.filter((a) => a.waiting)) {
-          ws.send(JSON.stringify({ type: "permission.request", request: { requestId: `ask-${a.id}`, agentId: a.id, toolName: "Bash", detail: { kind: "shell", command: a.waiting } } }));
+          if (boardMode === "question" && a.id === "fix") ask(ws, a.id, "question");
+          else ws.send(JSON.stringify({ type: "permission.request", request: { requestId: `ask-${a.id}`, agentId: a.id, toolName: "Bash", detail: { kind: "shell", command: a.waiting } } }));
         }
       }
       if (f.type.startsWith("host.")) hostVerb(ws, f);
+      if (f.type.startsWith("board.")) boardVerb(ws, f);
       if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));

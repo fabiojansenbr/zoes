@@ -44,8 +44,9 @@ type File struct {
 
 // Each change writes the rows it changed to pocketd.db.
 type Store struct {
-	db    *sql.DB
-	files func() registry.File
+	db           *sql.DB
+	files        func() registry.File
+	commentFiles string
 
 	mu      sync.Mutex
 	f       File
@@ -80,7 +81,7 @@ func load(db *sql.DB) (File, int64, error) {
 		}
 	}
 	rows, err := db.Query(`SELECT t.id, COALESCE(t.tree, p.path), t.title, t.prompt, t.provider, t.base, t.state, t.sort_order, t.status, t.why, t.agent_id,
-		t.terminal_id, t.worktree, t.created_at, t.changed_at, t.closed_at, t.closed_why, t.relaunch, t.number, t.priority, t.labels, t.position
+		t.terminal_id, t.worktree, t.created_at, t.changed_at, t.closed_at, t.closed_why, t.relaunch, t.number, t.priority, t.labels, t.run, t.close_from, t.position, t.picked
 		FROM tickets t JOIN projects p ON p.id = t.project_id ORDER BY t.position`)
 	if err != nil {
 		return f, 0, err
@@ -89,10 +90,10 @@ func load(db *sql.DB) (File, int64, error) {
 	var next int64
 	for rows.Next() {
 		var t proto.Ticket
-		var labels string
+		var labels, run string
 		var pos int64
 		if err := rows.Scan(&t.ID, &t.Folder, &t.Title, &t.Prompt, &t.Provider, &t.Base, &t.State, &t.Order, &t.Status, &t.Why, &t.AgentID,
-			&t.TerminalID, &t.Worktree, &t.CreatedAt, &t.ChangedAt, &t.ClosedAt, &t.ClosedWhy, &t.Relaunch, &t.Number, &t.Priority, &labels, &pos); err != nil {
+			&t.TerminalID, &t.Worktree, &t.CreatedAt, &t.ChangedAt, &t.ClosedAt, &t.ClosedWhy, &t.Relaunch, &t.Number, &t.Priority, &labels, &run, &t.CloseFrom, &pos, &t.Picked); err != nil {
 			return f, 0, err
 		}
 		if err := json.Unmarshal([]byte(labels), &t.Labels); err != nil {
@@ -100,6 +101,9 @@ func load(db *sql.DB) (File, int64, error) {
 		}
 		if len(t.Labels) == 0 {
 			t.Labels = nil
+		}
+		if err := json.Unmarshal([]byte(run), &t.Run); err != nil {
+			return f, 0, fmt.Errorf("ticket %s run: %w", t.ID, err)
 		}
 		f.Tickets = append(f.Tickets, t)
 		next = pos + 1
@@ -254,9 +258,10 @@ func insert(tx *sql.Tx, files registry.File, t proto.Ticket, pos int64) error {
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO tickets (id, project_id, tree, title, prompt, provider, base, state, sort_order, status, why, agent_id, terminal_id,
-		worktree, created_at, changed_at, closed_at, closed_why, relaunch, number, priority, labels, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		worktree, created_at, changed_at, closed_at, closed_why, relaunch, number, priority, labels, run, close_from, position, picked)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, id, tree, t.Title, t.Prompt, t.Provider, t.Base, t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID,
-		t.Worktree, t.CreatedAt, t.ChangedAt, t.ClosedAt, t.ClosedWhy, t.Relaunch, t.Number, t.Priority, labelsJSON(t.Labels), pos)
+		t.Worktree, t.CreatedAt, t.ChangedAt, t.ClosedAt, t.ClosedWhy, t.Relaunch, t.Number, t.Priority, labelsJSON(t.Labels), runJSON(t.Run), t.CloseFrom, pos, t.Picked)
 	return err
 }
 
@@ -272,9 +277,9 @@ func update(tx *sql.Tx, files registry.File, t proto.Ticket, was string) error {
 		}
 	}
 	_, err := tx.Exec(`UPDATE tickets SET title = ?, prompt = ?, provider = ?, base = ?, state = ?, sort_order = ?, status = ?, why = ?, agent_id = ?, terminal_id = ?,
-		worktree = ?, created_at = ?, changed_at = ?, closed_at = ?, closed_why = ?, relaunch = ?, number = ?, priority = ?, labels = ? WHERE id = ?`,
+		worktree = ?, created_at = ?, changed_at = ?, closed_at = ?, closed_why = ?, relaunch = ?, number = ?, priority = ?, labels = ?, run = ?, close_from = ?, picked = ? WHERE id = ?`,
 		t.Title, t.Prompt, t.Provider, t.Base, t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID,
-		t.Worktree, t.CreatedAt, t.ChangedAt, t.ClosedAt, t.ClosedWhy, t.Relaunch, t.Number, t.Priority, labelsJSON(t.Labels), t.ID)
+		t.Worktree, t.CreatedAt, t.ChangedAt, t.ClosedAt, t.ClosedWhy, t.Relaunch, t.Number, t.Priority, labelsJSON(t.Labels), runJSON(t.Run), t.CloseFrom, t.Picked, t.ID)
 	return err
 }
 
@@ -286,22 +291,31 @@ func labelsJSON(labels []string) string {
 	return string(raw)
 }
 
+func runJSON(run *proto.TicketRun) string {
+	raw, _ := json.Marshal(run)
+	return string(raw)
+}
+
 func (f *File) enqueue(t *proto.Ticket, now time.Time) {
-	t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID, t.ChangedAt = proto.TicketQueued, f.nextOrder(), "", "", "", "", now.UnixMilli()
+	t.State, t.Order, t.Status, t.Why, t.AgentID, t.TerminalID, t.ChangedAt, t.Picked = proto.TicketQueued, f.nextOrder(), "", "", "", "", now.UnixMilli(), ""
 }
 
 // Save adds t to To do, or edits the ticket with t's ID while it has not
 // started; start also queues it. Only what the ticket page edits is taken from t.
 // A started ticket takes a new priority and labels, and nothing else.
 func (s *Store) Save(t proto.Ticket, start bool, now time.Time) (proto.Ticket, error) {
+	return s.SaveIfUnchanged(t, start, nil, now)
+}
+
+func (s *Store) SaveIfUnchanged(t proto.Ticket, start bool, expected *int64, now time.Time) (proto.Ticket, error) {
 	t.Title, t.Prompt = strings.TrimSpace(t.Title), strings.TrimSpace(t.Prompt)
-	if !t.Valid() {
+	if !t.Valid() || t.Run != nil && !start || expected != nil && (t.ID == "" || start) {
 		return t, ErrInvalid
 	}
 	err := s.commit(func(f *File) error {
 		if t.ID == "" {
 			t = proto.Ticket{ID: terminal.NewID(), Title: t.Title, Prompt: t.Prompt, Provider: t.Provider, Folder: t.Folder, Base: t.Base,
-				Number: f.NextNumber(), Priority: t.Priority, Labels: t.Labels,
+				Number: f.NextNumber(), Priority: t.Priority, Labels: t.Labels, Run: t.Run,
 				State: proto.TicketTodo, Order: f.nextOrder(), CreatedAt: now.UnixMilli(), ChangedAt: now.UnixMilli()}
 			if start {
 				f.enqueue(&t, now)
@@ -314,7 +328,19 @@ func (s *Store) Save(t proto.Ticket, start bool, now time.Time) (proto.Ticket, e
 			return ErrUnknown
 		}
 		x := &f.Tickets[i]
+		if expected != nil && (x.ChangedAt != *expected || x.State != proto.TicketTodo && x.State != proto.TicketQueued) {
+			return ErrBusy
+		}
 		if x.State != proto.TicketTodo && x.State != proto.TicketQueued {
+			if start && t.Run != nil && ended(*x) {
+				x.Run, x.Provider = t.Run, t.Provider
+				if !x.Valid() {
+					return ErrInvalid
+				}
+				restart(x, now)
+				t = *x
+				return nil
+			}
 			if start || t.Title != x.Title || t.Prompt != x.Prompt || t.Provider != x.Provider || t.Folder != x.Folder || t.Base != x.Base {
 				return ErrStarted
 			}
@@ -322,7 +348,13 @@ func (s *Store) Save(t proto.Ticket, start bool, now time.Time) (proto.Ticket, e
 			t = *x
 			return nil
 		}
-		x.Title, x.Prompt, x.Provider, x.Folder, x.Base, x.Priority, x.Labels, x.ChangedAt = t.Title, t.Prompt, t.Provider, t.Folder, t.Base, t.Priority, t.Labels, now.UnixMilli()
+		if t.Run != nil || x.Folder != t.Folder || x.Provider != t.Provider || x.Base != t.Base {
+			x.Run = t.Run
+		}
+		x.Title, x.Prompt, x.Provider, x.Folder, x.Base, x.Priority, x.Labels, x.ChangedAt = t.Title, t.Prompt, t.Provider, t.Folder, t.Base, t.Priority, t.Labels, max(now.UnixMilli(), x.ChangedAt+1)
+		if !x.Valid() {
+			return ErrInvalid
+		}
 		if start && x.State == proto.TicketTodo {
 			f.enqueue(x, now)
 		}
@@ -352,6 +384,10 @@ func ended(t proto.Ticket) bool {
 	return t.State == proto.TicketLive && (t.Status == proto.TicketStopped || t.Status == proto.TicketFailed && t.AgentID == "")
 }
 
+func restart(t *proto.Ticket, now time.Time) {
+	t.Status, t.Why, t.AgentID, t.TerminalID, t.Relaunch, t.ChangedAt, t.Picked = proto.TicketStarting, "", "", "", true, now.UnixMilli(), ""
+}
+
 // Start queues a To do ticket. One whose session ended launches again right
 // away in the Worktree it has: it already started, so it doesn't wait in line.
 func (s *Store) Start(id string, now time.Time) error {
@@ -365,7 +401,7 @@ func (s *Store) Start(id string, now time.Time) error {
 		case t.State == proto.TicketTodo:
 			f.enqueue(t, now)
 		case ended(*t):
-			t.Status, t.Why, t.AgentID, t.TerminalID, t.Relaunch, t.ChangedAt = proto.TicketStarting, "", "", "", true, now.UnixMilli()
+			restart(t, now)
 		default:
 			return ErrBusy
 		}
@@ -376,16 +412,20 @@ func (s *Store) Start(id string, now time.Time) error {
 // Move puts an unstarted ticket in column just before the ticket with ID
 // before, or last when there is none.
 func (s *Store) Move(id, column, before string, now time.Time) error {
+	return s.MoveIfUnchanged(id, column, before, nil, now)
+}
+
+func (s *Store) MoveIfUnchanged(id, column, before string, expected *int64, now time.Time) error {
 	return s.commit(func(f *File) error {
 		i := f.find(id)
 		if i < 0 {
 			return ErrUnknown
 		}
 		t := &f.Tickets[i]
-		if t.State != proto.TicketTodo && t.State != proto.TicketQueued {
+		if t.State != proto.TicketTodo && t.State != proto.TicketQueued || expected != nil && t.ChangedAt != *expected {
 			return ErrBusy
 		}
-		t.State, t.ChangedAt = column, now.UnixMilli()
+		t.State, t.ChangedAt, t.Picked = column, max(now.UnixMilli(), t.ChangedAt+1), ""
 		var line []*proto.Ticket
 		for j := range f.Tickets {
 			if x := &f.Tickets[j]; j != i && x.State == column {
@@ -395,6 +435,9 @@ func (s *Store) Move(id, column, before string, now time.Time) error {
 		slices.SortFunc(line, func(a, b *proto.Ticket) int { return cmp.Compare(a.Order, b.Order) })
 		at := slices.IndexFunc(line, func(x *proto.Ticket) bool { return x.ID == before })
 		if at < 0 {
+			if expected != nil && before != "" {
+				return ErrBusy
+			}
 			at = len(line)
 		}
 		line = slices.Insert(line, at, t)
@@ -406,7 +449,7 @@ func (s *Store) Move(id, column, before string, now time.Time) error {
 	})
 }
 
-// Close takes a live ticket off the working columns; its session and Worktree stay.
+// Close takes a ticket off the Board; its session and Worktree stay.
 func (s *Store) Close(id, why string, now time.Time) error {
 	return s.commit(func(f *File) error {
 		i := f.find(id)
@@ -414,10 +457,10 @@ func (s *Store) Close(id, why string, now time.Time) error {
 			return ErrUnknown
 		}
 		t := &f.Tickets[i]
-		if t.State != proto.TicketLive {
+		if t.State == proto.TicketClosed || (t.State != proto.TicketLive && why != proto.ClosedByUser) {
 			return ErrBusy
 		}
-		t.State, t.ClosedWhy, t.ClosedAt = proto.TicketClosed, why, now.UnixMilli()
+		t.State, t.CloseFrom, t.ClosedWhy, t.ClosedAt, t.Picked = proto.TicketClosed, t.State, why, now.UnixMilli(), ""
 		return nil
 	})
 }
@@ -439,7 +482,7 @@ func (s *Store) Reopen(id string, now time.Time) error {
 		if t.State != proto.TicketClosed || t.ClosedWhy != proto.ClosedByUser || t.Worktree != "" && gone(t.Worktree) {
 			return ErrBusy
 		}
-		t.State, t.ClosedWhy, t.ClosedAt, t.ChangedAt = proto.TicketLive, "", 0, now.UnixMilli()
+		t.State, t.CloseFrom, t.ClosedWhy, t.ClosedAt, t.ChangedAt = cmp.Or(t.CloseFrom, proto.TicketLive), "", "", 0, now.UnixMilli()
 		return nil
 	})
 }
@@ -483,7 +526,7 @@ func (s *Store) Claim(now time.Time) []proto.Ticket {
 				break
 			}
 			t := &f.Tickets[i]
-			t.State, t.Status, t.ChangedAt = proto.TicketLive, proto.TicketStarting, now.UnixMilli()
+			t.State, t.Status, t.ChangedAt, t.Picked = proto.TicketLive, proto.TicketStarting, now.UnixMilli(), ""
 			claimed = append(claimed, *t)
 			busy++
 		}

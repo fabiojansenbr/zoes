@@ -4,7 +4,7 @@ use super::selectable::selectable;
 use crate::add_to_chat::{Body, split_quotes};
 use crate::composer::element_card::element_card;
 use crate::composer::elements::heading_parts;
-use crate::composer::file_card::file_card;
+use crate::composer::file_card::{file_card, sent_image};
 use crate::composer::rich::highlight;
 use crate::composer::{Sent, split_attachments};
 use chat::rich::Style;
@@ -22,9 +22,7 @@ const TEXT_SIZE: f32 = 14.5;
 /// A bubble's widest, of the reading width.
 const WIDTH: f32 = 0.78;
 /// A sent image's box; the image keeps its shape inside it.
-const IMAGE_H: f32 = 200.;
 const IMAGE_MAX_W: f32 = 320.;
-const IMAGE_RADIUS: f32 = 12.;
 
 /// A mention's `@` and the gap after it, which its icon covers; two narrow spaces, as one leaves the icon touching the name.
 const SLOT: &str = "@\u{202F}\u{202F}";
@@ -319,12 +317,6 @@ pub(super) fn bubble(
     let text = text.to_string();
     let attached = (!images.is_empty() || !files.is_empty() || !elements.is_empty()).then(|| {
         let fit = IMAGE_MAX_W.min(width * WIDTH - 2.);
-        let placeholder = || div().w(px(IMAGE_H * 0.75)).h_full().rounded(px(IMAGE_RADIUS)).bg(FILL_3).into_any_element();
-        // `img` takes its shape as its aspect ratio, so a max width also caps its height and a wide image shrinks to fit.
-        let picture = move |path: PathBuf| img(path).h(px(IMAGE_H)).max_w(px(fit)).rounded(px(IMAGE_RADIUS)).with_loading(placeholder);
-        let tile = |path: PathBuf| {
-            div().flex_none().rounded(px(IMAGE_RADIUS + 1.)).border_1().border_color(hairline(0.10)).child(picture(path).with_fallback(placeholder))
-        };
         let card = |(i, path): (usize, &str)| file_card(SharedString::from(format!("{id}-file-{i}")), Path::new(path));
         let element = |(i, heading): (usize, &str)| {
             let (number, host, title) = heading_parts(heading);
@@ -337,7 +329,7 @@ pub(super) fn bubble(
             .justify_end()
             .items_end()
             .gap(px(8.))
-            .children(images.into_iter().map(|path| tile(image_source(path, here, window, cx))))
+            .children(images.into_iter().map(|path| sent_image(image_source(path, here, window, cx), fit)))
             .children(files.into_iter().enumerate().map(card))
             .children(elements.into_iter().enumerate().map(element))
     });

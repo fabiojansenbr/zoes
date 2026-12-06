@@ -1,5 +1,5 @@
 use super::logic::{Action, bulk_targets, change_reaches};
-use super::parts::{bar_button, label_dot};
+use super::parts::bar_button;
 use super::{Board, BoardEvent, Menu, Message};
 use agents::tickets::State;
 use gpui_kit::*;
@@ -13,7 +13,7 @@ fn field_lead(action: Action) -> AnyElement {
         Action::SetStatus => icon("status-todo", 14., TEXT_4).into_any_element(),
         Action::Priority => icon("priority-high", 14., TEXT_2).into_any_element(),
         Action::Agent => icon("bot", 13., TEXT_2).into_any_element(),
-        _ => label_dot("Feature").into_any_element(),
+        _ => icon("tag", 12., TEXT_3).into_any_element(),
     }
 }
 
@@ -46,14 +46,6 @@ impl Board {
             .collect()
     }
 
-    fn bulk_start(&mut self, cx: &mut Context<Self>) {
-        for id in self.bulk_ids(Action::Start) {
-            cx.emit(BoardEvent::Send(Message::Start(id)));
-        }
-        self.selection.picked.clear();
-        cx.notify();
-    }
-
     fn bulk_close(&mut self, cx: &mut Context<Self>) {
         let ids = self.bulk_ids(Action::Close);
         cx.emit(BoardEvent::Close(ids));
@@ -82,7 +74,8 @@ impl Board {
             })
             .collect();
         let start = can(Action::Start).then(|| {
-            bulk_button("board-bulk-start", icon("play", 11., TEXT_2), "Start").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.bulk_start(cx)))
+            bulk_button("board-bulk-start", icon("play", 11., TEXT_2), "Start…")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Review(this.bulk_ids(Action::Start)))))
         });
         let close = can(Action::Close).then(|| {
             bulk_button("board-bulk-close", icon("status-closed", 14., TEXT_4), "Close")
@@ -107,6 +100,6 @@ impl Board {
             .children(start)
             .children(close);
         let above_notice = self.hidden > 0;
-        Some(div().absolute().left_0().right_0().bottom(px(if above_notice { 48. } else { 3. })).flex().justify_center().child(bar))
+        Some(div().absolute().left_0().right_0().bottom(px(if above_notice { 48. } else { 16. })).flex().justify_center().child(bar))
     }
 }

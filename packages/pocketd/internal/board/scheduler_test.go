@@ -52,7 +52,7 @@ func TestANewTicketGetsAFreshWorktreeOffItsBase(t *testing.T) {
 	x := draft("a")
 	x.Base = "dev"
 	spec := Spec(x, "0123456789")
-	if n := spec.Checkout.New; n == nil || n.Base != "dev" || !n.AutoName || n.Name != "ticket-01234567" || spec.Prompt != x.Prompt {
+	if n := spec.Checkout.New; n == nil || n.Base != "dev" || !n.AutoName || n.Name != "ticket-01234567" || spec.Prompt != "a\n\ndo a" {
 		t.Fatalf("got %+v", spec)
 	}
 }

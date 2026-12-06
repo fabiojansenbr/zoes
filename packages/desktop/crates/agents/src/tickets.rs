@@ -1,6 +1,34 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const DEFAULT_LIMIT: usize = 4;
+pub const MAX_COMMENT: usize = 8000;
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub author: String,
+    pub body: String,
+    pub created_at: i64,
+    #[serde(default)]
+    pub files: Vec<CommentFile>,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentFile {
+    pub id: i64,
+    pub name: String,
+    pub size: usize,
+    #[serde(default)]
+    pub storage_key: String,
+}
+
+#[derive(Serialize)]
+pub struct CommentFileUpload {
+    pub name: String,
+    pub stored: bool,
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -77,6 +105,21 @@ pub struct Ticket {
     pub priority: u8,
     #[serde(default)]
     pub labels: Vec<String>,
+    /// The column picked by hand, shown in place of the one its state gives.
+    #[serde(default)]
+    pub picked: String,
+}
+
+/// Something done to a ticket: renamed, description edited, or moved to a status.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketEvent {
+    pub id: i64,
+    pub actor: String,
+    pub kind: String,
+    #[serde(default)]
+    pub value: String,
+    pub created_at: i64,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -100,15 +143,44 @@ pub struct TicketDraft {
     pub labels: Vec<String>,
 }
 
+#[derive(Serialize)]
+pub struct TicketRun {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub effort: String,
+    pub access: String,
+    pub plan: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub options: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pr: String,
+    pub local: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub message: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Board {
     pub tickets: Vec<Ticket>,
     pub limit: usize,
+    /// The labels the owner made, with their colors; empty from a pocketd that keeps none.
+    pub labels: Vec<Label>,
+}
+
+pub const MAX_LABEL: usize = 40;
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Label {
+    pub name: String,
+    pub color: String,
 }
 
 impl Default for Board {
     fn default() -> Self {
-        Self { tickets: Vec::new(), limit: DEFAULT_LIMIT }
+        Self { tickets: Vec::new(), limit: DEFAULT_LIMIT, labels: Vec::new() }
     }
 }
 

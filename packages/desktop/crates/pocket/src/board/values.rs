@@ -1,9 +1,6 @@
-use super::logic::{column, wait_hint};
+use super::logic::column;
 use agents::providers;
 use agents::tickets::{State, Ticket, TicketDraft};
-
-const NOT_A_REPO: &str = "This folder is not a git repository";
-const NO_PROJECT: &str = "Add a project to create tickets";
 
 /// The composer's or ticket page's choices; the texts live in the inputs.
 #[derive(Clone, PartialEq, Debug)]
@@ -64,16 +61,6 @@ impl Values {
 
     pub(super) fn ready(&self, title: &str, prompt: &str, is_repo: bool) -> bool {
         !title.trim().is_empty() && !prompt.trim().is_empty() && !self.folder.is_empty() && is_repo
-    }
-
-    pub(super) fn hint(&self, is_repo: bool, busy: usize, limit: usize) -> Option<String> {
-        if self.folder.is_empty() {
-            return Some(NO_PROJECT.to_string());
-        }
-        if !is_repo {
-            return Some(NOT_A_REPO.to_string());
-        }
-        wait_hint(busy, limit).filter(|_| self.can_start())
     }
 
     pub(super) fn draft(&self, title: &str, prompt: &str) -> TicketDraft {
@@ -198,18 +185,10 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_names_a_folder_that_is_no_repository_first() {
-        assert_eq!(values().hint(false, 4, 4).as_deref(), Some(NOT_A_REPO));
-        assert_eq!(values().hint(true, 4, 4).as_deref(), Some("4 of 4 working, so it will wait in Queued"));
-        assert_eq!(values().hint(true, 1, 4), None);
-    }
-
-    #[test]
-    fn a_queued_ticket_cannot_start_again_and_gets_no_wait_hint() {
+    fn a_queued_ticket_cannot_start_again() {
         let mut v = values();
         (v.id, v.state) = (Some("t".into()), Some(State::Queued));
         assert!(!v.can_start() && v.id.is_some());
-        assert_eq!(v.hint(true, 4, 4), None);
     }
 
     fn saved(state: State) -> Ticket {
@@ -234,12 +213,8 @@ mod tests {
             number: 0,
             priority: 0,
             labels: Vec::new(),
+            picked: String::new(),
         }
-    }
-
-    #[test]
-    fn a_composer_with_no_project_says_to_add_one() {
-        assert_eq!(Values::new_in(String::new()).hint(true, 0, 4).as_deref(), Some(NO_PROJECT));
     }
 
     #[test]
