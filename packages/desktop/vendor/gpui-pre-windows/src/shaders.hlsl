@@ -1212,7 +1212,7 @@ SubpixelSpriteFragmentOutput subpixel_sprite_fragment(MonochromeSpriteFragmentIn
 
 struct PolychromeSprite {
     uint order;
-    uint pad;
+    uint dither;
     AtlasTile tile;
     uint grayscale;
     float opacity;
@@ -1253,15 +1253,37 @@ PolychromeSpriteVertexOutput polychrome_sprite_vertex(uint vertex_id: SV_VertexI
     return output;
 }
 
+uint bayer2(uint2 cell) {
+    return ((cell.x ^ cell.y) & 1u) * 2u + (cell.y & 1u);
+}
+
+float bayer_threshold(uint2 cell) {
+    uint rank = 16u * bayer2(cell) + 4u * bayer2(cell >> 1u) + bayer2(cell >> 2u);
+    return (float(rank) + 0.5) / 64.0;
+}
+
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {
     PolychromeSprite sprite = poly_sprites[input.sprite_id];
-    float4 sample = t_sprite.Sample(s_sprite, input.tile_position);
+    float2 tile_position = input.tile_position;
+    float threshold = 0.0;
+    if (sprite.dither != 0u) {
+        static const float cell_size = 4.0;
+        float2 extent = sprite.bounds.size;
+        float2 position = input.position.xy - sprite.bounds.origin;
+        float2 cell = floor(position / cell_size);
+        float2 center = min((cell + 0.5) * cell_size, extent - 0.5);
+        tile_position = to_tile_position(center / extent, sprite.tile);
+        threshold = bayer_threshold(uint2(cell));
+    }
+    float4 color = t_sprite.Sample(s_sprite, tile_position);
     float distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
 
-    float4 color = sample;
     if (sprite.grayscale != 0u) {
         float3 grayscale = dot(color.rgb, GRAYSCALE_FACTORS);
-        color = float4(grayscale, sample.a);
+        color.rgb = grayscale;
+    } else if (sprite.dither != 0u) {
+        static const float intervals = 6.0;
+        color.rgb = floor(color.rgb * intervals + threshold) / intervals;
     }
     color.a *= sprite.opacity * saturate(0.5 - distance);
     return color;

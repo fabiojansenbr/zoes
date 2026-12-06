@@ -117,6 +117,7 @@ zstd = "0.13"
 # It also adds `backdrop_blur`, kept in `Scene::backdrops` apart from the primitives so other renderers ignore it; upstream has no equivalent.
 # It also has `ListState::measure_all` measure for a few milliseconds a frame until done, where the first frame measured every item; upstream has no equivalent.
 # It also adds `Window::set_traffic_lights_hidden`, so a collapsed sidebar can take the traffic lights with it; upstream has no equivalent.
+# It also adds `StyledImage::dithered`, using the polychrome sprite's padding word as a flag so other renderers keep the same layout.
 [patch.crates-io]
 gpui-pre = { path = "vendor/gpui-pre" }
 # gpui-pre-macos 0.3.11 giving prompts the app icon explicitly, since macOS 26 sheet alerts drop the default one; drop once upstream does.
@@ -127,8 +128,10 @@ gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
 # gpui-pre-apple 0.3.11 blurring what lies behind a `backdrop_blur` element, for frosted popovers; upstream has no equivalent.
 # Reading the drawable back makes every layer `framebufferOnly = false`, where only debug test builds were.
 # It also shapes each font at each size with one CTFont, as a fresh one per line made CoreText rebuild its advances every time; drop once upstream does.
+# It also applies ordered dithering in Metal to sprites marked by `StyledImage::dithered`.
 gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # gpui-pre-windows 0.3.11 drawing its frames under the window's child windows rather than over them, or a web page (a video, the browser) laid over the window stays hidden; upstream has no equivalent.
+# It also applies ordered dithering in HLSL to sprites marked by `StyledImage::dithered`.
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # gpui-base 0.9.0 clipping editor text to the right of the gutter instead of hiding it under an opaque gutter, so the editor can be glass, and painting range highlights rounded with a halo; drop once upstream does.
 # It also renders markdown like pluk-inc/markdown-preview: its block spacing, code blocks, lists, tables, GitHub alerts and footnotes; upstream has no equivalent.

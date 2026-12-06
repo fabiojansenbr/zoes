@@ -102,7 +102,7 @@ impl Field {
     }
 }
 
-/// How much of the page's colour lies over a prompt page's image: little, since only dots and one prompt box sit on it.
+/// A light tint over the prompt page's wallpaper, where only the prompt sits above it.
 pub(crate) const PROMPT_PAGE_TINT: f32 = 0.25;
 
 pub(crate) fn veil() -> Hsla {
@@ -114,12 +114,16 @@ fn page_fill() -> Hsla {
     if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
 }
 
+fn backdrop_image(path: String) -> Img {
+    img(PathBuf::from(path)).size_full().object_fit(ObjectFit::Cover).dithered()
+}
+
 pub(crate) fn backdrop(path: String, tint: f32) -> impl IntoElement {
     let page = page_fill();
     div()
         .absolute()
         .inset_0()
-        .child(img(PathBuf::from(path)).size_full().object_fit(ObjectFit::Cover))
+        .child(backdrop_image(path))
         .child(div().absolute().inset_0().bg(page.opacity(tint)))
         .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(page.opacity(0.), 0.45), linear_color_stop(page, 1.))))
 }
@@ -130,7 +134,7 @@ pub(crate) fn chat_backdrop(path: String, band: f32, dim: f32) -> impl IntoEleme
     div()
         .absolute()
         .inset_0()
-        .child(img(PathBuf::from(path)).size_full().object_fit(ObjectFit::Cover))
+        .child(backdrop_image(path))
         .child(div().absolute().inset_0().flex().child(side(page, dim, false)).child(div().w(px(band)).bg(page.opacity(dim))).child(side(page, dim, true)))
 }
 
@@ -154,7 +158,7 @@ fn side(page: Hsla, dim: f32, right: bool) -> Div {
     div().flex_1().flex().children(strips)
 }
 
-/// A prompt page: `content`, a column at most 600px wide, centred over `field`, which fades around it.
+/// A prompt page with a centred column over the wallpaper or the interactive dot field.
 pub(crate) fn with_field<V: 'static>(
     field: &mut Field,
     aim: fn(&mut V) -> &mut Field,
@@ -163,21 +167,16 @@ pub(crate) fn with_field<V: 'static>(
     content: Div,
     cx: &mut Context<V>,
 ) -> Div {
-    let moving = field.tick(Instant::now(), cx.reduce_motion());
-    let bounds = Rc::new(Cell::new(None));
-    let measured = bounds.clone();
-    let body = div()
-        .id(id)
-        .relative()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .pt(px(72.))
-        .px(px(24.))
-        .pb(px(56.))
-        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+    let body = div().id(id).relative().flex_1().flex().flex_col().items_center().justify_center().pt(px(72.)).px(px(24.)).pb(px(56.));
+    let content = content.relative().w_full().max_w(px(600.));
+    let body = if let Some(path) = background {
+        field.hide();
+        body.child(backdrop(path, PROMPT_PAGE_TINT)).child(content)
+    } else {
+        let moving = field.tick(Instant::now(), cx.reduce_motion());
+        let bounds = Rc::new(Cell::new(None));
+        let measured = bounds.clone();
+        body.on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
             aim(this).aim(ev.position);
             cx.notify();
         }))
@@ -187,10 +186,10 @@ pub(crate) fn with_field<V: 'static>(
                 cx.notify();
             }
         }))
-        .children(background.map(|path| backdrop(path, PROMPT_PAGE_TINT)))
         .child(field.view(bounds, moving))
         // Measured before the field paints, so its dots clear the content.
-        .child(content.relative().w_full().max_w(px(600.)).child(canvas(move |b, _, _| measured.set(Some(b)), |_, _, _, _| {}).absolute().inset_0()));
+        .child(content.child(canvas(move |b, _, _| measured.set(Some(b)), |_, _, _, _| {}).absolute().inset_0()))
+    };
     div().flex_1().flex().flex_col().child(body)
 }
 

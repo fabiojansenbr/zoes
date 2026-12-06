@@ -708,6 +708,15 @@ vertex PolychromeSpriteVertexOutput polychrome_sprite_vertex(
       {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
 }
 
+uint bayer2(uint2 cell) {
+  return ((cell.x ^ cell.y) & 1u) * 2u + (cell.y & 1u);
+}
+
+float bayer_threshold(uint2 cell) {
+  uint rank = 16u * bayer2(cell) + 4u * bayer2(cell >> 1u) + bayer2(cell >> 2u);
+  return (float(rank) + 0.5) / 64.0;
+}
+
 fragment float4 polychrome_sprite_fragment(
     PolychromeSpriteFragmentInput input [[stage_in]],
     constant PolychromeSprite *sprites [[buffer(SpriteInputIndex_Sprites)]],
@@ -715,17 +724,31 @@ fragment float4 polychrome_sprite_fragment(
   PolychromeSprite sprite = sprites[input.sprite_id];
   constexpr sampler atlas_texture_sampler(mag_filter::linear,
                                           min_filter::linear);
-  float4 sample =
-      atlas_texture.sample(atlas_texture_sampler, input.tile_position);
+  float2 tile_position = input.tile_position;
+  float threshold = 0.0;
+  if (sprite.dither) {
+    constexpr float cell_size = 4.0;
+    float2 origin = float2(sprite.bounds.origin.x, sprite.bounds.origin.y);
+    float2 extent = float2(sprite.bounds.size.width, sprite.bounds.size.height);
+    float2 position = input.position.xy - origin;
+    float2 cell = floor(position / cell_size);
+    float2 center = min((cell + 0.5) * cell_size, extent - 0.5);
+    float2 offset = center - position;
+    tile_position += dfdx(input.tile_position) * offset.x + dfdy(input.tile_position) * offset.y;
+    threshold = bayer_threshold(uint2(cell));
+  }
+  float4 color = atlas_texture.sample(atlas_texture_sampler, tile_position);
   float distance =
       quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
 
-  float4 color = sample;
   if (sprite.grayscale) {
     float grayscale = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
     color.r = grayscale;
     color.g = grayscale;
     color.b = grayscale;
+  } else if (sprite.dither) {
+    constexpr float intervals = 6.0;
+    color.rgb = floor(color.rgb * intervals + threshold) / intervals;
   }
   color.a *= sprite.opacity * saturate(0.5 - distance);
   return color;
