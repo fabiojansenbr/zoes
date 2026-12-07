@@ -198,6 +198,11 @@ impl Outbox {
         self.send(json!({"type": "agent.providers", "id": "providers"}));
     }
 
+    /// [`Self::providers`] after pocketd reads its login shell again, so an agent installed since is found.
+    pub fn providers_fresh(&self) {
+        self.send(json!({"type": "agent.providers", "id": "providers", "fresh": true}));
+    }
+
     /// Sets the display name of the worktree at `path`; "" clears it.
     pub fn rename(&self, path: &str, title: &str) {
         self.send(json!({"type": "worktree.rename", "id": "rename", "path": path, "title": title}));

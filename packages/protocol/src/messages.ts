@@ -145,7 +145,7 @@ export const ClientMessage = Schema.Union(
   }),
   ProjectListRequest,
   Schema.Struct({ type: Schema.Literal("agent.create"), id: Schema.String, requestId: Schema.String, spec: LaunchSpec }),
-  Schema.Struct({ type: Schema.Literal("agent.providers"), id: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("agent.providers"), id: Schema.String, fresh: Schema.optional(Schema.Boolean) }),
   Schema.Struct({
     type: Schema.Literal("config.set"),
     id: Schema.String,

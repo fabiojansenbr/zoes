@@ -180,6 +180,7 @@ impl Desktop {
         let exited =
             exited_terminal(&self.agents.list, &ev).filter(|t| self.store.agents.close_on_exit && !self.capturing && !self.terminals.read(cx).killed(t));
         let listed = matches!(ev, Event::Agents(_) | Event::Agent(_)).then(|| self.agents.list.clone());
+        let providers = host.is_none() && matches!(ev, Event::Providers { .. });
         let named = Feed::of(&ev).map(|feed| (feed, feed.read(&self.agents)));
         let delegating = match &ev {
             Event::Delegations { agent, .. } | Event::Delegated { agent, .. } => Some(agent.clone()),
@@ -202,6 +203,9 @@ impl Desktop {
         }
         if connected {
             self.registry_connected(host);
+        }
+        if providers || (host.is_none() && listed.is_some()) {
+            self.sync_agent_cli(providers, cx);
         }
         if let Some(before) = &listed {
             self.delegated_listed();

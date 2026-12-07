@@ -638,6 +638,17 @@ func (l *Launcher) account(provider, id string) ([]string, *Failure) {
 	return l.d.Accounts.Env(provider, id), nil
 }
 
+// Refresh re-reads the login env and forgets every lookup, so a CLI installed
+// since is found.
+func (l *Launcher) Refresh() {
+	if l.d.Capture != nil {
+		l.d.Recapture()
+	}
+	l.mu.Lock()
+	l.found = map[string]found{}
+	l.mu.Unlock()
+}
+
 // Find is where provider's CLI is, as a launch in env would run it.
 func (l *Launcher) Find(provider string, env []string) (string, bool) { return l.find(provider, env) }
 

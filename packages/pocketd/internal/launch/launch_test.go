@@ -195,6 +195,24 @@ func TestProvidersShowWhatIsInstalled(t *testing.T) {
 	}
 }
 
+func TestRefreshFindsACLIInstalledSinceTheLastLookup(t *testing.T) {
+	onPath(t, "claude")
+	l := launcher(t, `[]`)
+	codex := func() bool { return l.Providers()[1].Available }
+	if codex() {
+		t.Fatal("codex found before it was installed")
+	}
+	dir := filepath.SplitList(os.Getenv("PATH"))[0]
+	program(t, filepath.Join(dir, "codex"), "echo 'Usage: acp, --mode rpc'", "@echo Usage: acp, --mode rpc")
+	if codex() {
+		t.Fatal("a lookup within probeTTL looked again")
+	}
+	l.Refresh()
+	if !codex() {
+		t.Fatal("Refresh didn't find the codex installed since")
+	}
+}
+
 func TestAProviderStartsFromTheCommandConfigSetNamed(t *testing.T) {
 	onPath(t, "claude")
 	l := launcher(t, `[]`)

@@ -181,6 +181,7 @@ pub struct Sidebar {
     pub(crate) rail: Entity<Rail>,
     pub(crate) panel_rail: Entity<PanelRail>,
     pub(crate) panel_view: Entity<Panel>,
+    pub(crate) agent_cli: Entity<crate::agent_cli::AgentCli>,
     /// The right-hand panel shows; collapsed at launch.
     panel_open: bool,
     /// The worktree row being renamed.
@@ -202,7 +203,7 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    pub fn new(panel_open: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(panel_open: bool, agent_skips: std::collections::BTreeSet<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions…"));
         let sessions = cx.new(|_| SessionList::new(search.clone()));
         let inbox = cx.new(|cx| Inbox::new(window, cx));
@@ -224,6 +225,7 @@ impl Sidebar {
             rail,
             panel_rail,
             panel_view,
+            agent_cli: cx.new(|_| crate::agent_cli::AgentCli::new(agent_skips)),
             panel_open,
             rename: None,
             hover: Hover::default(),

@@ -67,7 +67,15 @@ func (c *conn) create(m proto.ClientMessage) {
 }
 
 func (c *conn) providers(m proto.ClientMessage) {
-	c.send(c.s.providers(m.ID))
+	if !m.Fresh {
+		c.send(c.s.providers(m.ID))
+		return
+	}
+	// Reading the login shell takes seconds; the connection's other messages go on meanwhile.
+	go func() {
+		c.s.Launch.Refresh()
+		c.send(c.s.providers(m.ID))
+	}()
 }
 
 // PublishProviders tells every client which agents are installed now.

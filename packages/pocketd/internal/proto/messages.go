@@ -47,6 +47,7 @@ type ClientMessage struct {
 	ExpectedChangedAt *int64
 	BoardLimit        int
 	StartNow          bool
+	Fresh             bool
 	Enabled           bool
 	LocalID           string
 	Project           string
@@ -220,7 +221,9 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 	case m.Type == "pair":
 		ok = get("code", &m.Code) && get("name", &m.Name) && get("platform", &m.Platform) &&
 			(m.Platform == "ios" || m.Platform == "android") && optionalRange("protocol", &m.Protocol)
-	case m.Type == "agent.list", m.Type == "pair.begin", m.Type == "project.list", m.Type == "agent.providers":
+	case m.Type == "agent.list", m.Type == "pair.begin", m.Type == "project.list":
+	case m.Type == "agent.providers":
+		ok = f.optionalBool("fresh", &m.Fresh)
 	case m.Type == "agent.prompt":
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue)
 	case m.Type == "agent.btw":

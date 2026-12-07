@@ -873,6 +873,7 @@ impl Render for Sidebar {
             .children(scratch)
             .child(self.header.clone())
             .child(body)
+            .child(self.agent_cli.clone())
             .children(self.update_card(&f.update, cx).or_else(|| f.star.clone().map(|s| s.into_any_element())))
             .on_scroll(cx.listener(|_, e: &ScrollEvent, _, cx| cx.emit(SidebarEvent::Swipe(e.clone()))))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragRow>, _, cx| this.move_row(e, cx)))

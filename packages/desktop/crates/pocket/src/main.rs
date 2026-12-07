@@ -5,6 +5,7 @@ mod accounts;
 mod actions;
 mod activity;
 mod add_to_chat;
+mod agent_cli;
 mod automations;
 mod board;
 mod bots;

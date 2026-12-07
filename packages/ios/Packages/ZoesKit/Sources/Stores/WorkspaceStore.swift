@@ -231,7 +231,7 @@ public final class WorkspaceStore: HostStore {
 
     @discardableResult
     public func loadProviders() async throws -> AgentProviders {
-        guard case .agentProviders(let m) = try await request(.agentProviders) else { throw DaemonError.closed }
+        guard case .agentProviders(let m) = try await request(.agentProviders()) else { throw DaemonError.closed }
         _ = apply(.agentProviders(m))
         return m
     }

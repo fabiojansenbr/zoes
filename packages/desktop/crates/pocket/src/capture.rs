@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 422] = [
+const STEPS: [(&str, Step); 428] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1072,6 +1072,47 @@ const STEPS: [(&str, Step); 422] = [
         if let Some(asked) = d.models.ask("hermes") {
             d.models.answer("hermes", asked, Err("Authentication required".into()));
         }
+    }),
+    // The sidebar's agent cards: none installed, installs running and failed, then updates behind and running.
+    ("agents-none", |d, _, cx| {
+        d.agents.providers = providers::IDS.map(|id| providers::ProviderInfo { id: id.into(), ..Default::default() }).to_vec();
+        d.agents.list.clear();
+        d.sync_agent_cli(true, cx);
+    }),
+    ("agents-installing", |d, _, cx| {
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| {
+            crate::agent_cli::set(&mut a.installs, "claude", crate::agent_cli::Job::Running);
+            crate::agent_cli::set(
+                &mut a.installs,
+                "codex",
+                crate::agent_cli::Job::Failed("$ curl -fsSL https://chatgpt.com/codex/install.sh | sh\ncurl: (6) Could not resolve host: chatgpt.com".into()),
+            );
+        });
+    }),
+    ("agents-set", |d, _, cx| {
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| crate::agent_cli::set(&mut a.installs, "claude", crate::agent_cli::Job::Finding(String::new())));
+        for p in d.agents.providers.iter_mut() {
+            p.available = p.id == "claude";
+        }
+        d.sync_agent_cli(true, cx);
+    }),
+    ("agents-behind", |d, _, cx| {
+        let behind = |id, have, latest, command: &str| crate::agent_cli::Behind { id, have, latest, command: command.into() };
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| {
+            a.behind = vec![
+                behind("claude", (2, 0, 14), (2, 0, 22), "claude update"),
+                behind("codex", (0, 46, 0), (0, 47, 1), "npm install -g @openai/codex@latest"),
+                behind("opencode", (1, 2, 0), (1, 3, 4), "opencode upgrade"),
+            ];
+        });
+    }),
+    ("agents-updates-open", |d, _, cx| d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| a.open = true)),
+    ("agents-updating", |d, _, cx| {
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| {
+            crate::agent_cli::set(&mut a.updates, "claude", crate::agent_cli::Job::Done);
+            crate::agent_cli::set(&mut a.updates, "codex", crate::agent_cli::Job::Running);
+            crate::agent_cli::set(&mut a.updates, "opencode", crate::agent_cli::Job::Failed("$ opencode upgrade\nerror: permission denied".into()));
+        });
     }),
     ("agents-here", |d, _, _| {
         for p in d.agents.providers.iter_mut() {

@@ -14,6 +14,7 @@ pub mod queue;
 pub mod registry;
 pub mod teams;
 pub mod tickets;
+pub mod updates;
 pub mod worktrees;
 
 mod ask;

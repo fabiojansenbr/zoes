@@ -340,7 +340,7 @@ pub const ALL: [Builtin; 10] = [
         pastes_code: true,
         adds_accounts: true,
         oneshot: Some(Oneshot { args: &["-p"], model_flag: "--model", model: "haiku" }),
-        install: Install::NONE,
+        install: Install { command: "curl -fsSL https://claude.ai/install.sh | bash", ..Install::NONE },
         assumed_installed: true,
         chat_only_status: false,
         never_asks: false,
@@ -365,7 +365,7 @@ pub const ALL: [Builtin; 10] = [
         pastes_code: false,
         adds_accounts: true,
         oneshot: Some(Oneshot { args: &["exec", "-s", "read-only", "--skip-git-repo-check", "--color", "never"], model_flag: "-m", model: "" }),
-        install: Install::NONE,
+        install: Install { command: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", ..Install::NONE },
         assumed_installed: true,
         chat_only_status: false,
         never_asks: false,
@@ -609,10 +609,11 @@ mod tests {
     }
 
     #[test]
-    fn only_claude_and_codex_write_commit_messages_and_the_agents_after_them_say_how_to_install() {
+    fn only_claude_and_codex_write_commit_messages_and_every_agent_says_how_to_install() {
         for b in &ALL {
             let first = b.assumed_installed;
-            assert_eq!((b.oneshot.is_some(), b.install.command.is_empty(), b.chat_only_status), (first, first, !first), "{}", b.id);
+            assert_eq!((b.oneshot.is_some(), b.chat_only_status), (first, !first), "{}", b.id);
+            assert!(!b.install.command.is_empty(), "{}", b.id);
         }
     }
 

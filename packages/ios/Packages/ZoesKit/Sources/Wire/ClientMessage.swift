@@ -22,7 +22,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case permissionResolve(ClientMessage.PermissionResolve)
     case projectList
     case agentCreate(ClientMessage.AgentCreate)
-    case agentProviders
+    case agentProviders(ClientMessage.AgentProviders = .init())
     case configSet(ClientMessage.ConfigSet)
     case worktreeRename(ClientMessage.WorktreeRename)
     case localCreate(ClientMessage.LocalCreate)
@@ -136,7 +136,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "permission.resolve": self = .permissionResolve(try ClientMessage.PermissionResolve(from: decoder))
         case "project.list": self = .projectList
         case "agent.create": self = .agentCreate(try ClientMessage.AgentCreate(from: decoder))
-        case "agent.providers": self = .agentProviders
+        case "agent.providers": self = .agentProviders(try ClientMessage.AgentProviders(from: decoder))
         case "config.set": self = .configSet(try ClientMessage.ConfigSet(from: decoder))
         case "worktree.rename": self = .worktreeRename(try ClientMessage.WorktreeRename(from: decoder))
         case "local.create": self = .localCreate(try ClientMessage.LocalCreate(from: decoder))
@@ -255,7 +255,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .permissionResolve(let m): try m.encode(to: encoder)
         case .projectList: break
         case .agentCreate(let m): try m.encode(to: encoder)
-        case .agentProviders: break
+        case .agentProviders(let m): try m.encode(to: encoder)
         case .configSet(let m): try m.encode(to: encoder)
         case .worktreeRename(let m): try m.encode(to: encoder)
         case .localCreate(let m): try m.encode(to: encoder)

@@ -404,7 +404,7 @@ public final class ChatStore: HostStore {
     func open() {
         olderFailed = false
         fetch()
-        if providers == nil { request(.agentProviders) { [weak self] in _ = self?.apply($0) } }
+        if providers == nil { request(.agentProviders()) { [weak self] in _ = self?.apply($0) } }
         if let agent = summary, agent.chatOnly == true {
             request(.accountList(.init(provider: agent.provider))) { [weak self] reply in
                 if case .accountList(let list) = reply { self?.accounts = list.accounts }

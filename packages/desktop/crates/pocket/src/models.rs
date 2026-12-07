@@ -456,7 +456,10 @@ mod tests {
     #[test]
     fn an_agent_that_is_not_installed_says_how_to_install_it() {
         assert_eq!(not_found("pi"), "Pi not found (npm i -g @earendil-works/pi-coding-agent). Install it, or restart Zoes if it is already installed.");
-        assert_eq!(not_found("codex"), "Codex not found. Install it, or restart Zoes if it is already installed.");
+        assert_eq!(
+            not_found("codex"),
+            "Codex not found (curl -fsSL https://chatgpt.com/codex/install.sh | sh). Install it, or restart Zoes if it is already installed."
+        );
     }
 
     #[test]

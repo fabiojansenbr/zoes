@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn only_a_provider_this_build_knows_an_install_for_offers_install() {
-        assert_eq!(install_command("claude"), None);
+        assert_eq!(install_command("claude"), Some("curl -fsSL https://claude.ai/install.sh | bash"));
         assert!(install_command("grok").is_some());
         assert_eq!(install_command("nobody"), None);
     }

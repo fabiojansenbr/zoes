@@ -158,7 +158,7 @@ impl Desktop {
         let palette_subs = cx.subscribe_in(&palette, window, Self::on_palette_event);
         let graph = cx.new(|_| Graph::new(store.graph_share, &store.diff));
         let graph_subs = cx.subscribe_in(&graph, window, Self::on_graph_event);
-        let sidebar = cx.new(|cx| Sidebar::new(store.general.panel_open, window, cx));
+        let sidebar = cx.new(|cx| Sidebar::new(store.general.panel_open, store.agent_skips.clone(), window, cx));
         let sidebar_subs = Self::sidebar_subs(&sidebar, window, cx);
         let spaces = Spaces::new(store.sidebar.space.as_deref());
         let settings = cx.new(|cx| Settings::new(&store, window, cx));
@@ -226,6 +226,7 @@ impl Desktop {
         let updates = Updates::new(&mut store, cx);
         let star = cx.new(|_| Star::new(&mut store, &updates.update, crate::star::unix_now()));
         let star_subs = cx.subscribe_in(&star, window, Self::on_star_event);
+        let agent_cli_subs = cx.subscribe_in(&sidebar.read(cx).agent_cli.clone(), window, Self::on_agent_cli_event);
         let home = store.home().to_path_buf();
         let open_in = cx.new(|cx| OpenIn::new(&home, cx));
         let open_in_subs = cx.subscribe_in(&open_in, window, Self::on_open_in_event);
@@ -266,6 +267,7 @@ impl Desktop {
         _subs.push(palette_subs);
         _subs.push(graph_subs);
         _subs.push(star_subs);
+        _subs.push(agent_cli_subs);
         _subs.push(open_in_subs);
         _subs.push(creates_subs);
         _subs.extend(sidebar_subs);

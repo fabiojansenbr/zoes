@@ -272,6 +272,7 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"worktree.track","id":"1","tracked":true}`,
 		`{"type":"settings.shared","id":"1"}`,
 		`{"type":"settings.shared","id":"1","settings":{"git":"fork"}}`,
+		`{"type":"agent.providers","id":"1","fresh":"yes"}`,
 		`not json`,
 		`{"type":"agent.list"}`,
 		`{"type":"agent.create","id":"1","cwd":"/","profileId":"p","prompt":"x"}`,

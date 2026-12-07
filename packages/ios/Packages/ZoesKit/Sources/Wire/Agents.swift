@@ -327,6 +327,12 @@ extension ClientMessage {
         public init(agentId: String) { self.agentId = agentId }
     }
 
+    public struct AgentProviders: Codable, Hashable, Sendable {
+        /// pocketd reads the login shell again first, so an agent installed since is found.
+        public var fresh: Bool?
+        public init(fresh: Bool? = nil) { self.fresh = fresh }
+    }
+
     public struct SkillsList: Codable, Hashable, Sendable {
         public var provider: String
         public var account: String?
