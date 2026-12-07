@@ -1,6 +1,6 @@
 use super::PrSide;
 use super::body::body_view;
-use super::{Branch, about, checks_summary, fix_summary, fixing_text, flipped, pr_ref, resolving_text, status_label, to_fix};
+use super::{Branch, about, checks_summary, fix_summary, fixing_text, flipped, pr_repo, resolving_text, status_label, to_fix};
 use crate::util::{ago, now_ms};
 use git::github::{Check, Gate, Outcome, Pr, PrState, Review, base_branch};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -128,12 +128,18 @@ impl PrSide {
             .whitespace_nowrap()
             .when(!pr.author.is_empty(), |d| {
                 d.child(self.face(&pr.author, 22.))
-                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(pr.author.clone()))
+                    .child(div().min_w_0().truncate().text_ellipsis_middle().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(pr.author.clone()))
                     .child(vd())
             })
-            .child(div().flex_none().child(pr_ref(pr)))
-            .child(vd())
-            .child(div().min_w_0().truncate().child(opened));
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .child(div().min_w_0().truncate().text_ellipsis_middle().child(pr_repo(pr).to_string()))
+                    .child(div().flex_none().child(format!("#{}", pr.number))),
+            )
+            // Takes only the room the author and repository leave, so it gives way, separator included, before they truncate.
+            .child(div().min_w_0().flex_1().overflow_hidden().flex().items_center().gap(px(8.)).child(vd()).child(div().min_w_0().truncate().child(opened)));
         div()
             .flex()
             .flex_col()

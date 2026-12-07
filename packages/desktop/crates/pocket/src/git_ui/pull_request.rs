@@ -160,10 +160,9 @@ pub(crate) fn status_label(pr: &Pr) -> (&'static str, &'static str, Token) {
     }
 }
 
-/// "app#128": the repository and number, from the PR's address.
-pub(crate) fn pr_ref(pr: &Pr) -> String {
-    let repo = pr.url.split("/pull/").next().and_then(|r| r.rsplit('/').next()).filter(|r| !r.is_empty() && !r.contains(':'));
-    format!("{}#{}", repo.unwrap_or_default(), pr.number)
+/// "app": the repository's name, from the PR's address.
+pub(crate) fn pr_repo(pr: &Pr) -> &str {
+    pr.url.split("/pull/").next().and_then(|r| r.rsplit('/').next()).filter(|r| !r.contains(':')).unwrap_or_default()
 }
 
 pub(crate) fn fixing_text(agent: &str, items: usize) -> String {
@@ -1079,7 +1078,7 @@ impl PrSide {
 mod tests {
     use super::{
         CLIP, Length, PrView, SLIDE, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits,
-        gate_text, hunk_tail, merge_head, pr_ref, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        gate_text, hunk_tail, merge_head, pr_repo, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
@@ -1449,9 +1448,9 @@ mod tests {
     }
 
     #[test]
-    fn a_pr_is_named_by_its_repository_and_number() {
-        assert_eq!(pr_ref(&Pr { number: 128, url: "https://github.com/acme/app/pull/128".into(), ..Pr::default() }), "app#128");
-        assert_eq!(pr_ref(&Pr { number: 7, ..Pr::default() }), "#7");
+    fn a_pr_is_named_by_its_repository() {
+        assert_eq!(pr_repo(&Pr { url: "https://github.com/acme/app/pull/128".into(), ..Pr::default() }), "app");
+        assert_eq!(pr_repo(&Pr::default()), "");
     }
 
     #[test]

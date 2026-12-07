@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 428] = [
+const STEPS: [(&str, Step); 430] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1560,6 +1560,13 @@ const STEPS: [(&str, Step); 428] = [
     }),
     ("pr-merged", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.state = PrState::Merged)),
     ("pr-draft", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.draft = true)),
+    ("pr-long-names", |d, _, cx| {
+        reshape_shown_pr(d, cx, |pr| {
+            pr.author = "maplewood-dev-01".into();
+            pr.url = "https://github.com/acme/payments-service/pull/34".into();
+        })
+    }),
+    ("panel-narrowest", |d, _, _| d.widths[crate::desktop::chrome::Column::Sessions as usize] = Some(crate::sidebar::panel::MIN)),
     ("pr-conflict", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.mergeable = Mergeable::Conflicting)),
     ("pr-none", |d, _, cx| {
         let Some(tree) = d.cwd(cx) else { return };
