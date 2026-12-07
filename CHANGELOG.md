@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.86
+
+- fix(cloud): sign and check access tokens with one issuer (#656): (6dddf164)
+- feat(desktop): restyle the Board to the new design (#635): (f55edcf4)
+- fix(desktop): name the local machine for its OS instead of always "This Mac" (#654): (11e8fc2f)
+
 ## 0.1.85
 
 - iOS slides a sent prompt to the top while its reply streams under it (#649): (d6ae8798c)
