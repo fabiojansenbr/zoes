@@ -11,7 +11,7 @@ trap 'defaults delete pocket-desktop AppleFontSmoothing' EXIT
 out=$1; shift
 mkdir -p "$out"
 for spec in "$@"; do
-  # Settings' Projects and Hosts pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
+  # Settings' Projects and Machines pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
   extra=
   case ${spec%%=*} in
     settings-machines*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_CLOUD=in" ;;

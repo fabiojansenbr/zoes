@@ -58,7 +58,7 @@ Status: **fixed**, **open** (left for a follow-up, with the reason), **by design
 | D8 | A Codex transcript's relative path was sent to the host with `\`. | fixed |
 | D9 | Sounds play with `afplay`, which exists only on macOS. Linux now plays them with `pw-play`, else `paplay`; Windows still skips them, and playing the mp3s there needs an audio crate. | open on Windows: needs a player |
 | D10 | Trash in the Explorer has no Recycle Bin on Windows (same gap as R4). | open: needs the shell API |
-| D11 | The local machine is labelled "This Mac" on every OS (sidebar, settings, spaces). | open: naming is a product call |
+| D11 | The local machine was labelled "This Mac" on every OS (sidebar, settings, spaces). `channel::this_machine!` names it for the OS: "This Mac", "This PC" on Windows, "This computer" elsewhere (#654). | fixed |
 | D12 | A `cargo build` of the GNU target leaves `WebView2Loader.dll` under `target/…/build/webview2-com-sys-*/out/x64`, so the dev binary exits 127 until that folder is on PATH. `scripts/release-desktop.sh` already ships the DLL beside the exe. | by design |
 
 Test-only: the agents link tests used `/tmp` for sockets, the scratch git repos ran with `core.autocrlf=true`, handoff's scratch dirs were canonicalized to `\\?\C:\…` (which git reads as a host), the plist test is macOS-only, and the mermaid emoji check accepted only Apple's pure red; Windows 11 draws ❌ in a pink-red (#fc628c), so it now asks for a strongly red pixel, which a monochrome placeholder still fails. Four handoff tests stand a local `sh` in for the unix host; on Windows that is Git Bash, whose paths are MSYS's (`/tmp/…`), so they are ignored there with that reason.

@@ -925,7 +925,7 @@ const STEPS: [(&str, Step); 430] = [
     ("hosts-password", |d, window, cx| d.open_password("10-0-4-12".into(), window, cx)),
     ("hosts-wrong-password", |d, _, cx| d.sign_in("10-0-4-12".into(), "wrong".into(), cx)),
     ("hosts-install", |d, _, cx| d.install_host("10-0-4-12", false, cx)),
-    // The Hosts page with each host's space colour and Open; and an install that has finished.
+    // The Machines page with each host's space colour and Open; and an install that has finished.
     ("hosts-spaces", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Hosts, cx))),
     ("hosts-installed", |d, window, cx| {
         d.settings.update(cx, |s, cx| s.set_section(Section::Hosts, cx));

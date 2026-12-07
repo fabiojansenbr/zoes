@@ -122,7 +122,7 @@ impl RepoForm {
         let picked = browse.as_ref().map(|b| b.host.clone());
         let online: Vec<_> = self.side.hosts.iter().filter(|h| remote::connected(&h.id).is_some()).collect();
         if online.is_empty() {
-            return div().text_size(px(12.5)).text_color(TEXT_3).child("No host is connected. Add one in Settings › Hosts.");
+            return div().text_size(px(12.5)).text_color(TEXT_3).child("No host is connected. Add one in Settings › Machines.");
         }
         let chips = div().flex().flex_wrap().gap(px(6.)).children(online.iter().enumerate().map(|(i, h)| {
             let on = picked.as_deref() == Some(h.id.as_str());

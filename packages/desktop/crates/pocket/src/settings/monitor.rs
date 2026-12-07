@@ -1,4 +1,4 @@
-//! Settings › Hosts' live readings: each host's last minute of CPU, memory, disk and network, and the selected host's
+//! Settings › Machines' live readings: each host's last minute of CPU, memory, disk and network, and the selected host's
 //! processes. Readings are asked for once a second, only while the page is drawn.
 
 mod cards;
@@ -220,7 +220,7 @@ impl Settings {
         cx.notify();
     }
 
-    /// Called as the Hosts page draws: starts asking, and keeps it going while the page shows. Each host's answer
+    /// Called as the Machines page draws: starts asking, and keeps it going while the page shows. Each host's answer
     /// lands on its own, so a slow link doesn't hold the others back.
     pub(super) fn watch_hosts(&mut self, cx: &mut Context<Self>) {
         self.monitor.drawn = Some(Instant::now());
@@ -249,7 +249,7 @@ impl Settings {
         .detach();
     }
 
-    /// The hosts to ask now, or `None` once the page stopped showing, which ends the asking. Off the Hosts page its
+    /// The hosts to ask now, or `None` once the page stopped showing, which ends the asking. Off the Machines page its
     /// host list isn't built, so asking then would forget every host.
     fn monitor_asks(&mut self) -> Option<Vec<(Due, Option<Arc<Client>>)>> {
         if self.section != super::Section::Hosts || self.monitor.drawn.is_none_or(|t| t.elapsed() > UNSEEN) {

@@ -147,12 +147,11 @@ impl SpaceHeader {
             },
         );
         let settings =
-            ui::menu_row("space-settings", "settings", if *space == Space::Local { "Hosts settings\u{2026}" } else { "Host settings\u{2026}" }, None).on_click(
-                cx.listener(|this, _: &ClickEvent, _, cx| {
+            ui::menu_row("space-settings", "settings", if *space == Space::Local { "Machines settings\u{2026}" } else { "Host settings\u{2026}" }, None)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.menu = false;
                     cx.emit(HeaderEvent::HostSettings);
-                }),
-            );
+                }));
         let theme = ui::menu_row("space-theme", "palette", "Edit theme\u{2026}", None).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.menu = false;
             cx.emit(HeaderEvent::EditTheme);

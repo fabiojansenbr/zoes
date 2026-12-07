@@ -12,7 +12,7 @@ In the desktop app, build the trigger with `ui::popover_trigger(button, open, on
 
 ## Scroll areas inside a scrolling page
 
-- **An inner list keeps the wheel until it reaches its top or bottom.** Only then does the page around it scroll. Scrolling over the Tasks card or the Hosts page's process list never moves the chat or the page while the list still has rows to show.
+- **An inner list keeps the wheel until it reaches its top or bottom.** Only then does the page around it scroll. Scrolling over the Tasks card or the Machines page's process list never moves the chat or the page while the list still has rows to show.
 - **A fling of the page that carries an inner list under the pointer keeps moving the page.** The list takes only a gesture that started over it.
 
 In the desktop app, GPUI's scroll (`overflow_y_scroll`, `uniform_list`, `list`) never stops the wheel event, so without help the page moves together with the list. Wire every nested scroll area with `ui::nested_scroll`:

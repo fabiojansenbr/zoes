@@ -583,7 +583,7 @@ impl Desktop {
         self.fleet.sessions.insert(id, task);
     }
 
-    /// Opens Settings › Hosts with the add form filled with `hint`, as an agent's card asks.
+    /// Opens Settings › Machines with the add form filled with `hint`, as an agent's card asks.
     pub(crate) fn link_host(&mut self, hint: String, window: &mut Window, cx: &mut Context<Self>) {
         self.show_hosts(window, cx);
         self.open_add_host(Some(hint), window, cx);
@@ -594,7 +594,7 @@ impl Desktop {
         self.show_section(crate::settings::Section::Hosts, cx);
     }
 
-    /// Opens Settings › Hosts on host `id` and asks to update it, as its row's Update does; only shows the row when the
+    /// Opens Settings › Machines on host `id` and asks to update it, as its row's Update does; only shows the row when the
     /// host is gone or already installing, where an Update would do nothing.
     pub(crate) fn offer_update(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.show_hosts(window, cx);
