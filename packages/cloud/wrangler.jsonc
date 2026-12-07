@@ -20,13 +20,13 @@
 	"env": {
 		"dev": {
 			"name": "zoes-api-dev",
-			"vars": { "APP_SCHEME": "zoes-dev" },
+			"vars": { "APP_SCHEME": "zoes-dev", "API_ORIGIN": "https://api-dev.zoes.app" },
 			"routes": [{ "pattern": "api-dev.zoes.app", "custom_domain": true }],
 			"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "dae20ca61b574192acf2061257f0d3ec" }]
 		},
 		"production": {
 			"name": "zoes-api",
-			"vars": { "APP_SCHEME": "zoes", "WEB_ORIGIN": "https://app.zoes.app" },
+			"vars": { "APP_SCHEME": "zoes", "WEB_ORIGIN": "https://app.zoes.app", "API_ORIGIN": "https://api.zoes.app" },
 			"routes": [
 				{ "pattern": "api.zoes.app", "custom_domain": true },
 				{ "pattern": "app.zoes.app", "custom_domain": true }

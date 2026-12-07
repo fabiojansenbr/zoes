@@ -163,4 +163,15 @@ describe("access tokens on the api's own endpoints", () => {
 		w.advance(15 * 60);
 		expect((await w.call("GET", "/devices", { token })).status).toBe(401);
 	});
+
+	it("issues and accepts tokens as the api origin on every host the api serves", async () => {
+		const w = await world({ apiOrigin: BASE });
+		w.github.add("ada", 1);
+		const { refresh } = await w.signIn("ada");
+		const res = await w.call("POST", "/token", { base: "https://app.test", body: { refresh_token: refresh, audience: "api" } });
+		const token = ((await res.json()) as { access_token: string }).access_token;
+		expect((await verifyWithJose(w, token, "api")).payload.iss).toBe(BASE);
+		expect((await w.call("GET", "/devices", { token })).status).toBe(200);
+		expect((await w.call("GET", "/devices", { base: "https://app.test", token })).status).toBe(200);
+	});
 });

@@ -70,11 +70,12 @@ export interface Call {
 	token?: string;
 	cookie?: string;
 	ip?: string;
+	base?: string;
 }
 
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean; appScheme?: AppScheme; webOrigin?: string } = {}) {
+export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; providers?: Exclude<ProviderName, "github">[]; github?: boolean; appScheme?: AppScheme; webOrigin?: string; apiOrigin?: string } = {}) {
 	const pg = await freshDatabase();
 	const clock = { t: new Date("2026-12-02T08:00:00Z") };
 	const github = new StubGitHub();
@@ -94,6 +95,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		sealer: await sealer(STATE_KEY),
 		appScheme: opts.appScheme ?? "zoes",
 		webOrigin: opts.webOrigin,
+		apiOrigin: opts.apiOrigin,
 	});
 
 	async function call(method: string, path: string, c: Call = {}): Promise<Response> {
@@ -114,7 +116,7 @@ export async function world(opts: { keys?: (JsonWebKey & { kid: string })[]; pro
 		if (c.token) headers.set("Authorization", `Bearer ${c.token}`);
 		if (c.cookie) headers.set("Cookie", c.cookie);
 		if (c.ip) headers.set("CF-Connecting-IP", c.ip);
-		return app.request(BASE + path, { method, headers, body });
+		return app.request((c.base ?? BASE) + path, { method, headers, body });
 	}
 
 	function advance(seconds: number) {

@@ -85,6 +85,7 @@ APPLE_BASE=$idp
 VARS
 
 api_port=$(free_port)
+echo "API_ORIGIN=http://127.0.0.1:$api_port" >>"$work/dev.vars"
 inspector_port=$(free_port)
 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$database" WRANGLER_SEND_METRICS=false \
 	"${background[@]}" 300 node_modules/.bin/wrangler dev --ip 127.0.0.1 --port "$api_port" --inspector-port "$inspector_port" \

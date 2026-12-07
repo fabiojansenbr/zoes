@@ -180,6 +180,13 @@ const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => access(i % 
 check("20 concurrent /token requests all succeed", burst.every((r) => r.status === 200), burst.map((r) => r.status));
 check("every concurrent token verifies with jose", (await Promise.all(burst.map((r) => verify(r.token, "api").then(() => true, () => false)))).every(Boolean));
 
+const otherHost = new URL(api);
+otherHost.hostname = "localhost";
+const minted = await call("POST", new URL("/token", otherHost).toString(), { body: { refresh_token: app.refresh_token, audience: "api" } });
+const mintedToken = minted.ok ? ((await minted.json()) as { access_token: string }).access_token : "";
+check("a token minted on a second host carries the api origin as issuer", await verify(mintedToken, "api").then(() => true, () => false), minted.status);
+check("the api accepts it on both hosts", (await call("GET", "/devices", { token: mintedToken })).status === 200 && (await call("GET", new URL("/devices", otherHost).toString(), { token: mintedToken })).status === 200);
+
 const devices = (await (await call("GET", "/devices", { token: apiToken.token })).json()) as { devices: { id: string }[] };
 check("GET /devices lists the four live devices", devices.devices.length === 4, devices);
 check("DELETE /devices/:id signs pocketd out", (await call("DELETE", `/devices/${pocketd.device_id}`, { token: apiToken.token })).status === 204);

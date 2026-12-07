@@ -14,4 +14,6 @@ export interface Deps {
 	appScheme: AppScheme;
 	/** Where people open the sign-in pages, such as `https://app.zoes.app`; the api's own origin when unset. */
 	webOrigin?: string;
+	/** The issuer access tokens carry, such as `https://api.zoes.app`, whichever host a request came in on; the request's origin when unset. */
+	apiOrigin?: string;
 }
