@@ -48,7 +48,7 @@ fn sounds_dir(store: &Store) -> PathBuf {
     store.home().join("sounds")
 }
 
-/// Whether `afplay` reads it, going by its extension.
+/// Whether the sound players read it, going by its extension.
 fn playable(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp3", "wav", "ogg"].contains(&e.to_lowercase().as_str()))
 }

@@ -146,19 +146,36 @@ impl Desktop {
     }
 }
 
-/// `afplay -v`'s gain for a volume in percent.
+/// The gain `afplay -v` and `pw-play --volume` take for a volume in percent: 1 is the file's own level.
 fn gain(volume: u32) -> String {
     format!("{}", f64::from(volume.min(100)) / 100.)
 }
 
-/// Plays `sound` with `afplay`, writing a built-in to the temp dir the first time.
+/// A program that plays a sound file, and the arguments that go before the file's path.
+type Player = (&'static str, Vec<String>);
+
+/// What to try, in order, to play a sound at `volume` percent; the first that plays it wins. macOS has `afplay`. Elsewhere
+/// PipeWire's `pw-play` comes first and PulseAudio's `paplay` after it: both read .mp3, .wav and .ogg through
+/// libsndfile (mp3 since 1.1). Windows has nothing yet.
+fn players(volume: u32) -> Vec<Player> {
+    if cfg!(target_os = "macos") {
+        vec![("afplay", vec!["-v".into(), gain(volume)])]
+    } else if cfg!(windows) {
+        Vec::new()
+    } else {
+        // `paplay` counts volume in 0..=65536, where 65536 is the file's own level.
+        let pulse = volume.min(100) * 65_536 / 100;
+        vec![("pw-play", vec!["--volume".into(), gain(volume)]), ("paplay", vec![format!("--volume={pulse}")])]
+    }
+}
+
+/// Plays `sound` with the first of `players` that can, writing a built-in to the temp dir the first time.
 pub(crate) fn play(sound: &Sound, volume: u32, cx: &App) {
-    // `afplay` is macOS's own, and nothing else here plays an mp3.
-    if !cfg!(target_os = "macos") {
+    let players = players(volume);
+    if players.is_empty() {
         return;
     }
     let sound = sound.clone();
-    let gain = gain(volume);
     cx.background_executor()
         .spawn(async move {
             let path = match sound {
@@ -174,14 +191,19 @@ pub(crate) fn play(sound: &Sound, volume: u32, cx: &App) {
                     path
                 }
             };
-            std::process::Command::new("afplay").arg("-v").arg(gain).arg(&path).status().ok();
+            // A player that isn't installed, or has no sound server to talk to, fails, and the next one gets its turn.
+            for (program, args) in players {
+                if std::process::Command::new(program).args(&args).arg(&path).status().is_ok_and(|s| s.success()) {
+                    break;
+                }
+            }
         })
         .detach();
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BUILT_IN, Chime, Cue, FRESH_MS, gain, sound_name};
+    use super::{BUILT_IN, Chime, Cue, FRESH_MS, gain, players, sound_name};
     use agents::Summary;
     use store::{Sound, Sounds};
 
@@ -246,6 +268,19 @@ mod tests {
     #[test]
     fn full_volume_plays_at_afplays_normal_gain() {
         assert_eq!([100, 70, 0, 250].map(gain), ["1", "0.7", "0", "1"]);
+    }
+
+    #[test]
+    fn every_os_but_windows_has_a_player_and_each_gets_the_volume_in_its_own_scale() {
+        let tried = |volume| players(volume).into_iter().map(|(program, args)| format!("{program} {}", args.join(" "))).collect::<Vec<_>>();
+        if cfg!(target_os = "macos") {
+            assert_eq!(tried(70), ["afplay -v 0.7"]);
+        } else if cfg!(windows) {
+            assert!(tried(70).is_empty());
+        } else {
+            assert_eq!(tried(70), ["pw-play --volume 0.7", "paplay --volume=45875"]);
+            assert_eq!(tried(250), ["pw-play --volume 1", "paplay --volume=65536"], "past 100% is the file's own level");
+        }
     }
 
     #[test]

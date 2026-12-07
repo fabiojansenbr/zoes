@@ -56,7 +56,7 @@ Status: **fixed**, **open** (left for a follow-up, with the reason), **by design
 | D6 | The Windows terminal default handed `-NoLogo` to any shell and `-l` to none. The argument now follows the shell: Windows PowerShell gets `-NoLogo`, every other shell `-l`, and pwsh on unix keeps `-l`, its login mode. | fixed |
 | D7 | Windows' AF_UNIX sockets ignore `SO_SNDTIMEO`, so a send to a pocketd that stopped reading hung the desktop for good. Writes now run on their own thread and give up at the timeout, and the reader wakes every 100ms to notice. A write thread stuck that way stays blocked until pocketd reads or closes the socket. | fixed |
 | D8 | A Codex transcript's relative path was sent to the host with `\`. | fixed |
-| D9 | Sounds play with `afplay`, which exists only on macOS. They are skipped elsewhere; playing them on Windows needs an audio crate for the mp3s. | open: needs a player |
+| D9 | Sounds play with `afplay`, which exists only on macOS. Linux now plays them with `pw-play`, else `paplay`; Windows still skips them, and playing the mp3s there needs an audio crate. | open on Windows: needs a player |
 | D10 | Trash in the Explorer has no Recycle Bin on Windows (same gap as R4). | open: needs the shell API |
 | D11 | The local machine is labelled "This Mac" on every OS (sidebar, settings, spaces). | open: naming is a product call |
 | D12 | A `cargo build` of the GNU target leaves `WebView2Loader.dll` under `target/…/build/webview2-com-sys-*/out/x64`, so the dev binary exits 127 until that folder is on PATH. `scripts/release-desktop.sh` already ships the DLL beside the exe. | by design |
