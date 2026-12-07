@@ -18,7 +18,7 @@ pub(super) const ROWS: &[Setting] = &[
         "reachable-from",
         "Network",
         "Reachable from",
-        &["This Mac", "Tailnet"],
+        &[channel::this_machine!(), "Tailnet"],
         Look::Segmented,
         |s| s.phone.tailnet as usize,
         |s, i| s.phone.tailnet = i == 1,
@@ -37,14 +37,17 @@ pub(super) const ROWS: &[Setting] = &[
 fn device_line(d: &Device, now: i64) -> (bool, String) {
     let (connected, seen) = phone_line(d.last_seen_at, now);
     let platform = (!d.platform.is_empty()).then_some(d.platform.as_str());
-    (connected, [seen.as_str()].into_iter().chain(platform).chain(["this Mac only"]).collect::<Vec<_>>().join(" \u{b7} "))
+    (connected, [seen.as_str()].into_iter().chain(platform).chain([concat!(channel::this_machine!(lower), " only")]).collect::<Vec<_>>().join(" \u{b7} "))
 }
 
 impl Settings {
     pub(super) fn phone_page(&mut self, cx: &mut Context<Self>) -> Div {
         let phones = self.setting_group(Section::Phone, "Phones", cx);
-        let foot =
-            footnote("A phone signed in to Zoes Cloud reaches each machine the way you chose for it in Machines.\nA QR-paired phone reaches this Mac only.");
+        let foot = footnote(concat!(
+            "A phone signed in to Zoes Cloud reaches each machine the way you chose for it in Machines.\nA QR-paired phone reaches ",
+            channel::this_machine!(lower),
+            " only."
+        ));
         let network = self.setting_group(Section::Phone, "Network", cx);
         div().flex().flex_col().gap(px(22.)).children(phones).child(foot).children(network)
     }
@@ -198,8 +201,11 @@ mod tests {
     fn a_qr_phone_says_when_it_was_last_seen_what_it_runs_and_that_it_reaches_this_mac_only() {
         let hour = 3_600_000;
         let seen = Device { last_seen_at: 1, platform: "iOS 17.6".into(), ..Device::default() };
-        assert_eq!(device_line(&seen, 1 + 48 * hour), (false, "Last seen 2d \u{b7} iOS 17.6 \u{b7} this Mac only".into()));
-        assert_eq!(device_line(&seen, 1 + 60_000), (true, "Connected \u{b7} 1m \u{b7} iOS 17.6 \u{b7} this Mac only".into()));
-        assert_eq!(device_line(&Device::default(), hour), (false, "Not seen yet \u{b7} this Mac only".into()));
+        assert_eq!(device_line(&seen, 1 + 48 * hour), (false, concat!("Last seen 2d \u{b7} iOS 17.6 \u{b7} ", channel::this_machine!(lower), " only").into()));
+        assert_eq!(
+            device_line(&seen, 1 + 60_000),
+            (true, concat!("Connected \u{b7} 1m \u{b7} iOS 17.6 \u{b7} ", channel::this_machine!(lower), " only").into())
+        );
+        assert_eq!(device_line(&Device::default(), hour), (false, concat!("Not seen yet \u{b7} ", channel::this_machine!(lower), " only").into()));
     }
 }

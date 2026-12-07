@@ -245,7 +245,7 @@ impl Desktop {
 
     /// This Mac, then each host pocketd links, then any host a project names that pocketd no longer lists.
     fn machines(&self, projects: &[String]) -> Vec<Machine> {
-        let here = Machine { host: None, name: "This Mac".into(), glyph: crate::util::LOCAL_ICON, colour: None, state: MachineState::Local };
+        let here = Machine { host: None, name: channel::this_machine!().into(), glyph: crate::util::LOCAL_ICON, colour: None, state: MachineState::Local };
         let linked = self.fleet.hosts.list.iter().map(|h| {
             let space = crate::spaces::Space::Host(h.id.clone());
             Machine {
@@ -346,7 +346,7 @@ impl Desktop {
             .chain(self.fleet.hosts.list.iter().map(|h| Some(h.id.clone())))
             .filter(|h| accounts.lists.contains_key(h))
             .map(|host| MachineSide {
-                title: host.as_deref().map_or_else(|| "This Mac".into(), |id| self.host_name(id)),
+                title: host.as_deref().map_or_else(|| channel::this_machine!().into(), |id| self.host_name(id)),
                 name: self.machine_name(&host),
                 auto_switch: accounts.auto_switch.get(&host).copied(),
                 list: accounts.list(&host).to_vec(),

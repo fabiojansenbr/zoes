@@ -351,7 +351,7 @@ mod tests {
     fn machines() -> Vec<Machine> {
         let machine = |host: Option<&str>, state| Machine {
             host: host.map(str::to_string),
-            name: host.unwrap_or("This Mac").into(),
+            name: host.unwrap_or(channel::this_machine!()).into(),
             glyph: "server",
             colour: None,
             state,

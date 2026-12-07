@@ -318,8 +318,10 @@ impl ConfirmSheet {
             }
             Some(Confirm::CloudSignedOut { by, device, at }) => {
                 let line = agents::cloud::signed_out_line(by, device, *at, &chrono::Local);
-                let body =
-                    format!("{line} Projects and sessions on this Mac are untouched \u{2014} it just can't find your other machines until you sign in again.");
+                let body = format!(
+                    "{line} Projects and sessions on {} are untouched \u{2014} it just can't find your other machines until you sign in again.",
+                    channel::this_machine!(lower)
+                );
                 let tile = div()
                     .size(px(32.))
                     .flex()
@@ -331,7 +333,7 @@ impl ConfirmSheet {
                     .child(icon("log-out", 15., TEXT_2));
                 let again = cancel("Sign in again").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.alternate(cx)));
                 let ok = ui::button("confirm-go", Variant::Primary, None, "OK").h(px(30.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
-                ui::ruled_dialog(Some(tile), "This Mac was signed out of Zoes Cloud", [text(body)], [again, ok])
+                ui::ruled_dialog(Some(tile), concat!(channel::this_machine!(), " was signed out of Zoes Cloud"), [text(body)], [again, ok])
             }
             Some(Confirm::UpdateHost { name, windows, .. }) => {
                 let closes = windows.then(|| {

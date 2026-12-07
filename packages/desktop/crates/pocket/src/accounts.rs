@@ -411,9 +411,9 @@ impl Desktop {
         Some(Some(self.fleet.hosts.list.iter().find(|h| &h.id == id)?.clone()))
     }
 
-    /// "this Mac", else the host's name, to sit inside a sentence.
+    /// This machine as a sentence names it ("this Mac"), else the host's name, to sit inside a sentence.
     pub(crate) fn machine_name(&self, host: &Host) -> String {
-        host.as_deref().map_or_else(|| "this Mac".into(), |id| self.host_name(id))
+        host.as_deref().map_or_else(|| channel::this_machine!(lower).into(), |id| self.host_name(id))
     }
 
     /// Reads the machine's accounts, then, with `usage`, has its pocketd fetch their usage. A failed read keeps what was shown.

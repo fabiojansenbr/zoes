@@ -277,7 +277,7 @@ fn shell_path(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Sett
 
 /// Why `path` can't be a shell, or `None` when it can.
 fn shell_problem(path: &str, runs: impl Fn(&str) -> bool) -> Option<String> {
-    (!runs(path)).then(|| format!("{} isn't a program this Mac can run", crate::util::tilde(path)))
+    (!runs(path)).then(|| format!("{} isn't a program {} can run", crate::util::tilde(path), channel::this_machine!(lower)))
 }
 
 #[cfg(test)]

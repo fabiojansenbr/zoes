@@ -23,7 +23,7 @@ const ROWS: [Row; 2] = [
         sends: &[
             "Which part of Zoes broke",
             "Your Zoes and macOS version",
-            "A random code for this Mac, so we can tell repeat crashes apart. It isn't linked to you.",
+            concat!("A random code for ", channel::this_machine!(lower), ", so we can tell repeat crashes apart. It isn't linked to you."),
         ],
     },
     Row {

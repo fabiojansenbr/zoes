@@ -183,7 +183,7 @@ impl Settings {
         let hosts = &self.side.hosts;
         let here = HostFacts {
             id: THIS_MAC.into(),
-            name: "This Mac".into(),
+            name: channel::this_machine!().into(),
             address: None,
             online: !self.side.link_down,
             version: self.host.status.as_ref().map(|s| s.version.clone()),

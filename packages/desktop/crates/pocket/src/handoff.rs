@@ -392,12 +392,12 @@ impl HandoffState {
 
     /// Machine `id`'s name mid-sentence, where this Mac's reads in lower case.
     fn sentence_name(&self, id: &str) -> String {
-        if id == THIS_MAC { "this Mac".into() } else { self.name(id) }
+        if id == THIS_MAC { channel::this_machine!(lower).into() } else { self.name(id) }
     }
 }
 
 pub(crate) fn free_to_close(name: &str, machine: &str) -> String {
-    if machine == THIS_MAC { "You can close this Mac.".into() } else { format!("{name} can be shut down.") }
+    if machine == THIS_MAC { concat!("You can close ", channel::this_machine!(lower), ".").into() } else { format!("{name} can be shut down.") }
 }
 
 /// What `next_step` reads of the handoff before running its step, so the step runs with the sheet's `Entity` free.
@@ -1239,7 +1239,7 @@ mod tests {
 
     #[test]
     fn the_done_sheet_says_this_mac_can_close_or_the_host_left_can_shut_down() {
-        assert_eq!(free_to_close("This Mac", THIS_MAC), "You can close this Mac.");
+        assert_eq!(free_to_close(channel::this_machine!(), THIS_MAC), concat!("You can close ", channel::this_machine!(lower), "."));
         assert_eq!(free_to_close("devbox", "devbox"), "devbox can be shut down.");
     }
 

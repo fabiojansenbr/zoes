@@ -385,7 +385,7 @@ impl Desktop {
                 let name = match menu {
                     Menu::Project => self.repo_name(&value),
                     Menu::Agent => self.agent_name(&value),
-                    Menu::Host if value == THIS_MAC => "This Mac".to_string(),
+                    Menu::Host if value == THIS_MAC => channel::this_machine!().to_string(),
                     Menu::Host => self.host_name(&value),
                 };
                 (value, name)

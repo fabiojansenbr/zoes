@@ -42,7 +42,7 @@ pub(super) const ROWS: &[Setting] = &[
     Setting::path("worktree-folder", "Locations", "Worktree folder", |s| s.worktree_root(&shared()), |s, p| s.worktree.root = p)
         .hint("New worktrees go in <folder>/<project>/<name>"),
     Setting::path("clone-folder", "Locations", "Clone folder", |s| s.clone_root(&home()), |s, p| s.worktree.clone_root = p)
-        .hint("Where Clone\u{2026} puts new repositories on This Mac"),
+        .hint(concat!("Where Clone\u{2026} puts new repositories on ", channel::this_machine!())),
     Setting::switch("delete-branch", "Deleting a worktree", "Also delete its branch", |s| s.worktree.delete_branch, |s, on| s.worktree.delete_branch = on)
         .hint("Local branch only. Remote branches are never deleted"),
     Setting::choice(
@@ -453,7 +453,7 @@ impl Settings {
                 .map(|&n| {
                     let m = &self.side.machines[n];
                     let host = m.host.clone();
-                    let how = if host.is_none() { "Folder on this Mac" } else { "Browse its folders" };
+                    let how = if host.is_none() { concat!("Folder on ", channel::this_machine!(lower)) } else { "Browse its folders" };
                     dropdown::pick_row(("add-project-on", n), false)
                         .gap(px(8.))
                         .child(tile(m.glyph, m.colour, 18.))

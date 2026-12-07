@@ -619,7 +619,7 @@ fn plan(query: &Query, root: Option<String>) -> Result<Option<(String, Regex)>, 
     if query.text.is_empty() {
         return Ok(None);
     }
-    let root = root.ok_or("Search reads folders on this Mac only")?;
+    let root = root.ok_or(concat!("Search reads folders on ", channel::this_machine!(lower), " only"))?;
     Ok(Some((root, query.matcher()?)))
 }
 
@@ -809,7 +809,7 @@ mod tests {
     fn an_empty_query_searches_nothing_and_a_folder_on_a_host_or_a_bad_pattern_says_why() {
         let q = |text: &str, regex: bool| Query { text: text.into(), regex, ..Query::default() };
         assert!(plan(&q("", false), Some("/r".into())).unwrap().is_none());
-        assert_eq!(plan(&q("a", false), None).unwrap_err(), "Search reads folders on this Mac only");
+        assert_eq!(plan(&q("a", false), None).unwrap_err(), concat!("Search reads folders on ", channel::this_machine!(lower), " only"));
         assert_eq!(plan(&q("(", true), Some("/r".into())).unwrap_err(), "error: unclosed group");
         assert_eq!(plan(&q("a", false), Some("/r".into())).unwrap().map(|(root, _)| root).as_deref(), Some("/r"));
     }

@@ -163,7 +163,7 @@ impl Settings {
             who: Who {
                 id: "machine-here".into(),
                 icon: "machine-laptop",
-                name: "This Mac".into(),
+                name: channel::this_machine!().into(),
                 glyph: if connected { Glyph::Done } else { Glyph::Needs },
                 line: here_line.unwrap_or_else(|| service_line(connected, self.host.status.as_ref())),
             },
@@ -196,7 +196,7 @@ impl Settings {
         let query = self.projects.hosts_filter.read(cx).value().to_string();
         let filtering = self.side.hosts.rows.len() + 1 > FILTER_ABOVE;
         let query = if filtering { query } else { String::new() };
-        let show_here = filter_matches(&query, &["This Mac"]);
+        let show_here = filter_matches(&query, &[channel::this_machine!()]);
         let mut others: Vec<Other> = Vec::new();
         for i in 0..self.side.hosts.rows.len() {
             let r = &self.side.hosts.rows[i];

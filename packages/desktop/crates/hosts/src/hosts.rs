@@ -64,7 +64,7 @@ pub fn failure_message(failure: Failure, name: &str) -> String {
         Failure::Dropped => format!("Lost the connection to {name}."),
         Failure::Throttled => format!("{name} is limiting sign-ins after failed attempts. Trying again shortly."),
         Failure::NotRunning => format!("Zoes is stopped on {name}."),
-        Failure::Unpaired => format!("Zoes on {name} didn't accept this Mac. Reconnect to pair again."),
+        Failure::Unpaired => format!("Zoes on {name} didn't accept {}. Reconnect to pair again.", channel::this_machine!(lower)),
         Failure::PathTooLong => format!("The path to Zoes on {name} is too long to forward."),
         Failure::Other => format!("Couldn't connect to {name}."),
     }

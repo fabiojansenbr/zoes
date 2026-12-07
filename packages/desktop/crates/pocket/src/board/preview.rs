@@ -236,7 +236,7 @@ impl Desktop {
             repo: self.repos.get(&ticket.worktree).cloned(),
             totals: Default::default(),
             ask,
-            machine: self.project_host_name(&ticket.folder).unwrap_or_else(|| "This Mac".into()),
+            machine: self.project_host_name(&ticket.folder).unwrap_or_else(|| channel::this_machine!().into()),
             run: agent.map(|agent| Run { started: agent.created_at, model: agent.model.clone(), effort: agent.effort.clone(), access: agent.access.clone() }),
             pr: pr.map(|pr| (pr.number, pr.opened as i64)),
         })

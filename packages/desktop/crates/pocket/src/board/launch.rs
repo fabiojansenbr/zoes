@@ -538,7 +538,7 @@ impl Desktop {
             default_access: self.store.agents.access(),
             efforts: self.launch_efforts(provider, &launch.choices.pick.model),
             locatable: launch.attachments.len() <= 1 && !launch.attachments.iter().any(|a| a.reused),
-            machine: project.and_then(|path| hosts::split(path).0).map_or_else(|| "This Mac".to_string(), |host| self.host_name(host)),
+            machine: project.and_then(|path| hosts::split(path).0).map_or_else(|| channel::this_machine!().to_string(), |host| self.host_name(host)),
             branches: launch.side.branches.clone(),
             default_branch: launch.side.default_branch.clone(),
             taken: launch.side.taken.clone(),

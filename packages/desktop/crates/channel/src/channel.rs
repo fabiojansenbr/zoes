@@ -64,6 +64,41 @@ fn identity(release: bool) -> &'static Identity {
     if release { &RELEASE } else { &DEV }
 }
 
+/// What the build's OS calls the machine Zoes runs on, as a literal: "This Mac", "This PC" on Windows, "This computer"
+/// elsewhere. `this_machine!(lower)` is the same inside a sentence ("this Mac"). A literal, so `concat!` takes it.
+#[cfg(target_os = "macos")]
+#[macro_export]
+macro_rules! this_machine {
+    () => {
+        "This Mac"
+    };
+    (lower) => {
+        "this Mac"
+    };
+}
+
+#[cfg(windows)]
+#[macro_export]
+macro_rules! this_machine {
+    () => {
+        "This PC"
+    };
+    (lower) => {
+        "this PC"
+    };
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+#[macro_export]
+macro_rules! this_machine {
+    () => {
+        "This computer"
+    };
+    (lower) => {
+        "this computer"
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,6 +124,19 @@ mod tests {
     fn release_keeps_the_names_installed_copies_depend_on() {
         let r = identity(true);
         assert_eq!((r.home_dir_name, r.bundle_id, r.daemon_label), (".zoes", "dev.mingo.anywhere", "dev.mingo.anywhere.pocketd"));
+    }
+
+    #[test]
+    fn this_machine_is_named_for_the_os_the_app_was_built_for() {
+        let want = if cfg!(target_os = "macos") {
+            "This Mac"
+        } else if cfg!(windows) {
+            "This PC"
+        } else {
+            "This computer"
+        };
+        assert_eq!(this_machine!(), want);
+        assert_eq!(concat!("on ", this_machine!(lower)), format!("on t{}", &want[1..]));
     }
 
     #[test]
