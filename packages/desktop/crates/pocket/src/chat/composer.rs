@@ -395,7 +395,6 @@ pub(crate) struct Frame {
     face: Option<prompt_box::Face>,
     tray: Option<queue::Tray>,
     transcript: Option<std::sync::Arc<chat::Transcript>>,
-    events: Option<Div>,
     map: Option<AnyElement>,
     chip: Option<account_chip::Chip>,
     said: Option<(&'static str, String)>,
@@ -405,7 +404,7 @@ pub(crate) struct Frame {
 
 impl ComposerState {
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, events, chip, said, branch, host } = frame;
+        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host } = frame;
         let agent = &agent;
         let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
         let input = self.input.read(cx).focus_handle(cx);
@@ -462,7 +461,6 @@ impl ComposerState {
             .flex_col()
             .children(map)
             .children(btw)
-            .children(events)
             .children(background)
             .children(tray)
             .child(body)
@@ -1053,7 +1051,6 @@ impl Desktop {
             tray,
             transcript,
             map,
-            events: self.delegated_event_rows(&agent.id, cx),
             chip,
             said,
             branch,

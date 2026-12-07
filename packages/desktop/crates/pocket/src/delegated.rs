@@ -8,7 +8,7 @@ mod reports;
 mod session;
 
 pub(crate) use delivery::{Arrivals, delivered};
-pub(crate) use panel::{EventRow, Material, material};
+pub(crate) use panel::{Material, material};
 pub(crate) use reports::{Group, Report, drawn, group, reading, spans, standing};
 
 use crate::desktop::Desktop;

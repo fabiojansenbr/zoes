@@ -93,19 +93,18 @@ pub(super) fn clock(ms: i64) -> String {
 struct PhaseLook {
     label: &'static str,
     colour: Token,
-    event: Option<&'static str>,
 }
 
 fn phase_look(p: Phase) -> PhaseLook {
-    let (label, colour, event) = match p {
-        Phase::Starting => ("Starting", TEXT_3, None),
-        Phase::Working => ("Working", TEXT_3, None),
-        Phase::Asking => ("Needs you", WAITING_TEXT, Some("asks")),
-        Phase::Done => ("Done", TEXT_3, Some("done")),
-        Phase::Failed => ("Failed", FAILED_TEXT, Some("failed")),
-        Phase::Stopped => ("Stopped", TEXT_3, None),
+    let (label, colour) = match p {
+        Phase::Starting => ("Starting", TEXT_3),
+        Phase::Working => ("Working", TEXT_3),
+        Phase::Asking => ("Needs you", WAITING_TEXT),
+        Phase::Done => ("Done", TEXT_3),
+        Phase::Failed => ("Failed", FAILED_TEXT),
+        Phase::Stopped => ("Stopped", TEXT_3),
     };
-    PhaseLook { label, colour, event }
+    PhaseLook { label, colour }
 }
 
 fn question(d: &Delegation) -> Option<&str> {
@@ -242,29 +241,18 @@ fn ended_fold(c: Counts, query: &str) -> Option<(usize, usize)> {
     (c.total > FOLD_ABOVE && ended > 0 && !c.settled() && query.is_empty()).then_some((done, c.failed))
 }
 
-fn recent_events(g: &Groups, entries: &[Entry]) -> Vec<usize> {
-    let mut asking = g.asking.clone();
-    asking.sort_by_key(|&i| {
-        let d = &entries[i].delegation;
-        std::cmp::Reverse((d.settled_at, d.created_at))
-    });
-    asking.into_iter().chain(g.ended.iter().copied().filter(|&i| phase_look(entries[i].delegation.phase()).event.is_some())).take(3).collect()
-}
-
 #[derive(Default)]
 struct Tasks {
     entries: Vec<Entry>,
     counts: Counts,
     groups: Groups,
-    recent: Vec<usize>,
 }
 
 impl Tasks {
     fn new(entries: Vec<Entry>) -> Self {
         let counts = Counts::of(entries.iter().map(|e| &e.delegation));
         let groups = groups(&entries);
-        let recent = recent_events(&groups, &entries);
-        Self { entries, counts, groups, recent }
+        Self { entries, counts, groups }
     }
 }
 
@@ -324,37 +312,6 @@ impl Popover {
 /// Capture draws only a few frames per step, so it needs the settled panel.
 fn still(reduce_motion: bool, capturing: bool) -> bool {
     reduce_motion || capturing
-}
-
-pub(crate) struct EventRow {
-    pub task: String,
-    pub child: String,
-    pub provider: String,
-    pub title: String,
-    pub verb: &'static str,
-    pub colour: Token,
-    pub question: Option<String>,
-}
-
-impl Entry {
-    fn event_row(&self) -> Option<EventRow> {
-        let d = &self.delegation;
-        let look = phase_look(d.phase());
-        let verb = look.event?;
-        let (role, title) = row_title(d, self.role.as_deref());
-        Some(EventRow {
-            task: d.task_id.clone(),
-            child: d.child_id.clone(),
-            provider: d.agent.clone(),
-            title: match role {
-                Some(role) => format!("{role} {title}"),
-                None => title,
-            },
-            verb,
-            colour: if d.phase() == Phase::Asking { TEXT_3 } else { look.colour },
-            question: question(d).map(|q| format!("“{q}”")),
-        })
-    }
 }
 
 enum PanelAction {
@@ -889,7 +846,7 @@ impl Desktop {
         view
     }
 
-    pub(crate) fn open_delegation_from(&mut self, parent: &str, child: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_delegation_from(&mut self, parent: &str, child: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(slot) = self.delegated.panels.get(parent) {
             slot.update(cx, |v, cx| v.set_open(false, window, cx));
         }
@@ -992,12 +949,6 @@ impl Desktop {
             v.search.update(cx, |input, cx| input.set_value(query.to_string(), window, cx));
             v.search_for(query.to_string());
         });
-    }
-
-    pub(crate) fn delegated_events(&self, agent: &str, cx: &App) -> Vec<EventRow> {
-        let Some(slot) = self.delegated.panels.get(agent).filter(|_| session_chrome(&self.agents.list, agent)) else { return Vec::new() };
-        let tasks = &slot.read(cx).tasks;
-        tasks.recent.iter().filter_map(|&i| tasks.entries[i].event_row()).collect()
     }
 
     pub(crate) fn delegated_panel(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<PanelView>> {
@@ -1179,7 +1130,7 @@ fn row(entry: &Entry, down: Option<String>, now: i64, height: f32, on_action: &O
 mod tests {
     use super::{
         Act, Entry, Groups, Item, Material, Page, Popover, QUESTION_LINE, QUESTION_TOP_GAP, ROW_H, body_items, clock, ended_fold, groups, headline, matches,
-        material, named_questions, question, recent_events, row_height, row_title, session_chrome, still, update_roles, whole_rows,
+        material, named_questions, question, row_height, row_title, session_chrome, still, update_roles, whole_rows,
     };
     use agents::Summary;
     use agents::delegations::{Counts, Delegation};
@@ -1241,20 +1192,6 @@ mod tests {
         assert_eq!(g.asking, [2]);
         assert_eq!(g.running, [3, 0]);
         assert_eq!(g.ended, [4, 5, 1]);
-        assert_eq!(recent_events(&g, &entries), [2, 4, 1]);
-    }
-
-    #[test]
-    fn recent_events_put_newer_questions_first_and_leave_out_active_and_stopped_sessions() {
-        let entries = [
-            entry("older question", "working", "First?", 10, 0),
-            entry("newer question", "working", "Second?", 20, 0),
-            entry("stopped", "cancelled", "", 1, 60),
-            entry("older failure", "failed", "", 1, 40),
-            entry("newer success", "completed", "", 1, 50),
-            entry("running", "working", "", 41, 0),
-        ];
-        assert_eq!(recent_events(&groups(&entries), &entries), [1, 0, 4]);
     }
 
     #[test]
@@ -1372,14 +1309,14 @@ mod tests {
     }
 
     #[test]
-    fn a_new_bot_role_updates_the_title_search_and_event_without_a_task_update() {
+    fn a_new_bot_role_updates_the_title_and_search_without_a_task_update() {
         let mut row = entry("asks", "working", "Which runner?", 0, 0);
         row.delegation.title = "Add tests".into();
         row.delegation.child_id = "child".into();
         let mut entries = [row];
         assert!(update_roles(&mut entries, &HashMap::from([("child", "QA")])));
         assert!(matches(&entries[0], "qa"));
-        assert_eq!(entries[0].event_row().unwrap().title, "QA · Add tests");
+        assert_eq!(row_title(&entries[0].delegation, entries[0].role.as_deref()), (Some("QA \u{b7}".into()), "Add tests".into()));
         assert!(!update_roles(&mut entries, &HashMap::from([("child", "QA")])));
         assert!(update_roles(&mut entries, &HashMap::new()));
         assert!(!matches(&entries[0], "qa"));
