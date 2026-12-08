@@ -39,12 +39,37 @@ fn dot() -> Div {
     div().size(px(3.)).mx(px(8.)).rounded(px(2.)).bg(TEXT_5)
 }
 
-/// Under an answer: copy it, run its turn again, then how long it took and when it came.
+/// What a turn changed in the work tree, which `on_click` shows in Changes.
+pub(super) fn changed(id: &str, files: usize, added: usize, removed: usize, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+    let files = if files == 1 { "1 file".to_string() } else { format!("{files} files") };
+    div()
+        .id(SharedString::from(format!("changed-{id}")))
+        .h(px(26.))
+        .ml(px(4.))
+        .px(px(8.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .rounded(px(7.))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .hover(|d| d.bg(FILL_3))
+        .active(|d| d.bg(FILL_4))
+        .tooltip(|window, cx| Tooltip::new("Show what this turn changed").build(window, cx))
+        .on_click(on_click)
+        .child(icon("diff-multiple", 14., TEXT_4))
+        .child(files)
+        .child(ui::meta_diff(added, removed, 12.))
+}
+
+/// Under an answer: copy it, run its turn again, what its turn changed, then how long it took and when it came.
 pub(super) fn meta(
     id: &str,
     copied: bool,
     copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     retry: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+    changed: Option<Stateful<Div>>,
     worked: Option<String>,
     at: Option<i64>,
 ) -> Div {
@@ -64,6 +89,7 @@ pub(super) fn meta(
         .text_color(TEXT_4)
         .child(action(format!("copy-{id}"), if copied { "check" } else { "copy" }, 30., 16., "Copy answer", copy))
         .children(retry.map(|r| action(format!("retry-{id}"), "redo", 30., 16., "Retry this turn", r)))
+        .children(changed)
         .children(stats)
 }
 

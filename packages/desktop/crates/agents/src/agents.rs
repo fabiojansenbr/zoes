@@ -4,6 +4,7 @@ mod golden;
 
 pub mod automations;
 pub mod catalogs;
+pub mod checkpoints;
 pub mod cloud;
 pub mod delegations;
 pub mod direct;
@@ -88,6 +89,10 @@ pub struct Agents {
     pub teams: Arc<Vec<teams::Team>>,
     pub delegations: Delegations,
     pub queues: Queues,
+    /// Each chat's turns, from its pocketd's `checkpoint.list` and `checkpoint.update`.
+    pub checkpoints: checkpoints::Checkpoints,
+    /// The pocketds that keep checkpoints and rewind their chats: this Mac's as "", a host's by its id.
+    pub rewinders: HashSet<String>,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
     pub holders: HashSet<String>,
     /// The pocketds that publish Remote Control state, keyed like `holders`.
@@ -252,6 +257,10 @@ impl Agents {
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
             Event::Ports(ports) => _ = self.ports.insert(source.unwrap_or_default().to_string(), ports),
+            Event::Checkpoints { agent, turns } => self.checkpoints.replace(&agent, turns),
+            Event::Checkpoint { agent, turn } => self.checkpoints.update(&agent, turn),
+            Event::Rewound { agent, rewound: Ok(r) } => self.checkpoints.cut(&agent, r.item_seq),
+            Event::Rewound { .. } | Event::RewindPreview { .. } => {}
             Event::AutomationError(_)
             | Event::BoardError(_)
             | Event::BoardMutation { .. }
@@ -437,8 +446,19 @@ impl Agents {
     }
 
     /// Notes whether the pocketd that connected as `source` (this Mac's for `None`) keeps its sessions' queues; its queues are asked for again.
+    /// Whether the pocketd that runs `agent` keeps checkpoints and rewinds its chats.
+    pub fn rewinds(&self, agent: &str) -> bool {
+        self.rewinders.contains(agent.split_once('/').map_or("", |(host, _)| host))
+    }
+
     fn holds_queues(&mut self, source: Option<&str>, caps: &[String]) {
         let key = source.unwrap_or_default();
+        if caps.iter().any(|c| c == checkpoints::CHECKPOINT_CAP) {
+            self.rewinders.insert(key.to_string());
+        } else {
+            self.rewinders.remove(key);
+        }
+        self.checkpoints.reconnected(source);
         if caps.iter().any(|c| c == ORCHESTRATOR_CAP) {
             self.holders.insert(key.to_string());
         } else {

@@ -1,5 +1,5 @@
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Screen;
+use crate::desktop::chrome::{Confirm, Screen};
 use crate::desktop::dock::Badge;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
@@ -344,6 +344,18 @@ impl Desktop {
                 cx.notify();
             }
             Event::Btw { request, answer } => self.chat_btw_answered(&request, answer, cx),
+            Event::RewindPreview { agent, preview } => match preview {
+                Ok(preview) => self.arrive(Confirm::Rewind { agent, preview }, cx),
+                Err(message) => self.fail(message, cx),
+            },
+            Event::Rewound { agent, rewound } => {
+                match &rewound {
+                    Ok(r) => self.chat_take_back(&agent, &r.prompt, window, cx),
+                    Err(message) => self.fail(message.clone(), cx),
+                }
+                cx.notify();
+                return Some(Event::Rewound { agent, rewound });
+            }
             Event::RemoteControl { agent, url } => self.chat_remote_controlled(agent, url, cx),
             Event::NamingFailed(_) => {
                 self.fail("Couldn't name the session from its prompt", cx);

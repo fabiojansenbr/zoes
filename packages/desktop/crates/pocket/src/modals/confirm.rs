@@ -335,6 +335,20 @@ impl ConfirmSheet {
                 let ok = ui::button("confirm-go", Variant::Primary, None, "OK").h(px(30.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
                 ui::ruled_dialog(Some(tile), concat!(channel::this_machine!(), " was signed out of Zoes Cloud"), [text(body)], [again, ok])
             }
+            Some(Confirm::Rewind { preview, .. }) => {
+                let lead = "The chat goes back to before this message, which comes back to the composer to edit and send again.";
+                let body = std::iter::once(text(lead.into())).chain(preview.summary().into_iter().map(text));
+                let cancel = cancel("Cancel").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
+                let (chat, files) = if preview.files {
+                    let chat = ui::button("confirm-rewind-chat", Variant::Secondary, None, "Rewind chat");
+                    let files = ui::button("confirm-go", Variant::Primary, None, "Rewind chat and files").h(px(30.));
+                    (chat, Some(files.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)))))
+                } else {
+                    (ui::button("confirm-rewind-chat", Variant::Primary, None, "Rewind chat"), None)
+                };
+                let chat = chat.h(px(30.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.alternate(cx)));
+                ui::ruled_dialog(None, "Edit from here?", body, std::iter::once(cancel).chain([chat]).chain(files))
+            }
             Some(Confirm::UpdateHost { name, windows, .. }) => {
                 let closes = windows.then(|| {
                     div().text_size(px(13.)).text_color(TEXT_BODY).child(format!("pocketd restarts, so terminals on {name} close.")).into_any_element()
@@ -536,7 +550,11 @@ impl Desktop {
             Confirm::DeleteTicket(id) => ConfirmText::delete_ticket(&self.delete_ticket_title(id)),
             Confirm::DeleteTeam(id) => ConfirmText::delete_team(&self.team_place(id, cx)),
             Confirm::RevokeDevice { name, .. } => ConfirmText::revoke_device(name),
-            Confirm::DeleteCloudAccount(_) | Confirm::CloudSignedOut { .. } | Confirm::RemoveHost { .. } | Confirm::UpdateHost { .. } => {
+            Confirm::DeleteCloudAccount(_)
+            | Confirm::CloudSignedOut { .. }
+            | Confirm::RemoveHost { .. }
+            | Confirm::UpdateHost { .. }
+            | Confirm::Rewind { .. } => {
                 return Some(Sheet::Own);
             }
             Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
@@ -575,6 +593,7 @@ impl Desktop {
                 self.close_doc(&Doc::File(path), cx);
             }
             Confirm::SwitchAgent { agent, provider, model } => _ = self.open_switched_chat(&agent, &provider, &model, false, cx),
+            Confirm::Rewind { agent, preview } => self.outbox.rewind(&agent, preview.item_seq, false),
             Confirm::CloudSignedOut { .. } => {
                 self.settings.update(cx, |s, _| s.show(crate::settings::Section::Cloud));
                 if self.screen != Screen::Settings {
@@ -617,6 +636,7 @@ impl Desktop {
             Confirm::UpdateHost { id, .. } => self.install_host(&id, true, cx),
             Confirm::RemoveAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.remove"), cx),
             Confirm::SignOutAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.signout"), cx),
+            Confirm::Rewind { agent, preview } => self.outbox.rewind(&agent, preview.item_seq, true),
         }
     }
 }

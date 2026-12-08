@@ -256,6 +256,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| cloud::decode(&f.kind, &raw))
             .or_else(|| delegation_event(&f.kind, &raw))
             .or_else(|| queue::decode(&f.kind, &raw).map(|(agent, entries)| Event::Queue { agent, entries }))
+            .or_else(|| crate::checkpoints::decode(&f.kind, &raw))
         {
             carry.report(tx, vec![ev])?;
             continue;

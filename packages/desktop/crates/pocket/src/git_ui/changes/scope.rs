@@ -3,6 +3,7 @@ use super::compare::{Choice, switch_label};
 use crate::modals::new_session::picker::{menu_input, pick_head};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use store::scope::Against;
 use store::scope::Scope;
 use theme::*;
 
@@ -57,9 +58,10 @@ impl Changes {
             .children(totals)
     }
 
-    /// Uncommitted, and the branches to compare against found by the search.
+    /// Uncommitted, and the branches and chat turns to compare against found by the search.
     fn scope_menu(&self, scope: &Scope, cx: &mut Context<Self>) -> Stateful<Div> {
         let choices = self.compare_choices(cx);
+        let turns = self.turn_choices(cx);
         let mut rows = Vec::new();
         if !choices.is_empty() {
             rows.push(pick_head("Branches").into_any_element());
@@ -72,7 +74,28 @@ impl Changes {
             let chosen = scope.compare && choice.against() == scope.against;
             let row =
                 ui::pick_row(("compare-ref", n), chosen, Some(icon("branch", 13., TEXT_3)), div().font_family(MONO).text_size(px(12.5)).child(label), meta)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_compare(choice.clone(), cx)));
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_compare(choice.against(), cx)));
+            rows.push(row.into_any_element());
+        }
+        if !turns.is_empty() {
+            rows.push(pick_head("Chat turns").into_any_element());
+        }
+        for (n, turn) in turns.into_iter().enumerate() {
+            let against = turn.against();
+            let chosen = scope.compare && matches!(&scope.against, Against::Turn { range, .. } if *range == turn.range);
+            let meta = match turn.files {
+                0 => "no files".to_string(),
+                1 => "1 file".to_string(),
+                n => format!("{n} files"),
+            };
+            let row = ui::pick_row(
+                ("compare-turn", n),
+                chosen,
+                Some(icon("conversation", 13., TEXT_3)),
+                div().truncate().text_size(px(12.5)).child(turn.label),
+                Some(meta),
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_compare(against.clone(), cx)));
             rows.push(row.into_any_element());
         }
         let uncommitted = ui::menu_pick("compare-uncommitted", icon("list-flat", 13., TEXT_3), "Uncommitted", !scope.compare).on_click(cx.listener(

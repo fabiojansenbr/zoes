@@ -17,4 +17,6 @@ pub enum Against {
     Base,
     /// Another branch, local or on origin.
     Ref(String),
+    /// What one chat turn changed: `range` is `start..end`, the commits pocketd took when its prompt went out and when it ended.
+    Turn { range: String, label: String },
 }

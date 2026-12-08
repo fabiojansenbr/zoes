@@ -136,6 +136,11 @@ pub enum Confirm {
         provider: String,
         model: String,
     },
+    /// Takes the chat `agent` back to before the prompt `preview` is for: OK with its files, the other button the chat alone.
+    Rewind {
+        agent: String,
+        preview: agents::checkpoints::Preview,
+    },
 }
 
 /// The sidebar row whose `⋯` menu is open.

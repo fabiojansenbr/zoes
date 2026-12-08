@@ -17,6 +17,7 @@ impl Desktop {
             Tab::Doc(Doc::File(p) | Doc::Diff(p)) => basename(p),
             Tab::Doc(Doc::CommitFile { sha, path }) => format!("{} ({})", basename(path), git::short_sha(sha)),
             Tab::Doc(Doc::PrFile { path, .. }) => format!("{} (PR)", basename(path)),
+            Tab::Doc(Doc::CompareFile { against, path }) if git::compare::range(against).is_some() => format!("{} (turn)", basename(path)),
             Tab::Doc(Doc::CompareFile { against, path }) => format!("{} (vs {against})", basename(path)),
             Tab::Doc(Doc::Commit(sha)) => git::short_sha(sha).to_string(),
             Tab::Panel(panel) => panel_label(*panel).to_string(),

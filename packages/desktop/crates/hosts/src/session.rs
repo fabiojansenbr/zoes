@@ -155,6 +155,15 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::McpActFailed { agent, .. }
         | Event::RemoteControl { agent, .. } => t(agent),
         Event::Queue { agent, .. } | Event::QueueFailed { agent, .. } => t(agent),
+        Event::Checkpoints { agent, turns } => {
+            t(agent);
+            turns.iter_mut().for_each(|turn| turn.top = crate::place(host, &turn.top));
+        }
+        Event::Checkpoint { agent, turn } => {
+            t(agent);
+            turn.top = crate::place(host, &turn.top);
+        }
+        Event::RewindPreview { agent, .. } | Event::Rewound { agent, .. } => t(agent),
         Event::Delegations { agent, items } => {
             t(agent);
             items.iter_mut().for_each(|d| tag_delegation(host, d));
@@ -315,6 +324,18 @@ impl Outboxes {
 
     pub fn interrupt(&self, agent_id: &str) {
         self.by_id(agent_id, |o, id| o.interrupt(id));
+    }
+
+    pub fn checkpoints(&self, agent_id: &str) {
+        self.by_id(agent_id, |o, id| o.checkpoints(id));
+    }
+
+    pub fn rewind_preview(&self, agent_id: &str, item_seq: i64) {
+        self.by_id(agent_id, |o, id| o.rewind_preview(id, item_seq));
+    }
+
+    pub fn rewind(&self, agent_id: &str, item_seq: i64, files: bool) {
+        self.by_id(agent_id, |o, id| o.rewind(id, item_seq, files));
     }
 
     pub fn send_now(&self, agent_id: &str) {
@@ -673,6 +694,32 @@ mod tests {
         let mut page = Event::Page { agent: "a1".into(), items: vec![delivery()], max_seq: 1 };
         assert!(tag_event("devbox", &mut page));
         assert!(matches!(page, Event::Page { items, .. } if items[0].child_ids == ["devbox/a2"]));
+    }
+
+    #[test]
+    fn a_hosts_checkpoints_name_its_chat_by_the_tagged_id_and_its_work_tree_under_the_host() {
+        let turn = || agents::checkpoints::Turn { item_seq: 4, top: "/home/me/app".into(), ..Default::default() };
+        let mut listed = Event::Checkpoints { agent: "a1".into(), turns: vec![turn()] };
+        assert!(tag_event("devbox", &mut listed));
+        assert!(matches!(listed, Event::Checkpoints { agent, turns } if agent == "devbox/a1" && turns[0].top == "//devbox/home/me/app"));
+        let mut one = Event::Checkpoint { agent: "a1".into(), turn: turn() };
+        assert!(tag_event("devbox", &mut one));
+        assert!(matches!(one, Event::Checkpoint { agent, turn } if agent == "devbox/a1" && turn.top == "//devbox/home/me/app"));
+        let mut failed = Event::Rewound { agent: "a1".into(), rewound: Err("No checkpoint".into()) };
+        assert!(tag_event("devbox", &mut failed));
+        assert!(matches!(failed, Event::Rewound { agent, .. } if agent == "devbox/a1"));
+    }
+
+    #[test]
+    fn a_rewind_of_a_hosts_chat_reaches_that_host_with_its_own_id() {
+        let (out, here, there) = outboxes();
+        out.checkpoints("devbox/a1");
+        out.rewind_preview("devbox/a1", 4);
+        out.rewind("devbox/a1", 4, true);
+        let sent: Vec<Value> = there.try_iter().collect();
+        assert_eq!(sent.iter().map(|m| m["agentId"].clone()).collect::<Vec<_>>(), [json!("a1"), json!("a1"), json!("a1")]);
+        assert_eq!((sent[2]["type"].clone(), sent[2]["itemSeq"].clone(), sent[2]["files"].clone()), (json!("checkpoint.rewind"), json!(4), json!(true)));
+        assert!(here.try_iter().next().is_none());
     }
 
     fn outboxes() -> (Outboxes, std::sync::mpsc::Receiver<Value>, std::sync::mpsc::Receiver<Value>) {

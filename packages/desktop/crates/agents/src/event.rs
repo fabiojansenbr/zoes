@@ -268,6 +268,26 @@ pub enum Event {
         auth_url: String,
         acted: bool,
     },
+    /// Every turn of chat `agent` that has checkpoints, oldest first, sent whole.
+    Checkpoints {
+        agent: String,
+        turns: Vec<crate::checkpoints::Turn>,
+    },
+    /// One turn of chat `agent` whose checkpoints landed.
+    Checkpoint {
+        agent: String,
+        turn: crate::checkpoints::Turn,
+    },
+    /// What a rewind of chat `agent` would do, or why pocketd can't tell.
+    RewindPreview {
+        agent: String,
+        preview: Result<crate::checkpoints::Preview, String>,
+    },
+    /// Chat `agent` went back to before a prompt, or why it didn't.
+    Rewound {
+        agent: String,
+        rewound: Result<crate::checkpoints::Rewound, String>,
+    },
     /// Every session `agent` delegated to, sent whole.
     Delegations {
         agent: String,

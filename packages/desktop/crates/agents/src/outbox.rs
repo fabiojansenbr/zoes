@@ -1,5 +1,6 @@
 use crate::McpAction;
 use crate::automations::AutomationDraft;
+use crate::checkpoints;
 use crate::hosts;
 use crate::ids::{
     BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, auto_id, board_id, cloud_id, delete_id,
@@ -92,6 +93,23 @@ impl Outbox {
 
     pub fn queue_send_now(&self, agent_id: &str, entry: &str) {
         self.send(json!({"type": "queue.send_now", "id": queue_id(), "agentId": agent_id, "entryId": entry}));
+    }
+
+    /// Asks for the chat's turns and their checkpoints.
+    pub fn checkpoints(&self, agent_id: &str) {
+        self.send(json!({"type": "checkpoint.list", "id": format!("{}{agent_id}", checkpoints::LIST), "agentId": agent_id}));
+    }
+
+    /// Asks what taking the chat back to before the prompt at `item_seq` would do to its files.
+    pub fn rewind_preview(&self, agent_id: &str, item_seq: i64) {
+        self.send(
+            json!({"type": "checkpoint.preview", "id": format!("{}{item_seq}:{agent_id}", checkpoints::PREVIEW), "agentId": agent_id, "itemSeq": item_seq}),
+        );
+    }
+
+    /// Takes the chat back to before the prompt at `item_seq`, and with `files` the files its turns changed since.
+    pub fn rewind(&self, agent_id: &str, item_seq: i64, files: bool) {
+        self.send(json!({"type": "checkpoint.rewind", "id": format!("{}{item_seq}:{agent_id}", checkpoints::REWIND), "agentId": agent_id, "itemSeq": item_seq, "files": files}));
     }
 
     pub fn interrupt(&self, agent_id: &str) {

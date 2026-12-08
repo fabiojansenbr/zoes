@@ -1,4 +1,5 @@
-//! What a worktree changed against another ref: the Compare scope of the Changes panel.
+//! What a worktree changed against another ref: the Compare scope of the Changes panel. A range, `from..to`, compares
+//! those two commits instead, as a chat turn's checkpoints do.
 
 use crate::{Blobs, FileStat, Runner, changed_files, git, git_bytes, output};
 use std::collections::HashMap;
@@ -8,19 +9,34 @@ fn fork(run: &Runner, cwd: &str, against: &str) -> String {
     git(run, cwd, &["merge-base", against, "HEAD"]).map_or_else(|| against.to_string(), |f| f.trim().to_string())
 }
 
-fn diff<'a>(fork: &'a str, format: &'a str) -> [&'a str; 6] {
-    ["diff", "-z", "-M", format, fork, "HEAD"]
+fn diff<'a>(from: &'a str, to: &'a str, format: &'a str) -> [&'a str; 6] {
+    ["diff", "-z", "-M", format, from, to]
+}
+
+/// The two commits `against` names as `from..to`; a branch name can't hold "..".
+pub fn range(against: &str) -> Option<(&str, &str)> {
+    against.split_once("..").filter(|(from, to)| !from.is_empty() && !to.is_empty() && !to.starts_with('.'))
+}
+
+/// What a Compare against `against` diffs: a range's two commits, else where HEAD left `against`, and HEAD.
+fn ends<'a>(run: &Runner, cwd: &str, against: &'a str) -> (String, &'a str) {
+    match range(against) {
+        Some((from, to)) => (from.to_string(), to),
+        None => (fork(run, cwd, against), "HEAD"),
+    }
 }
 
 /// The files HEAD changed since it left `against` (`<against>...HEAD`): `Ok(None)` when `against` names no commit, `Err` when git couldn't be asked, as on a host that isn't connected.
 pub fn read(run: &Runner, cwd: &str, against: &str) -> Result<Option<Vec<FileStat>>, String> {
-    let found = output(run, cwd, &["rev-parse", "--verify", "--quiet", &format!("{against}^{{commit}}")]).map_err(|e| e.to_string())?;
-    if !found.success() {
-        return Ok(None);
+    for commit in range(against).map_or_else(|| vec![against], |(from, to)| vec![from, to]) {
+        let found = output(run, cwd, &["rev-parse", "--verify", "--quiet", &format!("{commit}^{{commit}}")]).map_err(|e| e.to_string())?;
+        if !found.success() {
+            return Ok(None);
+        }
     }
-    let fork = fork(run, cwd, against);
-    let counts = numstat_z(&git(run, cwd, &diff(&fork, "--numstat")).unwrap_or_default());
-    let files = changed_files(&git(run, cwd, &diff(&fork, "--name-status")).unwrap_or_default())
+    let (from, to) = ends(run, cwd, against);
+    let counts = numstat_z(&git(run, cwd, &diff(&from, to, "--numstat")).unwrap_or_default());
+    let files = changed_files(&git(run, cwd, &diff(&from, to, "--name-status")).unwrap_or_default())
         .into_iter()
         .map(|f| {
             let (added, removed) = counts.get(&f.path).copied().unwrap_or_default();
@@ -30,13 +46,13 @@ pub fn read(run: &Runner, cwd: &str, against: &str) -> Result<Option<Vec<FileSta
     Ok(Some(files))
 }
 
-/// `path` where HEAD left `against`, read from its name before a rename, and at HEAD.
+/// `path` where HEAD left `against`, read from its name before a rename, and at HEAD; for a range, at its two commits.
 pub fn blobs(run: &Runner, cwd: &str, against: &str, path: &str) -> Blobs {
-    let fork = fork(run, cwd, against);
+    let (from, to) = ends(run, cwd, against);
     let show = |rev: &str, p: &str| git_bytes(run, cwd, &["show", &format!("{rev}:{p}")]);
-    let renamed_from = || changed_files(&git(run, cwd, &diff(&fork, "--name-status")).unwrap_or_default()).into_iter().find(|f| f.path == path)?.old_path;
-    let before = show(&fork, path).or_else(|| show(&fork, &renamed_from()?)).unwrap_or_default();
-    (before, show("HEAD", path).unwrap_or_default())
+    let renamed_from = || changed_files(&git(run, cwd, &diff(&from, to, "--name-status")).unwrap_or_default()).into_iter().find(|f| f.path == path)?.old_path;
+    let before = show(&from, path).or_else(|| show(&from, &renamed_from()?)).unwrap_or_default();
+    (before, show(to, path).unwrap_or_default())
 }
 
 /// Lines added and removed by path, from `git diff -z --numstat`; a binary file counts none.
@@ -57,7 +73,7 @@ fn numstat_z(out: &str) -> HashMap<String, (usize, usize)> {
 mod tests {
     use super::*;
     use crate::NotConnected;
-    use crate::tests::{committer, scratch_repo, sh};
+    use crate::tests::{committer, scratch_repo, sh, sha};
     use std::path::{Path, PathBuf};
 
     /// main with `a`, then `feature` off it changing `a` and adding `b`, while main gains `c`; on `feature`. Returns the scratch folder and the repo in it.
@@ -123,6 +139,25 @@ mod tests {
         assert_eq!(read(&Runner::Local, r, "deleted-branch"), Ok(None));
         assert!(read(&Runner::Remote(std::sync::Arc::new(NotConnected)), r, "main").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_range_compares_its_two_commits_whatever_head_and_the_tree_hold() {
+        let (dir, repo) = forked("range");
+        let r = repo.to_str().unwrap();
+        let (main, feature) = (sha(r, "main"), sha(r, "feature"));
+        std::fs::write(repo.join("a"), "uncommitted\n").unwrap();
+        let files: Vec<_> = compare(&repo, &format!("{main}..{feature}")).into_iter().map(|f| (f.path, f.status)).collect();
+        assert_eq!(files, [("a".to_string(), 'M'), ("b".into(), 'A'), ("c".into(), 'D')], "the range's own diff, not where HEAD left it");
+        assert_eq!(blobs(&Runner::Local, r, &format!("{main}..{feature}"), "a"), (b"a\n".to_vec(), b"changed\n".to_vec()));
+        assert_eq!(read(&Runner::Local, r, &format!("{main}..0000000000000000000000000000000000000000")), Ok(None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_two_commits_joined_by_two_dots_read_as_a_range() {
+        assert_eq!(range("abc..def"), Some(("abc", "def")));
+        assert_eq!((range("main"), range("..def"), range("abc.."), range("a...b")), (None, None, None, None));
     }
 
     #[test]

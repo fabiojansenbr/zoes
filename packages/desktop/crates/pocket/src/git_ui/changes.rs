@@ -14,7 +14,7 @@ use crate::git_ui::graph::{Graph, with_graph};
 use crate::git_ui::pull_requests::PrItem;
 use crate::region;
 use crate::renames::Slot;
-use compare::CompareView;
+use compare::{Choice, CompareView, TurnChoice};
 use git::{FileStat, Repo};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -238,11 +238,13 @@ pub(crate) struct Inputs {
     pub(crate) branch_was: Option<(String, Instant)>,
     pub(crate) seamed: bool,
     pub(crate) viewing: Option<(String, String)>,
+    /// The ended turns of the chats in the worktree, which the scope menu offers.
+    pub(crate) turns: Vec<TurnChoice>,
 }
 
 impl PartialEq for Inputs {
     fn eq(&self, other: &Self) -> bool {
-        let Self { cwd, repo, scope, tree, git, detail, split, options, offer, composing, ship_menu, branch_was, seamed, viewing } = self;
+        let Self { cwd, repo, scope, tree, git, detail, split, options, offer, composing, ship_menu, branch_was, seamed, viewing, turns } = self;
         let same_repo = match (repo, &other.repo) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (None, None) => true,
@@ -262,6 +264,7 @@ impl PartialEq for Inputs {
             && *branch_was == other.branch_was
             && *seamed == other.seamed
             && *viewing == other.viewing
+            && *turns == other.turns
     }
 }
 
@@ -336,8 +339,9 @@ impl Changes {
             }),
             cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, _, cx| match ev {
                 InputEvent::PressEnter { .. } => {
-                    if let Some(choice) = this.compare_choices(cx).into_iter().next() {
-                        this.pick_compare(choice, cx);
+                    let first = this.compare_choices(cx).first().map(Choice::against).or_else(|| this.turn_choices(cx).first().map(TurnChoice::against));
+                    if let Some(against) = first {
+                        this.pick_compare(against, cx);
                     }
                 }
                 InputEvent::Change => cx.notify(),
@@ -649,8 +653,12 @@ impl Desktop {
             .as_deref()
             .zip(repo.as_deref())
             .and_then(|(tree, r)| self.renames.was(tree, Slot::Branch, &r.branch, Instant::now()).map(|(from, at)| (from.to_string(), at)));
+        let mut turns =
+            cwd.as_deref().map_or_else(Vec::new, |tree| compare::turn_choices(self.agents.checkpoints.in_tree(tree), |agent| self.turn_title(agent)));
+        turns.truncate(compare::TURNS_LISTED);
         Inputs {
             composing: cwd.is_some() && self.pr.read(cx).composing == cwd,
+            turns,
             cwd,
             repo,
             scope,

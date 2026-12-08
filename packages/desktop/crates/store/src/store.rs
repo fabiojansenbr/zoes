@@ -860,6 +860,10 @@ mod tests {
         store.scopes.insert("/w/fix".into(), scope.clone());
         let back: Store = serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
         assert_eq!(back.scopes["/w/fix"], scope);
+        let turn = scope::Scope { compare: true, against: scope::Against::Turn { range: "a..b".into(), label: "Docs · turn 2".into() } };
+        store.scopes.insert("/w/fix".into(), turn.clone());
+        let back: Store = serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+        assert_eq!(back.scopes["/w/fix"], turn);
         assert!(serde_json::from_str::<Store>("{\"scopes\": 3}").unwrap().scopes.is_empty(), "an unreadable scope list reads as none");
     }
 
