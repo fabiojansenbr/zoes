@@ -1,0 +1,327 @@
+package checkpoint
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// isolated keeps the user's git config, hooks and signing out of the tests.
+func isolated() []string {
+	return append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+}
+
+var g = Git{Env: isolated}
+
+func sh(t testing.TB, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = isolated()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func write(t testing.TB, dir, path, text string) {
+	t.Helper()
+	full := filepath.Join(dir, path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t testing.TB, dir, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, path))
+	if err != nil {
+		return "<missing>"
+	}
+	return string(b)
+}
+
+// repo is a repo on main with a committed, an ignored .env, and a staged edit to a: the user's own state.
+func repo(t testing.TB) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh(t, dir, "init", "-q", "-b", "main")
+	write(t, dir, "a", "a\n")
+	write(t, dir, ".gitignore", ".env\nnode_modules/\n")
+	sh(t, dir, "add", ".")
+	sh(t, dir, "commit", "-qm", "init")
+	write(t, dir, ".env", "secret\n")
+	write(t, dir, "a", "a\nstaged\n")
+	sh(t, dir, "add", "a")
+	return dir
+}
+
+// state is what the user would notice changing: HEAD, the index, the stash and the branch.
+func state(t testing.TB, dir string) string {
+	t.Helper()
+	return strings.Join([]string{sh(t, dir, "rev-parse", "HEAD"), sh(t, dir, "write-tree"),
+		sh(t, dir, "stash", "list"), sh(t, dir, "branch", "--show-current"), sh(t, dir, "status", "--porcelain")}, "|")
+}
+
+func capture(t testing.TB, dir, ref string) Snapshot {
+	t.Helper()
+	snap, err := g.Capture(context.Background(), dir, ref, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
+func TestCaptureLeavesHeadIndexStashAndBranchAsTheyWere(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "b", "untracked\n")
+	before := state(t, dir)
+	snap := capture(t, dir, Ref("s1", 1, false))
+	if got := state(t, dir); got != before {
+		t.Fatalf("state changed:\n%s\n%s", before, got)
+	}
+	if snap.Head != sh(t, dir, "rev-parse", "HEAD") || snap.Branch != "main" {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	if got := sh(t, dir, "log", "--format=%s"); strings.Contains(got, "test") {
+		t.Fatalf("the checkpoint is in the branch's log: %q", got)
+	}
+	if got := sh(t, dir, "rev-parse", Ref("s1", 1, false)); got != snap.Commit {
+		t.Fatalf("ref = %s, want %s", got, snap.Commit)
+	}
+}
+
+func TestCaptureTakesUntrackedFilesButNotIgnoredOnes(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "b", "untracked\n")
+	write(t, dir, "node_modules/dep.js", "x\n")
+	snap := capture(t, dir, Ref("s1", 1, false))
+	files := strings.Fields(sh(t, dir, "ls-tree", "-r", "--name-only", snap.Commit))
+	if !slices.Equal(files, []string{".gitignore", "a", "b"}) {
+		t.Fatalf("files = %v", files)
+	}
+	if got := sh(t, dir, "show", snap.Commit+":a"); got != "a\nstaged" {
+		t.Fatalf("a = %q, want the work tree's", got)
+	}
+}
+
+func TestAnUntrackedFileOverTheLimitIsLeftOutAndReported(t *testing.T) {
+	dir := repo(t)
+	big := strings.Repeat("x", MaxFile+1)
+	write(t, dir, "build/out.bin", big)
+	snap := capture(t, dir, Ref("s1", 1, false))
+	if !slices.Equal(snap.Skipped, []string{"build/out.bin"}) {
+		t.Fatalf("skipped = %v", snap.Skipped)
+	}
+	if strings.Contains(sh(t, dir, "ls-tree", "-r", "--name-only", snap.Commit), "out.bin") {
+		t.Fatal("the large file was captured")
+	}
+}
+
+func TestAnUnbornBranchCapturesWithNoParent(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	sh(t, dir, "init", "-q", "-b", "main")
+	write(t, dir, "a", "a\n")
+	snap := capture(t, dir, Ref("s1", 1, false))
+	if snap.Head != "" {
+		t.Fatalf("head = %q", snap.Head)
+	}
+	if got := sh(t, dir, "rev-list", "--parents", "-n1", snap.Commit); got != snap.Commit {
+		t.Fatalf("parents = %q", got)
+	}
+}
+
+func TestATurnsChangesCountLinesAndSplitRenames(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "old", "one\ntwo\n")
+	start := capture(t, dir, Ref("s1", 1, false))
+	write(t, dir, "a", "a\nstaged\nmore\n")
+	os.Rename(filepath.Join(dir, "old"), filepath.Join(dir, "renamed"))
+	write(t, dir, "img.png", "\x00\x01\x02")
+	end := capture(t, dir, Ref("s1", 1, true))
+	changes, err := g.Changes(context.Background(), dir, start.Commit, end.Commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(changes)
+	want := "[{a 1 0 false} {img.png 0 0 true} {old 0 2 false} {renamed 2 0 false}]"
+	if got != want {
+		t.Fatalf("changes = %s, want %s", got, want)
+	}
+}
+
+func TestRestoreBringsBackEditsDeletionsAndNewFilesOnlyAtTheGivenPaths(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "keep", "user\n")
+	write(t, dir, "gone", "g\n")
+	start := capture(t, dir, Ref("s1", 1, false))
+	before := state(t, dir)
+
+	// The turn: edits a, deletes gone, adds new/deep/file. The user edits keep meanwhile.
+	write(t, dir, "a", "agent\n")
+	os.Remove(filepath.Join(dir, "gone"))
+	write(t, dir, "new/deep/file", "n\n")
+	write(t, dir, "keep", "user edited\n")
+
+	done, err := g.Restore(context.Background(), dir, start.Commit, []string{"a", "gone", "new/deep/file"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, dir, "a") != "a\nstaged\n" || read(t, dir, "gone") != "g\n" || read(t, dir, "new/deep/file") != "<missing>" {
+		t.Fatalf("a=%q gone=%q new=%q", read(t, dir, "a"), read(t, dir, "gone"), read(t, dir, "new/deep/file"))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "new")); !os.IsNotExist(err) {
+		t.Fatal("the emptied folders are still there")
+	}
+	if read(t, dir, "keep") != "user edited\n" || read(t, dir, ".env") != "secret\n" {
+		t.Fatal("a path outside the set changed")
+	}
+	if !slices.Equal(done.Written, []string{"a", "gone"}) || !slices.Equal(done.Removed, []string{"new/deep/file"}) {
+		t.Fatalf("restored = %+v", done)
+	}
+	write(t, dir, "keep", "user\n")
+	if got := state(t, dir); got != before {
+		t.Fatalf("state changed:\n%s\n%s", before, got)
+	}
+}
+
+func TestRestoreBringsBackTheExecBitAndSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no exec bit or symlinks to check")
+	}
+	dir := repo(t)
+	write(t, dir, "run.sh", "#!/bin/sh\n")
+	os.Chmod(filepath.Join(dir, "run.sh"), 0o755)
+	os.Symlink("a", filepath.Join(dir, "link"))
+	start := capture(t, dir, Ref("s1", 1, false))
+	os.Chmod(filepath.Join(dir, "run.sh"), 0o644)
+	os.Remove(filepath.Join(dir, "link"))
+	write(t, dir, "link", "a file now\n")
+	if _, err := g.Restore(context.Background(), dir, start.Commit, []string{"run.sh", "link"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(filepath.Join(dir, "run.sh")); info.Mode()&0o100 == 0 {
+		t.Fatal("run.sh lost its exec bit")
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "link")); err != nil || target != "a" {
+		t.Fatalf("link = %q, %v", target, err)
+	}
+}
+
+func TestAFailedRestorePutsEveryPathBackAsItWasBefore(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("folder permissions don't stop a delete on Windows")
+	}
+	dir := repo(t)
+	write(t, dir, "locked/x", "x\n")
+	start := capture(t, dir, Ref("s1", 1, false))
+	write(t, dir, "a", "agent\n")
+	write(t, dir, "locked/new", "n\n")
+	before := capture(t, dir, Prefix+"s1/rewind")
+	os.Chmod(filepath.Join(dir, "locked"), 0o555) // new can't be deleted
+	t.Cleanup(func() { os.Chmod(filepath.Join(dir, "locked"), 0o755) })
+
+	_, err := g.Restore(context.Background(), dir, start.Commit, []string{"a", "locked/new"}, before.Commit)
+	if err == nil {
+		t.Fatal("restore succeeded through a read-only folder")
+	}
+	if read(t, dir, "a") != "agent\n" || read(t, dir, "locked/new") != "n\n" {
+		t.Fatalf("a=%q new=%q: not put back", read(t, dir, "a"), read(t, dir, "locked/new"))
+	}
+}
+
+func TestSameTellsWhichPathsStillHoldTheCheckpointsContent(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "b", "b\n")
+	snap := capture(t, dir, Ref("s1", 1, true))
+	write(t, dir, "b", "user changed\n")
+	write(t, dir, "c", "made after\n")
+	same, err := g.Same(context.Background(), dir, snap.Commit, []string{"a", "b", "c", "never"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"a": true, "b": false, "c": false, "never": true}
+	if fmt.Sprint(same) != fmt.Sprint(want) {
+		t.Fatalf("same = %v, want %v", same, want)
+	}
+}
+
+func TestDeleteRemovesASessionsRefsOnly(t *testing.T) {
+	dir := repo(t)
+	capture(t, dir, Ref("s1", 1, false))
+	capture(t, dir, Ref("s1", 1, true))
+	capture(t, dir, Ref("s2", 1, false))
+	if err := g.Delete(context.Background(), dir, SessionPrefix("s1")); err != nil {
+		t.Fatal(err)
+	}
+	refs := sh(t, dir, "for-each-ref", "--format=%(refname)", Prefix)
+	if refs != Ref("s2", 1, false) {
+		t.Fatalf("refs = %q", refs)
+	}
+}
+
+func TestCapturesOnOneRepoAtOnceAreEachComplete(t *testing.T) {
+	dir := repo(t)
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Go(func() {
+			_, errs[i] = g.Capture(context.Background(), dir, Ref(fmt.Sprintf("s%d", i), 1, false), "test")
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("capture %d: %v", i, err)
+		}
+		if files := sh(t, dir, "ls-tree", "-r", "--name-only", Ref(fmt.Sprintf("s%d", i), 1, false)); files != ".gitignore\na" {
+			t.Fatalf("capture %d holds %q", i, files)
+		}
+	}
+}
+
+func TestARefNameIsValidForAnySessionID(t *testing.T) {
+	dir := repo(t)
+	for _, id := range []string{"host/abc", "a..b", "x y", "@{", ""} {
+		capture(t, dir, Ref(id, 3, true))
+	}
+}
+
+// A big repo with the user's own work in progress: 20,000 tracked files, 1,200 of them changed.
+func TestCaptureOfABigDirtyRepoStaysFast(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a 20,000-file repo")
+	}
+	dir := repo(t)
+	for i := range 20000 {
+		write(t, dir, fmt.Sprintf("src/%d/f%d.txt", i%100, i), fmt.Sprintf("line %d\n", i))
+	}
+	sh(t, dir, "add", ".")
+	sh(t, dir, "commit", "-qm", "many")
+	for i := range 1200 {
+		write(t, dir, fmt.Sprintf("src/%d/f%d.txt", i%100, i), "user edit\n")
+	}
+	capture(t, dir, Ref("warm", 1, false))
+	start := time.Now()
+	capture(t, dir, Ref("s1", 1, false))
+	took := time.Since(start)
+	t.Logf("capture took %v", took)
+	if took > time.Second {
+		t.Fatalf("capture took %v", took)
+	}
+}
