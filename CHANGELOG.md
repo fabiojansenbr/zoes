@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.87
+
+- fix(desktop): name the machine, the OS and the file manager for the OS off macOS (#680): (3a5b42cc)
+- fix(pocketd): name the machine for its OS in messages, not always a Mac (#693): (01562a7e)
+- fix(desktop): widen the Explorer menu off macOS so its labels fit beside the spelt-out shortcuts (#692): (5cadc85f)
+- fix(desktop): give the window corner to the sidebar toggle off macOS (#676): (175d0795)
+- docs: call Settings' Hosts page Machines, as it's titled (#681): (7c7251cd)
+- fix(desktop): name the app to the OS's notifications (#679): (0b0d8248)
+- fix(desktop): play sounds on Linux with pw-play, else paplay (#672): (e1f22175)
+- fix(desktop): keep the PR byline clear of its buttons when narrow (#669): (7c42d265)
+- feat(desktop): suggest installing and updating agent CLIs from the sidebar (#663): (2c6447f7)
+- fix(desktop): register pocketd again when launchd refuses to spawn it (#668): (f7d6a60f)
+- fix(desktop): keep delegated outcomes in the transcript, not above the composer (#667): (fe471c99)
+
 ## 0.1.86
 
 - fix(cloud): sign and check access tokens with one issuer (#656): (6dddf164)
