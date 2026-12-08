@@ -5,7 +5,7 @@ use super::sections::{Section, emoji_mark, section_head};
 use super::tree_card::{self, WAIT};
 use super::{Kind, Sidebar, done_name, row_name, with_sub};
 use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
-use crate::desktop::chrome::{HEADER, RAIL};
+use crate::desktop::chrome::{HEADER, TOGGLE};
 use crate::inbox::{Inbox, hung};
 use crate::sidebar::rail::inbox_button;
 use crate::sidebar::rail::{slot, tipped};
@@ -161,10 +161,12 @@ pub(crate) struct AsideFrame {
     pub(crate) seam: bool,
     /// The space's theme washes the window; the aside is clear over it.
     pub(crate) washed: bool,
-    /// The title bar's sidebar toggle and its rule, both gone from the drawer.
+    /// The title bar's sidebar toggle, gone from the drawer and from windows without traffic lights.
     pub(crate) collapse: bool,
-    /// Where content clears the traffic lights, at the window's zoom.
-    pub(crate) lights: f32,
+    /// The title bar's rule, gone from the drawer's top strip where the traffic lights hold it.
+    pub(crate) rule: bool,
+    /// The title bar's left padding: past the traffic lights and the toggle, or close to the edge where the rail holds the toggle.
+    pub(crate) head_pad: f32,
     /// Search, over the lists, and the inbox, in the top row beside the space's name.
     pub(crate) tools: Option<Tools>,
     pub(crate) reduce_motion: bool,
@@ -795,7 +797,7 @@ impl Render for Sidebar {
         // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
         // toggle, the space's name, and the inbox.
         let collapse = f.collapse.then(|| {
-            tipped(slot("aside-collapse", false, 28.).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
+            tipped(slot("aside-collapse", false, TOGGLE).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Collapse)))
         });
         let reduce_transparency = cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0);
@@ -825,12 +827,12 @@ impl Render for Sidebar {
             .h(px(HEADER))
             .flex_none()
             .mx(px(-8.))
-            .pl(px(f.lights - RAIL - 15.))
+            .pl(px(f.head_pad))
             .pr(px(8.))
             .flex()
             .items_center()
             .gap(px(4.))
-            .when(f.collapse, |d| d.border_b(px(0.5)).border_color(SEPARATOR))
+            .when(f.rule, |d| d.border_b(px(0.5)).border_color(SEPARATOR))
             .children(collapse)
             .child(head);
         let sections = match &f.body {

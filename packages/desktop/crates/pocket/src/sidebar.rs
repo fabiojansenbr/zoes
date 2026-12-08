@@ -16,7 +16,7 @@ pub(crate) mod sessions;
 mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Column, Layout, Overlay, RAIL, RowMenu, Screen, Side, id, state};
+use crate::desktop::chrome::{Column, HAS_LIGHTS, Layout, Overlay, RAIL, RowMenu, Screen, Side, id, lights_drawn_in_lead, state};
 use crate::desktop::project::Placement;
 use crate::git_ui::pull_requests;
 use crate::glide::Glide;
@@ -496,7 +496,7 @@ impl Desktop {
             .w(px(lead_width(at, RAIL + wide)))
             .overflow_hidden()
             .when(out, |d| d.child(rail).child(side))
-            .when(out && at < 1., |d| d.child(drawer::drawn_lights(self.store.appearance.zoom_factor(), window)))
+            .when(lights_drawn_in_lead(HAS_LIGHTS, at), |d| d.child(drawer::drawn_lights(self.store.appearance.zoom_factor(), window)))
     }
 
     /// `state` of a tree in `p`, as a row shows it: a host that can't be reached has nothing working, so its spinners stop.
@@ -523,6 +523,8 @@ impl Desktop {
         let locked = self.locked_space().is_some();
         // A locked header hides the filter field, so its query mustn't keep filtering.
         let query = if locked { String::new() } else { self.sidebar.read(cx).query(cx) };
+        let sidebar = self.sidebar.read(cx);
+        let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.layout, sidebar.lead.at(), sidebar.drawer.open);
         AsideFrame {
             width: self.aside_width(),
             seam: self.overlay.is_none(),
@@ -533,8 +535,9 @@ impl Desktop {
             body: self.body_frame(&query, space, cx),
             slide: self.spaces.sliding(Instant::now()).filter(|_| !reduce_motion && !self.capturing),
             unwashing: self.unwashing(cx),
-            collapse: self.layout == Layout::Sidebars || self.sidebar.read(cx).lead.at() > 0.,
-            lights: crate::desktop::chrome::lights(self.store.appearance.zoom_factor()),
+            collapse: title.toggle,
+            rule: title.rule,
+            head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
             tools: self.tools_in_aside(cx).then(|| Tools {
                 search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).unwrap_or_default(),
                 unseen: crate::inbox::count(&self.agents),

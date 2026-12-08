@@ -40,6 +40,9 @@ pub(crate) const LIGHTS: f32 = 91.;
 /// The traffic lights' offset from the window's corner, at 100%.
 pub(crate) const LIGHTS_AT: f32 = 14.;
 
+/// Whether the window has traffic lights: AppKit draws them on macOS, and no other OS has them to hide or stand in for.
+pub(crate) const HAS_LIGHTS: bool = cfg!(target_os = "macos");
+
 pub(crate) const RAIL: f32 = 48.;
 
 /// A sidebar column's title bar.
@@ -245,13 +248,96 @@ pub fn empty(text: impl Into<SharedString>) -> Div {
 }
 
 /// Where content starts to clear the traffic lights at `zoom`: their offset zooms, but AppKit keeps the buttons their own size.
-pub(crate) fn lights(zoom: f32) -> f32 {
-    LIGHTS_AT + (LIGHTS - LIGHTS_AT) / zoom
+/// A window without lights (`has_lights` false) has nothing to clear.
+pub(crate) fn lights(has_lights: bool, zoom: f32) -> f32 {
+    if has_lights { LIGHTS_AT + (LIGHTS - LIGHTS_AT) / zoom } else { 0. }
 }
 
 /// The left padding of a bar beside a lead column `lead` wide: `pad`, or past the traffic lights where they overhang it.
-pub(crate) fn past_lights(zoom: f32, lead: f32, pad: f32) -> f32 {
-    (lights(zoom) - lead).max(pad)
+pub(crate) fn past_lights(has_lights: bool, zoom: f32, lead: f32, pad: f32) -> f32 {
+    (lights(has_lights, zoom) - lead).max(pad)
+}
+
+/// The side of the sidebar toggle, in the sidebar's title bar, the rail's and the page bar's.
+pub(crate) const TOGGLE: f32 = 28.;
+
+/// Where the sidebar toggle sits in from the window's left edge when no traffic lights hold the corner: centred over the
+/// rail, so the rail's toggle and the collapsed page's stay in one place.
+pub(crate) const TOGGLE_AT: f32 = (RAIL - TOGGLE) / 2.;
+
+/// The sidebar toggle the rail holds at its top where no traffic lights hold the corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RailToggle {
+    Hide,
+    Show,
+}
+
+impl RailToggle {
+    pub(crate) fn icon(self) -> &'static str {
+        match self {
+            Self::Hide => "sidebar-collapse",
+            Self::Show => "sidebar-expand",
+        }
+    }
+
+    pub(crate) fn tip(self) -> &'static str {
+        match self {
+            Self::Hide => "Hide sidebar",
+            Self::Show => "Show sidebar",
+        }
+    }
+}
+
+/// The rail's sidebar toggle: none where the traffic lights hold the corner and the sidebar's own title bar has it;
+/// elsewhere Hide in Sidebars, and Show in the drawer that Focus brings out.
+pub(crate) fn rail_toggle(has_lights: bool, layout: Layout) -> Option<RailToggle> {
+    (!has_lights).then_some(if layout == Layout::Sidebars { RailToggle::Hide } else { RailToggle::Show })
+}
+
+/// The sidebar's stretch of the title bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct AsideTitle {
+    /// It holds the sidebar toggle.
+    pub(crate) toggle: bool,
+    /// It draws the title bar's rule.
+    pub(crate) rule: bool,
+}
+
+/// The sidebar's stretch of the title bar, with the lead column `lead` of the way out or the sidebar in the `drawer`.
+/// Where the sidebar sits in the window (`Sidebars`, or the lead column sliding), the rule meets the rail's and the page's
+/// in one line across the window. In the drawer it runs across the drawer with the rail's (`rail_rule`), but beside
+/// traffic lights, whose top strip stays unruled. The toggle shows only where traffic lights hold the corner, since
+/// elsewhere the rail holds it (`rail_toggle`).
+pub(crate) fn aside_title(has_lights: bool, layout: Layout, lead: f32, drawer: bool) -> AsideTitle {
+    let in_window = layout == Layout::Sidebars || lead > 0.;
+    AsideTitle { toggle: has_lights && in_window, rule: in_window || (drawer && !has_lights) }
+}
+
+/// Whether the rail draws the title bar's rule: everywhere but the drawer's top strip beside traffic lights, which holds
+/// only them.
+pub(crate) fn rail_rule(has_lights: bool, drawer: bool) -> bool {
+    !(has_lights && drawer)
+}
+
+/// The left padding of the sidebar's title bar, which overhangs the rail by `RAIL` less the 15pt it is drawn out: past the
+/// traffic lights and the toggle that follows them, or the sidebar's own 8pt inset where the window has no lights and the
+/// rail holds the toggle, matching the 8pt on its right.
+pub(crate) fn aside_head_pad(has_lights: bool, zoom: f32) -> f32 {
+    if has_lights { lights(true, zoom) - RAIL - 15. } else { 8. }
+}
+
+/// Whether the page bar's sidebar toggle shows in Focus, with the lead column `lead` wide. Beside traffic lights, always.
+/// Without them, only once the lead column has gone: until then the rail's toggle, which the bar's replaces at
+/// `TOGGLE_AT`, still holds the corner, and the bar's sliding in with the page would make two. The bar keeps its room
+/// meanwhile, so the breadcrumb doesn't shift when it shows.
+pub(crate) fn bar_toggle_shown(has_lights: bool, lead: f32) -> bool {
+    has_lights || lead <= 0.
+}
+
+/// Whether stand-ins for the traffic lights show over the lead column `at` of the way out: only while it slides, when
+/// the window's own lights hide, and only where the window has lights.
+pub(crate) fn lights_drawn_in_lead(has_lights: bool, at: f32) -> bool {
+    has_lights && at > 0. && at < 1.
 }
 
 /// Whether the traffic lights are put away with the collapsed sidebar: Settings keeps them, having no drawer to bring them back.
@@ -259,11 +345,15 @@ pub(crate) fn lights_hidden(layout: Layout, screen: Screen) -> bool {
     layout == Layout::Focus && screen != Screen::Settings
 }
 
-/// A top bar's left padding: past the traffic lights where they overhang the lead column, `lead` wide.
-fn bar_pad(layout: Layout, screen: Screen, lead: f32, pad: f32, zoom: f32) -> f32 {
+/// A top bar's left padding: past the traffic lights where they overhang the lead column, `lead` wide. Without lights,
+/// `pad`, but in Focus the sidebar toggle the bar starts with sits at `TOGGLE_AT`, where the rail's was.
+fn bar_pad(has_lights: bool, layout: Layout, screen: Screen, lead: f32, pad: f32, zoom: f32) -> f32 {
+    if !has_lights {
+        return if layout == Layout::Focus { TOGGLE_AT } else { pad };
+    }
     // Only the lead column is left of the Sessions page; outside Focus, other screens put a column between.
     let overhung = layout == Layout::Focus || screen == Screen::Sessions;
-    if overhung && !lights_hidden(layout, screen) { past_lights(zoom, lead, pad) } else { pad }
+    if overhung && !lights_hidden(layout, screen) { past_lights(true, zoom, lead, pad) } else { pad }
 }
 
 /// Zooms the window, moving the traffic lights so they stay in the zoomed title bar.
@@ -454,12 +544,17 @@ impl Desktop {
     /// A top bar's left padding, `pad` unless the traffic lights overhang it, and the sidebar toggle it starts with.
     pub(crate) fn bar_start(&self, pad: f32, cx: &mut Context<Self>) -> (f32, Option<Stateful<Div>>) {
         let toggle = |name: &str, cx: &mut Context<Self>| {
-            icon_button_sized("focus-toggle", name, 28., TEXT_2)
+            icon_button_sized("focus-toggle", name, TOGGLE, TEXT_2)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_focus(&crate::actions::ToggleFocus, window, cx)))
         };
-        let pad = bar_pad(self.layout, self.screen, self.lead_width(cx), pad, self.store.appearance.zoom_factor());
-        let toggle =
-            (self.layout == Layout::Focus).then(|| toggle("sidebar-expand", cx).relative().when(has_changes(self.repo(cx)), |d| d.child(changes_dot())));
+        let lead = self.lead_width(cx);
+        let pad = bar_pad(HAS_LIGHTS, self.layout, self.screen, lead, pad, self.store.appearance.zoom_factor());
+        let toggle = (self.layout == Layout::Focus).then(|| {
+            toggle("sidebar-expand", cx)
+                .relative()
+                .when(has_changes(self.repo(cx)), |d| d.child(changes_dot()))
+                .when(!bar_toggle_shown(HAS_LIGHTS, lead), |d| d.invisible())
+        });
         (pad, toggle)
     }
 
@@ -477,7 +572,10 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BarPress, Column, Edge, Layout, RAIL, Screen, bar_pad, bar_press, dragged, lights, past_lights, sidebar_toggled};
+    use super::{
+        AsideTitle, BarPress, Column, Edge, Layout, RAIL, RailToggle, Screen, TOGGLE_AT, aside_head_pad, aside_title, bar_pad, bar_press, bar_toggle_shown,
+        dragged, lights, lights_drawn_in_lead, past_lights, rail_rule, rail_toggle, sidebar_toggled,
+    };
 
     #[test]
     fn a_double_click_on_a_bar_zooms_the_window_but_not_on_a_control_in_it() {
@@ -506,20 +604,75 @@ mod tests {
     #[test]
     fn bars_clear_the_traffic_lights_only_where_they_show_over_the_bar() {
         let got = [(Layout::Focus, Screen::Sessions, 0.), (Layout::Focus, Screen::Settings, 0.), (Layout::Sidebars, Screen::Sessions, 272.)]
-            .map(|(l, s, lead)| bar_pad(l, s, lead, 10., 1.));
+            .map(|(l, s, lead)| bar_pad(true, l, s, lead, 10., 1.));
         assert_eq!(got, [10., 91., 10.]);
     }
 
     #[test]
     fn a_bar_keeps_clear_of_the_traffic_lights_as_the_lead_column_moves_under_them() {
         let got = [(Layout::Focus, 0.), (Layout::Focus, 28.), (Layout::Sidebars, 28.), (Layout::Sidebars, 164.)]
-            .map(|(l, lead)| bar_pad(l, Screen::Sessions, lead, 10., 1.));
+            .map(|(l, lead)| bar_pad(true, l, Screen::Sessions, lead, 10., 1.));
         assert_eq!(got, [10., 10., 63., 10.]);
     }
 
     #[test]
     fn the_traffic_lights_take_less_of_a_zoomed_in_window_and_more_of_a_zoomed_out_one() {
-        assert_eq!([lights(1.), lights(2.), lights(0.5)], [91., 52.5, 168.]);
-        assert_eq!([past_lights(1., RAIL, 10.), past_lights(2., RAIL, 10.), past_lights(0.5, RAIL, 10.)], [43., 10., 120.]);
+        assert_eq!([lights(true, 1.), lights(true, 2.), lights(true, 0.5)], [91., 52.5, 168.]);
+        assert_eq!([past_lights(true, 1., RAIL, 10.), past_lights(true, 2., RAIL, 10.), past_lights(true, 0.5, RAIL, 10.)], [43., 10., 120.]);
+    }
+
+    #[test]
+    fn without_traffic_lights_bars_keep_their_own_padding_and_the_collapsed_toggle_sits_over_the_rail() {
+        assert_eq!([lights(false, 1.), past_lights(false, 1., 0., 10.)], [0., 10.]);
+        let got = [
+            (Layout::Sidebars, Screen::Sessions, 28.),
+            (Layout::Sidebars, Screen::Board, 0.),
+            (Layout::Focus, Screen::Sessions, 0.),
+            (Layout::Focus, Screen::Settings, 0.),
+        ]
+        .map(|(l, s, lead)| bar_pad(false, l, s, lead, 14., 1.));
+        assert_eq!(got, [14., 14., TOGGLE_AT, TOGGLE_AT]);
+    }
+
+    #[test]
+    fn without_traffic_lights_the_page_bar_shows_its_sidebar_toggle_only_once_the_rail_and_its_toggle_have_slid_away() {
+        let collapsing = [RAIL + 272., 120., 30., 0.].map(|lead| bar_toggle_shown(false, lead));
+        assert_eq!(collapsing, [false, false, false, true]);
+        assert_eq!([RAIL + 272., 0.].map(|lead| bar_toggle_shown(true, lead)), [true, true]);
+        let pads = [RAIL + 272., 120., 0.].map(|lead| bar_pad(false, Layout::Focus, Screen::Sessions, lead, 12., 1.));
+        assert_eq!(pads, [TOGGLE_AT; 3], "the bar keeps the toggle's room as it slides, so nothing shifts when it shows");
+    }
+
+    #[test]
+    fn the_rail_holds_the_sidebar_toggle_only_where_no_traffic_lights_hold_the_corner() {
+        assert_eq!([Layout::Sidebars, Layout::Focus].map(|l| rail_toggle(true, l)), [None, None]);
+        assert_eq!([Layout::Sidebars, Layout::Focus].map(|l| rail_toggle(false, l)), [Some(RailToggle::Hide), Some(RailToggle::Show)]);
+    }
+
+    #[test]
+    fn the_sidebar_title_bar_draws_its_rule_wherever_the_sidebar_sits_in_the_window_and_its_toggle_only_beside_traffic_lights() {
+        let title = |toggle, rule| AsideTitle { toggle, rule };
+        let mac = [(Layout::Sidebars, 0., false), (Layout::Focus, 0.5, false), (Layout::Focus, 0., false), (Layout::Focus, 0., true)]
+            .map(|(l, lead, drawer)| aside_title(true, l, lead, drawer));
+        assert_eq!(mac, [title(true, true), title(true, true), title(false, false), title(false, false)]);
+        let other = [(Layout::Sidebars, 0., false), (Layout::Focus, 0.5, false), (Layout::Focus, 0., false), (Layout::Focus, 0., true)]
+            .map(|(l, lead, drawer)| aside_title(false, l, lead, drawer));
+        assert_eq!(other, [title(false, true), title(false, true), title(false, false), title(false, true)]);
+    }
+
+    #[test]
+    fn the_drawer_leaves_out_the_title_bar_rule_only_beside_traffic_lights() {
+        assert_eq!([(true, false), (true, true), (false, false), (false, true)].map(|(l, d)| rail_rule(l, d)), [true, false, true, true]);
+    }
+
+    #[test]
+    fn the_sidebar_title_starts_past_the_lights_and_their_toggle_or_close_to_the_edge_without_them() {
+        assert_eq!([aside_head_pad(true, 1.), aside_head_pad(false, 1.), aside_head_pad(false, 2.)], [28., 8., 8.]);
+    }
+
+    #[test]
+    fn stand_in_lights_cover_the_lead_column_only_while_it_slides_and_only_where_the_window_has_lights() {
+        assert_eq!([0., 0.5, 1.].map(|at| lights_drawn_in_lead(true, at)), [false, true, false]);
+        assert_eq!([0., 0.5, 1.].map(|at| lights_drawn_in_lead(false, at)), [false; 3], "Linux and Windows have none to cover");
     }
 }

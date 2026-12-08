@@ -304,7 +304,7 @@ pub(crate) trait Gallery: Sized + 'static {
             .flex()
             .items_center()
             .gap(px(4.))
-            .pl(px(crate::desktop::chrome::lights(window.zoom())))
+            .pl(px(crate::desktop::chrome::lights(crate::desktop::chrome::HAS_LIGHTS, window.zoom()).max(10.)))
             .pr(px(10.))
             // Darker than the design's: GPUI has no backdrop blur to hide the window behind the bar.
             .bg(linear_gradient(180., linear_color_stop(hsla(0., 0., 0., 0.85), 0.), linear_color_stop(hsla(0., 0., 0., 0.), 1.)))

@@ -2,7 +2,7 @@
 //! over the page, traffic lights and all, and they leave again once the pointer does.
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{LIGHTS_AT, RAIL, Screen, lights_hidden};
+use crate::desktop::chrome::{HAS_LIGHTS, LIGHTS_AT, RAIL, Screen, lights_hidden};
 use crate::region;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -106,10 +106,11 @@ impl Drawer {
     }
 
     /// Where the window's own traffic lights go `now`, with the lead column `lead` of the way out: AppKit keeps them over
-    /// everything, so they hide while anything slides under them and `drawn_lights` stand in. Settings keeps them.
-    fn lights(&self, settings: bool, lead: f32, now: Instant) -> Lights {
+    /// everything, so they hide while anything slides under them and `drawn_lights` stand in. Settings keeps them, and a
+    /// window without lights (`has_lights` false) has none to hide.
+    fn lights(&self, has_lights: bool, settings: bool, lead: f32, now: Instant) -> Lights {
         let still = if self.open { self.slid_out(now) } else { lead >= 1. };
-        Lights { hidden: !settings && !still, in_drawer: self.open }
+        Lights { hidden: has_lights && !settings && !still, in_drawer: self.open }
     }
 
     /// Shuts it at once, with no slide back in.
@@ -164,7 +165,7 @@ impl Desktop {
     #[cfg_attr(not(target_os = "macos"), expect(unused_variables, reason = "only macOS has traffic lights"))]
     pub(crate) fn sync_lights(&mut self, window: &mut Window, cx: &mut App) {
         let sidebar = self.sidebar.read(cx);
-        let lights = sidebar.drawer.lights(self.screen == Screen::Settings, sidebar.lead.at(), Instant::now());
+        let lights = sidebar.drawer.lights(HAS_LIGHTS, self.screen == Screen::Settings, sidebar.lead.at(), Instant::now());
         if sidebar.drawer.lights != Some(lights) {
             self.sidebar.update(cx, |s, _| s.drawer.lights = Some(lights));
             #[cfg(target_os = "macos")]
@@ -348,15 +349,27 @@ mod tests {
     fn the_windows_lights_show_only_where_nothing_slides_under_them() {
         let now = Instant::now();
         let shut = Drawer::default();
-        let at = |lead| shut.lights(false, lead, now);
+        let at = |lead| shut.lights(true, false, lead, now);
         assert_eq!([at(0.), at(0.5), at(1.)].map(|l| l.hidden), [true, true, false]);
-        assert!(!shut.lights(true, 0., now).hidden, "Settings keeps them");
+        assert!(!shut.lights(true, true, 0., now).hidden, "Settings keeps them");
 
         let mut d = Drawer::default();
         let turn = d.point(Spot::Edge, true);
         d.settle(turn, false, now);
-        assert_eq!(d.lights(false, 0., now), Lights { hidden: true, in_drawer: true });
-        assert_eq!(d.lights(false, 0., now + SLIDE), Lights { hidden: false, in_drawer: true });
+        assert_eq!(d.lights(true, false, 0., now), Lights { hidden: true, in_drawer: true });
+        assert_eq!(d.lights(true, false, 0., now + SLIDE), Lights { hidden: false, in_drawer: true });
+    }
+
+    #[test]
+    fn a_window_without_traffic_lights_never_gets_stand_ins() {
+        let now = Instant::now();
+        let shut = Drawer::default();
+        assert!([0., 0.5, 1.].iter().all(|&lead| !shut.lights(false, false, lead, now).hidden), "the sidebar sliding back out");
+
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        d.settle(turn, false, now);
+        assert!(!d.lights(false, false, 0., now).hidden, "the drawer sliding out");
     }
 
     #[test]
