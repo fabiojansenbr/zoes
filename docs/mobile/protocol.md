@@ -305,6 +305,26 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
    //   that gets no chunk for 60 s (a later chunk is attach_invalid); ≤4 uploads open per socket.
 ```
 
+## checkpoint.v1
+
+A chat's turn checkpoints and Edit from here (`packages/protocol/src/checkpoint.ts`, `docs/plans/2026-12-08-turn-checkpoints.md`). `checkpoint.list` and `checkpoint.preview` are observe, `checkpoint.rewind` is drive. The phone asks for a chat's turns once a connection while the chat is on screen, and offers Edit from here only on a prompt that started a listed turn.
+
+```
+→ {type:"checkpoint.list", id, agentId}
+← {type:"checkpoint.list", id, agentId, turns:[{itemSeq, top, start, end, files, added, removed, status:"captured"|"partial", at}]}
+← {type:"checkpoint.update", agentId, turn}                     // push: a turn's start or end went in
+   // itemSeq = the seq of the user item that started the turn; end "" while it runs or when it couldn't be captured
+
+→ {type:"checkpoint.preview", id, agentId, itemSeq}
+← {type:"checkpoint.preview", id, agentId, itemSeq, paths, edited, others, skipped, commits, files:bool, reason?}
+
+→ {type:"checkpoint.rewind", id, agentId, itemSeq, files?:bool}  // files: put back the files its turns changed too
+← {type:"checkpoint.rewind", id, agentId, prompt, restored, removed}   // prompt goes back to the composer
+   // failures: error{id, message}. The timeline's epoch moves, so the chat reloads from the cut.
+```
+
+The phone shows what a turn changed under its answer but can't open the diff: `git.diff` and `git.compare` take no `start..end` range yet.
+
 ## push.v1
 
 All `observe`. Records live in `<home>/push.json` (0600) keyed by device id; revoking a device drops its record.

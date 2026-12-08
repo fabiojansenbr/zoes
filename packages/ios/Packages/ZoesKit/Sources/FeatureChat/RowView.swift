@@ -10,6 +10,8 @@ struct RowActions {
     var retry: (_ pending: Int) -> Void = { _ in }
     var sendNow: () -> Void = {}
     var retryTurn: (_ turn: Int) -> Void = { _ in }
+    /// Asks what taking the chat back to before the prompt at this item seq would do.
+    var editFrom: (_ itemSeq: Int) -> Void = { _ in }
     /// Scrolls to the phase holding a call, opens it and flashes it.
     var showCall: (_ id: String) -> Void = { _ in }
     var openLink: (MarkdownLink) -> Void = { _ in }
@@ -47,7 +49,7 @@ struct RowView: View, Equatable {
     private var content: some View {
         switch item.content {
         case .hidden: EmptyView()
-        case .prompt(let p): PromptBubble(text: p.text, images: p.images, at: p.at)
+        case .prompt(let p): PromptBubble(text: p.text, images: p.images, at: p.at, editFrom: p.edit.map { seq in { actions.editFrom(seq) } })
         case .fold(let label, let open, let settled):
             FoldRow(label: label, open: open, settled: settled) { actions.toggle(item.id, false) }
         case .phase(let p): PhaseRow(phase: p, provider: provider, actions: actions)

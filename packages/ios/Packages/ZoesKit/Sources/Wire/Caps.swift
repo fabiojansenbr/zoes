@@ -39,6 +39,8 @@ public enum Caps {
     public static let hosts = "hosts.v1"
     /// The Software house: the team verbs (owner only) and `team.list`. The phone doesn't speak it yet.
     public static let bots = "bots.v1"
+    /// A chat's turn checkpoints, `checkpoint.update`, and Edit from here's `checkpoint.preview` and `checkpoint.rewind`.
+    public static let checkpoint = "checkpoint.v1"
     /// On a cloud machine's TLS port: `cloud.token {token}` keeps the link past its token's expiry.
     public static let cloud = "cloud.v1"
     /// `sim.open`: the Mac's iOS Simulator page. Only a Mac offers it.
@@ -47,7 +49,7 @@ public enum Caps {
     /// Everything the phone speaks, sent in every hello.
     public static let phone: [String] = [
         pair, scopes, host, registry, summaryV2, launch, restore, open, names, automations, locals, fork, accounts,
-        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, sim,
+        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, sim, checkpoint,
     ]
 }
 

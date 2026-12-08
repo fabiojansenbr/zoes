@@ -231,6 +231,7 @@ struct TranscriptView: View {
             retry: { [store] id in store.retry(id) },
             sendNow: { [store] in store.sendNow() },
             retryTurn: { [store] turn in store.retryTurn(turn) },
+            editFrom: { [store] seq in store.editFrom(seq) },
             showCall: { id in show(call: id) },
             openLink: openLink,
             openAgent: openAgent,

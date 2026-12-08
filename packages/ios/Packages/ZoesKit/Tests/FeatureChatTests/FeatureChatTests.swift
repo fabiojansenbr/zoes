@@ -96,6 +96,30 @@ struct FeatureChatTests {
         #expect(footer.stats.hasPrefix("1m 4s · "))
     }
 
+    @Test("a prompt offers Edit from here only when its turn is kept, and its answer says what the turn changed")
+    func checkpoints() {
+        var items = Sample.chat("every-tool-kind")
+        items[0].id = "i1"
+        let s = ChatGallery.store(items)
+        func built(_ turns: [CheckpointTurn], rewinds: Bool) -> [RowContent] {
+            let b = RowBuilder(
+                session: s.session, provider: s.provider, model: s.summary?.model, ask: nil, stopping: false, canSendNow: true, now: Sample.now,
+                checkpoints: Checkpoints(turns), rewinds: rewinds)
+            return shown(s.session.rows.indices.map(b.item))
+        }
+        func edit(_ rows: [RowContent]) -> Int? { rows.compactMap { if case .prompt(let p) = $0 { p.edit } else { nil } }.first }
+        func changed(_ rows: [RowContent]) -> TurnChange? { rows.compactMap { if case .end(.done(let f?)) = $0 { f.changed } else { nil } }.first }
+        let done = CheckpointTurn(itemSeq: 1, top: "/w", start: "s1", end: "e1", files: 7, added: 120, removed: 34)
+        #expect(edit(built([done], rewinds: true)) == 1)
+        #expect(changed(built([done], rewinds: true)) == TurnChange(files: 7, added: 120, removed: 34))
+        #expect(edit(built([done], rewinds: false)) == nil, "a phone that only watches, or a pocketd without checkpoints, offers no rewind")
+        #expect(changed(built([done], rewinds: false)) != nil)
+        var running = done
+        running.end = ""
+        #expect(changed(built([running], rewinds: true)) == nil)
+        #expect(edit(built([], rewinds: true)) == nil)
+    }
+
     @Test("a failed turn shows its error and a stopped one asks what to do instead")
     func ends() {
         let ends = shown(rows(ChatGallery.store(Sample.chat("repro-ingestion-interrupt-then-done")))).compactMap { c -> EndContent? in

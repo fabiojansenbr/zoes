@@ -101,6 +101,6 @@ final class TranscriptRows {
         RowBuilder(
             session: store.session, provider: store.provider, model: store.summary?.model, ask: store.ask.map { !$0.questions.isEmpty },
             stopping: store.stopping, reveals: store.reveals, settled: store.settled?.row, canSendNow: store.capabilities.sendNow,
-            now: now)
+            now: now, checkpoints: store.checkpoints, rewinds: store.rewinds)
     }
 }

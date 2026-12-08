@@ -247,6 +247,8 @@ extension ServerMessage {
         case .agentTimeline(let m): m.agentId
         case .permissionRequest(let m): m.request.agentId
         case .namingFailed(let m): m.agentId
+        case .checkpointList(let m): m.agentId
+        case .checkpointUpdate(let m): m.agentId
         default: nil
         }
     }

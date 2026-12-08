@@ -9,12 +9,17 @@ struct PromptBubble: View {
     let text: String
     let images: [String]
     let at: Int?
+    /// Edit from here, when the chat can go back to before this prompt.
+    var editFrom: (() -> Void)?
 
     var body: some View {
         let _ = BodyCount.hit("PromptBubble")
         BubbleBody(text: text, images: images)
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(text) }
+                if let editFrom {
+                    Button("Edit from here", systemImage: "pencil") { editFrom() }
+                }
             }
             .accessibilityHint(at.map { "Sent \(TimeText.clock(ms: $0))" } ?? "")
     }

@@ -96,6 +96,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case queueSendNow(ClientMessage.QueueEntryRef)
     case queueEdit(ClientMessage.QueueEdit)
     case queueReorder(ClientMessage.QueueReorder)
+    case checkpointList(ClientMessage.AgentRef)
+    case checkpointPreview(ClientMessage.CheckpointItem)
+    case checkpointRewind(ClientMessage.CheckpointRewind)
     case hostList
     case hostAdd(ClientMessage.HostAdd)
     case hostEdit(ClientMessage.HostEdit)
@@ -214,6 +217,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "queue.send_now": self = .queueSendNow(try ClientMessage.QueueEntryRef(from: decoder))
         case "queue.edit": self = .queueEdit(try ClientMessage.QueueEdit(from: decoder))
         case "queue.reorder": self = .queueReorder(try ClientMessage.QueueReorder(from: decoder))
+        case "checkpoint.list": self = .checkpointList(try ClientMessage.AgentRef(from: decoder))
+        case "checkpoint.preview": self = .checkpointPreview(try ClientMessage.CheckpointItem(from: decoder))
+        case "checkpoint.rewind": self = .checkpointRewind(try ClientMessage.CheckpointRewind(from: decoder))
         case "host.list": self = .hostList
         case "host.add": self = .hostAdd(try ClientMessage.HostAdd(from: decoder))
         case "host.edit": self = .hostEdit(try ClientMessage.HostEdit(from: decoder))
@@ -330,10 +336,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .pushUnregister: break
         case .pushTest: break
         case .cloudToken(let m): try m.encode(to: encoder)
-        case .agentDelegations(let m), .queueList(let m): try m.encode(to: encoder)
+        case .agentDelegations(let m), .queueList(let m), .checkpointList(let m): try m.encode(to: encoder)
         case .queueCancel(let m), .queueSendNow(let m): try m.encode(to: encoder)
         case .queueEdit(let m): try m.encode(to: encoder)
         case .queueReorder(let m): try m.encode(to: encoder)
+        case .checkpointPreview(let m): try m.encode(to: encoder)
+        case .checkpointRewind(let m): try m.encode(to: encoder)
         case .hostList: break
         case .hostAdd(let m): try m.encode(to: encoder)
         case .hostEdit(let m): try m.encode(to: encoder)
@@ -449,6 +457,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .queueSendNow: "queue.send_now"
         case .queueEdit: "queue.edit"
         case .queueReorder: "queue.reorder"
+        case .checkpointList: "checkpoint.list"
+        case .checkpointPreview: "checkpoint.preview"
+        case .checkpointRewind: "checkpoint.rewind"
         case .hostList: "host.list"
         case .hostAdd: "host.add"
         case .hostEdit: "host.edit"

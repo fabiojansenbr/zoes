@@ -1,3 +1,4 @@
+import ChatModel
 import DesignSystem
 import SwiftUI
 
@@ -51,11 +52,33 @@ struct EndRow: View {
                     .font(ChatFont.caption)
                     .foregroundStyle(Palette.text2.color)
                 }
+                if let changed = footer.changed { ChangedChip(changed: changed) }
                 Spacer(minLength: 0)
                 Text(footer.stats).font(ChatFont.caption).monospacedDigit().foregroundStyle(Palette.text3.color)
             }
         case .done(nil):
             Color.clear.frame(height: 0)
         }
+    }
+}
+
+/// What a turn changed in the work tree, under its answer. pocketd can't read a diff between two checkpoints for the phone
+/// yet, so it only says so.
+@MainActor
+private struct ChangedChip: View {
+    let changed: TurnChange
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            Image(systemName: "plus.forwardslash.minus")
+            Text(changed.count)
+            DiffStat(added: changed.added, removed: changed.removed)
+        }
+        .font(ChatFont.caption)
+        .monospacedDigit()
+        .foregroundStyle(Palette.text2.color)
+        .frame(minHeight: 28)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(changed.spoken)
     }
 }

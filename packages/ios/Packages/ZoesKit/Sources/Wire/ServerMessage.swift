@@ -65,6 +65,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case delegationUpdate(DelegationUpdate)
     case queueList(QueueList)
     case queueUpdate(QueueList)
+    case checkpointList(CheckpointList)
+    case checkpointUpdate(CheckpointUpdate)
+    case checkpointPreview(RewindPreview)
+    case checkpointRewind(CheckpointRewound)
     case hostList(HostList)
     case hostUpdate(HostUpdate)
     case hostProgress(HostProgress)
@@ -141,6 +145,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "delegation.update": self = .delegationUpdate(try DelegationUpdate(from: decoder))
         case "queue.list": self = .queueList(try QueueList(from: decoder))
         case "queue.update": self = .queueUpdate(try QueueList(from: decoder))
+        case "checkpoint.list": self = .checkpointList(try CheckpointList(from: decoder))
+        case "checkpoint.update": self = .checkpointUpdate(try CheckpointUpdate(from: decoder))
+        case "checkpoint.preview": self = .checkpointPreview(try RewindPreview(from: decoder))
+        case "checkpoint.rewind": self = .checkpointRewind(try CheckpointRewound(from: decoder))
         case "host.list": self = .hostList(try HostList(from: decoder))
         case "host.update": self = .hostUpdate(try HostUpdate(from: decoder))
         case "host.progress": self = .hostProgress(try HostProgress(from: decoder))
@@ -219,6 +227,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .agentDelegations(let m): try m.encode(to: encoder)
         case .delegationUpdate(let m): try m.encode(to: encoder)
         case .queueList(let m), .queueUpdate(let m): try m.encode(to: encoder)
+        case .checkpointList(let m): try m.encode(to: encoder)
+        case .checkpointUpdate(let m): try m.encode(to: encoder)
+        case .checkpointPreview(let m): try m.encode(to: encoder)
+        case .checkpointRewind(let m): try m.encode(to: encoder)
         case .hostList(let m): try m.encode(to: encoder)
         case .hostUpdate(let m): try m.encode(to: encoder)
         case .hostProgress(let m): try m.encode(to: encoder)
@@ -296,6 +308,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .delegationUpdate: "delegation.update"
         case .queueList: "queue.list"
         case .queueUpdate: "queue.update"
+        case .checkpointList: "checkpoint.list"
+        case .checkpointUpdate: "checkpoint.update"
+        case .checkpointPreview: "checkpoint.preview"
+        case .checkpointRewind: "checkpoint.rewind"
         case .hostList: "host.list"
         case .hostUpdate: "host.update"
         case .hostProgress: "host.progress"

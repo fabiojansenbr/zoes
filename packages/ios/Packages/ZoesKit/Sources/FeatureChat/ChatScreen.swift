@@ -3,6 +3,7 @@ import DesignSystem
 import MarkdownView
 import Stores
 import SwiftUI
+import Wire
 
 @MainActor
 struct ChatScreen: View {
@@ -95,6 +96,15 @@ struct ChatScreen: View {
             store.revealed()
             showing = id
         }
+        .confirmationDialog(RewindText.title, isPresented: rewinding, titleVisibility: .visible, presenting: store.rewinding) { preview in
+            Button(RewindText.chat) { store.rewind(preview, files: false) }
+            if preview.files {
+                Button(RewindText.chatAndFiles, role: .destructive) { store.rewind(preview, files: true) }
+            }
+            Button("Cancel", role: .cancel) { store.cancelRewind() }
+        } message: { preview in
+            Text(([RewindText.lead] + preview.summary).joined(separator: "\n\n"))
+        }
         .sheet(isPresented: $mapOpen) {
             AgentMapSheet(transcript: store.session.transcript, provider: store.provider, title: store.summary?.title ?? "", openAgent: openAgent)
                 .presentationDetents([.height(540), .large])
@@ -118,6 +128,11 @@ struct ChatScreen: View {
         default:
             EmptyView()
         }
+    }
+
+    /// Edit from here's confirmation is up while pocketd's preview of it is held.
+    private var rewinding: Binding<Bool> {
+        Binding(get: { store.rewinding != nil }, set: { if !$0 { store.cancelRewind() } })
     }
 
     /// A tray's sub-agent opens on its own screen; a command is shown where it ran.

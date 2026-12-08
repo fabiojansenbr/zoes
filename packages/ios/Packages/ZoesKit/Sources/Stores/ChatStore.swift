@@ -15,6 +15,8 @@ public final class ChatStore: HostStore {
     static let firstPage = 80
     /// How long a timeline page or a send may take on a slow link; a dropped connection still fails it at once.
     static let patience = Duration.seconds(60)
+    /// pocketd gives a rewind two minutes to stop the turn, put files back and restart the agent's conversation.
+    static let rewindPatience = Duration.seconds(130)
     /// The largest thumbnail a saved draft keeps.
     static let thumbnailMax = 64 * 1024
 
@@ -79,6 +81,10 @@ public final class ChatStore: HostStore {
     /// refold, so the composer doesn't walk the transcript on each keystroke.
     public private(set) var background: [Call] = []
     public private(set) var agents: [Spawned] = []
+    /// The chat's turns, from pocketd's `checkpoint.list` and `checkpoint.update`.
+    public private(set) var checkpoints = Checkpoints()
+    /// What Edit from here would do, from `checkpoint.preview`, until it's confirmed or cancelled.
+    public private(set) var rewinding: RewindPreview?
 
     @ObservationIgnored var items: [TimelineItem] = []
     @ObservationIgnored var index: [String: Int] = [:]
@@ -108,6 +114,8 @@ public final class ChatStore: HostStore {
     @ObservationIgnored var uploadData: [String: Data] = [:]
     /// Thumbnails of landed images by path, for a send that comes back to the composer.
     @ObservationIgnored var thumbnails: [String: Data] = [:]
+    /// The turns were asked for on this connection.
+    @ObservationIgnored var checkpointsAsked = false
 
     /// The composer's draft: what was typed and the images attached.
     public struct Draft: Codable, Hashable, Sendable {
@@ -217,6 +225,14 @@ public final class ChatStore: HostStore {
         case .agentProviders(let p):
             providers = p
             return true
+        case .checkpointList(let list):
+            guard list.agentId == agentId else { return false }
+            checkpoints.replace(list.turns)
+            return true
+        case .checkpointUpdate(let update):
+            guard update.agentId == agentId else { return false }
+            checkpoints.update(update.turn)
+            return true
         default:
             return false
         }
@@ -248,6 +264,7 @@ public final class ChatStore: HostStore {
         notice = nil
         requests = []
         answering = nil
+        checkpointsAsked = false
         refreshWizard()
         // Not agent.view: the host sends it, as in the background it must say nothing is viewed.
         if viewing { open() }
@@ -405,6 +422,12 @@ public final class ChatStore: HostStore {
         olderFailed = false
         fetch()
         if providers == nil { request(.agentProviders()) { [weak self] in _ = self?.apply($0) } }
+        if hasCap(Caps.checkpoint), !checkpointsAsked {
+            checkpointsAsked = true
+            request(.checkpointList(.init(agentId: agentId))) { [weak self] in _ = self?.apply($0) } failed: { [weak self] _ in
+                self?.checkpointsAsked = false
+            }
+        }
         if let agent = summary, agent.chatOnly == true {
             request(.accountList(.init(provider: agent.provider))) { [weak self] reply in
                 if case .accountList(let list) = reply { self?.accounts = list.accounts }
@@ -693,6 +716,43 @@ public final class ChatStore: HostStore {
         let busy = busy
         if busy && !capabilities.sendWhileWorking { return }
         push(text, busy: busy)
+    }
+
+    // MARK: Edit from here
+
+    /// pocketd keeps the chat's checkpoints and this phone may drive it, so a prompt can offer Edit from here.
+    public var rewinds: Bool { hasCap(Caps.checkpoint) && !observeOnly }
+
+    /// Asks pocketd what taking the chat back to before the prompt at `itemSeq` would do; the answer opens the confirmation.
+    public func editFrom(_ itemSeq: Int) {
+        guard rewinds, online, checkpoints.turn(itemSeq) != nil else { return }
+        notice = nil
+        request(.checkpointPreview(.init(agentId: agentId, itemSeq: itemSeq)), timeout: Self.patience) { [weak self] reply in
+            if case .checkpointPreview(let preview) = reply { self?.rewinding = preview }
+        } failed: { [weak self] error in
+            self?.notice = error
+        }
+    }
+
+    /// Takes the chat back to before the prompt `preview` is of, with `files` the files its turns changed too.
+    public func rewind(_ preview: RewindPreview, files: Bool) {
+        rewinding = nil
+        guard online else { return }
+        let seq = preview.itemSeq
+        request(.checkpointRewind(.init(agentId: agentId, itemSeq: seq, files: files)), timeout: Self.rewindPatience) { [weak self] reply in
+            if case .checkpointRewind(let done) = reply { self?.rewound(done, at: seq) }
+        } failed: { [weak self] error in
+            self?.notice = error
+        }
+    }
+
+    public func cancelRewind() { rewinding = nil }
+
+    /// The chat went back to before the prompt at `itemSeq`: its turns from there on go, and the prompt comes back to the
+    /// composer under what's typed.
+    func rewound(_ done: CheckpointRewound, at itemSeq: Int) {
+        checkpoints.cut(from: itemSeq)
+        restore(done.prompt)
     }
 
     // MARK: Asks
