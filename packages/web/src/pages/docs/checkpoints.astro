@@ -1,0 +1,88 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Go back to before a message – Zoes, coding agent workspace" description="See what each chat turn changed, and take a chat back to before a message, with or without its files." path="/docs/checkpoints">
+	<script is:inline slot="head" type="application/ld+json">
+{
+	"@context": "https://schema.org",
+	"@graph": [
+		{
+			"@type": "TechArticle",
+			"@id": "https://zoes.dev/docs/checkpoints#article",
+			"headline": "Go back to before a message",
+			"description": "See what each chat turn changed, and take a chat back to before a message, with or without its files.",
+			"inLanguage": "en",
+			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
+			"image": "https://zoes.dev/assets/og.png",
+			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/checkpoints" },
+			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
+		},
+		{
+			"@type": "BreadcrumbList",
+			"itemListElement": [
+				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
+				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
+				{ "@type": "ListItem", "position": 3, "name": "Go back to before a message", "item": "https://zoes.dev/docs/checkpoints" }
+			]
+		}
+	]
+}
+	</script>
+			<article>
+				<p class="eyebrow">How-to guide</p>
+				<h1>Go back to before a message</h1>
+				<p class="lede">Zoes saves the worktree when you send a chat message and again when the agent's turn ends. You can see what one turn changed, and take a chat back to before one of your messages, with or without its files.</p>
+				<p>This works in chat sessions. Terminal sessions don't have it.</p>
+
+				<h2 id="see-what-a-turn-changed">See what a turn changed</h2>
+				<p>Under an answer that changed files, a chip shows how many files changed and the lines added and removed, such as <code>3 files +40 −12</code>. Click it to open <strong>Changes</strong> with only that turn's changes.</p>
+				<p>You can also pick a turn from the scope switch in the <strong>Changes</strong> header. Under <strong>Chat turns</strong>, it lists the 20 newest turns in the worktree, named by chat and numbered within it. The switch then reads the turn's name, and the view is read-only, as when you compare with a branch. To go back, pick <strong>Uncommitted</strong>.</p>
+
+				<h2 id="edit-from-here">Edit a message and go on from there</h2>
+				<ol>
+					<li>Hover over a message you sent, and click the pencil, <strong>Edit from here</strong>.</li>
+					<li>Read what going back would do, then choose:
+						<ul>
+							<li><strong>Rewind chat and files</strong> takes the conversation back to before the message, and puts back the files this chat changed since.</li>
+							<li><strong>Rewind chat</strong> takes back the conversation only. The files stay as they are.</li>
+						</ul>
+					</li>
+					<li>The message comes back into the composer. Edit it and send it.</li>
+				</ol>
+				<p>If the agent is working, Zoes stops its turn first. The answers after the message leave the chat, and the agent no longer remembers them.</p>
+				<p>On iPhone, press and hold a message you sent, then tap <strong>Edit from here</strong>.</p>
+
+				<h2 id="what-goes-back">What goes back with the files</h2>
+				<ul>
+					<li>Only files this chat's turns changed from that message on. Files it didn't change are left alone, even if they changed since.</li>
+					<li>A file you or another tool edited since is overwritten. Zoes lists these before you choose.</li>
+					<li>If another chat in the same worktree also changed one of the files since, Zoes says so.</li>
+					<li>Commits made since stay. The changes they hold come back as uncommitted changes.</li>
+					<li>A file the chat created is deleted, and a file it deleted comes back.</li>
+				</ul>
+				<p>If the files go back but the conversation can't, Zoes puts the files back as they were and says why.</p>
+
+				<h2 id="agents">How each agent goes back</h2>
+				<ul>
+					<li><strong>Claude Code</strong> resumes the conversation at its last answer before the message. Going back to before the first message starts a new conversation.</li>
+					<li><strong>Codex</strong> drops the turns from the message on.</li>
+					<li><strong>Pi</strong> and <strong>omp</strong> fork the conversation at the message.</li>
+					<li><strong>Antigravity</strong>, <strong>OpenCode</strong>, <strong>Cursor</strong>, <strong>Grok</strong> and <strong>Hermes</strong> start a new session. The conversation up to the message goes with your next message, so the agent knows what came before.</li>
+				</ul>
+
+				<h2 id="what-isnt-saved">What isn't saved</h2>
+				<ul>
+					<li>Files git ignores, such as <code>node_modules</code> and build output.</li>
+					<li>Untracked files over 20 MB. Zoes lists them as left as they are.</li>
+					<li>The files inside a submodule.</li>
+					<li>Anything outside the worktree, and what commands did elsewhere, such as a database or a running server.</li>
+				</ul>
+				<div class="callout">
+					<p><span class="callout-title">Note</span>Checkpoints are commits under <code>refs/anywhere/checkpoints/</code> in the repository. They never touch your branch, your staged files or your stash, and they are never pushed. Zoes deletes a chat's checkpoints 15 days after its session closes.</p>
+				</div>
+			</article>
+			<nav class="pager" aria-label="Previous and next">
+				<a class="prev" href="/docs/review"><span>Previous</span>Review and commit changes</a>
+				<a class="next" href="/docs/board"><span>Next</span>Plan work on the Board</a>
+			</nav>
+</Docs>

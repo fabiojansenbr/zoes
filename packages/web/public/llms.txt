@@ -21,6 +21,7 @@
 - [Sessions and status](https://zoes.dev/docs/sessions): Chat and terminal sessions, access modes, and where each status shows.
 - [Worktrees](https://zoes.dev/docs/worktrees): Start agents in their own git worktrees, run setup commands, and choose where worktrees go.
 - [Review](https://zoes.dev/docs/review): Read diffs, compare a worktree with a branch, commit, and use the pull request card.
+- [Checkpoints](https://zoes.dev/docs/checkpoints): See what each chat turn changed, and take a chat back to before a message, with or without its files.
 - [Automations](https://zoes.dev/docs/automations): Run a prompt on a schedule, and answer a run that needs you.
 - [Board](https://zoes.dev/docs/board): Write tickets, start them in their own worktrees, and limit how many run at once.
 - [Delegation](https://zoes.dev/docs/delegation): How a chat hands work to other sessions through the orchestrator over MCP.
