@@ -122,7 +122,10 @@ func (d *Daemon) claudeAt(id string, pid int) *presence {
 func (d *Daemon) presentAt(id string, pid int) *presence {
 	pr := d.presentIn(id)
 	if t := d.Terminals.Get(id); t != nil && (pr == nil || pr.pid != pid) {
-		d.observe(t)
+		// A hook can't wait for the next poll, so a group caught mid-exec is looked at again once its exec is done.
+		for deadline := time.Now().Add(ArgvWait); d.observe(t) && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+		}
 		pr = d.presentIn(id)
 	}
 	if pr == nil || pr.pid != pid {

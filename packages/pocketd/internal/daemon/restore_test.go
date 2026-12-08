@@ -18,6 +18,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/codex/codextest"
 	"pocketd/internal/handoff"
+	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/state"
@@ -736,6 +737,11 @@ func handedDown(t *testing.T, d *Daemon, script string) *terminal.Terminal {
 		t.Fatal(err)
 	}
 	t.Cleanup(term.Close)
+	// Spawn returns once the script's exec has begun, before its argv may show: wait that out, so one poll reads it.
+	eventually(t, "the script running", func() bool {
+		_, procs, _ := foreground(term)
+		return len(procs) > 0 && !slices.ContainsFunc(procs, func(p proc.Proc) bool { return p.Partial })
+	})
 	saved := savedAgent(t.TempDir(), "claude").Terminals[0]
 	saved.TerminalID = term.Info().ID
 	d.expect(saved, term, "", &handoff.Agent{Phase: "idle"})

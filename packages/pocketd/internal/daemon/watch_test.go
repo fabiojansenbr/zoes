@@ -55,6 +55,38 @@ func TestWatchFollowsTheForegroundJob(t *testing.T) {
 	eventually(t, "back at the prompt", func() bool { return term.Info().Foreground == "" })
 }
 
+func TestAGroupWaitsForAProcessMidExecOnlyUntilArgvWait(t *testing.T) {
+	var w argvWaits
+	at := time.Now()
+	mid := []proc.Proc{{Pid: 1, Argv: []string{"sh"}}, {Pid: 2, Argv: []string{"claude"}, Partial: true}}
+	if !w.wait("t", mid, at) || !w.wait("t", mid, at.Add(ArgvWait-time.Millisecond)) {
+		t.Fatal("a group mid-exec wasn't left for a later look")
+	}
+	if w.wait("t", mid, at.Add(ArgvWait)) {
+		t.Fatal("a process that never showed its argv held its terminal past ArgvWait")
+	}
+	if w.wait("u", mid, at.Add(ArgvWait)) != true {
+		t.Fatal("another terminal's wait counted for this one")
+	}
+	// Pid 2 gone, pid 3 mid-exec: its own wait starts.
+	next := []proc.Proc{{Pid: 1, Argv: []string{"sh"}}, {Pid: 3, Argv: []string{"codex"}, Partial: true}}
+	if !w.wait("t", next, at.Add(2*ArgvWait)) {
+		t.Fatal("a new process mid-exec wasn't waited for")
+	}
+	// The one mid-exec may be the agent, as one that precedes another read in full.
+	agent := []proc.Proc{{Pid: 4, Argv: []string{"python3"}, Partial: true}, {Pid: 5, Argv: []string{"claude", "--model", "haiku"}}}
+	if !w.wait("t", agent, at.Add(3*ArgvWait)) {
+		t.Fatal("a process mid-exec beside an agent read in full wasn't waited for")
+	}
+	if w.wait("t", next[:1], at.Add(3*ArgvWait)) || len(w["t"]) != 0 {
+		t.Fatalf("a group with none mid-exec waited or was remembered: %v", w)
+	}
+	w.keep(func(id string) bool { return id != "u" })
+	if len(w) != 0 {
+		t.Fatalf("a closed terminal's wait was kept: %v", w)
+	}
+}
+
 // held runs d's Terminals under holders, as pocketd does on a Mac.
 func held(t *testing.T, d *Daemon) {
 	t.Helper()

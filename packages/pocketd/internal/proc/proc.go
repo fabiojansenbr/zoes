@@ -6,4 +6,8 @@ type Proc struct {
 	Sid  int // set by Orphans only
 	Argv []string
 	Env  []string
+	// Partial is set on Linux when a live process shows no command line at all, as for the moment of an exec: Argv is
+	// only the kernel's name, and a read a moment later has the rest. A process that is ending, or stuck, can show none
+	// for longer, so a reader that waits for the rest bounds the wait.
+	Partial bool
 }

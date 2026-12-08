@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"pocketd/internal/holder"
+	"pocketd/internal/proc"
 	"pocketd/internal/vt"
 )
 
@@ -102,6 +103,7 @@ type Terminal struct {
 	exit   func()     // forgets the Terminal once its process ends
 	change func()     // tells the Manager's watchers; never under mu
 	typing sync.Mutex // held by a Prompt until its Enter goes out
+	group  proc.Group // finds its foreground group's processes
 }
 
 type Manager struct {
@@ -418,6 +420,11 @@ func (s *Terminal) Pid() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.sess.Pid()
+}
+
+// Group lists the live processes in its foreground group pgid, in pid order.
+func (s *Terminal) Group(pgid int) ([]int, error) {
+	return s.group.Members(pgid, s.Pid(), time.Now())
 }
 
 // Pgrp is the foreground process group. A holder answers it over its socket,

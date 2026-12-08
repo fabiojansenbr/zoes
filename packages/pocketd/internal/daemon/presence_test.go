@@ -38,6 +38,16 @@ func TestMain(m *testing.M) {
 		holder.Serve(spec, nil, os.Stdout)
 		os.Exit(0)
 	}
+	// Run as "blank" it execs itself with an empty argv[0], as exec -a "" does, and stays.
+	if len(os.Args) == 2 && os.Args[1] == "blank" {
+		exe, _ := os.Executable()
+		syscall.Exec(exe, []string{"", "blanked"}, os.Environ())
+		os.Exit(1)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "blanked" {
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
 	name := filepath.Base(os.Args[0])
 	if name == "pocketd" || name == "python3" || slices.ContainsFunc(providers.All, func(p *providers.Spec) bool { return name == p.Cmd() }) {
 		lines := bufio.NewScanner(os.Stdin)
@@ -90,6 +100,11 @@ func waitAgent(t *testing.T, d *Daemon, term *terminal.Terminal) proto.AgentSumm
 		a, ok = agentIn(d, term)
 		return ok
 	})
+	// The watcher's own poll may have listed it and not yet attached it: wait that observe out, so the agent's
+	// transcript search has started before the test writes one.
+	d.watch.Lock()
+	//lint:ignore SA2001 an empty section waits out the observe that holds it
+	d.watch.Unlock()
 	return a
 }
 

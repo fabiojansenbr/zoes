@@ -62,6 +62,7 @@ type Daemon struct {
 	present  map[string]*presence          // by terminal id
 	watchers map[string]context.CancelFunc // by app-server socket
 	watch    sync.Mutex                    // one observe at a time: the poller and hooks both run it
+	argv     argvWaits                     // under watch
 	binding  sync.Mutex                    // one claude binds a transcript it found at a time
 
 	restoring map[string]*hint // by terminal id; under mu

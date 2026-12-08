@@ -95,7 +95,7 @@ func TestReadOfAZombieFallsBackToTheKernelName(t *testing.T) {
 	var p Proc
 	eventually(t, "a zombie", func() bool {
 		p, _ = Read(pid)
-		return len(p.Argv) == 1
+		return len(p.Argv) == 1 && !p.Partial // a process mid-exec has only the name too, but is live
 	})
 	if p.Argv[0] != "sleep" {
 		t.Fatalf("argv = %q", p.Argv)
