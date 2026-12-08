@@ -297,9 +297,13 @@ pub fn ls_files(run: &Runner, cwd: &str) -> Vec<String> {
     lines(git(run, cwd, &["ls-files", "--cached", "--others", "--exclude-standard"]))
 }
 
-/// Every commit a ref or HEAD reaches in `cwd`; `None` when git can't read it.
+/// Refs Zoes keeps for itself (handoff carries, turn checkpoints); they are not the user's history.
+pub const OWN_REFS: &str = "refs/anywhere/*";
+
+/// Every commit a ref or HEAD reaches in `cwd`, leaving out Zoes's own refs; `None` when git can't read it.
 pub fn commit_count(run: &Runner, cwd: &str) -> Option<usize> {
-    git(run, cwd, &["rev-list", "--count", "--all"]).and_then(|n| n.trim().parse().ok())
+    let exclude = format!("--exclude={OWN_REFS}");
+    git(run, cwd, &["rev-list", "--count", &exclude, "--all"]).and_then(|n| n.trim().parse().ok())
 }
 
 pub const INIT_BRANCH: &str = "main";

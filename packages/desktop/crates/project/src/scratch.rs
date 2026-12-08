@@ -141,6 +141,19 @@ mod tests {
     }
 
     #[test]
+    fn commits_only_zoes_refs_reach_are_not_work() {
+        let root = temp_root("own-refs");
+        let path = create(&root, 0).unwrap();
+        std::fs::write(format!("{path}/notes"), "x").unwrap();
+        git_in(&path, &["add", "."]);
+        git_in(&path, &["commit", "-q", "-m", "checkpoint"]);
+        git_in(&path, &["update-ref", "refs/anywhere/checkpoints/s1/1/end", "HEAD"]);
+        git_in(&path, &["reset", "-q", "--hard", "HEAD~1"]);
+        assert_eq!(work(&Runner::Local, &path), Some((0, 0)));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn uncommitted_files_and_later_commits_are_work_but_the_first_commit_is_not() {
         let root = temp_root("work");
         let path = create(&root, 0).unwrap();
