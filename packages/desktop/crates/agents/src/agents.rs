@@ -631,6 +631,19 @@ mod tests {
     }
 
     #[test]
+    fn only_a_pocketd_that_agreed_to_checkpoints_rewinds_its_chats_and_this_client_asks_for_them() {
+        assert!(crate::caps::CAPS.contains(&checkpoints::CHECKPOINT_CAP), "pocketd answers only the caps the hello lists");
+        let connected =
+            |caps: &[&str]| Event::Connected { scopes: vec!["owner".into()], caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() };
+        let mut a = Agents::default();
+        a.apply_from(Some("new"), connected(&[checkpoints::CHECKPOINT_CAP]));
+        a.apply_from(Some("old"), connected(&["pair.v1"]));
+        assert_eq!([a.rewinds("a1"), a.rewinds("new/a1"), a.rewinds("old/a1")], [false, true, false]);
+        a.apply(connected(&[checkpoints::CHECKPOINT_CAP]));
+        assert!(a.rewinds("a1"));
+    }
+
+    #[test]
     fn delegation_events_fill_the_model_and_a_forgotten_host_takes_its_own() {
         let mut a = Agents::default();
         let Some(Event::Delegations { agent, items }) = delegation_event("agent.delegations", golden_text!("server/agent_delegations.json")) else { panic!() };
