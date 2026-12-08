@@ -13,6 +13,8 @@
 //	retry <text>     fail once as overloaded, then try again and reply
 //	confirm <title>  have an extension ask yes or no, then reply "echo: yes", "echo: no" or "echo: cancelled"
 //	select <a>, <b>  have an extension offer those, then reply "echo: picked <option>"
+//	put-file <path> <text>  write text to path under its cwd, as its edit tool would, then reply "echo: wrote <path>"
+//	history          reply the prompts the session held before this one, as "echo: a | b"
 //	/reload          run as a command of its own: no agent runs
 //	/reviewer        omp only: print "Selected reviewer: careful" and say in the answer that no agent ran
 //	/workflow        omp only: take the prompt, then answer it again as failed
@@ -257,6 +259,30 @@ func (a *agent) handle(m msg) {
 			{"name": "fix-tests", "description": "Fix failing tests", "source": "prompt"},
 			{"name": "skill:review", "description": "Review the changes", "source": "skill"},
 		}})
+	case "get_fork_messages":
+		a.mu.Lock()
+		var forks []msg
+		for i, message := range a.session.Messages {
+			if text, ok := userText(message); ok {
+				forks = append(forks, msg{"entryId": fmt.Sprint("e", i), "text": text})
+			}
+		}
+		a.mu.Unlock()
+		a.respond(m, msg{"messages": forks})
+	case "fork":
+		var i int
+		if _, err := fmt.Sscanf(str("entryId"), "e%d", &i); err != nil || i >= len(a.session.Messages) {
+			a.refuse(m, "Entry not found")
+			return
+		}
+		a.mu.Lock()
+		text, _ := userText(a.session.Messages[i])
+		a.session = session{ID: uuid(), Model: a.session.Model, Thinking: a.session.Thinking, Messages: slices.Clone(a.session.Messages[:i])}
+		b, _ := json.Marshal(a.session)
+		a.mu.Unlock()
+		os.WriteFile(filepath.Join(dir(), a.session.ID+".json"), b, 0o600)
+		note("fork: %s", a.session.ID)
+		a.respond(m, msg{"text": text, "cancelled": false})
 	case "get_available_commands":
 		a.respond(m, msg{"commands": []msg{{"name": "plan", "description": "Plan before building", "source": "builtin", "input": msg{"hint": "goal"}}}})
 	case "extension_ui_response":
@@ -407,7 +433,23 @@ func (a *agent) ask(dialog msg, stop chan struct{}) msg {
 // turn answers one prompt. It reports false if aborted first.
 func (a *agent) turn(text string, stop chan struct{}) bool {
 	arg := func(prefix string) (string, bool) { return strings.CutPrefix(text, prefix) }
-	if failure, ok := arg("fail "); ok {
+	if rest, ok := arg("put-file "); ok {
+		path, body, _ := strings.Cut(rest, " ")
+		cwd, _ := os.Getwd()
+		os.MkdirAll(filepath.Dir(filepath.Join(cwd, path)), 0o755)
+		os.WriteFile(filepath.Join(cwd, path), []byte(body+"\n"), 0o644)
+		return a.say("wrote "+path, stop)
+	} else if text == "history" {
+		a.mu.Lock()
+		var said []string
+		for _, message := range a.session.Messages[:len(a.session.Messages)-1] {
+			if t, ok := userText(message); ok {
+				said = append(said, t)
+			}
+		}
+		a.mu.Unlock()
+		return a.say(strings.Join(said, " | "), stop)
+	} else if failure, ok := arg("fail "); ok {
 		a.fails(failure)
 		return true
 	} else if cmd, ok := arg("run "); ok {
@@ -511,4 +553,20 @@ func (a *agent) turn(text string, stop chan struct{}) bool {
 		return a.say(fmt.Sprintf("picked %v", answer["value"]), stop)
 	}
 	return a.say(text, stop)
+}
+
+// userText is the text of a user's prompt in the session.
+func userText(message msg) (string, bool) {
+	if message["role"] != "user" {
+		return "", false
+	}
+	raw, _ := json.Marshal(message["content"])
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	json.Unmarshal(raw, &blocks)
+	if len(blocks) == 0 {
+		return "", false
+	}
+	return blocks[0].Text, true
 }

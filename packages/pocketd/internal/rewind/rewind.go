@@ -70,10 +70,10 @@ func (t *Tracker) now() time.Time {
 	return time.Now()
 }
 
-// pendingRef holds a turn's start until its prompt's user item names the turn. Each start has its own, so a turn's
-// end deleting its own never takes the next one's.
+// pendingRef is the folder of refs, start and end, that hold a turn's captures until its prompt's user item names
+// the turn. Each start has its own, so a turn's end deleting its own never takes the next one's.
 func pendingRef(session string, at int64) string {
-	return checkpoint.SessionPrefix(session) + "pending/" + strconv.FormatInt(at, 10)
+	return checkpoint.SessionPrefix(session) + "pending/" + strconv.FormatInt(at, 10) + "/"
 }
 
 // Tracked is whether a's prompts are checkpointed: a chat this pocketd runs.
@@ -108,7 +108,7 @@ func (t *Tracker) Start(ctx context.Context, a *agent.Agent) {
 	_, after := a.Timeline.State()
 	began := t.now()
 	ref := pendingRef(s.ID, began.UnixNano())
-	snap, err := t.Git.Capture(ctx, top, ref, "Zoes checkpoint: before a prompt")
+	snap, err := t.Git.Capture(ctx, top, ref+"start", "Zoes checkpoint: before a prompt")
 	if err != nil {
 		log.Printf("checkpoint: start of %.8s: %v", s.ID, err)
 		return
@@ -141,7 +141,9 @@ func (t *Tracker) Forget(session string) {
 	}
 }
 
-// End captures the work tree session's turn left, and records the turn under the user item its prompt made.
+// End captures the work tree session's turn left, before the next prompt can change it, and records the turn under
+// the user item its prompt made. A chat that shows its prompt from a transcript may show it after the turn ends:
+// the turn is recorded once it does, within BindWait.
 func (t *Tracker) End(ctx context.Context, session string) {
 	if t == nil {
 		return
@@ -159,40 +161,69 @@ func (t *Tracker) End(ctx context.Context, session string) {
 	if !ok {
 		return
 	}
-	defer func() {
-		t.mu.Lock()
-		delete(t.ending, session)
-		t.mu.Unlock()
-	}()
 	ctx, cancel := context.WithTimeout(ctx, EndWait)
-	defer cancel()
-	defer t.Git.Delete(context.WithoutCancel(ctx), p.top, p.ref)
-	a, err := t.Registry.Get(session)
+	end, err := t.Git.Capture(ctx, p.top, p.ref+"end", "Zoes checkpoint: after a turn")
+	cancel()
 	if err != nil {
+		log.Printf("checkpoint: end of %.8s: %v", session, err)
+	}
+	a, _ := t.Registry.Get(session)
+	if a == nil {
+		t.ended(session, p)
 		return
 	}
-	prompt, ok := promptAfter(a, p.after)
-	if !ok {
-		return // a command with no prompt of the user's, as /compact
+	if prompt, ok := promptAfter(a, p.after); ok {
+		t.record(session, p, end, err == nil, prompt)
+		return
 	}
-	startRef := checkpoint.Ref(session, prompt.Seq, false)
-	if err := t.Git.SetRef(ctx, p.top, startRef, p.snap.Commit); err != nil {
+	go func() {
+		deadline := time.Now().Add(BindWait)
+		for time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+			if prompt, ok := promptAfter(a, p.after); ok {
+				t.record(session, p, end, err == nil, prompt)
+				return
+			}
+		}
+		t.ended(session, p) // a command with no prompt of the user's, as /compact
+	}()
+}
+
+// BindWait is how long a turn's end waits for its prompt to show.
+var BindWait = 5 * time.Second
+
+// ended forgets the turn p began, whose end is recorded or never will be.
+func (t *Tracker) ended(session string, p started) {
+	t.Git.Delete(context.Background(), p.top, p.ref)
+	t.mu.Lock()
+	delete(t.ending, session)
+	t.mu.Unlock()
+}
+
+// record keeps the turn p began, under its prompt's user item, with its end when captured.
+func (t *Tracker) record(session string, p started, end checkpoint.Snapshot, captured bool, prompt proto.Item) {
+	defer t.ended(session, p)
+	ctx, cancel := context.WithTimeout(context.Background(), EndWait)
+	defer cancel()
+	if err := t.Git.SetRef(ctx, p.top, checkpoint.Ref(session, prompt.Seq, false), p.snap.Commit); err != nil {
 		log.Printf("checkpoint: start ref of %.8s: %v", session, err)
 		return
 	}
 	c := orch.Checkpoint{Session: session, ItemSeq: prompt.Seq, Top: p.top, GitDir: p.gitDir, Start: p.snap.Commit, Head: p.snap.Head,
 		Branch: p.snap.Branch, Point: p.point, Skipped: p.snap.Skipped, Status: orch.CheckpointPartial, At: p.at}
-	if end, err := t.Git.Capture(ctx, p.top, checkpoint.Ref(session, prompt.Seq, true), "Zoes checkpoint: after a turn"); err != nil {
-		log.Printf("checkpoint: end of %.8s: %v", session, err)
-	} else if changes, err := t.Git.Changes(ctx, p.top, p.snap.Commit, end.Commit); err == nil {
-		c.End, c.Status = end.Commit, orch.CheckpointCaptured
-		c.Skipped = union(c.Skipped, end.Skipped)
-		for _, ch := range changes {
-			c.Paths = append(c.Paths, ch.Path)
-			c.Added += ch.Added
-			c.Removed += ch.Removed
+	if captured {
+		if err := t.Git.SetRef(ctx, p.top, checkpoint.Ref(session, prompt.Seq, true), end.Commit); err != nil {
+			log.Printf("checkpoint: end ref of %.8s: %v", session, err)
+		} else if changes, err := t.Git.Changes(ctx, p.top, p.snap.Commit, end.Commit); err == nil {
+			c.End, c.Status = end.Commit, orch.CheckpointCaptured
+			c.Skipped = union(c.Skipped, end.Skipped)
+			for _, ch := range changes {
+				c.Paths = append(c.Paths, ch.Path)
+				c.Added += ch.Added
+				c.Removed += ch.Removed
+			}
+			c.Files = len(changes)
 		}
-		c.Files = len(changes)
 	}
 	dropped, err := t.Store.PutCheckpoint(c)
 	if err != nil {

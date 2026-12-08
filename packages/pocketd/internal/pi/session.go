@@ -683,3 +683,75 @@ func (s *Session) Close() {
 		c.Close()
 	}
 }
+
+// forkMessages are the user's prompts the session holds, oldest first, by the entry a fork names.
+func (s *Session) forkMessages(c *Client) ([]struct {
+	EntryID string `json:"entryId"`
+	Text    string `json:"text"`
+}, error) {
+	data, err := s.call(c, CallWait, "get_fork_messages", nil)
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		Messages []struct {
+			EntryID string `json:"entryId"`
+			Text    string `json:"text"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return nil, err
+	}
+	return r.Messages, nil
+}
+
+// Prompts is how many of the user's prompts the session holds; "" while it can't tell.
+func (s *Session) Prompts() string {
+	c, err := s.usable()
+	if err != nil {
+		return ""
+	}
+	msgs, err := s.forkMessages(c)
+	if err != nil {
+		log.Printf("pi %s: get_fork_messages: %v", s.agentID, err)
+		return ""
+	}
+	return strconv.Itoa(len(msgs))
+}
+
+// Fork goes back to before the user's prompt after the first n, as pi's fork does: it opens a new session from
+// that point, which the agent is bound to before Fork returns.
+func (s *Session) Fork(n int) error {
+	c, err := s.usable()
+	if err != nil {
+		return err
+	}
+	msgs, err := s.forkMessages(c)
+	if err != nil {
+		return err
+	}
+	if n < 0 || n >= len(msgs) {
+		return fmt.Errorf("%s has no prompt after the first %d", s.name, n)
+	}
+	data, err := s.call(c, CallWait, "fork", map[string]any{"entryId": msgs[n].EntryID})
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if json.Unmarshal(data, &r); r.Cancelled {
+		return fmt.Errorf("%s didn't fork", s.name)
+	}
+	var st struct {
+		SessionID string `json:"sessionId"`
+	}
+	data, err = s.call(c, CallWait, "get_state", nil)
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(data, &st); st.SessionID != "" {
+		s.sink.Bound(st.SessionID)
+	}
+	return nil
+}

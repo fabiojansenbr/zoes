@@ -120,6 +120,10 @@ func (c claude) argv(s proto.LaunchSpec, argv []string, name, prompt string) ([]
 func (claude) chatResume(state.Terminal, state.Launch) ([]string, bool) { return nil, false }
 
 func (claude) resume(t state.Terminal, l state.Launch, argv []string) []string {
+	if i := slices.Index(argv, "--resume"); t.Fresh && i > 0 {
+		argv = slices.Clone(argv)
+		argv[i] = "--session-id"
+	}
 	mode := map[string]string{"edits": "acceptEdits", "auto": "auto"}[l.Access]
 	if l.Access == "full" && t.KeepAccess {
 		mode = "bypassPermissions"
@@ -141,6 +145,9 @@ func (claude) resume(t state.Terminal, l state.Launch, argv []string) []string {
 	}
 	if l.Effort != "" {
 		argv = append(argv, "--effort", l.Effort)
+	}
+	if t.ResumeAt != "" {
+		argv = append(argv, "--resume-session-at", t.ResumeAt)
 	}
 	if t.Chat {
 		argv = append(argv, chatFlags...)

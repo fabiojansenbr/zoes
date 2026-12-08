@@ -38,6 +38,8 @@ type session struct {
 	entrypoint string
 	f          *os.File
 	hooks      map[string]string
+	// history is the prompts the conversation holds, as the model would see them.
+	history []string
 }
 
 func start() *session {
@@ -50,15 +52,62 @@ func start() *session {
 			s.id = os.Args[i+1]
 		}
 	}
+	if id := argAfter("--session-id"); id != "" {
+		s.id = id
+		fmt.Fprintf(os.Stderr, "new session: %s\n", id)
+	}
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" && !slices.Contains(os.Args, "--no-session-persistence") {
 		slug := regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-")
 		s.transcript = filepath.Join(dir, "projects", slug, s.id+".jsonl")
 		os.MkdirAll(filepath.Dir(s.transcript), 0o700)
 		if s.parent == "" {
+			s.history = s.prompts(argAfter("--resume-session-at"))
 			s.open(nil)
 		}
 	}
 	return s
+}
+
+func argAfter(flag string) string {
+	if i := slices.Index(os.Args, flag); i > 0 && i+1 < len(os.Args) {
+		return os.Args[i+1]
+	}
+	return ""
+}
+
+// prompts are the user's prompts in the transcript, up to the message at, as --resume-session-at keeps them;
+// all of them without at. Like claude, a message it can't find fails the start.
+func (s *session) prompts(at string) []string {
+	raw, _ := os.ReadFile(s.transcript)
+	var out []string
+	found := false
+	for l := range bytes.SplitSeq(raw, []byte("\n")) {
+		var line struct {
+			UUID    string `json:"uuid"`
+			Type    string `json:"type"`
+			Message struct {
+				Content any `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(l, &line) != nil {
+			continue
+		}
+		if text, ok := line.Message.Content.(string); ok && line.Type == "user" && !strings.HasPrefix(text, "<") {
+			out = append(out, text)
+		}
+		if at != "" && line.UUID == at {
+			found = true
+			break
+		}
+	}
+	if at != "" {
+		if !found {
+			fmt.Fprintf(os.Stderr, "No message found with message.uuid of: %s\n", at)
+			os.Exit(1)
+		}
+		fmt.Fprintf(os.Stderr, "resumed at: %s\n", at)
+	}
+	return out
 }
 
 func (s *session) open(history []byte) {

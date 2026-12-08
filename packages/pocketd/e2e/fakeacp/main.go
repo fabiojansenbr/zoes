@@ -16,6 +16,9 @@
 //	[Anywhere internal background handoff] …
 //	                as hermes, reply "echo: took back <summary>" of each transcript tail it holds
 //	think <text>    think first, then reply
+//	put-file <path> <text>  write text to path under its cwd, then reply "echo: wrote <path>"
+//	history         reply the prompts the session holds before this one, those a context block carried first,
+//	                as "echo: a | b"; a prompt that starts with <context …>…</context> and a blank line carries them
 //	plan <a>, <b>   tell a plan of those entries, then reply "echo: planned"
 //	slow <text>     reply after 3s, unless cancelled
 //	hang <text>     reply only if not cancelled in 30s
@@ -85,6 +88,8 @@ type session struct {
 	Model   string           `json:"model"`
 	Mode    string           `json:"mode"`
 	History []map[string]any `json:"history"`
+	// Carried are the user's prompts a context block at the head of a prompt carried in from another session.
+	Carried []string `json:"carried"`
 }
 
 func main() {
@@ -413,6 +418,19 @@ func (a *agent) say(text string) {
 }
 
 func (a *agent) turn(id json.RawMessage, text string, stop chan struct{}, t *steering) {
+	if ctx, rest, ok := strings.Cut(text, "</context>\n\n"); ok && strings.HasPrefix(ctx, "<context") {
+		var carried []string
+		for _, line := range strings.Split(ctx, "\n") {
+			if said, ok := strings.CutPrefix(line, "User: "); ok {
+				carried = append(carried, said)
+			}
+		}
+		note("context: %d prompts", len(carried))
+		a.mu.Lock()
+		a.session.Carried = append(a.session.Carried, carried...)
+		a.mu.Unlock()
+		text = rest
+	}
 	note("prompt: %s", text)
 	if a.name == "opencode" && text == "/compact" {
 		// The real one keeps its summary as a reply no prompt asked for.
@@ -438,6 +456,22 @@ func (a *agent) turn(id json.RawMessage, text string, stop chan struct{}, t *ste
 		return
 	} else if cmd, ok := arg("run "); ok {
 		reason = a.run(cmd, stop)
+	} else if rest, ok := arg("put-file "); ok {
+		path, body, _ := strings.Cut(rest, " ")
+		cwd, _ := os.Getwd()
+		os.MkdirAll(filepath.Dir(filepath.Join(cwd, path)), 0o755)
+		os.WriteFile(filepath.Join(cwd, path), []byte(body+"\n"), 0o644)
+		a.say("wrote " + path)
+	} else if text == "history" {
+		a.mu.Lock()
+		said := slices.Clone(a.session.Carried)
+		for _, u := range a.session.History[:len(a.session.History)-1] {
+			if c, _ := u["content"].(map[string]string); c != nil {
+				said = append(said, c["text"])
+			}
+		}
+		a.mu.Unlock()
+		a.say(strings.Join(said, " | "))
 	} else if strings.HasPrefix(text, "mcp ") {
 		if result, ok := a.script(text, stop); ok {
 			a.say(result)

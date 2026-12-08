@@ -269,3 +269,30 @@ func TestASessionThatIsNoBotResumesExactlyAsBefore(t *testing.T) {
 		t.Errorf("with an App = %q\nwithout     = %q\nasked %q", with, without, asked)
 	}
 }
+
+func TestAChatRewoundResumesAtTheMessageItKeeps(t *testing.T) {
+	s := state.Terminal{Provider: "claude", ConversationID: "c-1", Chat: true, ResumeAt: "5f0c2a1e-uuid", Launch: &state.Launch{Access: "auto"}}
+	argv, f := Resume(s, config.DefaultArgs("claude"), Bots{})
+	if f != nil {
+		t.Fatal(f)
+	}
+	want := slices.Concat([]string{"claude", "--resume", "c-1", "--permission-mode", "auto", "--resume-session-at", "5f0c2a1e-uuid"}, chatFlags)
+	if !slices.Equal(argv, want) {
+		t.Fatalf("got  %q\nwant %q", argv, want)
+	}
+	if got := state.Parse("claude", argv); !reflect.DeepEqual(got, *s.Launch) {
+		t.Fatalf("reads back as %+v", got)
+	}
+}
+
+func TestAChatRewoundToBeforeItsFirstPromptStartsANewConversation(t *testing.T) {
+	s := state.Terminal{Provider: "claude", ConversationID: "3f1e7a52-0c4b-4d2e-9a6f-1b2c3d4e5f60", Chat: true, Fresh: true, Launch: &state.Launch{Access: "auto"}}
+	argv, f := Resume(s, config.DefaultArgs("claude"), Bots{})
+	if f != nil {
+		t.Fatal(f)
+	}
+	want := slices.Concat([]string{"claude", "--session-id", s.ConversationID, "--permission-mode", "auto"}, chatFlags)
+	if !slices.Equal(argv, want) {
+		t.Fatalf("got  %q\nwant %q", argv, want)
+	}
+}

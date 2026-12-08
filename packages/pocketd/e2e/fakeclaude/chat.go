@@ -30,6 +30,8 @@ import (
 //	workflow <label>  launch a Workflow in the background, then go on as slow
 //	/compact     compact
 //	mcp <tool> <json>  call an Anywhere tool through --mcp-config, then reply its result
+//	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
+//	history      reply the prompts the conversation holds before this one, as "echo: a | b"
 //
 // Like claude, a bogus model fails each turn rather than the start.
 type chatter struct {
@@ -167,6 +169,8 @@ func (c *chatter) turn(text string) {
 		c.s.write(user("<local-command-stdout>Set model to `" + m + "`</local-command-stdout>"))
 	}
 	c.s.write(user(text))
+	history := c.s.history
+	c.s.history = append(c.s.history, text)
 	c.next++
 	id := fmt.Sprintf("toolu_%d", c.next)
 	failed, quiet := false, false
@@ -199,6 +203,13 @@ func (c *chatter) turn(text string) {
 		failed = c.slow(model, "done")
 	case text == "resume workflow":
 		c.resumeWorkflow(model, id)
+	case strings.HasPrefix(text, "put-file "):
+		path, body, _ := strings.Cut(strings.TrimPrefix(text, "put-file "), " ")
+		os.MkdirAll(filepath.Dir(filepath.Join(c.s.cwd, path)), 0o755)
+		os.WriteFile(filepath.Join(c.s.cwd, path), []byte(body+"\n"), 0o644)
+		c.reply(model, "wrote "+path)
+	case text == "history":
+		c.reply(model, strings.Join(history, " | "))
 	case strings.HasPrefix(text, "mcp "):
 		c.reply(model, callMCP(strings.TrimPrefix(text, "mcp ")))
 	case strings.HasPrefix(text, "env "):

@@ -55,6 +55,12 @@ type Terminal struct {
 	// KeepAccess resumes Full as Full: the agent moves to another account
 	// while it runs, rather than coming back from a restart.
 	KeepAccess bool `json:"-"`
+	// ResumeAt is the message a restart resumes the conversation at, dropping every turn after it, as a rewind
+	// does. It is never saved: a later restart resumes the conversation as it is.
+	ResumeAt string `json:"-"`
+	// Fresh has a restart start a new conversation under ConversationID rather than resume one, as a rewind of a
+	// conversation's first prompt does. Never saved.
+	Fresh bool `json:"-"`
 }
 
 type File struct {

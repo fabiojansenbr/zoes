@@ -61,6 +61,8 @@ type Session struct {
 	said map[string]string
 	// kids is each sub-agent's history at resume, by its thread, for replay to nest under its call.
 	kids map[string][]turn
+	// turns are the ids of the thread's turns, oldest first, as far back as its resume read.
+	turns []string
 }
 
 type item struct {
@@ -235,6 +237,10 @@ func (s *Session) replay(r resumed) {
 	if r.ReasoningEffort != "" {
 		s.sink.SetEffort(r.ReasoningEffort)
 	}
+	s.turns = s.turns[:0]
+	for _, t := range r.Thread.Turns {
+		s.turns = append(s.turns, t.ID)
+	}
 	if s.Shown {
 		s.reconcile(r.Thread.Turns)
 	} else {
@@ -349,6 +355,9 @@ func (s *Session) Notify(method string, params json.RawMessage) {
 			s.sink.Apply(timeline.Event{Kind: "assistant_text", Text: p.Delta})
 		case "turn/started":
 			s.turning, s.begun = true, false
+			if p.Turn.ID != "" && !slices.Contains(s.turns, p.Turn.ID) {
+				s.turns = append(s.turns, p.Turn.ID)
+			}
 		case "turn/completed":
 			s.midTurn = false
 			s.turning, s.begun = false, false
@@ -675,4 +684,20 @@ func (s *Session) Close() {
 func mustJSON(v any) json.RawMessage {
 	raw, _ := json.Marshal(v)
 	return raw
+}
+
+// Turns are the ids of the thread's turns, oldest first, as far back as its resume read.
+func (s *Session) Turns() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.turns)
+}
+
+// Reverted drops turn and every later one, as thread/revert did.
+func (s *Session) Reverted(turn string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.Index(s.turns, turn); i >= 0 {
+		s.turns = s.turns[:i]
+	}
 }

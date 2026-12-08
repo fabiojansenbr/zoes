@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/checkpoint"
@@ -21,7 +22,9 @@ import (
 
 func isolated() []string {
 	return append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
-		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
+		// A commit of many files would start a gc in the background that outlives the test's temp dir.
+		"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=gc.auto", "GIT_CONFIG_VALUE_0=0", "GIT_CONFIG_KEY_1=maintenance.auto", "GIT_CONFIG_VALUE_1=false")
 }
 
 func sh(t testing.TB, dir string, args ...string) string {
@@ -184,10 +187,15 @@ func TestATurnIsRecordedWithTheFilesItChanged(t *testing.T) {
 func TestAPromptThatMadeNoUserItemIsNotRecorded(t *testing.T) {
 	w := newWorld(t)
 	a, _ := w.chat("s1")
+	defer func(was time.Duration) { BindWait = was }(BindWait)
+	BindWait = 100 * time.Millisecond
 	w.tr.Start(context.Background(), a)
 	a.Working()
 	a.TurnEnded(false)
 	w.tr.End(context.Background(), "s1")
+	for w.tr.capturing("s1") {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if turns, _ := w.tr.List("s1"); len(turns) != 0 {
 		t.Fatalf("%+v", turns)
 	}

@@ -183,7 +183,14 @@ func (d *Daemon) restart(pr *presence, edit func(*state.Terminal), ok func(proto
 	}
 	edit(&e)
 	e.KeepAccess = true
-	cmd, args, reason := d.Resume(e)
+	resume := d.Resume
+	if resume == nil {
+		resume = d.Relaunch
+	}
+	if resume == nil {
+		return false
+	}
+	cmd, args, reason := resume(e)
 	if reason != "" {
 		log.Printf("switch %s: %s", e.AgentID, reason)
 		return false

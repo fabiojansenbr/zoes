@@ -94,7 +94,11 @@ type Session struct {
 	launch state.Launch
 	// startedOn is the access whose _meta session/new took, which the session keeps.
 	startedOn string
-	options   []configOption
+	// openedWith are the MCP servers the session opened with, which a restart's new session takes too.
+	openedWith []any
+	// carry is the conversation a rewind kept, which the next prompt takes ahead of its text.
+	carry   string
+	options []configOption
 	// queue holds the prompts sent before the session opened, while a turn runs or while it compacts, which ACP has no place for.
 	// A steering agent's mid-turn prompts skip it.
 	queue  []string
@@ -346,6 +350,9 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 	s.steers = steers(init)
 	s.mu.Unlock()
 	servers := s.servers(init)
+	s.mu.Lock()
+	s.openedWith = servers
+	s.mu.Unlock()
 	if s.f.auth != nil {
 		if params := s.f.auth(init); params != nil {
 			// An agent already signed in may refuse; its session tells.
@@ -819,6 +826,10 @@ func (s *Session) steerable() bool {
 }
 
 func (s *Session) prompt(text string, steer bool) {
+	said := text
+	if s.carry != "" && !steer {
+		said, s.carry = s.carry+"\n\n"+text, ""
+	}
 	s.out++
 	s.prompts++
 	c, id, turn, before, n := s.c, s.id, s.turn, s.sent, s.prompts
@@ -829,7 +840,7 @@ func (s *Session) prompt(text string, steer bool) {
 		if steer && before != nil {
 			<-before
 		}
-		res, err := s.deliver(c, sent, "session/prompt", map[string]any{"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": text}}})
+		res, err := s.deliver(c, sent, "session/prompt", map[string]any{"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": said}}})
 		if s.ctx.Err() != nil {
 			return
 		}
@@ -1697,4 +1708,45 @@ func atLeast(version string, major, minor int) bool {
 		return false
 	}
 	return ma > major || ma == major && mi >= minor
+}
+
+// Restart opens a new session in place of the one the agent is on, as a rewind does where ACP can't drop turns:
+// the next prompt carries carry, the conversation kept, ahead of its own text. The agent is bound to the new
+// session before Restart returns.
+func (s *Session) Restart(carry string) error {
+	if err := s.usable(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	c, l, running := s.c, s.launch, s.running
+	servers := s.openedWith
+	if servers == nil {
+		servers = []any{}
+	}
+	params := map[string]any{"cwd": s.cwd, "mcpServers": servers}
+	s.mu.Unlock()
+	if running {
+		return fmt.Errorf("%s is in a turn", s.name)
+	}
+	startedOn := ""
+	if meta := s.f.newMeta[l.Access]; meta != nil && !l.Plan {
+		params["_meta"], startedOn = meta, l.Access
+	}
+	res, err := s.call(c, OpenWait, "session/new", params)
+	if err != nil {
+		return err
+	}
+	var r opened
+	json.Unmarshal(res, &r)
+	id := cmp.Or(r.SessionID, r.Snake, r.ID)
+	if id == "" {
+		return errors.New("it gave no session")
+	}
+	s.mu.Lock()
+	model := s.currentModel()
+	s.id, s.startedOn, s.carry = id, startedOn, carry
+	s.mu.Unlock()
+	s.sink.Bound(id)
+	s.apply(l, model)
+	return nil
 }
