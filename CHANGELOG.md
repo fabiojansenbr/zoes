@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.88
+
+- fix(pocketd): read a terminal's group from its own tree on Linux (#694): (a0a2fabc)
+- fix(desktop): sweep working labels again in dark glass (#697): (8bfbd26c)
+- Desktop icons use the Keyline icon set (#696): (c5e5735a)
+
 ## 0.1.87
 
 - fix(desktop): name the machine, the OS and the file manager for the OS off macOS (#680): (3a5b42cc)
