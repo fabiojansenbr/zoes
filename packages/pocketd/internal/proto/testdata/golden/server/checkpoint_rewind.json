@@ -1,0 +1,12 @@
+{
+  "type": "checkpoint.rewind",
+  "id": "c5",
+  "agentId": "a1",
+  "prompt": "Now add tests",
+  "restored": [
+    "a.go"
+  ],
+  "removed": [
+    "b.go"
+  ]
+}

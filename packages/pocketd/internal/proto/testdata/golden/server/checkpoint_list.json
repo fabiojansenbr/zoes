@@ -1,0 +1,29 @@
+{
+  "type": "checkpoint.list",
+  "id": "c1",
+  "agentId": "a1",
+  "turns": [
+    {
+      "itemSeq": 4,
+      "top": "/w",
+      "start": "4b825dc6",
+      "end": "9f1c2e0a",
+      "files": 3,
+      "added": 120,
+      "removed": 34,
+      "status": "captured",
+      "at": 1
+    },
+    {
+      "itemSeq": 9,
+      "top": "/w",
+      "start": "9f1c2e0a",
+      "end": "",
+      "files": 0,
+      "added": 0,
+      "removed": 0,
+      "status": "partial",
+      "at": 2
+    }
+  ]
+}

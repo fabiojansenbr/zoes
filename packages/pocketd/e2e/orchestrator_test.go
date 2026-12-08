@@ -497,6 +497,7 @@ func TestAChatOnABigStoreFromBeforeKeepsItsTimelineAndWritesWithoutStalling(t *t
 		`DELETE FROM schema_version WHERE version > 5`,
 		`ALTER TABLE sessions DROP COLUMN recap`,
 		`ALTER TABLE delegations DROP COLUMN bot`,
+		`DROP TABLE checkpoints`,
 	} {
 		if _, err := store.DB().Exec(q); err != nil {
 			t.Fatal(err)

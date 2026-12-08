@@ -139,6 +139,17 @@ var serverGolden = map[string]any{
 		{ID: "au3", Name: "Weekday check", Prompt: "check the build", Provider: "codex", Folder: "/Users/me/app", Schedule: Schedule{Kind: "days", Days: []int{1, 2, 3, 4, 5}, Time: "09:00"}, Enabled: true,
 			NextRunAt: 1791450000000, CreatedBy: "a1", Webhook: true, WebhookURL: "http://127.0.0.1:7123/hooks/au3"},
 	}, nil),
+	"checkpoint_list": NewCheckpointList("c1", "a1", []Turn{
+		{ItemSeq: 4, Top: "/w", Start: "4b825dc6", End: "9f1c2e0a", Files: 3, Added: 120, Removed: 34, Status: "captured", At: 1},
+		{ItemSeq: 9, Top: "/w", Start: "9f1c2e0a", Status: "partial", At: 2},
+	}),
+	"checkpoint_list_empty": NewCheckpointList("c2", "a1", nil),
+	"checkpoint_update":     NewCheckpointUpdate("a1", Turn{ItemSeq: 9, Top: "/w", Start: "9f1c2e0a", End: "1a2b3c4d", Files: 1, Added: 2, Status: "captured", At: 2}),
+	"checkpoint_preview": CheckpointPreview{Type: "checkpoint.preview", ID: "c3", AgentID: "a1", ItemSeq: 9, Paths: []string{"a.go", "b.go"},
+		Edited: []string{"a.go"}, Others: []string{}, Skipped: []string{"build/out.bin"}, Commits: 2, Files: true},
+	"checkpoint_preview_branch": CheckpointPreview{Type: "checkpoint.preview", ID: "c4", AgentID: "a1", ItemSeq: 9, Paths: []string{}, Edited: []string{},
+		Others: []string{}, Skipped: []string{}, Reason: "The branch changed from main to fix since this message"},
+	"checkpoint_rewind": NewCheckpointRewound("c5", "a1", "Now add tests", []string{"a.go"}, []string{"b.go"}),
 	"queue_list": NewQueueList("q1", "a1", []QueueEntry{
 		{ID: "e1", Text: "also fix the lint", Origin: "user", State: "pending", Order: 1},
 		{ID: "e2", Text: "Write the tests finished.", Origin: "wake", State: "pending", Order: 2},
@@ -262,6 +273,13 @@ func TestClientGolden(t *testing.T) {
 
 func TestDecodeClientRejects(t *testing.T) {
 	for _, raw := range []string{
+		`{"type":"checkpoint.list","id":"1"}`,
+		`{"type":"checkpoint.preview","id":"1","agentId":"a"}`,
+		`{"type":"checkpoint.preview","id":"1","agentId":"a","itemSeq":0}`,
+		`{"type":"checkpoint.preview","id":"1","agentId":"a","itemSeq":"4"}`,
+		`{"type":"checkpoint.rewind","id":"1","agentId":"a","itemSeq":4.5}`,
+		`{"type":"checkpoint.rewind","id":"1","agentId":"","itemSeq":4}`,
+		`{"type":"checkpoint.rewind","id":"1","agentId":"a","itemSeq":4,"files":"yes"}`,
 		`{"type":"project.add","id":"1"}`,
 		`{"type":"project.add","id":"1","path":""}`,
 		`{"type":"project.add","id":"1","path":"/p","repo":null}`,

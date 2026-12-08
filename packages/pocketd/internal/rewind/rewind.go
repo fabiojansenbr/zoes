@@ -1,0 +1,538 @@
+// Package rewind keeps a chat's turns as checkpoints, so the app can show what one turn changed, and takes a chat
+// back to before one of its prompts: its conversation, and its files if asked.
+//
+// A turn's start is captured before its prompt reaches the agent, its end when the turn ends. Only the user's own
+// prompts to a chat on this machine are tracked: a message sent mid-turn joins the turn under way, and a host's
+// sessions are tracked by the host's pocketd.
+package rewind
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"math"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"pocketd/internal/agent"
+	"pocketd/internal/checkpoint"
+	"pocketd/internal/hosts"
+	"pocketd/internal/mcp"
+	"pocketd/internal/orch"
+	"pocketd/internal/proto"
+)
+
+// CaptureWait bounds a start capture: past it, the prompt goes out and its turn has no checkpoints.
+const CaptureWait = 3 * time.Second
+
+// EndWait bounds an end capture.
+const EndWait = 10 * time.Second
+
+// StopWait is how long a rewind waits for a turn it stopped to end.
+const StopWait = 5 * time.Second
+
+// Tracker keeps the checkpoints of every chat on this machine.
+type Tracker struct {
+	Git      checkpoint.Git
+	Store    *orch.Store
+	Registry *agent.Registry
+	// Publish sends a message to every client; nil sends nothing.
+	Publish func(msg any)
+	Now     func() time.Time
+	// Stop ends session's turn under way; nil interrupts its driver.
+	Stop func(session string) error
+
+	mu      sync.Mutex
+	pending map[string]started
+	// ending are the sessions whose end capture runs.
+	ending map[string]bool
+}
+
+// started is a turn whose start is captured and whose end isn't yet.
+type started struct {
+	snap checkpoint.Snapshot
+	// ref keeps snap from git's gc until the turn's own refs do.
+	ref    string
+	top    string
+	gitDir string
+	// after is the timeline's newest seq before the prompt: the prompt's user item comes after it.
+	after int64
+	point string
+	at    int64
+}
+
+func (t *Tracker) now() time.Time {
+	if t.Now != nil {
+		return t.Now()
+	}
+	return time.Now()
+}
+
+// pendingRef holds a turn's start until its prompt's user item names the turn. Each start has its own, so a turn's
+// end deleting its own never takes the next one's.
+func pendingRef(session string, at int64) string {
+	return checkpoint.SessionPrefix(session) + "pending/" + strconv.FormatInt(at, 10)
+}
+
+// Tracked is whether a's prompts are checkpointed: a chat this pocketd runs.
+func Tracked(a *agent.Agent) bool {
+	s := a.Summary()
+	return s.ChatOnly && !hosts.Tagged(s.ID) && s.Cwd != ""
+}
+
+func idle(turn string) bool { return turn == "idle" || turn == "done" }
+
+// Start captures the work tree a's next prompt finds, before it goes out. A prompt sent mid-turn joins the turn
+// under way, which has its start already.
+func (t *Tracker) Start(ctx context.Context, a *agent.Agent) {
+	if t == nil || !Tracked(a) || !idle(a.Turn()) {
+		return
+	}
+	s := a.Summary()
+	ctx, cancel := context.WithTimeout(ctx, CaptureWait)
+	defer cancel()
+	top, err := t.Git.Top(ctx, s.Cwd)
+	if err != nil {
+		return // not a repository
+	}
+	gitDir, err := t.Git.GitDir(ctx, top)
+	if err != nil {
+		return
+	}
+	point := ""
+	if r, ok := a.Driver().(agent.Rewinder); ok {
+		point = r.Point()
+	}
+	_, after := a.Timeline.State()
+	began := t.now()
+	ref := pendingRef(s.ID, began.UnixNano())
+	snap, err := t.Git.Capture(ctx, top, ref, "Zoes checkpoint: before a prompt")
+	if err != nil {
+		log.Printf("checkpoint: start of %.8s: %v", s.ID, err)
+		return
+	}
+	if took := t.now().Sub(began); took > time.Second {
+		log.Printf("checkpoint: start of %.8s took %v", s.ID, took)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pending == nil {
+		t.pending = map[string]started{}
+	}
+	if old, ok := t.pending[s.ID]; ok {
+		t.Git.Delete(context.WithoutCancel(ctx), old.top, old.ref) // a prompt whose turn never ended, as a command's
+	}
+	t.pending[s.ID] = started{snap: snap, ref: ref, top: top, gitDir: gitDir, after: after, point: point, at: t.now().UnixMilli()}
+}
+
+// Forget drops the start of session's prompt that didn't go out.
+func (t *Tracker) Forget(session string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	p, ok := t.pending[session]
+	delete(t.pending, session)
+	t.mu.Unlock()
+	if ok {
+		t.Git.Delete(context.Background(), p.top, p.ref)
+	}
+}
+
+// End captures the work tree session's turn left, and records the turn under the user item its prompt made.
+func (t *Tracker) End(ctx context.Context, session string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	p, ok := t.pending[session]
+	delete(t.pending, session)
+	if ok {
+		if t.ending == nil {
+			t.ending = map[string]bool{}
+		}
+		t.ending[session] = true
+	}
+	t.mu.Unlock()
+	if !ok {
+		return
+	}
+	defer func() {
+		t.mu.Lock()
+		delete(t.ending, session)
+		t.mu.Unlock()
+	}()
+	ctx, cancel := context.WithTimeout(ctx, EndWait)
+	defer cancel()
+	defer t.Git.Delete(context.WithoutCancel(ctx), p.top, p.ref)
+	a, err := t.Registry.Get(session)
+	if err != nil {
+		return
+	}
+	prompt, ok := promptAfter(a, p.after)
+	if !ok {
+		return // a command with no prompt of the user's, as /compact
+	}
+	startRef := checkpoint.Ref(session, prompt.Seq, false)
+	if err := t.Git.SetRef(ctx, p.top, startRef, p.snap.Commit); err != nil {
+		log.Printf("checkpoint: start ref of %.8s: %v", session, err)
+		return
+	}
+	c := orch.Checkpoint{Session: session, ItemSeq: prompt.Seq, Top: p.top, GitDir: p.gitDir, Start: p.snap.Commit, Head: p.snap.Head,
+		Branch: p.snap.Branch, Point: p.point, Skipped: p.snap.Skipped, Status: orch.CheckpointPartial, At: p.at}
+	if end, err := t.Git.Capture(ctx, p.top, checkpoint.Ref(session, prompt.Seq, true), "Zoes checkpoint: after a turn"); err != nil {
+		log.Printf("checkpoint: end of %.8s: %v", session, err)
+	} else if changes, err := t.Git.Changes(ctx, p.top, p.snap.Commit, end.Commit); err == nil {
+		c.End, c.Status = end.Commit, orch.CheckpointCaptured
+		c.Skipped = union(c.Skipped, end.Skipped)
+		for _, ch := range changes {
+			c.Paths = append(c.Paths, ch.Path)
+			c.Added += ch.Added
+			c.Removed += ch.Removed
+		}
+		c.Files = len(changes)
+	}
+	dropped, err := t.Store.PutCheckpoint(c)
+	if err != nil {
+		log.Printf("checkpoint: record %.8s: %v", session, err)
+		return
+	}
+	t.deleteRefs(ctx, dropped)
+	if t.Publish != nil {
+		t.Publish(proto.NewCheckpointUpdate(session, wire(c)))
+	}
+}
+
+// promptAfter is the first prompt of the user's that a's timeline shows after seq.
+func promptAfter(a *agent.Agent, seq int64) (proto.Item, bool) {
+	items, _ := a.Timeline.Page(seq, math.MaxInt)
+	for _, it := range items {
+		if it.Kind == "user" && it.Origin == "" {
+			return it, true
+		}
+	}
+	return proto.Item{}, false
+}
+
+func union(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, s := range b {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func wire(c orch.Checkpoint) proto.Turn {
+	return proto.Turn{ItemSeq: c.ItemSeq, Top: c.Top, Start: c.Start, End: c.End, Files: c.Files, Added: c.Added, Removed: c.Removed,
+		Status: c.Status, At: c.At}
+}
+
+func (t *Tracker) deleteRefs(ctx context.Context, cs []orch.Checkpoint) {
+	for _, c := range cs {
+		for _, end := range []bool{false, true} {
+			ref := checkpoint.Ref(c.Session, c.ItemSeq, end)
+			if err := t.Git.Delete(ctx, c.GitDir, ref); err != nil {
+				log.Printf("checkpoint: delete %s: %v", ref, err)
+			}
+		}
+	}
+}
+
+// List is session's turns, oldest first.
+func (t *Tracker) List(session string) ([]proto.Turn, error) {
+	cs, err := t.Store.Checkpoints(session)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]proto.Turn, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, wire(c))
+	}
+	return out, nil
+}
+
+// Prune deletes the refs of sessions the store no longer holds, then their rows.
+func (t *Tracker) Prune(ctx context.Context) error {
+	orphans, err := t.Store.OrphanCheckpoints()
+	if err != nil || len(orphans) == 0 {
+		return err
+	}
+	var sessions []string
+	for _, c := range orphans {
+		if !slices.Contains(sessions, c.Session) {
+			sessions = append(sessions, c.Session)
+			if err := t.Git.Delete(ctx, c.GitDir, checkpoint.SessionPrefix(c.Session)); err != nil {
+				log.Printf("checkpoint: prune %.8s: %v", c.Session, err)
+			}
+		}
+	}
+	return t.Store.ForgetCheckpoints(sessions)
+}
+
+// Failure is a rewind refused, in words for the user.
+type Failure struct{ Message string }
+
+func (f *Failure) Error() string { return f.Message }
+
+func refuse(format string, args ...any) error { return &Failure{Message: fmt.Sprintf(format, args...)} }
+
+// plan is what a rewind of session to before the prompt at seq does to files.
+type plan struct {
+	target  orch.Checkpoint
+	paths   []string
+	preview proto.CheckpointPreview
+	// now is the work tree as the plan found it; a rewind of files can go back to it.
+	now checkpoint.Snapshot
+}
+
+func (t *Tracker) plan(ctx context.Context, session string, seq int64) (plan, error) {
+	cs, err := t.Store.Checkpoints(session)
+	if err != nil {
+		return plan{}, err
+	}
+	i := slices.IndexFunc(cs, func(c orch.Checkpoint) bool { return c.ItemSeq == seq })
+	if i < 0 {
+		return plan{}, refuse("This message has no checkpoint to go back to")
+	}
+	target, later := cs[i], cs[i:]
+	nowRef := checkpoint.SessionPrefix(session) + "now"
+	now, err := t.Git.Capture(ctx, target.Top, nowRef, "Zoes checkpoint: before a rewind")
+	if err == nil {
+		// The commit outlives its ref for as long as a rewind needs it: git keeps fresh objects two weeks.
+		t.Git.Delete(context.WithoutCancel(ctx), target.Top, nowRef)
+	} else {
+		return plan{}, refuse("Couldn't read the files in %s: %v", target.Top, err)
+	}
+	p := plan{target: target, now: now}
+	pv := &p.preview
+	// Each turn's own paths, and for a turn whose end is missing, all it may have changed: up to the next start.
+	wrote := map[string]string{} // path → the commit holding what this session last wrote there
+	for j, c := range later {
+		paths, last := c.Paths, c.End
+		if c.End == "" {
+			upTo := now.Commit
+			if j+1 < len(later) {
+				upTo = later[j+1].Start
+			}
+			changes, err := t.Git.Changes(ctx, c.Top, c.Start, upTo)
+			if err != nil {
+				return plan{}, err
+			}
+			paths, last = nil, upTo
+			for _, ch := range changes {
+				paths = append(paths, ch.Path)
+			}
+		}
+		for _, path := range paths {
+			if !slices.Contains(p.paths, path) {
+				p.paths = append(p.paths, path)
+			}
+			wrote[path] = last
+		}
+		pv.Skipped = union(pv.Skipped, c.Skipped)
+	}
+	byCommit := map[string][]string{}
+	for _, path := range p.paths {
+		byCommit[wrote[path]] = append(byCommit[wrote[path]], path)
+	}
+	for commit, paths := range byCommit {
+		same, err := t.Git.Same(ctx, target.Top, commit, paths)
+		if err != nil {
+			return plan{}, err
+		}
+		for _, path := range paths {
+			if !same[path] {
+				pv.Edited = append(pv.Edited, path)
+			}
+		}
+	}
+	pv.Others = t.others(session, target, p.paths)
+	pv.Paths, pv.ItemSeq, pv.Commits = p.paths, seq, t.Git.CommitsSince(ctx, target.Top, target.Head)
+	pv.Files = true
+	if branch := t.Git.Branch(ctx, target.Top); branch != target.Branch {
+		pv.Files = false
+		pv.Reason = fmt.Sprintf("The branch changed from %s to %s since this message", branchName(target.Branch), branchName(branch))
+	}
+	slices.Sort(pv.Paths)
+	slices.Sort(pv.Edited)
+	return p, nil
+}
+
+func branchName(branch string) string {
+	if branch == "" {
+		return "a detached HEAD"
+	}
+	return branch
+}
+
+// others are the paths, of paths, that another session's turns in the same checkout changed since target began.
+func (t *Tracker) others(session string, target orch.Checkpoint, paths []string) []string {
+	var out []string
+	cs, err := t.Store.CheckpointsIn(target.Top)
+	if err != nil {
+		return out
+	}
+	for _, c := range cs {
+		if c.Session == session || c.At < target.At {
+			continue
+		}
+		for _, path := range c.Paths {
+			if slices.Contains(paths, path) && !slices.Contains(out, path) {
+				out = append(out, path)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Preview is what a rewind of session to before the prompt at seq would do.
+func (t *Tracker) Preview(ctx context.Context, session string, seq int64) (proto.CheckpointPreview, error) {
+	p, err := t.plan(ctx, session, seq)
+	if err != nil {
+		return proto.CheckpointPreview{}, err
+	}
+	pv := p.preview
+	pv.Type, pv.AgentID = "checkpoint.preview", session
+	pv.Paths, pv.Edited, pv.Others, pv.Skipped = nonNil(pv.Paths), nonNil(pv.Edited), nonNil(pv.Others), nonNil(pv.Skipped)
+	return pv, nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// Rewound is what a rewind did.
+type Rewound struct {
+	// Prompt is the text of the prompt the rewind took back.
+	Prompt   string
+	Restored []string
+	Removed  []string
+}
+
+// Rewind takes session back to before the prompt at seq: its conversation, and with files, every file its turns
+// changed from that prompt on. A turn under way is stopped first. When the conversation can't go back, the files
+// are put back as they were.
+func (t *Tracker) Rewind(ctx context.Context, session string, seq int64, files bool) (Rewound, error) {
+	a, err := t.Registry.Get(session)
+	if err != nil {
+		return Rewound{}, refuse("That session isn't running")
+	}
+	r, ok := a.Driver().(agent.Rewinder)
+	if !ok || !Tracked(a) {
+		return Rewound{}, refuse("This session can't go back in its conversation")
+	}
+	prompt, ok := a.Timeline.Item(seq)
+	if !ok || prompt.Kind != "user" {
+		return Rewound{}, refuse("That message isn't in the conversation")
+	}
+	if err := t.stop(ctx, a); err != nil {
+		return Rewound{}, err
+	}
+	p, err := t.plan(ctx, session, seq)
+	if err != nil {
+		return Rewound{}, err
+	}
+	var done Rewound
+	if files {
+		if !p.preview.Files {
+			return Rewound{}, refuse("%s", p.preview.Reason)
+		}
+		put, err := t.Git.Restore(ctx, p.target.Top, p.target.Start, p.paths, p.now.Commit)
+		if err != nil {
+			return Rewound{}, refuse("Couldn't put the files back: %v", err)
+		}
+		done.Restored, done.Removed = put.Written, put.Removed
+	}
+	items, _ := a.Timeline.Page(0, math.MaxInt)
+	kept := slices.DeleteFunc(items, func(it proto.Item) bool { return it.Seq >= seq })
+	to := agent.RewindTo{Prompt: prompt.Text, Kept: prompts(kept)}
+	if len(kept) > 0 {
+		to.Context = mcp.ContextBlock(a.Summary().Title, kept, 0)
+	}
+	// A driver that opens a new provider session reports its id before Rewind returns.
+	a.KeepTimeline(true)
+	err = r.Rewind(p.target.Point, to)
+	a.KeepTimeline(false)
+	if err != nil {
+		if files {
+			if _, undo := t.Git.Restore(context.WithoutCancel(ctx), p.target.Top, p.now.Commit, p.paths, ""); undo != nil {
+				log.Printf("checkpoint: undo files of %.8s: %v", session, undo)
+			}
+		}
+		return Rewound{}, refuse("Couldn't take the conversation back: %v", err)
+	}
+	a.CutTimeline(seq)
+	if err := t.Store.CutItems(session, seq); err != nil {
+		log.Printf("checkpoint: cut items of %.8s: %v", session, err)
+	}
+	dropped, err := t.Store.DropCheckpoints(session, seq)
+	if err != nil {
+		log.Printf("checkpoint: drop turns of %.8s: %v", session, err)
+	}
+	t.deleteRefs(ctx, dropped)
+	done.Prompt = prompt.Text
+	return done, nil
+}
+
+// prompts counts the user's own prompts among items.
+func prompts(items []proto.Item) int {
+	n := 0
+	for _, it := range items {
+		if it.Kind == "user" && it.ParentToolUseID == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// stop ends a's turn under way, if one is, and waits for it to end and for its end to be captured, so no capture
+// lands after the rewind.
+func (t *Tracker) stop(ctx context.Context, a *agent.Agent) error {
+	if !idle(a.Turn()) {
+		var err error
+		if t.Stop != nil {
+			err = t.Stop(a.ID())
+		} else {
+			err = a.Driver().Interrupt()
+		}
+		if err != nil {
+			return refuse("Couldn't stop the turn under way: %v", err)
+		}
+	}
+	deadline := time.After(StopWait + EndWait)
+	for !idle(a.Turn()) || t.capturing(a.ID()) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline:
+			if !idle(a.Turn()) {
+				return refuse("The turn under way didn't stop")
+			}
+			t.mu.Lock()
+			delete(t.pending, a.ID()) // its end never came: the turn goes unrecorded
+			t.mu.Unlock()
+			return nil
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+// capturing is whether session's turn has a start whose end isn't recorded yet.
+func (t *Tracker) capturing(session string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, pending := t.pending[session]
+	return pending || t.ending[session]
+}
+
+// Item names a user item by its seq, as a client sends it.
+func Item(seq int64) string { return "i" + strconv.FormatInt(seq, 10) }

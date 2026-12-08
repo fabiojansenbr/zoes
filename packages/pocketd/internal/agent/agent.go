@@ -31,6 +31,26 @@ type Driver interface {
 	Close()
 }
 
+// Rewinder is a chat driver that takes its conversation back to before one of its prompts.
+type Rewinder interface {
+	// Point is where the conversation stands now, in the provider's own terms. A rewind to the prompt sent next
+	// names it.
+	Point() string
+	// Rewind takes the conversation back to point, dropping the prompt that followed it and all after.
+	Rewind(point string, to RewindTo) error
+}
+
+// RewindTo is what a Rewinder may need beyond its point: an agent that can't drop turns starts a new session that
+// carries the kept conversation as Context.
+type RewindTo struct {
+	// Prompt is the prompt dropped.
+	Prompt string
+	// Kept is how many prompts of the user's the conversation keeps.
+	Kept int
+	// Context is the kept conversation as text; "" when it keeps nothing.
+	Context string
+}
+
 // Optioner is a driver whose agent switches its model's own settings, by the agent's id for each, for its next turns.
 type Optioner interface {
 	SetOptions(options map[string]string) error
@@ -78,14 +98,16 @@ type Agent struct {
 	reg          *Registry
 	Timeline     *timeline.Timeline
 
-	mu              sync.Mutex
-	driver          *driverSlot
-	remoteMu        sync.Mutex // serializes Remote Control requests from different clients
-	remoteEpoch     uint64     // changes when the process behind the agent is lost or replaced
-	remoteURL       string
-	cwd             string
-	terminal        string
-	conversation    string
+	mu           sync.Mutex
+	driver       *driverSlot
+	remoteMu     sync.Mutex // serializes Remote Control requests from different clients
+	remoteEpoch  uint64     // changes when the process behind the agent is lost or replaced
+	remoteURL    string
+	cwd          string
+	terminal     string
+	conversation string
+	// keepTimeline has a switch of conversation keep the timeline: a rewind's new provider session.
+	keepTimeline    bool
 	title           string
 	titled          bool // title is the provider's own, not the first prompt
 	kept            bool // title came back from the store, which doesn't say where from
@@ -712,7 +734,7 @@ func (a *Agent) SetCwd(cwd string) {
 // conversation (/clear, /resume, /new) starts the timeline and title over.
 func (a *Agent) SetConversation(id string) {
 	a.update(false, func() {
-		if a.conversation != "" && a.conversation != id {
+		if a.conversation != "" && a.conversation != id && !a.keepTimeline {
 			a.Timeline.Clear()
 			a.recap = proto.Recap{}
 			a.title, a.titled, a.kept = "", false, false
@@ -721,6 +743,9 @@ func (a *Agent) SetConversation(id string) {
 			a.conversations++
 			a.tokensUsed = 0
 			a.goal = proto.Goal{}
+		}
+		if a.conversation != id {
+			a.keepTimeline = false
 		}
 		a.conversation = id
 	})
@@ -732,6 +757,22 @@ func (a *Agent) ClearTimeline() {
 		a.Timeline.Clear()
 		a.recap = proto.Recap{}
 	})
+}
+
+// CutTimeline takes the conversation back to before the item at seq, as a rewind does, and tells clients.
+func (a *Agent) CutTimeline(seq int64) {
+	a.update(false, func() {
+		a.Timeline.Cut(seq)
+		a.recap = proto.Recap{}
+	})
+}
+
+// KeepTimeline has the next conversation id the provider reports go on with the timeline rather than start it
+// over, while on: a rewind that opens a new provider session is the same conversation to the user.
+func (a *Agent) KeepTimeline(on bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.keepTimeline = on
 }
 
 // SetTitle takes the provider's title; it outranks the one taken from the first prompt.

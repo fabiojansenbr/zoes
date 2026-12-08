@@ -1,0 +1,13 @@
+{
+  "type": "checkpoint.preview",
+  "id": "c4",
+  "agentId": "a1",
+  "itemSeq": 9,
+  "paths": [],
+  "edited": [],
+  "others": [],
+  "skipped": [],
+  "commits": 0,
+  "files": false,
+  "reason": "The branch changed from main to fix since this message"
+}

@@ -766,3 +766,25 @@ func TestUnseenDropsANoteAStoredTimelineKeptAsThinking(t *testing.T) {
 		t.Fatalf("the call came again: %+v", got)
 	}
 }
+
+func TestACutDropsTheItemsFromItsSeqOnAndKeepsCounting(t *testing.T) {
+	tl := New()
+	tl.Apply(Event{Kind: "user", Text: "one"}, 1)
+	tl.Apply(Event{Kind: "assistant_text", Text: "a"}, 2)
+	tl.Apply(Event{Kind: "user", Text: "two"}, 3)
+	tl.Apply(Event{Kind: "assistant_text", Text: "b"}, 4)
+	epoch, _ := tl.State()
+	tl.Cut(3)
+	if _, ok := tl.Item(3); ok {
+		t.Fatal("the cut item stayed")
+	}
+	if it, ok := tl.Item(2); !ok || it.Text != "a" {
+		t.Fatalf("the kept item went: %+v", it)
+	}
+	if e, _ := tl.State(); e != epoch+1 {
+		t.Fatalf("epoch %d, want %d", e, epoch+1)
+	}
+	if it, _ := tl.Apply(Event{Kind: "user", Text: "three"}, 5); it.Seq != 5 {
+		t.Fatalf("a new item took seq %d", it.Seq)
+	}
+}

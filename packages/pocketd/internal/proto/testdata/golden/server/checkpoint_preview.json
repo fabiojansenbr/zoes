@@ -1,0 +1,19 @@
+{
+  "type": "checkpoint.preview",
+  "id": "c3",
+  "agentId": "a1",
+  "itemSeq": 9,
+  "paths": [
+    "a.go",
+    "b.go"
+  ],
+  "edited": [
+    "a.go"
+  ],
+  "others": [],
+  "skipped": [
+    "build/out.bin"
+  ],
+  "commits": 2,
+  "files": true
+}

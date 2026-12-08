@@ -38,6 +38,7 @@ import (
 	"pocketd/internal/ports"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/rewind"
 	"pocketd/internal/sim"
 	"pocketd/internal/skills"
 	"pocketd/internal/teams"
@@ -136,6 +137,8 @@ type Server struct {
 	Skills *skills.Store
 	// Orch runs prompts, stops and the queue as commands; nil drives agents directly.
 	Orch *orch.Engine
+	// Checkpoints keeps each chat turn's work tree; nil keeps none.
+	Checkpoints *rewind.Tracker
 	// Hosts serves the owner's host verbs and feed; nil serves none.
 	Hosts *Hosts
 	// Cloud serves the owner's cloud verbs and feed; nil serves none.
@@ -685,6 +688,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return r
 	}
 	if done, err := c.prompted(m); done {
+		return err
+	}
+	if done, err := c.checkpointed(m); done {
 		return err
 	}
 	if done, err := c.orchestrated(m); done {

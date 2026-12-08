@@ -1,0 +1,15 @@
+{
+  "type": "checkpoint.update",
+  "agentId": "a1",
+  "turn": {
+    "itemSeq": 9,
+    "top": "/w",
+    "start": "9f1c2e0a",
+    "end": "1a2b3c4d",
+    "files": 1,
+    "added": 2,
+    "removed": 0,
+    "status": "captured",
+    "at": 2
+  }
+}

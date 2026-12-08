@@ -86,31 +86,35 @@ type ClientMessage struct {
 	IgnoreWhitespace bool
 	MaxLines         int
 	All              bool
-	Skip             int
-	Sha              string
-	Against          string // git.compare's ref
-	Paths            []string
-	Staged           bool
-	Amend            bool
-	Lease            bool
-	Body             string
-	Draft            bool
-	Method           string
-	Thread           string
-	Resolved         bool
-	Dir              string
-	Query            string
-	Max              int
-	UploadID         string
-	Index            int
-	Last             bool
-	Env              string
-	Alert, Start     *PushHandle
-	Handle           *PushHandle
-	Prefs            *PushPrefs
-	Frequent         bool
-	ActivityID       string
-	Ended            bool
+	// ItemSeq is a checkpoint verb's user item: the prompt a rewind goes back to before.
+	ItemSeq int64
+	// Files is checkpoint.rewind's: put the files back too.
+	Files        bool
+	Skip         int
+	Sha          string
+	Against      string // git.compare's ref
+	Paths        []string
+	Staged       bool
+	Amend        bool
+	Lease        bool
+	Body         string
+	Draft        bool
+	Method       string
+	Thread       string
+	Resolved     bool
+	Dir          string
+	Query        string
+	Max          int
+	UploadID     string
+	Index        int
+	Last         bool
+	Env          string
+	Alert, Start *PushHandle
+	Handle       *PushHandle
+	Prefs        *PushPrefs
+	Frequent     bool
+	ActivityID   string
+	Ended        bool
 	// EntryID names a queue entry; Queue on agent.prompt queues it behind the turn.
 	EntryID string
 	Queue   bool
@@ -300,6 +304,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if handled, good := orchestratorVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := checkpointVerb(f, &m); handled {
 			ok = good
 			break
 		}

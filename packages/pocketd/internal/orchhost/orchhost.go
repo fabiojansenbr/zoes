@@ -29,6 +29,7 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 	"pocketd/internal/registry"
+	"pocketd/internal/rewind"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/timeline"
 	"pocketd/internal/worktree"
@@ -58,6 +59,8 @@ type Host struct {
 	PRs func(ctx context.Context, tree string) *proto.PR
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)
+	// Checkpoints captures the work tree around each chat turn; nil captures nothing.
+	Checkpoints *rewind.Tracker
 
 	engine *orch.Engine
 	models sync.Map // kind -> func() listing
@@ -120,8 +123,12 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffTurnStart:
 		var p orch.TurnPayload
 		json.Unmarshal(e.Payload, &p)
+		if t, ok := a.Driver().(agent.Turnless); !ok || !t.Turnless(p.Text) {
+			h.Checkpoints.Start(ctx, a)
+		}
 		started, err := prompt(ctx, a, p)
 		if err != nil {
+			h.Checkpoints.Forget(a.ID())
 			return nil, err
 		}
 		if t, ok := a.Driver().(agent.Turnless); ok && t.Turnless(p.Text) {

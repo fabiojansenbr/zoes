@@ -1237,3 +1237,30 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+func TestARewindsNewConversationKeepsTheTimeline(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "pi", fakeDriver{})
+	a.SetConversation("c1")
+	a.Record(timeline.Event{Kind: "user", Text: "one"})
+	a.KeepTimeline(true)
+	a.SetConversation("c2")
+	a.KeepTimeline(false)
+	if _, ok := a.Timeline.Item(1); !ok {
+		t.Fatal("the rewind's new conversation cleared the timeline")
+	}
+	a.SetConversation("c3")
+	if _, ok := a.Timeline.Item(1); ok {
+		t.Fatal("a later switch kept the timeline")
+	}
+}
+
+func TestCuttingTheTimelineDropsItsItemsFromTheSeqOn(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.Record(timeline.Event{Kind: "user", Text: "one"})
+	a.Record(timeline.Event{Kind: "user", Text: "two"})
+	epoch := a.Summary().Epoch
+	a.CutTimeline(2)
+	if _, ok := a.Timeline.Item(2); ok || a.Summary().Epoch != epoch+1 {
+		t.Fatalf("epoch %d", a.Summary().Epoch)
+	}
+}

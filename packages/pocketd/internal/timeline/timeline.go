@@ -130,6 +130,34 @@ func (t *Timeline) Clear() {
 	t.forget()
 }
 
+// Cut drops the conversation from the item at seq on, as a rewind takes it back to before that item. seq keeps
+// counting, and clients drop what they hold, as after a Clear.
+func (t *Timeline) Cut(seq int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.items = slices.DeleteFunc(t.items, func(it proto.Item) bool { return it.Seq >= seq })
+	t.epoch++
+	t.resets++
+	t.reset()
+	t.forget()
+	for _, it := range t.items {
+		if it.Kind == "tasks" && (len(it.Tasks) == 0 || it.Tasks[0].ID != "") {
+			t.claudeTasks = slices.Clone(it.Tasks)
+		}
+	}
+}
+
+// Item is the item at seq, and whether the timeline holds it.
+func (t *Timeline) Item(seq int64) (proto.Item, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	i := slices.IndexFunc(t.items, func(it proto.Item) bool { return it.Seq == seq })
+	if i < 0 {
+		return proto.Item{}, false
+	}
+	return t.items[i], true
+}
+
 func (t *Timeline) Resets() int64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()

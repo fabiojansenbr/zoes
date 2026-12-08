@@ -443,3 +443,40 @@ func (g Git) Delete(ctx context.Context, dir, prefix string) error {
 	_, err = g.run(ctx, dir, nil, in.Bytes(), "update-ref", "--stdin")
 	return err
 }
+
+// SetRef points ref at commit.
+func (g Git) SetRef(ctx context.Context, dir, ref, commit string) error {
+	_, err := g.run(ctx, dir, nil, nil, "update-ref", ref, commit)
+	return err
+}
+
+// Branch is the branch dir has checked out; "" when HEAD is detached.
+func (g Git) Branch(ctx context.Context, dir string) string {
+	out, err := g.run(ctx, dir, nil, nil, "symbolic-ref", "-q", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// CommitsSince is how many commits HEAD reaches that from doesn't; 0 when either is missing.
+func (g Git) CommitsSince(ctx context.Context, dir, from string) int {
+	if from == "" {
+		return 0
+	}
+	out, err := g.run(ctx, dir, nil, nil, "rev-list", "--count", from+"..HEAD")
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	return n
+}
+
+// GitDir is the git directory dir's refs and objects live in, shared by every worktree of the repo.
+func (g Git) GitDir(ctx context.Context, dir string) (string, error) {
+	out, err := g.run(ctx, dir, nil, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
