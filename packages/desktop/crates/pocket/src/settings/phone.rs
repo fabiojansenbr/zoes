@@ -143,15 +143,11 @@ impl Settings {
                 .gap(px(6.))
                 .child(div().size(px(36.)).mb(px(4.)).flex().items_center().justify_center().rounded(px(9.)).bg(FILL_2).child(icon("phone", 16., TEXT_2)))
                 .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("No phones paired yet"))
-                .child(
-                    div()
-                        .max_w(px(380.))
-                        .text_center()
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .text_color(TEXT_3)
-                        .child("Pair the Zoes iPhone app to approve requests, read output and start sessions when you're away from the Mac."),
-                );
+                .child(div().max_w(px(380.)).text_center().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(concat!(
+                    "Pair the Zoes iPhone app to approve requests, read output and start sessions when you're away from the ",
+                    channel::this_machine!(bare),
+                    "."
+                )));
             return div().flex().flex_col().children(error).child(empty);
         }
         let renaming = self.host.renaming.as_ref().map(|r| (r.id.clone(), r.field.clone()));

@@ -58,11 +58,13 @@ impl Panels {
                 cx.notify();
             })));
             let revealed = path.clone();
-            files.push(ui::menu_row("tab-reveal", "folder", "Reveal in Finder", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.actions = None;
-                cx.reveal_path(Path::new(&revealed));
-                cx.notify();
-            })));
+            files.push(ui::menu_row("tab-reveal", "folder", channel::reveal_in_file_manager!(), None).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.actions = None;
+                    cx.reveal_path(Path::new(&revealed));
+                    cx.notify();
+                },
+            )));
             let name = basename(&path);
             for (id, label, text) in
                 [("tab-copy-path", "Copy Path", path), ("tab-copy-relative", "Copy Relative Path", rel), ("tab-copy-name", "Copy File Name", name)]

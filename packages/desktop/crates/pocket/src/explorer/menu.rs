@@ -77,7 +77,7 @@ pub fn label(item: Item) -> &'static str {
         Item::NewFolder => "New Folder…",
         Item::Copy => "Copy Path",
         Item::CopyRelative => "Copy Relative Path",
-        Item::Reveal => "Reveal in Finder",
+        Item::Reveal => channel::reveal_in_file_manager!(),
         Item::Rename => "Rename…",
         Item::Trash => "Move to Trash",
     }

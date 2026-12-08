@@ -65,7 +65,8 @@ fn identity(release: bool) -> &'static Identity {
 }
 
 /// What the build's OS calls the machine Zoes runs on, as a literal: "This Mac", "This PC" on Windows, "This computer"
-/// elsewhere. `this_machine!(lower)` is the same inside a sentence ("this Mac"). A literal, so `concat!` takes it.
+/// elsewhere. `this_machine!(lower)` is the same inside a sentence ("this Mac"), and `this_machine!(bare)` the word alone
+/// ("Mac"), for "the Mac" or "Keep Mac awake". A literal, so `concat!` takes it.
 #[cfg(target_os = "macos")]
 #[macro_export]
 macro_rules! this_machine {
@@ -74,6 +75,9 @@ macro_rules! this_machine {
     };
     (lower) => {
         "this Mac"
+    };
+    (bare) => {
+        "Mac"
     };
 }
 
@@ -86,6 +90,9 @@ macro_rules! this_machine {
     (lower) => {
         "this PC"
     };
+    (bare) => {
+        "PC"
+    };
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
@@ -96,6 +103,60 @@ macro_rules! this_machine {
     };
     (lower) => {
         "this computer"
+    };
+    (bare) => {
+        "computer"
+    };
+}
+
+/// The build's OS by name, as a literal: "macOS", "Windows" or "Linux".
+#[cfg(target_os = "macos")]
+#[macro_export]
+macro_rules! os_name {
+    () => {
+        "macOS"
+    };
+}
+
+#[cfg(windows)]
+#[macro_export]
+macro_rules! os_name {
+    () => {
+        "Windows"
+    };
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+#[macro_export]
+macro_rules! os_name {
+    () => {
+        "Linux"
+    };
+}
+
+/// The menu item that shows a file in the OS's file manager, as a literal: "Reveal in Finder", "Reveal in File Explorer" on
+/// Windows, "Reveal in File Manager" elsewhere. Each starts with R, which the menu's type-ahead and ⌥⌘R count on.
+#[cfg(target_os = "macos")]
+#[macro_export]
+macro_rules! reveal_in_file_manager {
+    () => {
+        "Reveal in Finder"
+    };
+}
+
+#[cfg(windows)]
+#[macro_export]
+macro_rules! reveal_in_file_manager {
+    () => {
+        "Reveal in File Explorer"
+    };
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+#[macro_export]
+macro_rules! reveal_in_file_manager {
+    () => {
+        "Reveal in File Manager"
     };
 }
 
@@ -137,6 +198,18 @@ mod tests {
         };
         assert_eq!(this_machine!(), want);
         assert_eq!(concat!("on ", this_machine!(lower)), format!("on t{}", &want[1..]));
+    }
+
+    #[test]
+    fn the_os_and_its_file_manager_are_named_for_the_os_the_app_was_built_for() {
+        let want = if cfg!(target_os = "macos") {
+            ("Mac", "macOS", "Reveal in Finder")
+        } else if cfg!(windows) {
+            ("PC", "Windows", "Reveal in File Explorer")
+        } else {
+            ("computer", "Linux", "Reveal in File Manager")
+        };
+        assert_eq!((this_machine!(bare), os_name!(), reveal_in_file_manager!()), want);
     }
 
     #[test]

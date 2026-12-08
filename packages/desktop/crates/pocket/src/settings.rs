@@ -174,7 +174,7 @@ impl Section {
             }
             Section::Agents => "The agent providers you use, and what a new session starts with.",
             Section::Accounts => "The selected account is where new agents start, per agent on each machine.",
-            Section::Automations => "Defaults for new automations, and what happens to runs the Mac missed.",
+            Section::Automations => concat!("Defaults for new automations, and what happens to runs the ", channel::this_machine!(bare), " missed."),
             Section::Cloud => "An optional account that lets your machines and phones find each other.",
             Section::Phone => "Phones that can follow your sessions and answer for you.",
             Section::Hosts => "Machines your agents run on, signed in or over SSH. Each one is a space in the sidebar.",

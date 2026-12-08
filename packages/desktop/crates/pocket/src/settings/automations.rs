@@ -71,7 +71,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s| ACCESSES.iter().position(|a| *a == s.automations.access).unwrap_or(1),
         |s, i| s.automations.access = ACCESSES[i].into(),
     )
-    .hint("Ask pauses the run until you approve it from the Mac or phone"),
+    .hint(concat!("Ask pauses the run until you approve it from the ", channel::this_machine!(bare), " or phone")),
     Setting::switch("automation-worktree", DEFAULTS, "Run in a new worktree", |s| s.automations.new_worktree, |s, on| s.automations.new_worktree = on)
         .hint("Each run gets its own worktree and branch"),
     Setting::switch(
@@ -81,7 +81,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s| s.automations.grace_hours > 0,
         |s, on| s.automations.grace_hours = if on { CATCH_UP } else { 0 },
     )
-    .hint("Runs a missed schedule once when the Mac wakes")
+    .hint(concat!("Runs a missed schedule once when the ", channel::this_machine!(bare), " wakes"))
     .effect(set_grace),
     Setting::choice(
         "missed-grace",
@@ -92,7 +92,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s| grace_index(s.automations.grace_hours),
         |s, i| s.automations.grace_hours = GRACE[i],
     )
-    .hint("Older missed runs are skipped, as when the Mac was asleep")
+    .hint(concat!("Older missed runs are skipped, as when the ", channel::this_machine!(bare), " was asleep"))
     .under(|s| s.automations.grace_hours > 0)
     .effect(set_grace),
     Setting::stepper(

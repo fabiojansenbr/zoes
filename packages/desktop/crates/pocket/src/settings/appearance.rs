@@ -59,7 +59,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s| MOTION.iter().position(|m| *m == s.appearance.reduce_motion).unwrap_or(0),
         |s, i| s.appearance.reduce_motion = MOTION[i],
     )
-    .hint("System follows the macOS accessibility setting")
+    .hint(concat!("System follows the ", channel::os_name!(), " accessibility setting"))
     .effect(apply_motion),
     Setting::custom("ui-font", "Fonts", "Interface font", |d, s, cx| font_row(d, s, &UI_FONT, cx))
         .resets(|s| UI_FONT.name(s), |s, d| s.appearance.ui_font = d.appearance.ui_font.clone())

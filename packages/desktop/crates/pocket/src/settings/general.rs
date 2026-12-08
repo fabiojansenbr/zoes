@@ -71,10 +71,10 @@ pub(super) const ROWS: &[Setting] = &[
     .advanced()
     .effect(follow_updates),
     Setting::switch("open-at-login", "Startup & background", "Open at login", |s| s.general.open_at_login, |s, on| s.general.open_at_login = on)
-        .hint("Opens Zoes when you log in to the Mac")
+        .hint(concat!("Opens Zoes when you log in to the ", channel::this_machine!(bare)))
         .effect(|d, cx| d.open_at_login(cx)),
     Setting::switch("resume-agents", "Startup & background", "Resume agents after restart", |s| s.general.resume_agents, |s, on| s.general.resume_agents = on)
-        .hint("Reopens agent sessions when the service or the Mac restarts")
+        .hint(concat!("Reopens agent sessions when the service or the ", channel::this_machine!(bare), " restarts"))
         .effect(|d, cx| d.set_host("restore.resumeAgents", d.store.general.resume_agents.to_string(), cx)),
     Setting::switch(
         "restore-layouts",
@@ -128,9 +128,15 @@ pub(super) const ROWS: &[Setting] = &[
         |s, i| s.general.confirm_quit = CONFIRM[i],
     )
     .hint("Agents keep going in the background after you quit"),
-    Setting::switch("keep-awake", "Quitting & sleep", "Keep Mac awake while agents work", |s| s.general.keep_awake, |s, on| s.general.keep_awake = on)
-        .hint("Stops idle sleep; the display can still turn off")
-        .effect(|d, cx| d.set_host("awake.enabled", d.store.general.keep_awake.to_string(), cx)),
+    Setting::switch(
+        "keep-awake",
+        "Quitting & sleep",
+        concat!("Keep ", channel::this_machine!(bare), " awake while agents work"),
+        |s| s.general.keep_awake,
+        |s, on| s.general.keep_awake = on,
+    )
+    .hint("Stops idle sleep; the display can still turn off")
+    .effect(|d, cx| d.set_host("awake.enabled", d.store.general.keep_awake.to_string(), cx)),
     Setting::choice(
         "stay-awake",
         "Quitting & sleep",
@@ -140,7 +146,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s| index(&LINGER, s.general.linger_minutes, 1),
         |s, i| s.general.linger_minutes = LINGER[i],
     )
-    .hint("Gives you time to read the result before the Mac sleeps")
+    .hint(concat!("Gives you time to read the result before the ", channel::this_machine!(bare), " sleeps"))
     .under(|s| s.general.keep_awake)
     .effect(|d, cx| d.set_host("awake.lingerMinutes", d.store.general.linger_minutes.to_string(), cx)),
     Setting::switch("battery-saver", "Performance", "Battery saver", |s| s.general.battery_saver, |s, on| s.general.battery_saver = on)

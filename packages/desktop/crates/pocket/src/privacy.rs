@@ -22,7 +22,7 @@ const ROWS: [Row; 2] = [
         why: "If Zoes crashes, it sends us a short note about what broke, so we can fix it.",
         sends: &[
             "Which part of Zoes broke",
-            "Your Zoes and macOS version",
+            concat!("Your Zoes and ", channel::os_name!(), " version"),
             concat!("A random code for ", channel::this_machine!(lower), ", so we can tell repeat crashes apart. It isn't linked to you."),
         ],
     },
@@ -32,7 +32,7 @@ const ROWS: [Row; 2] = [
         sends: &[
             "Things like \"opened Zoes\" or \"started a session\"",
             "Which agent a session runs, and how many are open",
-            "Your Zoes and macOS version, and the same random code",
+            concat!("Your Zoes and ", channel::os_name!(), " version, and the same random code"),
         ],
     },
 ];

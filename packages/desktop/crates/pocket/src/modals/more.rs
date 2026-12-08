@@ -43,10 +43,12 @@ impl Render for MoreMenu {
             cx.open_with_system(Path::new(&path));
             cx.emit(MoreEvent::Done);
         })))
-        .child(menu_row("more-reveal", "folder", "Reveal in Finder", None).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-            cx.reveal_path(Path::new(&reveal));
-            cx.emit(MoreEvent::Done);
-        })))
+        .child(menu_row("more-reveal", "folder", channel::reveal_in_file_manager!(), None).on_click(cx.listener(
+            move |_, _: &ClickEvent, _, cx| {
+                cx.reveal_path(Path::new(&reveal));
+                cx.emit(MoreEvent::Done);
+            },
+        )))
     }
 }
 

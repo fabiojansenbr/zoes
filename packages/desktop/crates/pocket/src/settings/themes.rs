@@ -45,16 +45,16 @@ impl Holds {
 }
 
 pub(super) const THEME: Setting = Setting::custom("theme", "Theme", "Theme", |d, s, cx| picker(d, s, Holds::Theme, cx))
-    .hint("System follows macOS light and dark")
+    .hint(concat!("System follows ", channel::os_name!(), " light and dark"))
     .resets(|s| name(&[], chosen(&s.appearance)), |s, d| (s.appearance.theme, s.appearance.mode) = (d.appearance.theme.clone(), d.appearance.mode))
     .effect(apply);
 pub(super) const DAY: Setting = Setting::custom("theme-day", "Theme", "Day", |d, s, cx| picker(d, s, Holds::Day, cx))
-    .hint("While macOS is light")
+    .hint(concat!("While ", channel::os_name!(), " is light"))
     .under(follows_macos)
     .resets(|s| name(&[], s.appearance.day.as_deref().unwrap_or(GRAPHITE_LIGHT)), |s, d| s.appearance.day = d.appearance.day.clone())
     .effect(apply);
 pub(super) const NIGHT: Setting = Setting::custom("theme-night", "Theme", "Night", |d, s, cx| picker(d, s, Holds::Night, cx))
-    .hint("While macOS is dark")
+    .hint(concat!("While ", channel::os_name!(), " is dark"))
     .under(follows_macos)
     .resets(|s| name(&[], s.appearance.night.as_deref().unwrap_or(GRAPHITE_DARK)), |s, d| s.appearance.night = d.appearance.night.clone())
     .effect(apply);
