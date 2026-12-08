@@ -23,7 +23,7 @@ pub(crate) fn shimmer(id: impl Into<ElementId>, text: impl Into<SharedString>, b
             .enumerate()
             .map(|(i, (at, c))| {
                 let lit = amount((i as f32 + 0.5) / n, t);
-                (at..at + c.len_utf8(), HighlightStyle { color: Some(base.blend(Hsla { a: lit, ..peak })), ..Default::default() })
+                (at..at + c.len_utf8(), ui::painted(ui::toward(base, peak, lit)))
             })
             .collect();
         d.whitespace_nowrap().overflow_hidden().child(StyledText::new(text.clone()).with_highlights(runs))

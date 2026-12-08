@@ -631,19 +631,27 @@ fn lit(x: f32, t: f32) -> f32 {
     (1. - (x - centre).abs() / 0.3).max(0.)
 }
 
+/// `base` lit `f` of the way to `peak`, alpha included: dark glass dims text by alpha alone, which `Hsla::blend` keeps.
+pub fn toward(base: Hsla, peak: Hsla, f: f32) -> Hsla {
+    let (b, p, f) = (Rgba::from(base), Rgba::from(peak), f.clamp(0., 1.));
+    let mix = |x: f32, y: f32| x + (y - x) * f;
+    Rgba { r: mix(b.r, p.r), g: mix(b.g, p.g), b: mix(b.b, p.b), a: mix(b.a, p.a) }.into()
+}
+
+/// A run painted in `color`, alpha included. A highlight's colour is blended over the inherited one, keeping that one's
+/// alpha, so a translucent colour (dark glass's dim text) goes in opaque and its alpha as a fade.
+pub fn painted(color: Hsla) -> HighlightStyle {
+    HighlightStyle { color: Some(Hsla { a: 1., ..color }), fade_out: Some(1. - color.a), ..Default::default() }
+}
+
 /// `text` in `base` with a band of light sweeping across it, as a working label.
 pub fn sweep(id: impl Into<ElementId>, text: SharedString, base: Token) -> AnimationElement<Div> {
     let (base, peak): (Hsla, Hsla) = (base.into(), SHIMMER.into());
     // Uncapped, a repeating animation redraws the whole window every vsync.
     div().with_animation(id, Animation::new(SWEEP).repeat_synced().with_max_fps(20.), move |d, t| {
         let n = text.chars().count().max(1) as f32;
-        let runs: Vec<_> = text
-            .char_indices()
-            .enumerate()
-            .map(|(i, (at, c))| {
-                (at..at + c.len_utf8(), HighlightStyle { color: Some(base.blend(Hsla { a: lit((i as f32 + 0.5) / n, t), ..peak })), ..Default::default() })
-            })
-            .collect();
+        let runs: Vec<_> =
+            text.char_indices().enumerate().map(|(i, (at, c))| (at..at + c.len_utf8(), painted(toward(base, peak, lit((i as f32 + 0.5) / n, t))))).collect();
         d.child(StyledText::new(text.clone()).with_highlights(runs))
     })
 }
@@ -1533,8 +1541,28 @@ pub fn value_row(id: impl Into<ElementId>, on: bool, lead: impl IntoElement, nam
 
 #[cfg(test)]
 mod tests {
-    use super::{Glyph, MARQUEE_REST, MARQUEE_SPEED, Mark, State, Tone, count_text, lit, marquee_cycle, marquee_offset, named_keys, tone, word};
+    use super::{
+        Glyph, MARQUEE_REST, MARQUEE_SPEED, Mark, State, Tone, count_text, lit, marquee_cycle, marquee_offset, named_keys, painted, tone, toward, word,
+    };
     use theme::{ACCENT, SUCCESS, SUCCESS_TEXT, WORKING};
+
+    #[test]
+    fn a_sweep_lights_glass_text_that_differs_from_its_peak_only_in_alpha() {
+        let (base, peak) = (gpui_kit::hsla(0., 0., 1., 0.65), gpui_kit::hsla(0., 0., 1., 1.));
+        assert_eq!(toward(base, peak, 1.).a, 1.);
+        assert!((toward(base, peak, 0.5).a - 0.825).abs() < 1e-4);
+        assert_eq!(toward(base, peak, 0.), base);
+    }
+
+    #[test]
+    fn a_painted_run_keeps_its_own_alpha_over_the_text_it_inherits() {
+        let (inherited, glass) = (gpui_kit::TextStyle { color: gpui_kit::hsla(0., 0., 1., 1.), ..Default::default() }, gpui_kit::hsla(0., 0., 1., 0.65));
+        assert_eq!(inherited.clone().highlight(painted(glass)).color, glass);
+        let grey = gpui_kit::hsla(0., 0., 0.5, 1.);
+        assert_eq!(inherited.clone().highlight(painted(grey)).color, grey);
+        let dim = gpui_kit::TextStyle { color: gpui_kit::hsla(0., 0., 1., 0.4), ..Default::default() };
+        assert_eq!(dim.highlight(painted(glass)).color, glass, "a translucent parent doesn't dim it twice");
+    }
 
     #[test]
     fn an_emoji_fills_more_of_its_tile_than_letters_or_a_picture_s_fallback() {

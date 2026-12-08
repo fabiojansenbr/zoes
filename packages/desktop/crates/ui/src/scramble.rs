@@ -89,10 +89,10 @@ pub fn scramble(id: impl Into<ElementId>, from: SharedString, to: SharedString, 
                 let color = match letter {
                     Letter::Plain => base,
                     Letter::Noise => dim,
-                    Letter::Locked(f) => base.blend(Hsla { a: 1. - f, ..peak }),
+                    Letter::Locked(f) => crate::toward(base, peak, 1. - f),
                 };
                 at += c.len_utf8();
-                (at - c.len_utf8()..at, HighlightStyle { color: Some(color), ..Default::default() })
+                (at - c.len_utf8()..at, crate::painted(color))
             })
             .collect();
         d.child(StyledText::new(letters.iter().map(|(c, _)| c).collect::<String>()).with_highlights(runs))
