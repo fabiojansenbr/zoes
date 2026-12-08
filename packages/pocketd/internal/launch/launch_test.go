@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"runtime"
 	"slices"
 	"strings"
@@ -258,7 +259,7 @@ func TestAnUntrustedClaudeFolderIsRefusedForThePhone(t *testing.T) {
 	s := spec("claude", "ask", false)
 	s.Project, s.Checkout.Worktree = project, project
 	r := l.Create(Who{Key: "device:d1"}, "r1", s, quiet, func(Creating) { t.Fatal("creating") })
-	if r.Err == nil || r.Err.Code != "folder_not_trusted" || r.Err.Message != "Trust this folder in Claude on your Mac first" {
+	if r.Err == nil || r.Err.Code != "folder_not_trusted" || r.Err.Message != "Trust this folder in Claude on your "+machine.Word+" first" {
 		t.Fatalf("got %+v", r.Err)
 	}
 	s.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: "calm-otter"}}

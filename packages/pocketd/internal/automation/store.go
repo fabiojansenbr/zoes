@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"pocketd/internal/machine"
 	"reflect"
 	"slices"
 	"strings"
@@ -462,7 +463,7 @@ func (s *Store) Claim(id string, due, now time.Time) (proto.Run, bool) {
 		run = proto.Run{ID: terminal.NewID(), AutomationID: id, Status: "pending", Trigger: "schedule", StartedAt: now.UnixMilli()}
 		switch {
 		case late(due, now, s.grace()):
-			run.Status, run.Why, run.StartedAt = "skipped", "Mac asleep", due.UnixMilli()
+			run.Status, run.Why, run.StartedAt = "skipped", machine.Word+" asleep", due.UnixMilli()
 		case f.active(id):
 			run.Status, run.Why, run.StartedAt = "skipped", "Still working", due.UnixMilli()
 		}

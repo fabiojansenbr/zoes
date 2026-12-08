@@ -3,6 +3,7 @@ package wsserver
 import (
 	"errors"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"slices"
 	"sync"
 
@@ -141,7 +142,7 @@ func (c *conn) gitServe(m proto.ClientMessage) error {
 		case "git.push":
 			git := c.s.Registry.Load().Git
 			if m.Lease && !git.ForceWithLease {
-				return errors.New("Force push with lease is off in the Mac's Settings › Git")
+				return errors.New("Force push with lease is off in the " + machine.Word + "'s Settings › Git")
 			}
 			err = g.Push(m.Tree, git.PushRemote(), m.Lease, git.ForceWithLease)
 		case "git.pull":

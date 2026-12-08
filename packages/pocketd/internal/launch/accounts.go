@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"slices"
 	"time"
 
@@ -65,7 +66,7 @@ func (l *Launcher) Projectless(project string) bool {
 func (l *Launcher) ConfigDir(provider, account, project string) (string, error) {
 	f := l.reg.Load()
 	if !slices.Contains(f.Projects, project) && !l.Projectless(project) {
-		return "", errors.New("This project isn't on your Mac anymore")
+		return "", errors.New("This project isn't on your " + machine.Word + " anymore")
 	}
 	if !accounts.Managed(provider) {
 		return "", nil

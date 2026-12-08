@@ -3,6 +3,7 @@ package gitview
 import (
 	"cmp"
 	"errors"
+	"pocketd/internal/machine"
 	"slices"
 	"strings"
 )
@@ -158,7 +159,7 @@ func (s *Service) Push(tree, remote string, lease, mayForce bool) error {
 			case mayForce:
 				f.Message = ahead + "Pull, or force push."
 			default:
-				f.Message = ahead + "Pull, or force push from your Mac."
+				f.Message = ahead + "Pull, or force push from your " + machine.Word + "."
 			}
 		}
 		return err

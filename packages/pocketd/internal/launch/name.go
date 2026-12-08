@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"slices"
 	"strings"
 	"time"
@@ -225,7 +226,7 @@ func (l *Launcher) Retitle(a *agent.Agent) error {
 	env := l.d.LoginEnv()
 	exe, ok := l.find(a.Provider(), env)
 	if !ok {
-		return errors.New(command(a.Provider()) + " isn't installed on your Mac")
+		return errors.New(command(a.Provider()) + " isn't installed on your " + machine.Word)
 	}
 	n, err := l.generate(a.Provider(), exe, naming.Prompt(prompt, reply), env)
 	if err != nil {

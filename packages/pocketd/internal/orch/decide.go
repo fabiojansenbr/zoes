@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"pocketd/internal/machine"
 	"slices"
 	"strconv"
 	"strings"
@@ -799,7 +800,7 @@ func hire(parent Session, p DelegatePayload) error {
 	case p.Agent != providers.Claude.ID:
 		return refuse(CodeInvalid, "A bot runs on claude; leave target.agent out or name claude")
 	case p.Environment != "":
-		return refuse(CodeUnsupported, "Bots run on this Mac only")
+		return refuse(CodeUnsupported, "Bots run on this "+machine.Word+" only")
 	}
 	return nil
 }
@@ -934,7 +935,7 @@ func settle(st State, t Delegation, status, summary, errText string, stopped boo
 // macFull refuses a session an agent starts once agents run the Mac's limit.
 func macFull(st State) error {
 	if st.Running >= st.Limits.PerMac {
-		return refuse(CodeConflict, fmt.Sprintf("Agents already run %d sessions on this Mac; start more once some settle", st.Limits.PerMac))
+		return refuse(CodeConflict, fmt.Sprintf("Agents already run %d sessions on this "+machine.Word+"; start more once some settle", st.Limits.PerMac))
 	}
 	return nil
 }

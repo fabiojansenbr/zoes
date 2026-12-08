@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"pocketd/internal/machine"
 	"sync"
 	"time"
 
@@ -23,10 +24,10 @@ const (
 )
 
 var (
-	ErrExpired = errors.New("Code expired. Make a new one on your Mac.")
+	ErrExpired = errors.New("Code expired. Make a new one on your " + machine.Word + ".")
 	ErrUsed    = errors.New("This code was already used.")
-	ErrInvalid = errors.New("This code doesn't match. Check it on your Mac.")
-	ErrLocked  = errors.New("Too many tries. Make a new code on your Mac in a minute.")
+	ErrInvalid = errors.New("This code doesn't match. Check it on your " + machine.Word + ".")
+	ErrLocked  = errors.New("Too many tries. Make a new code on your " + machine.Word + " in a minute.")
 )
 
 var codes = map[error]string{ErrExpired: proto.CodePairExpired, ErrUsed: proto.CodePairUsed, ErrInvalid: proto.CodePairInvalid, ErrLocked: proto.CodePairLocked}

@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"pocketd/internal/machine"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 )
@@ -32,7 +33,7 @@ func Check(w Who, s proto.LaunchSpec) *Failure {
 		return fail("access_not_allowed", providers.Get(s.Provider).Name+" runs every tool without asking. Start it with Full access.")
 	}
 	if n := s.Checkout.New; n != nil && (n.Base != "" || n.Branch != "" || n.PR != "" || n.Copy != nil || n.Setup != nil) {
-		return fail("access_not_allowed", "Only your Mac picks the base, branch, PR, copy or setup")
+		return fail("access_not_allowed", "Only your "+machine.Word+" picks the base, branch, PR, copy or setup")
 	}
 	return nil
 }

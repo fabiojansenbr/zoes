@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"slices"
 	"sync"
 	"time"
@@ -118,7 +119,7 @@ func (c *conn) terminalVerb(m proto.ClientMessage) error {
 		return c.terminalDetach(m)
 	}
 	if c.who.Kind != peer.Owner && c.s.Settings != nil && !c.s.Settings.PhoneTerminals() {
-		c.send(proto.NewErrorCode(m.ID, proto.CodeTerminalsOff, "Terminals are off for phones on this Mac"))
+		c.send(proto.NewErrorCode(m.ID, proto.CodeTerminalsOff, "Terminals are off for phones on this "+machine.Word))
 		return nil
 	}
 	switch m.Type {
@@ -271,7 +272,7 @@ func (c *conn) terminalCreate(m proto.ClientMessage) error {
 
 // shellPlace is the folder a new shell opens in: a tree, or inside a Local's project.
 func (c *conn) shellPlace(m proto.ClientMessage) (string, *proto.Error) {
-	notATree := proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't a project on your Mac")
+	notATree := proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't a project on your "+machine.Word)
 	cwd := filepath.Clean(m.Cwd)
 	if m.LocalID != "" {
 		var lc proto.Local
@@ -280,7 +281,7 @@ func (c *conn) shellPlace(m proto.ClientMessage) (string, *proto.Error) {
 			lc, ok = c.s.Locals.Get(m.LocalID)
 		}
 		if !ok {
-			e := proto.NewErrorCode(m.ID, proto.CodeUnknownLocal, "This Local isn't on your Mac anymore")
+			e := proto.NewErrorCode(m.ID, proto.CodeUnknownLocal, "This Local isn't on your "+machine.Word+" anymore")
 			return "", &e
 		}
 		if m.Cwd == "" {

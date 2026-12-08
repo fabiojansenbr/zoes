@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"pocketd/internal/machine"
 	"strconv"
 	"strings"
 	"time"
@@ -105,7 +106,7 @@ func (f Failure) Message(name string) string {
 	case FailNotRunning:
 		return fmt.Sprintf("Zoes is stopped on %s.", name)
 	case FailUnpaired:
-		return fmt.Sprintf("Zoes on %s didn't accept this Mac. Reconnect to pair again.", name)
+		return fmt.Sprintf("Zoes on %s didn't accept this "+machine.Word+". Reconnect to pair again.", name)
 	case FailPathTooLong:
 		return fmt.Sprintf("The path to Zoes on %s is too long to forward.", name)
 	}

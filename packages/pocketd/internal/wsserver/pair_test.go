@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"path/filepath"
+	"pocketd/internal/machine"
 	"testing"
 	"time"
 
@@ -90,7 +91,7 @@ func TestAFailedSaveDoesntLockThePhoneOut(t *testing.T) {
 	for range 3 {
 		offer, _, _ := s.Pairing.Begin("h:1", "Mac")
 		p.send(pairMsg(offer.Code))
-		if m := p.recv(); m["type"] != "error" || m["code"] != nil || m["message"] != "Pairing failed. Make a new code on your Mac." {
+		if m := p.recv(); m["type"] != "error" || m["code"] != nil || m["message"] != "Pairing failed. Make a new code on your "+machine.Word+"." {
 			t.Fatalf("%v", m)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,7 +23,7 @@ import (
 
 var (
 	ErrInvalid      = errors.New("phone.maxAccess is ask, edits, auto or full")
-	ErrInvalidRelay = errors.New("push.relay is an https URL, or http on this Mac")
+	ErrInvalidRelay = errors.New("push.relay is an https URL, or http on this " + machine.Word)
 )
 
 var appID = regexp.MustCompile(`^[0-9]{1,20}$`)

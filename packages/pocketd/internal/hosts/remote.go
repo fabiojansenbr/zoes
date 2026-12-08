@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"pocketd/internal/machine"
 	"slices"
 	"strings"
 	"sync"
@@ -31,7 +32,7 @@ type Mirror interface {
 	Gone(session, name string)
 }
 
-var errInvalidID = errors.New("The host sent an id this Mac doesn't take")
+var errInvalidID = errors.New("The host sent an id this " + machine.Word + " doesn't take")
 
 // safe refuses an id from a host that could climb out of a folder, were it ever joined to a path.
 func safe(id string) bool { return id != "" && !strings.Contains(id, "..") }

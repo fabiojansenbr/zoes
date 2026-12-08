@@ -6,6 +6,7 @@ package fsview
 import (
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"strings"
 
 	"pocketd/internal/proto"
@@ -19,7 +20,7 @@ type Refusal struct{ Code, Message string }
 func (r *Refusal) Error() string { return r.Message }
 
 var (
-	errNotATree    = &Refusal{proto.CodeNotATree, "This folder isn't a project on your Mac"}
+	errNotATree    = &Refusal{proto.CodeNotATree, "This folder isn't a project on your " + machine.Word}
 	errOutsideTree = &Refusal{proto.CodeOutsideTree, "That path is outside the project"}
 )
 

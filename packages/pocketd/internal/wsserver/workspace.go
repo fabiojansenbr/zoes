@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"slices"
 	"strings"
 	"time"
@@ -794,7 +795,7 @@ func (c *conn) workspaceTree(path string) (string, bool) {
 func (c *conn) branchList(m proto.ClientMessage) error {
 	tree, ok := c.workspaceTree(m.Tree)
 	if !ok {
-		c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't in a project on your Mac"))
+		c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't in a project on your "+machine.Word))
 		return nil
 	}
 	go func() {

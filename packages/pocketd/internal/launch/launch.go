@@ -9,6 +9,7 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"runtime"
 	"slices"
 	"strings"
@@ -187,7 +188,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	s.Access, s.Chat = Access(s), Chats(s)
 	f := l.reg.Load()
 	if !slices.Contains(f.Projects, s.Project) {
-		return Result{Err: fail("unknown_project", "This project isn't on your Mac anymore")}
+		return Result{Err: fail("unknown_project", "This project isn't on your "+machine.Word+" anymore")}
 	}
 	env := l.d.LoginEnv()
 	account, fl := l.account(s.Provider, l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider]))
@@ -198,7 +199,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	env = slices.Concat(env, account)
 	exe, ok := l.find(s.Provider, env)
 	if !ok {
-		return Result{Err: fail("provider_unavailable", command(s.Provider)+" isn't installed on your Mac")}
+		return Result{Err: fail("provider_unavailable", command(s.Provider)+" isn't installed on your "+machine.Word)}
 	}
 	name := ""
 	if s.Checkout.New != nil {
@@ -694,7 +695,7 @@ func (l *Launcher) CheckCommand(cmd string) error {
 		return err
 	}
 	if _, err := resolve(cmd, l.d.LoginEnv()); err != nil {
-		return fmt.Errorf("%s isn't an executable on your Mac", cmd)
+		return fmt.Errorf("%s isn't an executable on your "+machine.Word, cmd)
 	}
 	return nil
 }

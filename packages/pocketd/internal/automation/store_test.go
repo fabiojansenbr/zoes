@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"reflect"
 	"slices"
 	"strings"
@@ -197,7 +198,7 @@ func TestAClaimLaterThanTheGraceWindowIsSkipped(t *testing.T) {
 	due := time.UnixMilli(a.NextRunAt)
 	now := due.Add(Grace + time.Minute)
 	run, ok := s.Claim(a.ID, due, now)
-	if !ok || run.Status != "skipped" || run.Why != "Mac asleep" || run.StartedAt != due.UnixMilli() {
+	if !ok || run.Status != "skipped" || run.Why != machine.Word+" asleep" || run.StartedAt != due.UnixMilli() {
 		t.Fatalf("%v %+v", ok, run)
 	}
 	if got, _ := s.Automation(a.ID); got.NextRunAt <= now.UnixMilli() {

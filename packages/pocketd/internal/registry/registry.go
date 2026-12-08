@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"reflect"
 	"slices"
 	"sync"
@@ -21,7 +22,7 @@ import (
 )
 
 var (
-	ErrUnknownProject = errors.New("This folder isn't a project on your Mac")
+	ErrUnknownProject = errors.New("This folder isn't a project on your " + machine.Word)
 	ErrNotAFolder     = errors.New("A project is an absolute path to a folder that exists")
 )
 

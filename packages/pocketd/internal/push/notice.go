@@ -2,6 +2,7 @@ package push
 
 import (
 	"encoding/json"
+	"pocketd/internal/machine"
 	"strings"
 
 	"pocketd/internal/proto"
@@ -158,7 +159,7 @@ var generic = map[string]string{
 	Done:       "A session is done",
 	Failed:     "A session failed",
 	Automation: "An automation finished",
-	Test:       "Notifications from your Mac work",
+	Test:       "Notifications from your " + machine.Word + " work",
 }
 
 // AlertPayload is the alert as the relay forwards it. Everything the relay

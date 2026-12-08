@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"context"
+	"pocketd/internal/machine"
 
 	"github.com/coder/websocket"
 
@@ -36,7 +37,7 @@ func (c *conn) pair(m proto.ClientMessage) {
 	if err != nil {
 		code := pairing.Code(err)
 		if code == "" {
-			c.send(proto.NewError(m.ID, "Pairing failed. Make a new code on your Mac."))
+			c.send(proto.NewError(m.ID, "Pairing failed. Make a new code on your "+machine.Word+"."))
 			return
 		}
 		c.reject(proto.NewErrorCode(m.ID, code, err.Error()), 0, "")
@@ -65,7 +66,7 @@ func (c *conn) pairBegin(id string) error {
 		host, ok = c.s.Host()
 	}
 	if !ok {
-		return &peer.Refusal{Code: proto.CodeTailnetOff, Message: "Tailscale isn't running. Phones can't reach this Mac."}
+		return &peer.Refusal{Code: proto.CodeTailnetOff, Message: "Tailscale isn't running. Phones can't reach this " + machine.Word + "."}
 	}
 	offer, done, err := c.s.Pairing.Begin(host, c.s.MacName)
 	if err != nil {

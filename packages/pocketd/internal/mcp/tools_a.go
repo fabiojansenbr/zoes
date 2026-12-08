@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"pocketd/internal/machine"
 	"slices"
 	"strconv"
 	"strings"
@@ -380,7 +381,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 			return nil, fail(orch.CodeInvalid, "A bot runs on claude; leave target.agent out")
 		}
 		if p.Target.Environment != "" {
-			return nil, fail(orch.CodeUnsupported, "Bots run on this Mac only")
+			return nil, fail(orch.CodeUnsupported, "Bots run on this "+machine.Word+" only")
 		}
 		p.Target.Agent = providers.Claude.ID
 	}
@@ -586,7 +587,7 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 	payloads := make([]orch.LaunchPayload, len(p.Threads))
 	for i, t := range p.Threads {
 		if t.Target.Environment != "" {
-			return nil, fail(orch.CodeUnsupported, "create_threads runs on this Mac; use anywhere_thread_launch for a linked host")
+			return nil, fail(orch.CodeUnsupported, "create_threads runs on this "+machine.Word+"; use anywhere_thread_launch for a linked host")
 		}
 		lp, err := launchPayload(c, t.Prompt, t.Title, t.Target)
 		if err != nil {

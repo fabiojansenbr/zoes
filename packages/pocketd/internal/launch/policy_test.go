@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"pocketd/internal/machine"
 	"testing"
 
 	"pocketd/internal/proto"
@@ -30,11 +31,11 @@ func TestThePhoneMayStartOnlyWhatTheOwnerAllows(t *testing.T) {
 		{"phone new worktree", phone, newTree(proto.NewWorktree{Name: "n"}), ""},
 		{"phone full", phone, spec("claude", "full", false), ""},
 		{"phone settings", phone, spec("codex", "settings", false), ""},
-		{"phone base", phone, newTree(proto.NewWorktree{Name: "n", Base: "dev"}), "Only your Mac picks the base, branch, PR, copy or setup"},
-		{"phone branch", phone, newTree(proto.NewWorktree{Branch: "fix/login"}), "Only your Mac picks the base, branch, PR, copy or setup"},
-		{"phone pr", phone, newTree(proto.NewWorktree{PR: "123"}), "Only your Mac picks the base, branch, PR, copy or setup"},
-		{"phone copy", phone, newTree(proto.NewWorktree{Name: "n", Copy: &no}), "Only your Mac picks the base, branch, PR, copy or setup"},
-		{"phone setup", phone, newTree(proto.NewWorktree{Name: "n", Setup: &no}), "Only your Mac picks the base, branch, PR, copy or setup"},
+		{"phone base", phone, newTree(proto.NewWorktree{Name: "n", Base: "dev"}), "Only your " + machine.Word + " picks the base, branch, PR, copy or setup"},
+		{"phone branch", phone, newTree(proto.NewWorktree{Branch: "fix/login"}), "Only your " + machine.Word + " picks the base, branch, PR, copy or setup"},
+		{"phone pr", phone, newTree(proto.NewWorktree{PR: "123"}), "Only your " + machine.Word + " picks the base, branch, PR, copy or setup"},
+		{"phone copy", phone, newTree(proto.NewWorktree{Name: "n", Copy: &no}), "Only your " + machine.Word + " picks the base, branch, PR, copy or setup"},
+		{"phone setup", phone, newTree(proto.NewWorktree{Name: "n", Setup: &no}), "Only your " + machine.Word + " picks the base, branch, PR, copy or setup"},
 		{"owner pi ask", owner, spec("pi", "ask", false), ""},
 		{"phone pi full", phone, spec("pi", "full", false), ""},
 		{"phone pi ask", phone, spec("pi", "ask", false), "Pi runs every tool without asking. Start it with Full access."},

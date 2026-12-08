@@ -2,6 +2,7 @@ package launch
 
 import (
 	"errors"
+	"pocketd/internal/machine"
 	"slices"
 
 	"pocketd/internal/bots"
@@ -151,7 +152,7 @@ func (claude) untrusted(env []string, dir string) *Failure {
 	if trustedAt(env, dir) {
 		return nil
 	}
-	return fail("folder_not_trusted", "Trust this folder in Claude on your Mac first")
+	return fail("folder_not_trusted", "Trust this folder in Claude on your "+machine.Word+" first")
 }
 
 func (claude) login(exe string) []string { return []string{exe, "auth", "login"} }

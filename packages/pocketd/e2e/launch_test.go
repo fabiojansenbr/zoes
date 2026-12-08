@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +107,7 @@ func TestPhoneCreateIsRefusedWithoutTheCap(t *testing.T) {
 	p := h.Paired()
 	create(p, "r1", inRepo(h, nil))
 	e := reply(p, "agent.creating", "error")
-	if e.Code != "access_not_allowed" || e.Message != "Update Pocket on your Mac." {
+	if e.Code != "access_not_allowed" || e.Message != "Update Pocket on your "+machine.Word+"." {
 		t.Fatalf("got %s", e.Raw)
 	}
 }

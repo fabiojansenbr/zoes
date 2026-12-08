@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"pocketd/internal/machine"
 
 	"pocketd/internal/pairing"
 	"pocketd/internal/proto"
@@ -15,7 +16,7 @@ func (s *Server) pairBegin(ctx context.Context, c *Conn, m Msg) {
 		host, ok = s.Host()
 	}
 	if !ok {
-		c.Send(Msg{Ev: "error", Error: "Tailscale isn't running. Phones can't reach this Mac.", ErrorCode: proto.CodeTailnetOff})
+		c.Send(Msg{Ev: "error", Error: "Tailscale isn't running. Phones can't reach this " + machine.Word + ".", ErrorCode: proto.CodeTailnetOff})
 		return
 	}
 	offer, done, err := s.Pairing.Begin(host, s.MacName)

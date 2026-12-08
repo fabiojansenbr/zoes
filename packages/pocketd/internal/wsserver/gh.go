@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"slices"
 
 	"pocketd/internal/github"
@@ -87,7 +88,7 @@ func (c *conn) ghVerb(m proto.ClientMessage) error {
 		}
 	}
 	if !c.ghTree(m.Tree) {
-		c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "Not a worktree of a project on this Mac"))
+		c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "Not a worktree of a project on this "+machine.Word))
 		return nil
 	}
 	// gh takes seconds; the conn keeps reading meanwhile.

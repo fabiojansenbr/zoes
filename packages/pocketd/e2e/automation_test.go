@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"strings"
 	"testing"
 	"time"
@@ -152,7 +153,7 @@ func TestARunDueBeyondTheGraceWindowIsSkipped(t *testing.T) {
 	h := Start(t, launchReady(""), func(h *Harness) { withState(dueAutomation(time.Now().Add(-13 * time.Hour)))(h) })
 	o := h.Owner(proto.CapAutomations)
 	skipped := o.WaitRun("a skipped run", func(r proto.Run) bool { return r.Status == "skipped" })
-	if skipped.Why != "Mac asleep" || skipped.AgentID != "" || skipped.Trigger != "schedule" {
+	if skipped.Why != machine.Word+" asleep" || skipped.AgentID != "" || skipped.Trigger != "schedule" {
 		t.Fatalf("got %+v", skipped)
 	}
 	if got := len(h.Status().Agents); got != 0 {

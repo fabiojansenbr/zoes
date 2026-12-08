@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"strings"
 	"testing"
 	"time"
@@ -231,7 +232,7 @@ func TestAPhoneForcePushesARewrittenBranchOnlyWhenTheDesktopLetsIt(t *testing.T)
 		t.Fatalf("a lease the desktop didn't grant: %v", m)
 	}
 	p.send(`{"type":"git.push","id":"p","tree":` + q(repo) + `}`)
-	if m := p.reply("p"); m["code"] != proto.CodeGitFailed || m["message"] != "origin has commits this branch doesn't. Pull, or force push from your Mac." {
+	if m := p.reply("p"); m["code"] != proto.CodeGitFailed || m["message"] != "origin has commits this branch doesn't. Pull, or force push from your "+machine.Word+"." {
 		t.Fatalf("%v", m)
 	}
 

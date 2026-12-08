@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"pocketd/internal/machine"
 	"slices"
 	"sync"
 	"time"
@@ -124,7 +125,7 @@ func fsError(id string, err error) proto.Error {
 		return proto.NewError(id, "That folder is gone")
 	}
 	if errors.Is(err, fs.ErrPermission) {
-		return proto.NewError(id, "Your Mac won't let pocketd read that folder")
+		return proto.NewError(id, "Your "+machine.Word+" won't let pocketd read that folder")
 	}
 	return proto.NewError(id, err.Error())
 }

@@ -2,6 +2,7 @@ package launch
 
 import (
 	"path/filepath"
+	"pocketd/internal/machine"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,9 +37,9 @@ type built struct {
 	fail *Failure
 }
 
-// setupOnlyForMac is why a phone's worktree on a base, branch or PR it picked gets no setup: the setup runs in the new
+// setupOnlyHere is why a phone's worktree on a base, branch or PR it picked gets no setup: the setup runs in the new
 // checkout, so whatever script it names would be the picked commit's.
-const setupOnlyForMac = "Setup runs only for checkouts your Mac picks"
+var setupOnlyHere = "Setup runs only for checkouts your " + machine.Word + " picks"
 
 // Worktree makes a Worktree as agent.create's checkout.new does, with the
 // same steps, copy and setup, but no agent. The setup runs in a login shell
@@ -64,11 +65,11 @@ func (l *Launcher) worktree(w Who, n NewWorktree, progress func(step, note strin
 	progress(proto.StepPrepare, "")
 	f := l.reg.Load()
 	if !slices.Contains(f.Projects, n.Project) {
-		return Made{}, fail("unknown_project", "This project isn't on your Mac anymore")
+		return Made{}, fail("unknown_project", "This project isn't on your "+machine.Word+" anymore")
 	}
 	picked := !w.Owner && (n.Base != "" || n.Branch != "" || n.PR != 0)
 	if picked && n.Setup != nil && *n.Setup {
-		return Made{}, fail("access_not_allowed", setupOnlyForMac)
+		return Made{}, fail("access_not_allowed", setupOnlyHere)
 	}
 	spec := proto.LaunchSpec{Project: n.Project, Checkout: proto.Checkout{New: &proto.NewWorktree{Name: n.Name, Base: n.Base, Branch: n.Branch, Setup: n.Setup}}}
 	if n.PR != 0 {
@@ -88,7 +89,7 @@ func (l *Launcher) worktree(w Who, n NewWorktree, progress func(step, note strin
 		return m, nil
 	}
 	if picked {
-		progress(proto.StepSetup, setupOnlyForMac)
+		progress(proto.StepSetup, setupOnlyHere)
 		return m, nil
 	}
 	progress(proto.StepSetup, "")

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"pocketd/internal/machine"
 	"slices"
 	"strconv"
 	"sync"
@@ -62,7 +63,7 @@ const (
 
 var updateCopy = map[string]string{
 	proto.CodeClientTooOld: "Update Pocket on this phone",
-	proto.CodeServerTooOld: "Update Pocket on your Mac",
+	proto.CodeServerTooOld: "Update Pocket on your " + machine.Word,
 }
 
 type Server struct {
@@ -743,7 +744,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		}
 		if _, ok := c.workspaceTree(m.Path); !ok && !c.who.Has(peer.Own) {
 			// Its retitle reaches every terminal under the path.
-			c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't in a project on your Mac"))
+			c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't in a project on your "+machine.Word))
 			return nil
 		}
 		if err := c.s.Names.Rename(m.Path, m.Title); err != nil {

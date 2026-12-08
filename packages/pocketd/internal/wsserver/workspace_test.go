@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"reflect"
 	"slices"
 	"strings"
@@ -246,7 +247,7 @@ func TestAPhonesWorktreeOnABaseOrBranchItPickedRunsNoSetupSinceTheScriptWouldBeT
 				note = m["note"]
 			}
 		}
-		if note != "Setup runs only for checkouts your Mac picks" {
+		if note != "Setup runs only for checkouts your "+machine.Word+" picks" {
 			t.Fatalf("%s: setup step note %v in %v", pick, note, before)
 		}
 		if _, err := os.Stat(filepath.Join(created["path"].(string), "scripts", "setup.sh")); err != nil {

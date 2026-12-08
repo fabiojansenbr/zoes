@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"reflect"
 	"strings"
 	"testing"
@@ -233,7 +234,7 @@ func TestASecondHelloCantSwitchDevices(t *testing.T) {
 func TestAVersionMismatchNamesTheOlderSide(t *testing.T) {
 	for _, c := range []struct{ hello, code, message string }{
 		{`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":2}`, "client_too_old", "Update Pocket on this phone"},
-		{`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":4,"protocol":{"min":4,"max":5}}`, "server_too_old", "Update Pocket on your Mac"},
+		{`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":4,"protocol":{"min":4,"max":5}}`, "server_too_old", "Update Pocket on your " + machine.Word},
 	} {
 		_, _, p := setup(t)
 		p.send(c.hello)

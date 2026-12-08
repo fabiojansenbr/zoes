@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"pocketd/internal/machine"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func TestAnExplicitHostWinsOverTheTailnet(t *testing.T) {
 func TestPairBeginNeedsTheTailnet(t *testing.T) {
 	c := start(t, withPairing(t, ""))
 	c.Send(Msg{Op: "pair.begin"})
-	if m := recv(t, c, "error"); m.ErrorCode != "tailnet_off" || m.Error != "Tailscale isn't running. Phones can't reach this Mac." {
+	if m := recv(t, c, "error"); m.ErrorCode != "tailnet_off" || m.Error != "Tailscale isn't running. Phones can't reach this "+machine.Word+"." {
 		t.Fatalf("%+v", m)
 	}
 }

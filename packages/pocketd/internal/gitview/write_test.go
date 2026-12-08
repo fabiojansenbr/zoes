@@ -3,6 +3,7 @@ package gitview
 import (
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"reflect"
 	"strings"
 	"sync"
@@ -185,7 +186,7 @@ func TestARewrittenBranchPushesWithLeaseButNeverOverCommitsNotYetFetched(t *test
 	sh(t, repo, "commit", "-q", "--amend", "-m", "amended")
 	if err := s.Push(repo, "origin", false, false); err == nil {
 		t.Fatal("pushed over the remote without a lease")
-	} else if f := err.(*Failed); f.Message != "origin has commits this branch doesn't. Pull, or force push from your Mac." || !strings.Contains(f.Detail, "non-fast-forward") {
+	} else if f := err.(*Failed); f.Message != "origin has commits this branch doesn't. Pull, or force push from your "+machine.Word+"." || !strings.Contains(f.Detail, "non-fast-forward") {
 		t.Fatalf("%#v", f)
 	}
 	if f, ok := s.Push(repo, "origin", false, true).(*Failed); !ok || f.Message != "origin has commits this branch doesn't. Pull, or force push." {
