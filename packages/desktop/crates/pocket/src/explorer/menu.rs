@@ -10,7 +10,8 @@ use theme::*;
 
 /// Set on the window while the menu is open, so its key equivalents win over the app's.
 pub(crate) const CONTEXT: &str = "TreeMenu";
-const MENU_W: f32 = 230.;
+/// The menu's width. Off macOS its shortcuts are spelt out ("Alt+Shift+Ctrl+C" for "⌥⇧⌘C") and take the room its labels need.
+const MENU_W: f32 = if cfg!(target_os = "macos") { 230. } else { 320. };
 const SUB_W: f32 = 240.;
 const GAP: f32 = 4.;
 /// How long a chosen item blinks before it runs, as a macOS menu's does.
