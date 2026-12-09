@@ -42,7 +42,7 @@ import Docs from "../../layouts/Docs.astro";
 					<tbody>
 						<tr><td>Claude Code</td><td><code>claude</code></td><td><a href="https://claude.com/product/claude-code">Claude Code install page</a></td><td><code>claude auth login</code></td></tr>
 						<tr><td>Codex</td><td><code>codex</code></td><td><a href="https://developers.openai.com/codex/cli">Codex CLI install page</a></td><td><code>codex login</code></td></tr>
-						<tr><td>Cursor CLI</td><td><code>cursor-agent</code></td><td><code>curl https://cursor.com/install -fsS | bash</code></td><td><code>cursor-agent login</code></td></tr>
+						<tr><td>Cursor CLI (Grok Build)</td><td><code>cursor-agent</code></td><td><code>curl https://cursor.com/install -fsS | bash</code></td><td><code>cursor-agent login</code></td></tr>
 						<tr><td>Grok Build</td><td><code>grok</code></td><td><code>curl -fsSL https://x.ai/cli/install.sh | bash</code></td><td><code>grok login</code></td></tr>
 						<tr><td>OpenCode</td><td><code>opencode</code></td><td><code>npm i -g opencode-ai</code></td><td><code>opencode auth login</code></td></tr>
 						<tr><td>Pi</td><td><code>pi</code></td><td><code>npm i -g @earendil-works/pi-coding-agent</code></td><td>Run <code>pi</code> and type <code>/login</code></td></tr>
@@ -53,6 +53,7 @@ import Docs from "../../layouts/Docs.astro";
 					</tbody>
 				</table>
 				</div>
+				<p>Cursor's CLI is now part of Grok Build. Grok Build 2.0's installer adds a <code>cursor-agent</code> command when nothing else has that name, and Zoes runs it as Cursor CLI (Grok Build), signed in with <code>grok login</code>. Grok Build's own <code>grok</code> command is a separate agent in the list.</p>
 				<p>If Zoes doesn't find an agent, Settings › <strong>Agents</strong> says <code>&lt;Agent&gt; not found</code>, followed by its install command. If the agent is already installed, restart Zoes.</p>
 				<p>Settings › <strong>Accounts</strong> can hold more than one account each for Claude Code and Codex, and shows their usage.</p>
 
@@ -66,7 +67,7 @@ import Docs from "../../layouts/Docs.astro";
 					<tbody>
 						<tr><td>Claude Code</td><td><code>claude</code></td><td>Yes</td><td>Yes, through Claude Code hooks</td><td>Claude Code stream JSON</td></tr>
 						<tr><td>Codex</td><td><code>codex</code></td><td>Yes</td><td>Yes, from Codex session events</td><td>Codex app-server</td></tr>
-						<tr><td>Cursor CLI</td><td><code>cursor</code></td><td>Yes</td><td>No</td><td>Agent Client Protocol</td></tr>
+						<tr><td>Cursor CLI (Grok Build)</td><td><code>cursor</code></td><td>Yes</td><td>No</td><td>Agent Client Protocol</td></tr>
 						<tr><td>Grok Build</td><td><code>grok</code></td><td>Yes</td><td>No</td><td>Agent Client Protocol</td></tr>
 						<tr><td>OpenCode</td><td><code>opencode</code></td><td>Yes</td><td>No</td><td>Agent Client Protocol</td></tr>
 						<tr><td>Pi</td><td><code>pi</code></td><td>Yes</td><td>No</td><td>Pi RPC mode</td></tr>

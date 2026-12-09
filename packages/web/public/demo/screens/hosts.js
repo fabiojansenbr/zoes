@@ -60,7 +60,7 @@ const PAGES = {
       { id: 'providers', title: 'Providers', hint: 'The agent CLIs found on your login PATH', kind: 'providers' },
     ]],
     ['New sessions', [
-      { id: 'defaultagent', title: 'Default agent', hint: "Starts in a project that hasn't picked one, and in new agent tabs", kind: 'drop', opts: ['Claude Code', 'Codex', 'Cursor CLI', 'Grok Build'], def: 'Claude Code' },
+      { id: 'defaultagent', title: 'Default agent', hint: "Starts in a project that hasn't picked one, and in new agent tabs", kind: 'drop', opts: ['Claude Code', 'Codex', 'Cursor CLI (Grok Build)', 'Grok Build'], def: 'Claude Code' },
       { id: 'permission', title: 'Permission mode', hint: "Agent's settings uses the agent's own config. Full skips every approval", kind: 'seg', opts: ["Agent's settings", 'Ask', 'Edits', 'Auto', 'Full'], def: "Agent's settings" },
       { id: 'plan', title: 'Start in plan mode', hint: 'For providers that support plan mode', kind: 'switch', def: false },
       { id: 'chat', title: 'Start as a chat', hint: "Experimental. New chat in a tab's + menu always starts one", kind: 'switch', def: false },
@@ -76,7 +76,7 @@ const PAGES = {
     ]],
   ],
 };
-const PROVIDERS = [['claude', 'Claude Code', 'Found at /usr/local/bin/claude · 6 models', true], ['codex', 'Codex', 'Found at /opt/homebrew/bin/codex · 5 models', true], ['cursor', 'Cursor CLI', 'Found at ~/.local/bin/cursor-agent · 4 models', true], ['grok', 'Grok Build', 'Not installed', false]];
+const PROVIDERS = [['claude', 'Claude Code', 'Found at /usr/local/bin/claude · 6 models', true], ['codex', 'Codex', 'Found at /opt/homebrew/bin/codex · 5 models', true], ['cursor', 'Cursor CLI (Grok Build)', 'Found at ~/.local/bin/cursor-agent · 4 models', true], ['grok', 'Grok Build', 'Not installed', false]];
 
 const vals = {};
 const allRows = Object.values(PAGES).flatMap((groups) => groups.flatMap(([, rows]) => rows));

@@ -137,7 +137,7 @@ struct PushStoreTests {
         #expect(titles["a-needs"] == ActivityTitles.Entry(title: "Approve the migration", place: "zoes · calm-otter", provider: "claude"))
         #expect(titles["x"] == ActivityTitles.Entry(title: "Shell", place: "", provider: "shell"))
         var untitled = shell
-        let names = ["claude": "Claude Code", "codex": "Codex", "cursor": "Cursor CLI", "grok": "Grok Build", "opencode": "OpenCode", "pi": "Pi",
+        let names = ["claude": "Claude Code", "codex": "Codex", "cursor": "Cursor CLI (Grok Build)", "grok": "Grok Build", "opencode": "OpenCode", "pi": "Pi",
                      "omp": "omp", "fx": "fx", "hermes": "Hermes Agent", "antigravity": "Antigravity", "gemini": "Shell"]
         for (provider, name) in names {
             untitled.provider = provider

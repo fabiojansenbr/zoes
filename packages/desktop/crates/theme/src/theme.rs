@@ -623,7 +623,7 @@ pub const BRANDS: [Brand; 10] = [
     Brand { id: "claude", name: "Claude Code", short: "Claude", color: AGENT_CLAUDE, glyph: "claude", tinted: true },
     Brand { id: "codex", name: "Codex", short: "Codex", color: AGENT_CODEX, glyph: "openai", tinted: false },
     // Their makers draw these marks in the ink around them, so they have no colour of their own.
-    Brand { id: "cursor", name: "Cursor CLI", short: "Cursor", color: TEXT_2, glyph: "cursor", tinted: false },
+    Brand { id: "cursor", name: "Cursor CLI (Grok Build)", short: "Cursor", color: TEXT_2, glyph: "cursor", tinted: false },
     Brand { id: "grok", name: "Grok Build", short: "Grok", color: TEXT_2, glyph: "grok", tinted: false },
     Brand { id: "opencode", name: "OpenCode", short: "OpenCode", color: TEXT_2, glyph: "opencode", tinted: false },
     Brand { id: "pi", name: "Pi", short: "Pi", color: TEXT_2, glyph: "pi", tinted: false },
@@ -1443,7 +1443,7 @@ mod tests {
     #[test]
     fn every_agent_has_a_brand_whose_mark_is_one_filled_shape_the_caller_or_its_colour_inks() {
         assert_eq!(BRANDS.each_ref().map(|b| b.id), ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity"]);
-        assert_eq!(PROVIDER_NAMES[2..], ["Cursor CLI", "Grok Build", "OpenCode", "Pi", "omp", "fx", "Hermes Agent", "Antigravity"]);
+        assert_eq!(PROVIDER_NAMES[2..], ["Cursor CLI (Grok Build)", "Grok Build", "OpenCode", "Pi", "omp", "fx", "Hermes Agent", "Antigravity"]);
         for b in &BRANDS {
             let svg = String::from_utf8_lossy(provider_svg(b.id));
             assert!(svg.contains("<path") && !["gradient", "mask", "fill=\"", "stroke"].iter().any(|paint| svg.contains(paint)), "{}", b.id);

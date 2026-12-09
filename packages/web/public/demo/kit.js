@@ -66,7 +66,7 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // The agent chip cycles through these in key order.
 const AGENTS = {
-  claude: ['claude', 'Claude Code'], codex: ['openai', 'Codex'], cursor: ['cursor', 'Cursor CLI'], grok: ['grok', 'Grok Build'],
+  claude: ['claude', 'Claude Code'], codex: ['openai', 'Codex'], cursor: ['cursor', 'Cursor CLI (Grok Build)'], grok: ['grok', 'Grok Build'],
   opencode: ['opencode', 'OpenCode'], pi: ['pi', 'Pi'], omp: ['omp', 'omp'], fx: ['fx', 'fx'], hermes: ['hermes', 'Hermes Agent'],
   antigravity: ['antigravity', 'Antigravity'],
 };

@@ -468,7 +468,7 @@ func TestCursorsModelSettingsAreSetOnTheModelOnceItIsPickedAndOnlyThoseItTookAre
 			}
 			return `{}`
 		}})
-	sk.wait(t, "notice:Cursor CLI couldn't set fast to true: Invalid value for fast: true")
+	sk.wait(t, "notice:Cursor CLI (Grok Build) couldn't set fast to true: Invalid value for fast: true")
 	equal(t, a.called("session/set_config_option", 3), []string{
 		`{"configId":"model","sessionId":"s1","value":"gpt-5.4"}`,
 		`{"configId":"fast","sessionId":"s1","value":"true"}`,
@@ -542,7 +542,7 @@ func TestAModelSettingSwitchesMidChatAndOnlyOneTheSessionLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, a.called("session/set_config_option", 1), []string{`{"configId":"fast","sessionId":"s1","value":"true"}`})
-	if err := s.SetOptions(map[string]string{"context": "1m"}); err == nil || err.Error() != "Cursor CLI has no setting context" {
+	if err := s.SetOptions(map[string]string{"context": "1m"}); err == nil || err.Error() != "Cursor CLI (Grok Build) has no setting context" {
 		t.Fatalf("a setting it doesn't list: %v", err)
 	}
 }

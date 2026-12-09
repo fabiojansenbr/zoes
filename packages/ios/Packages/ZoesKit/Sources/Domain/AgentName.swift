@@ -12,7 +12,7 @@ public enum AgentName: String, CaseIterable, Sendable {
         switch self {
         case .claude: Text(full: "Claude Code", short: "Claude", effort: "Effort")
         case .codex: Text(full: "Codex", short: "Codex", effort: "Reasoning")
-        case .cursor: Text(full: "Cursor CLI", short: "Cursor", effort: "Effort")
+        case .cursor: Text(full: "Cursor CLI (Grok Build)", short: "Cursor", effort: "Effort")
         case .grok: Text(full: "Grok Build", short: "Grok", effort: "Reasoning")
         case .opencode: Text(full: "OpenCode", short: "OpenCode", effort: "Variant")
         case .pi: Text(full: "Pi", short: "Pi", effort: "Thinking")
