@@ -66,7 +66,7 @@ pub fn turn_choices<'a>(turns: impl Iterator<Item = (&'a str, &'a agents::checkp
         let name = title(agent);
         for (n, turn) in turns.into_iter().enumerate() {
             let Some(range) = turn.range() else { continue };
-            let label = format!("{name} · turn {}", n + 1);
+            let label = format!("Turn {} · {name}", n + 1);
             out.push(TurnChoice { label, range, files: turn.files, added: turn.added, removed: turn.removed, at: turn.at });
         }
     }
@@ -455,24 +455,24 @@ mod tests {
         let all = a.iter().map(|t| ("h/a", t)).chain(b.iter().map(|t| ("h/b", t)));
         let offered = turn_choices(all, |agent| if agent == "h/a" { "Fix login".into() } else { "Docs".into() });
         let shown: Vec<_> = offered.iter().map(|t| (t.label.as_str(), t.range.as_str())).collect();
-        assert_eq!(shown, [("Fix login · turn 2", "s5..e5"), ("Docs · turn 1", "s3..e3"), ("Fix login · turn 1", "s1..e1")]);
+        assert_eq!(shown, [("Turn 2 · Fix login", "s5..e5"), ("Turn 1 · Docs", "s3..e3"), ("Turn 1 · Fix login", "s1..e1")]);
     }
 
     #[test]
     fn a_turn_compares_its_two_checkpoints_and_the_switch_names_it() {
-        let against = Against::Turn { range: "s1..e1".into(), label: "Fix login · turn 1".into() };
+        let against = Against::Turn { range: "s1..e1".into(), label: "Turn 1 · Fix login".into() };
         assert_eq!(branch_named(&against, Some("origin/main")), Some("s1..e1".into()));
         let scope = Scope { compare: true, against };
-        assert_eq!(switch_label(&scope, Some("s1..e1")), "Fix login · turn 1");
+        assert_eq!(switch_label(&scope, Some("s1..e1")), "Turn 1 · Fix login");
         assert_eq!(switch_label(&Scope { compare: false, ..scope }, Some("s1..e1")), "Uncommitted");
     }
 
     #[test]
     fn a_turn_whose_checkpoints_went_away_falls_back_to_the_base_and_names_the_turn() {
         let mut view = CompareView::default();
-        let mut scope = Scope { compare: true, against: Against::Turn { range: "s1..e1".into(), label: "Docs · turn 1".into() } };
+        let mut scope = Scope { compare: true, against: Against::Turn { range: "s1..e1".into(), label: "Turn 1 · Docs".into() } };
         assert_eq!(view.land("/w/fix", "s1..e1".into(), Ok(None), &mut scope), Landed::Again);
         assert_eq!(scope.against, Against::Base);
-        assert_eq!(view.notice("/w/fix"), Some("Docs · turn 1 isn't checkpointed any more, so this compares with the base."));
+        assert_eq!(view.notice("/w/fix"), Some("Turn 1 · Docs isn't checkpointed any more, so this compares with the base."));
     }
 }

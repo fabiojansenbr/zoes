@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 452] = [
+const STEPS: [(&str, Step); 457] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -882,6 +882,28 @@ const STEPS: [(&str, Step); 452] = [
         }
     }),
     ("wait", |_, _, _| {}),
+    // With FIXTURE_CHECKPOINTS: the shown chat's checkpointed turns, as pocketd lists them.
+    ("turn-scope", |d, _, cx| {
+        let Some(agent) = d.session().map(str::to_string) else { return };
+        if let Some(seq) = d.agents.checkpoints.of(&agent).last().map(|t| t.item_seq) {
+            d.show_turn(&agent, seq, cx);
+        }
+    }),
+    ("turn-menu", |d, window, cx| {
+        d.show_panel(workspace::Panel::Changes, cx);
+        d.sync_changes(cx);
+        d.changes.update(cx, |c, cx| c.toggle_compare_menu(window, cx));
+    }),
+    ("turn-scroll", |d, _, cx| scroll_from_prompt(d, 1, 0, cx)),
+    // Edit from here on the shown chat's second to last turn: pocketd's preview opens the sheet.
+    ("edit-from", |d, _, _| {
+        let Some(agent) = d.session().map(str::to_string) else { return };
+        let turns = d.agents.checkpoints.of(&agent);
+        if let Some(seq) = turns.iter().rev().nth(1).or(turns.last()).map(|t| t.item_seq) {
+            d.outbox.rewind_preview(&agent, seq);
+        }
+    }),
+    ("rewind-files", |d, _, cx| d.confirm.update(cx, |c, cx| c.accept(cx))),
     // The design's account machines as this Mac's links would show them; the fixture's addresses aren't dialled.
     ("cloud-machines", |d, _, cx| {
         let plan = &mut d.fleet.cloud.plan;
@@ -2514,6 +2536,10 @@ impl Capture {
                     settle(cx, window, &desktop, 300).await;
                 }
                 settle(cx, window, &desktop, 300).await;
+                // CAPTURE_PAUSE_MS holds each screen that long, for someone watching the held window.
+                if let Some(ms) = std::env::var("CAPTURE_PAUSE_MS").ok().and_then(|ms| ms.parse().ok()) {
+                    settle(cx, window, &desktop, ms).await;
+                }
                 let path = self.dir.join(format!("impl-{name}.png"));
                 match cx.update_window(window, |_, window, cx| shoot(window, cx, &path)) {
                     #[expect(clippy::print_stdout, reason = "drive.sh reads each screenshot path from stdout")]

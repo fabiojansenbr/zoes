@@ -7,6 +7,8 @@
 // FIXTURE_CHILD_ASK=1: the session that asks also asks to run a long Bash command, so its chat shows the permission card.
 // FIXTURE_DELEGATE_WAKE=1: each delivery wakes the agent into a short reply, as pocketd does, and the session that asked finishes last, waking it to sum all three up.
 // FIXTURE_REMOTE_ON=1 starts the chat agent with Remote Control already on in its summary.
+// FIXTURE_CHECKPOINTS=1 speaks checkpoint.v1 for the chat agent: each of its prompts started a turn, kept as two real commits in its
+// worktree; a preview says what going back would put back, and a rewind takes the timeline back to before the prompt.
 // A prompt sent with the queue mode while the agent works waits in pocketd's queue (queue.list, queue.update, edit, cancel, reorder, send_now) and runs once the turn ends; a Stop holds it.
 // FIXTURE_RETITLE=1 offers names.v1 and retitle.v1: agent.retitle names the agent's worktree "Regenerated title", or answers $FIXTURE_RETITLE_ERROR as its refusal.
 // FIXTURE_NO_ORCHESTRATOR=1 leaves out the orchestrator capability, as an older pocketd does: the desktop then holds sends to a busy agent itself.
@@ -260,6 +262,7 @@ if (process.env.FIXTURE_HANDOFF) {
 
 type Item = { id: string; kind: string; [k: string]: unknown };
 const CHAT_AGENT = "parser";
+const CHECKPOINTS = !!process.env.FIXTURE_CHECKPOINTS;
 const perf = (items: number): Item[] =>
   Array.from({ length: items / 8 }, (_, t) => {
     const long = t % 5 === 0 ? Array.from({ length: 12 }, (_, s) => `## Step ${s + 1}\n\nThe fold groups consecutive tool calls so the transcript reads as a conversation.\n\n- one row per block\n- code in \`mono\``).join("\n\n") : "Done: the rows fold as expected.";
@@ -298,7 +301,9 @@ const stamp = (agentId: string, items: Item[], prefix = "") =>
     // Tool ids too, or a played scenario's calls would update the shown ones that share them.
     const call = it.call as { toolUseId: string } | undefined;
     const tools = prefix && { ...(call && { call: { ...call, toolUseId: prefix + call.toolUseId } }), ...(it.parentToolUseId ? { parentToolUseId: prefix + it.parentToolUseId } : {}) };
-    return { ...it, ...tools, id: prefix + it.id, seq, ts: Date.now() - 60_000 + seq * 100 };
+    // pocketd names an item i<seq>, which a checkpoint's prompt is found by.
+    const id = CHECKPOINTS && agentId === CHAT_AGENT && !prefix ? `i${seq}` : prefix + it.id;
+    return { ...it, ...tools, id, seq, ts: Date.now() - 60_000 + seq * 100 };
   });
 // A chat left on a user item streams its reply; one left mid-turn stays working. A compaction after a result leaves it idle.
 const lastWork = firstChat.findLast((i) => i.kind !== "compact");
@@ -1231,6 +1236,39 @@ const mcpServers = new Map<string, { name: string; status: string; scope: string
 const streams = new Map<string, ReturnType<typeof setInterval>>();
 // Stamped now, as pocketd stamps a live item, so the desktop matches a sent prompt to its echo.
 const item = (ws: Ws, agentId: string, it: Item) => ws.send(JSON.stringify({ type: "agent.stream", agentId, epoch: 1, item: { ...stamp(agentId, [it])[0], ts: Date.now() } }));
+// The seq a rewind took the chat agent's timeline back to before.
+const cutFrom = new Map<string, number>();
+const turnCommits = new Map<number, { start: string; end: string; files: number; added: number; removed: number }>();
+// Each prompt's turn as pocketd keeps it: two commits under no ref, the first on the last one's end, each changing the fold and adding a file.
+const checkpointTurns = (agentId: string) => {
+  const a = scenario.agents.find((a) => a.id === agentId);
+  if (!CHECKPOINTS || !a) return [];
+  const top = cwd(a);
+  const prompts = (held.get(agentId) ?? []).filter((i: any) => i.kind === "user" && !i.parentToolUseId);
+  let base = gitOut(top, "rev-parse", "HEAD").trim();
+  return prompts.map((p: any, n: number) => {
+    let c = turnCommits.get(p.seq);
+    if (!c) {
+      const script = `set -e
+export GIT_INDEX_FILE="$(mktemp)"
+git read-tree "$1"
+start=$(git commit-tree "$(git write-tree)" -p "$1" -m start)
+fold=$( (git show "$1:src/fold.rs" 2>/dev/null || true; for i in $(seq 1 $(( $2 * 3 + 2 ))); do echo "    // turn $2, step $i"; done) | git hash-object -w --stdin)
+made=$(printf 'pub fn turn_%s() {}\n' "$2" | git hash-object -w --stdin)
+git update-index --add --cacheinfo "100644,$fold,src/fold.rs" --cacheinfo "100644,$made,src/turn_$2.rs"
+end=$(git commit-tree "$(git write-tree)" -p "$start" -m end)
+echo "$start $end"
+git diff --numstat "$start" "$end"`;
+      const out = Bun.spawnSync(["sh", "-c", script, "sh", base, String(n + 1)], { cwd: top, env: { ...process.env, HOME: home } }).stdout.toString().trim().split("\n");
+      const [start, end] = out[0].split(" ");
+      const stats = out.slice(1).map((l) => l.split("\t").map(Number));
+      c = { start, end, files: stats.length, added: stats.reduce((t, x) => t + x[0], 0), removed: stats.reduce((t, x) => t + x[1], 0) };
+      turnCommits.set(p.seq, c);
+    }
+    base = c.end;
+    return { itemSeq: p.seq, top, start: c.start, end: c.end, files: c.files, added: c.added, removed: c.removed, status: "captured", at: p.ts };
+  });
+};
 const update = (ws: Ws, agentId: string, status: string) => {
   const s = summaries.find((s) => s.id === agentId);
   if (s) ws.send(JSON.stringify({ type: "agent.update", agent: { ...withRemote(s), status, updatedAt: Date.now() } }));
@@ -1647,7 +1685,7 @@ Bun.serve({
         const remoteState = f.caps?.includes("remote-control-state.v1") ? ["remote-control-state.v1"] : [];
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
@@ -1726,15 +1764,34 @@ Bun.serve({
       else if (f.type === "agent.timeline") {
         const a = scenario.agents.find((a) => a.id === f.agentId);
         if (a) {
-          const items = timeline(a);
+          // Kept once numbered, so a reload after a rewind finds the same seqs the turns name.
+          const all = a.id === CHAT_AGENT && held.has(a.id) ? held.get(a.id)! : timeline(a);
+          const items = all.filter((i: any) => i.seq < (cutFrom.get(a.id) ?? Infinity));
           held.set(a.id, items);
           ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: a.id, ...paged(items, f.limit) }));
         } else if (summaries.some((s) => s.id === f.agentId)) {
           // As pocketd: a session just created answers with what it has so far, nothing until its prompt echoes.
           ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged([], f.limit) }));
         }
+        if (a?.id === CHAT_AGENT && CHECKPOINTS) for (const turn of checkpointTurns(a.id)) ws.send(JSON.stringify({ type: "checkpoint.update", agentId: a.id, turn }));
         if (a?.id === CHAT_AGENT && firstChat.at(-1)?.kind === "user") reply(ws, a.id);
         if (a?.id === CHAT_AGENT && process.env.FIXTURE_CHAT === "permissions") ask(ws, a.id, "permission");
+      }
+      if (f.type === "checkpoint.list") ws.send(JSON.stringify({ type: "checkpoint.list", id: f.id, agentId: f.agentId, turns: checkpointTurns(f.agentId) }));
+      if (f.type === "checkpoint.preview") {
+        const later = checkpointTurns(f.agentId).filter((t) => t.itemSeq >= f.itemSeq);
+        const paths = [...new Set(later.flatMap((t, n) => ["src/fold.rs", `src/turn_${checkpointTurns(f.agentId).length - later.length + n + 1}.rs`]))].sort();
+        ws.send(JSON.stringify({ type: "checkpoint.preview", id: f.id, agentId: f.agentId, itemSeq: f.itemSeq, paths, edited: ["src/fold.rs"], others: [], skipped: [], commits: 1, files: true }));
+      }
+      if (f.type === "checkpoint.rewind") {
+        const prompt = (held.get(f.agentId) ?? []).find((i: any) => i.seq === f.itemSeq) as { text?: string } | undefined;
+        setTimeout(() => {
+          cutFrom.set(f.agentId, f.itemSeq);
+          const s = summaries.find((s) => s.id === f.agentId);
+          if (s) s.resets += 1;
+          update(ws, f.agentId, "idle");
+          ws.send(JSON.stringify({ type: "checkpoint.rewind", id: f.id, agentId: f.agentId, prompt: prompt?.text ?? "", restored: f.files ? ["src/fold.rs"] : [], removed: [] }));
+        }, 1200);
       }
       if (f.type === "agent.prompt" && f.queue && streams.has(f.agentId)) enqueue(ws, f.agentId, f.text);
       else if (f.type === "agent.prompt" && process.env.FIXTURE_DROP_FIRST_PROMPT && !droppedPrompt) {
