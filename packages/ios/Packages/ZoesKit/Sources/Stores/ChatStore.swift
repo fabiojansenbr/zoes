@@ -748,6 +748,9 @@ public final class ChatStore: HostStore {
 
     public func cancelRewind() { rewinding = nil }
 
+    /// Holds `preview` as pocketd's answer to Edit from here would, without asking the Mac: for the gallery and previews.
+    public func take(_ preview: RewindPreview) { rewinding = preview }
+
     /// The chat went back to before the prompt at `itemSeq`: its turns from there on go, and the prompt comes back to the
     /// composer under what's typed.
     func rewound(_ done: CheckpointRewound, at itemSeq: Int) {

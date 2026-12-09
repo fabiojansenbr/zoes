@@ -40,8 +40,9 @@ struct CheckpointsTests {
     @Test("a turn shows what it changed once its end is captured and it changed a file")
     func changed() {
         let c = Checkpoints([turn(4, files: 7), turn(9, end: ""), turn(12, files: 0), turn(15, files: 1)])
-        #expect(c.changed("i4") == TurnChange(files: 7, added: 2, removed: 1))
+        #expect(c.changed("i4") == TurnChange(files: 7, added: 2, removed: 1, tree: "/w", range: "s4..e4", number: 1))
         #expect(c.changed("i4")?.count == "7 files")
+        #expect(c.changed("i15")?.title == "Turn 4", "numbered among the chat's turns, those that changed nothing too")
         #expect(c.changed("i15")?.count == "1 file")
         #expect(c.changed("i9") == nil)
         #expect(c.changed("i12") == nil)

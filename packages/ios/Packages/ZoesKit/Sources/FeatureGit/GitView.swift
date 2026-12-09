@@ -23,6 +23,8 @@ public struct GitView: View {
             ChangesScreen(host: host, mac: mac, tree: tree, chat: chat, open: open)
         case .diff(_, let tree, let path, let staged, let chat):
             DiffScreen(host: host, tree: tree, path: path, at: staged ? .staged : .working, files: .changes(staged ? .staged : .changes), chat: chat, open: open)
+        case .turn(_, let tree, let range, let title, let chat):
+            TurnScreen(host: host, tree: tree, range: range, title: title, chat: chat, open: open)
         case .history(let mac, let tree):
             HistoryScreen(host: host, mac: mac, tree: tree)
         case .commit(_, let tree, let sha):

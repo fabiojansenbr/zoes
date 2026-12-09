@@ -85,6 +85,8 @@ struct TranscriptView: View {
     @Binding var showing: String?
     let openLink: (MarkdownLink) -> Void
     let openAgent: (_ callId: String) -> Void
+    /// Opens what a turn changed, from the chip under its answer.
+    var openTurn: (TurnChange) -> Void = { _ in }
     var startAt: String?
 
     @State private var scroll = ScrollState()
@@ -232,6 +234,7 @@ struct TranscriptView: View {
             sendNow: { [store] in store.sendNow() },
             retryTurn: { [store] turn in store.retryTurn(turn) },
             editFrom: { [store] seq in store.editFrom(seq) },
+            showTurn: openTurn,
             showCall: { id in show(call: id) },
             openLink: openLink,
             openAgent: openAgent,

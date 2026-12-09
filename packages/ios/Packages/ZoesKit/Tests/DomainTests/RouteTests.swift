@@ -25,6 +25,8 @@ struct RouteTests {
         #expect(Route.local(mac: "m1", id: "l1").tree == "l1")
         #expect(Route.pullRequest(mac: "m1", tree: "/r/wt").tree == "/r/wt")
         #expect(Route.file(mac: "m1", tree: "/r", path: "a.rs").tree == "/r")
+        #expect(Route.turn(mac: "m1", tree: "/r/wt", range: "s..e", title: "Turn 2").tree == "/r/wt")
+        #expect(Route.turn(mac: "m1", tree: "/r/wt", range: "s..e", title: "Turn 2").mac == "m1")
         #expect(Route.chat(mac: "m1", agentId: "a1").tree == nil)
         #expect(Route.pullRequests(mac: "m1", project: "/r").tree == nil)
     }

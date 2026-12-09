@@ -35,6 +35,10 @@ public enum AppShellGallery {
                         navigator.sessionsPath = [.project(mac: app.hosts[2].mac, path: "/Users/mingo/code/zoes")]
                     })
                 },
+                // A chat whose turns pocketd keeps: the chip under an answer opens what its turn changed.
+                GalleryScene("root-phone-turns\(suffix)", size: phone, dark: dark) { AnyView(turns()) },
+                GalleryScene("root-phone-turn\(suffix)", size: phone, dark: dark) { AnyView(turns(opened: 2)) },
+                GalleryScene("root-phone-edit-from\(suffix)", size: phone, dark: dark) { AnyView(turns(editing: true)) },
                 GalleryScene("root-pad\(suffix)", size: pad, dark: dark) { AnyView(root(.pad, tab: .sessions)) },
                 GalleryScene("root-pad-tree\(suffix)", size: pad, dark: dark) {
                     AnyView(root(.pad, tab: .sessions, tree: .worktree(mac: Sample.mac, path: "/Users/mingo/.worktrees/zoes/fix-login")))
@@ -59,6 +63,24 @@ public enum AppShellGallery {
         let navigator = Navigator()
         navigator.select(mac: app.hosts[0].id)
         return RootView(app: app, layout: .phone, navigator: navigator)
+    }
+
+    /// `SampleTurns`' chat on the first sample Mac, pushed; with `opened`, that turn's changes over it, and with `editing`,
+    /// Edit from here's confirmation up.
+    @MainActor
+    static func turns(opened: Int? = nil, editing: Bool = false) -> some View {
+        root(.phone, tab: .sessions) { navigator, app in
+            let host = app.hosts[0]
+            let chat = host.chat(SampleTurns.agentId)
+            host.apply(SampleTurns.messages.map { .message($0) })
+            for page in SampleTurns.compares { host.git.take(page) }
+            for (diff, range) in SampleTurns.diffs { host.git.take(diff, at: .base(rev: range)) }
+            if editing { chat.take(SampleTurns.preview) }
+            navigator.sessionsPath = [.chat(mac: host.mac, agentId: SampleTurns.agentId)]
+            if let opened {
+                navigator.sessionsPath.append(.turn(mac: host.mac, tree: SampleTurns.tree, range: SampleTurns.range(opened), title: "Turn \(opened + 1)", chat: SampleTurns.agentId))
+            }
+        }
     }
 
     /// The sample Macs from Settings' gallery, with the `mac`th one selected.

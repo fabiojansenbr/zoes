@@ -18,7 +18,9 @@ struct CompareList: View {
     let tree: String
     let against: String
     /// `against` names nothing; the screen falls back to the base.
-    let missing: () -> Void
+    var missing: () -> Void = {}
+    /// The chat turn `against` is the checkpoints of, as "Turn 3", which the empty states name instead.
+    var turn: String?
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = GitMetrics.fileRow
 
     var body: some View {
@@ -56,9 +58,13 @@ struct CompareList: View {
         }
         .overlay {
             if compare.missing {
-                EmptyPane("Can't find \(against)", systemImage: "questionmark.folder", detail: "No branch or commit has that name.")
+                if let turn {
+                    EmptyPane("\(turn) isn't checkpointed any more", systemImage: "questionmark.folder", detail: "Its checkpoints are gone, so what it changed can't be read.")
+                } else {
+                    EmptyPane("Can't find \(against)", systemImage: "questionmark.folder", detail: "No branch or commit has that name.")
+                }
             } else if compare.totals == nil, let error = compare.error {
-                EmptyPane("Couldn't compare with \(against)", systemImage: "exclamationmark.triangle", detail: error) {
+                EmptyPane(turn.map { "Couldn't read \($0)" } ?? "Couldn't compare with \(against)", systemImage: "exclamationmark.triangle", detail: error) {
                     Task { await store.loadCompare(tree, against: against) }
                 }
             } else if compare.totals == nil {
@@ -67,7 +73,7 @@ struct CompareList: View {
                     Text("Comparing…").foregroundStyle(Palette.text3.color)
                 }
             } else if compare.files.isEmpty {
-                EmptyPane("No differences with \(against)", systemImage: "checkmark.circle")
+                EmptyPane(turn.map { "\($0) changed no file" } ?? "No differences with \(against)", systemImage: "checkmark.circle")
             }
         }
         .refreshable { await store.loadCompare(tree, against: against) }

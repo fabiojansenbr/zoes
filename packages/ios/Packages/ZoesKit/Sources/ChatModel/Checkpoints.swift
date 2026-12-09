@@ -35,10 +35,12 @@ public struct Checkpoints: Hashable, Sendable {
     }
 
     /// What the turn the prompt `promptId` started changed, for the chip under its answer: none until its end is captured,
-    /// or when it changed no file.
+    /// or when it changed no file. Turns are numbered among the chat's, as the desktop's Chat turns menu numbers them.
     public func changed(_ promptId: String) -> TurnChange? {
-        guard let seq = promptSeq(promptId), let t = turn(seq), t.files > 0, t.range != nil else { return nil }
-        return TurnChange(files: t.files, added: t.added, removed: t.removed)
+        guard let seq = promptSeq(promptId), let n = turns.firstIndex(where: { $0.itemSeq == seq }) else { return nil }
+        let t = turns[n]
+        guard t.files > 0, let range = t.range else { return nil }
+        return TurnChange(files: t.files, added: t.added, removed: t.removed, tree: t.top, range: range, number: n + 1)
     }
 }
 
@@ -47,15 +49,27 @@ public struct TurnChange: Hashable, Sendable {
     public var files: Int
     public var added: Int
     public var removed: Int
+    /// The work tree it changed, on the machine that runs the chat.
+    public var tree: String
+    /// Its checkpoints, `start..end`, which `git.compare` reads.
+    public var range: String
+    /// Its place among the chat's turns, from 1.
+    public var number: Int
 
-    public init(files: Int, added: Int, removed: Int) {
+    public init(files: Int, added: Int, removed: Int, tree: String = "", range: String = "", number: Int = 1) {
         self.files = files
         self.added = added
         self.removed = removed
+        self.tree = tree
+        self.range = range
+        self.number = number
     }
 
     /// "1 file", "7 files".
     public var count: String { files == 1 ? "1 file" : "\(files) files" }
+
+    /// "Turn 3", the title of the screen showing it.
+    public var title: String { "Turn \(number)" }
 
     /// What a screen reader says of it.
     public var spoken: String { "This turn changed \(count), \(added) lines added, \(removed) removed" }

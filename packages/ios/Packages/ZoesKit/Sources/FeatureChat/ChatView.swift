@@ -52,7 +52,8 @@ private struct HostedChat: View {
         let cwd = store.summary?.cwd
         ChatScreen(
             store: store, machine: host.name, host: host, openAgent: { open(.subAgent(mac: mac, agentId: agentId, callId: $0)) },
-            openLink: { follow($0, in: store) }, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
+            openLink: { follow($0, in: store) },
+            openTurn: { open(.turn(mac: mac, tree: $0.tree, range: $0.range, title: $0.title, chat: agentId)) }, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
         .toast($toast)
         .simulator($simulator, toast: $toast) { simulated($0) }
         .task(id: cwd) {

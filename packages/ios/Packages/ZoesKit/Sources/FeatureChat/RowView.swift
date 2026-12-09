@@ -12,6 +12,8 @@ struct RowActions {
     var retryTurn: (_ turn: Int) -> Void = { _ in }
     /// Asks what taking the chat back to before the prompt at this item seq would do.
     var editFrom: (_ itemSeq: Int) -> Void = { _ in }
+    /// Opens what a turn changed, from its chip.
+    var showTurn: (TurnChange) -> Void = { _ in }
     /// Scrolls to the phase holding a call, opens it and flashes it.
     var showCall: (_ id: String) -> Void = { _ in }
     var openLink: (MarkdownLink) -> Void = { _ in }

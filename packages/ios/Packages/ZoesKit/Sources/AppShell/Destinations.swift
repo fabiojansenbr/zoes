@@ -56,7 +56,7 @@ struct Destination: View {
             ChatView(host: host, agentId: agentId, open: open)
         case .subAgent(_, let agentId, let callId):
             SubAgentView(host: host, agentId: agentId, callId: callId, open: open)
-        case .changes, .diff, .history, .commit, .branches:
+        case .changes, .diff, .turn, .history, .commit, .branches:
             GitView(host: host, route: route, open: open)
         case .pullRequest, .pullRequests, .reviewThreads:
             GitHubView(host: host, route: route, open: open, leave: leave)

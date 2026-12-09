@@ -111,7 +111,7 @@ struct FeatureChatTests {
         func changed(_ rows: [RowContent]) -> TurnChange? { rows.compactMap { if case .end(.done(let f?)) = $0 { f.changed } else { nil } }.first }
         let done = CheckpointTurn(itemSeq: 1, top: "/w", start: "s1", end: "e1", files: 7, added: 120, removed: 34)
         #expect(edit(built([done], rewinds: true)) == 1)
-        #expect(changed(built([done], rewinds: true)) == TurnChange(files: 7, added: 120, removed: 34))
+        #expect(changed(built([done], rewinds: true)) == TurnChange(files: 7, added: 120, removed: 34, tree: "/w", range: "s1..e1", number: 1))
         #expect(edit(built([done], rewinds: false)) == nil, "a phone that only watches, or a pocketd without checkpoints, offers no rewind")
         #expect(changed(built([done], rewinds: false)) != nil)
         var running = done

@@ -15,6 +15,8 @@ struct ChatScreen: View {
     var openAgent: (_ callId: String) -> Void
     /// A link the transcript or the composer names: a file, or a web page.
     let openLink: (MarkdownLink) -> Void
+    /// Opens what a turn changed, from the chip under its answer.
+    var openTurn: (TurnChange) -> Void
     /// Off for gallery scenes, which have no Mac to tell.
     var live: Bool
     /// The status of the tree the agent runs in, for the bar.
@@ -31,7 +33,7 @@ struct ChatScreen: View {
 
     init(
         store: ChatStore, machine: String, host: HostModel? = nil, openAgent: @escaping (_ callId: String) -> Void = { _ in },
-        openLink: @escaping (MarkdownLink) -> Void, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], overlay: ChatOverlay? = nil,
+        openLink: @escaping (MarkdownLink) -> Void, openTurn: @escaping (TurnChange) -> Void = { _ in }, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], overlay: ChatOverlay? = nil,
         startAt: String? = nil
     ) {
         self.store = store
@@ -39,6 +41,7 @@ struct ChatScreen: View {
         self.host = host
         self.openAgent = openAgent
         self.openLink = openLink
+        self.openTurn = openTurn
         self.live = live
         self.git = git
         self.more = more
@@ -55,7 +58,7 @@ struct ChatScreen: View {
                     title: store.summary?.title ?? "Chat", subtitle: ChatTitle.subtitle(store.summary, busy: store.busy, mac: machine),
                     branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), hasMore: !more.isEmpty,
                     overlay: $overlay)
-                TranscriptView(store: store, showing: $showing, openLink: openLink, openAgent: openAgent, startAt: startAt)
+                TranscriptView(store: store, showing: $showing, openLink: openLink, openAgent: openAgent, openTurn: openTurn, startAt: startAt)
                     // The tab bar's margin from the shell would land the list short of its end as the chat is pushed.
                     .contentMargins(.bottom, 0, for: .scrollContent)
                     .overlay(alignment: .top) { Fade(down: true).frame(height: 20) }
