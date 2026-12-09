@@ -58,6 +58,7 @@ type Manager struct {
 	remotes   map[string]*remote
 	last      map[string]*remote
 	summaries map[string]proto.AgentSummary
+	refusals  map[string]*refusal
 }
 
 func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*Manager, error) {
@@ -67,7 +68,7 @@ func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*
 	}
 	m := &Manager{db: db, paths: paths, env: env, version: version, name: name, hosts: saved,
 		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
-		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}}
+		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}}
 	for _, h := range saved {
 		m.links[h.ID] = Link{State: StateConnecting}
 	}
@@ -89,7 +90,7 @@ func (m *Manager) Start(ctx context.Context) {
 }
 
 // retryAfterWake retries every host waiting out a backoff when a tick comes in much later than it was due, as after the
-// machine slept: its network is back, but the links still wait. A failed host waits for the user, as a refused key does.
+// machine slept: its network is back, but the links still wait. A failed host waits for the user, or for RetryRefused.
 func (m *Manager) retryAfterWake(ctx context.Context, tick <-chan time.Time, every time.Duration) {
 	var last time.Time
 	for {
@@ -114,6 +115,69 @@ func (m *Manager) retryWaiting() {
 			s.retry()
 		}
 	}
+}
+
+// refusal is a host's run of refused keys since it was last online.
+type refusal struct {
+	at    time.Time
+	n     int
+	later *time.Timer
+}
+
+// wait is how long after the last refusal RetryRefused may try again. sshd's PerSourcePenalties adds 5s a refusal and
+// shuts this machine out past 15s; fail2ban's sshd jail bans after 5 failures in 10 minutes. 10s, then 4 times longer
+// each time up to 640s, keeps any 10 minutes to 4 refusals.
+func (r *refusal) wait() time.Duration { return 10 * time.Second << (2 * min(r.n-1, 3)) }
+
+// RetryRefused retries each host that refused the key, or once its wait is over: a key with a passphrase reaches
+// ssh-agent only after login, which can be long after pocketd first tried it.
+func (m *Manager) RetryRefused() { m.retryRefused(time.Now()) }
+
+func (m *Manager) retryRefused(now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, s := range m.sups {
+		r := m.refusals[id]
+		if r == nil || !refused(m.links[id]) {
+			continue
+		}
+		// Round(0) drops the monotonic reading, which stands still while the machine sleeps.
+		switch wait := r.wait() - now.Round(0).Sub(r.at.Round(0)); {
+		case wait <= 0:
+			r.retry(s, now)
+		case r.later == nil:
+			at := r.at
+			r.later = time.AfterFunc(wait, func() {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				r.later = nil
+				// A refusal since, or a retry, starts a new wait, which only a hello may retry.
+				if m.refusals[id] == r && m.sups[id] == s && r.at.Equal(at) && refused(m.links[id]) {
+					r.retry(s, time.Now())
+				}
+			})
+		}
+	}
+}
+
+// retry moves at to now, so a hello before the refusal comes back doesn't retry again at once.
+func (r *refusal) retry(s *supervisor, now time.Time) {
+	if r.later != nil {
+		r.later.Stop()
+		r.later = nil
+	}
+	r.at = now
+	s.retry()
+}
+
+func refused(l Link) bool { return l.State == StateFailed && l.Failure == FailAuth }
+
+// m.mu is held.
+func (m *Manager) forgetRefusals(id string) {
+	if r := m.refusals[id]; r != nil && r.later != nil {
+		r.later.Stop()
+	}
+	delete(m.refusals, id)
 }
 
 func (m *Manager) List() []Entry {
@@ -191,6 +255,7 @@ func (m *Manager) Edit(id string, t Target) (Entry, error) {
 	m.hosts = list
 	// A Windows host's pairing belongs to the old machine.
 	os.Remove(m.paths.Token(id))
+	m.forgetRefusals(id)
 	// The supervisor reads the target on each connect, so a retry drops the old tunnel for one to t.
 	if s := m.sups[id]; s != nil {
 		s.retry()
@@ -226,6 +291,7 @@ func (m *Manager) Remove(id string, uninstall bool) error {
 	m.hosts = list
 	delete(m.sups, id)
 	delete(m.links, id)
+	m.forgetRefusals(id)
 	_, done := m.begin(id)
 	m.work[id].removed = true
 	m.work[id].cancel()
@@ -345,6 +411,22 @@ func (m *Manager) report(s *supervisor, l Link) {
 		return
 	}
 	m.follow(s.id, l)
+	switch {
+	case refused(l) && !refused(m.links[s.id]):
+		r := m.refusals[s.id]
+		if r == nil {
+			r = &refusal{}
+			m.refusals[s.id] = r
+		}
+		if r.later != nil {
+			r.later.Stop()
+			r.later = nil
+		}
+		r.at = time.Now()
+		r.n++
+	case l.State == StateOnline:
+		m.forgetRefusals(s.id)
+	}
 	if m.links[s.id] != l {
 		m.links[s.id] = l
 		m.notify()
