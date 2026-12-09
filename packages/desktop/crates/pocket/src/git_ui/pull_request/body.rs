@@ -1,8 +1,10 @@
-use crate::chat::markdown::{BODY_LINE, BODY_SIZE, heading_line, heading_size};
 use crate::chat::selectable::selectable;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
+
+const SIZE: f32 = 13.5;
+const LINE: f32 = 22.;
 
 /// A block of a PR's Markdown, as much of it as a narrow panel shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -196,8 +198,8 @@ pub(crate) fn quote(said: &str) -> String {
 fn space(prev: Option<&Block>, cur: &Block) -> f32 {
     match (prev, cur) {
         (None, _) => 0.,
-        (_, Block::Heading(..)) => 10.,
-        (Some(Block::Heading(..)), _) => 4.,
+        (Some(Block::Para(_)), _) => 12.,
+        (_, Block::Heading(..)) | (Some(Block::Heading(..)), _) => 4.,
         (Some(Block::Task(..) | Block::Bullet(_)), Block::Task(..) | Block::Bullet(_)) => 0.,
         _ => 8.,
     }
@@ -210,6 +212,18 @@ pub(crate) fn selectable_text(id: impl Into<ElementId>, text: impl Into<SharedSt
     selectable(id, text, layout, styled)
 }
 
+fn checkbox(on: bool) -> Div {
+    div()
+        .size(px(14.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .bg(if on { TEXT } else { FILL_3 })
+        .when(on, |d| d.child(icon("check", 10., ON_TEXT)))
+}
+
 /// `md` as the panel's prose.
 pub(crate) fn body_view(selection_scope: &str, md: &str, pictures: &mut dyn FnMut(&str, &[Picture]) -> AnyElement) -> Div {
     let blocks = blocks(md);
@@ -219,23 +233,21 @@ pub(crate) fn body_view(selection_scope: &str, md: &str, pictures: &mut dyn FnMu
         .map(|(i, b)| {
             let text = |t: String| selectable_text(SharedString::from(format!("{selection_scope}:{i}")), t);
             let view = match b.clone() {
-                Block::Heading(level, t) => {
-                    div().text_size(heading_size(level)).line_height(heading_line(level)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text(t))
-                }
+                Block::Heading(_, t) => div().text_size(px(15.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text(t)),
                 Block::Para(t) => div().child(text(t)),
                 Block::Task(done, t) => div()
-                    .py(px(2.))
+                    .min_h(px(28.))
+                    .py(px(3.))
                     .flex()
                     .items_start()
                     .gap(px(9.))
-                    .when(done, |d| d.text_color(TEXT_2))
-                    .child(ui::checkbox(done).mt(px(3.)))
+                    .child(checkbox(done).mt(px(4.)))
                     .child(div().flex_1().min_w_0().child(text(t))),
                 Block::Bullet(t) => div()
                     .py(px(2.))
                     .flex()
                     .items_start()
-                    .child(div().w(px(18.)).h(px(BODY_LINE)).flex_none().pl(px(5.)).flex().items_center().child(ui::dot(5., TEXT_3)))
+                    .child(div().w(px(18.)).h(px(LINE)).flex_none().pl(px(5.)).flex().items_center().child(ui::dot(5., TEXT_3)))
                     .child(div().flex_1().min_w_0().child(text(t))),
                 Block::Quote(t) => div().pl(px(10.)).border_l_2().border_color(SEPARATOR_STRONG).text_color(TEXT_2).child(text(t)),
                 Block::Pictures(p) => div().child(pictures(&format!("{selection_scope}:{i}"), &p)),
@@ -248,14 +260,14 @@ pub(crate) fn body_view(selection_scope: &str, md: &str, pictures: &mut dyn FnMu
                     .border_color(SEPARATOR)
                     .font_family(code_font())
                     .text_size(px(12.5))
-                    .line_height(px(BODY_LINE))
+                    .line_height(px(LINE))
                     .text_color(TEXT)
                     .child(text(t)),
             };
             view.mt(px(space(i.checked_sub(1).map(|k| &blocks[k]), b)))
         })
         .collect();
-    div().flex().flex_col().font_family(ui_font()).text_size(px(BODY_SIZE)).line_height(px(BODY_LINE)).text_color(TEXT_BODY).children(views)
+    div().flex().flex_col().font_family(ui_font()).text_size(px(SIZE)).line_height(px(LINE)).text_color(TEXT_BODY).children(views)
 }
 
 #[cfg(test)]
@@ -359,6 +371,7 @@ mod tests {
     #[test]
     fn a_heading_sits_apart_from_what_came_before_and_list_items_sit_together() {
         let (h, p, t) = (Block::Heading(2, String::new()), Block::Para(String::new()), Block::Task(false, String::new()));
-        assert_eq!([space(None, &h), space(Some(&p), &h), space(Some(&h), &p), space(Some(&p), &t), space(Some(&t), &t)], [0., 10., 4., 8., 0.]);
+        assert_eq!([space(None, &h), space(Some(&p), &h), space(Some(&h), &p), space(Some(&p), &t), space(Some(&t), &t)], [0., 12., 4., 12., 0.]);
+        assert_eq!(space(Some(&t), &h), 4.);
     }
 }

@@ -1,4 +1,4 @@
-use super::{Changes, ChangesEvent, Item, Section, renamed_from, toggle_fold};
+use super::{Changes, Item, Section, renamed_from, toggle_fold};
 use crate::git_ui::diff::At;
 use git::FileStat;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -23,15 +23,14 @@ fn count_pill(n: usize) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(9.))
-        .bg(FILL_3)
+        .bg(FILL_2)
         .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
         .text_color(TEXT_2)
         .child(n.to_string())
 }
 
 fn row(id: impl Into<ElementId>, depth: usize) -> Stateful<Div> {
-    div().id(id).w_full().h(px(28.)).pl(px(8. + depth as f32 * 14.)).pr(px(6.)).flex().flex_none().items_center().gap(px(6.)).rounded(px(8.)).cursor_pointer()
+    div().id(id).w_full().h(px(28.)).pl(px(8. + depth as f32 * 14.)).pr(px(8.)).flex().flex_none().items_center().gap(px(8.)).rounded(px(7.)).cursor_pointer()
 }
 
 impl Changes {
@@ -69,18 +68,15 @@ impl Changes {
             .id(key)
             .group(SECTION_GROUP)
             .w_full()
-            .h(px(28.))
-            .pl(px(6.))
-            .pr(px(6.))
+            .h(px(32.))
+            .px(px(12.))
             .flex()
             .flex_none()
             .items_center()
             .gap(px(6.))
-            .rounded(px(8.))
             .cursor_pointer()
-            .hover(|st| st.bg(FILL_1))
-            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_4))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(label))
+            .child(ui::disclosure(open, 12., TEXT_2))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(label))
             .child(div().flex().gap(px(2.)).opacity(0.).group_hover(SECTION_GROUP, |st| st.opacity(1.)).children(actions))
             .child(count_pill(count))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -96,9 +92,9 @@ impl Changes {
                 let (key, open) = (key.clone(), *open);
                 row(ElementId::Name(key.clone().into()), *depth)
                     .hover(|st| st.bg(FILL_1))
-                    .text_size(px(13.5))
-                    .font_weight(FontWeight(450.))
-                    .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_4))
+                    .active(|st| st.bg(FILL_3))
+                    .text_color(TEXT_BODY)
+                    .child(ui::disclosure(open, 12., TEXT_4))
                     .child(file_icon(label, true, open, 16.))
                     .child(div().flex_1().min_w_0().truncate().child(label.clone()))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -114,8 +110,8 @@ impl Changes {
     fn change_row(&self, s: Section, f: &FileStat, depth: usize, in_tree: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let compared = s == Section::Compared;
         let at = if compared { self.view.against().map(|a| At::Compare(a.to_string())) } else { Some(At::Working) };
-        let selected = at.is_some_and(|at| self.inputs.shown.as_ref().is_some_and(|(file, shown)| *file == f.path && *shown == at));
-        let (dir, name) = f.path.rsplit_once('/').unwrap_or(("", &f.path));
+        let selected = at.is_some_and(|at| self.preview.as_ref().is_some_and(|(file, shown)| *file == f.path && *shown == at));
+        let name = f.path.rsplit_once('/').map_or(f.path.as_str(), |(_, n)| n);
         let label = match &f.old_path {
             Some(old) => format!("{} → {name}", renamed_from(old, &f.path)),
             None => name.to_string(),
@@ -146,8 +142,9 @@ impl Changes {
         let open = f.path.clone();
         row(id("file"), depth)
             .group(ROW_GROUP)
+            .text_color(TEXT_BODY)
             .when(selected, |d| d.bg(FILL_3))
-            .when(!selected, |d| d.hover(|st| st.bg(FILL_1)))
+            .when(!selected, |d| d.hover(|st| st.bg(FILL_1)).active(|st| st.bg(FILL_3)))
             .when(in_tree, |d| d.child(div().w(px(12.)).flex_none()))
             .child(file_icon(name, false, false, 16.))
             .child(
@@ -156,20 +153,15 @@ impl Changes {
                     .min_w_0()
                     .flex()
                     .items_baseline()
-                    .gap(px(6.))
+                    .gap(px(4.))
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .child(
-                        div()
-                            .flex_none()
-                            .max_w_full()
-                            .truncate()
-                            .text_size(px(13.5))
-                            .font_weight(if selected { FontWeight::SEMIBOLD } else { FontWeight(450.) })
-                            .when(f.status == 'D', |d| d.line_through())
-                            .child(label),
+                        div().flex_none().max_w_full().truncate().text_size(px(13.)).text_color(TEXT).when(f.status == 'D', |d| d.line_through()).child(label),
                     )
-                    .when(!in_tree && !dir.is_empty(), |d| d.child(div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_4).child(dir.to_string()))),
+                    .when(!in_tree, |d| {
+                        d.children(folder_of(&f.path).map(|dir| div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_4).child(dir.to_string())))
+                    }),
             )
             .child(div().flex().flex_none().gap(px(2.)).opacity(0.).group_hover(ROW_GROUP, |st| st.opacity(1.)).children(actions))
             .children(counts)
@@ -181,7 +173,7 @@ impl Changes {
                     .justify_center()
                     .font_family(MONO)
                     .text_size(px(11.))
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ui::git_color(f.status))
                     .child(f.status.to_string()),
             )
@@ -190,8 +182,24 @@ impl Changes {
                 if compared {
                     this.open_compare_file(open.clone(), pin, cx);
                 } else {
-                    cx.emit(ChangesEvent::Open { path: open.clone(), pin });
+                    this.open_change(open.clone(), pin, cx);
                 }
             }))
+    }
+}
+
+/// The folder a changed file sits in, by its last name only: the row has no room for the whole path.
+pub(super) fn folder_of(path: &str) -> Option<&str> {
+    path.rsplit('/').nth(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_of;
+
+    #[test]
+    fn a_row_names_only_the_folder_its_file_sits_in() {
+        assert_eq!(folder_of("src/components/Button.tsx"), Some("components"));
+        assert_eq!(folder_of("README.md"), None);
     }
 }

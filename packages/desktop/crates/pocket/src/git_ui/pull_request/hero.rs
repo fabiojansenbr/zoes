@@ -19,11 +19,12 @@ fn prop(id: impl Into<ElementId>, glyph: &str, label: &'static str) -> Stateful<
         .py(px(9.))
         .flex()
         .items_start()
+        .gap(px(8.))
         .rounded(px(10.))
-        .text_size(px(12.5))
+        .text_size(px(13.))
         .line_height(px(18.))
         .text_color(TEXT)
-        .child(div().w(px(112.)).h(px(20.)).flex_none().flex().items_center().gap(px(8.)).text_color(TEXT_2).child(icon(glyph, 14., TEXT_3)).child(label))
+        .child(div().w(px(112.)).h(px(20.)).flex_none().flex().items_center().gap(px(9.)).text_color(TEXT_2).child(icon(glyph, 14., TEXT_3)).child(label))
 }
 
 fn pressable(d: Stateful<Div>) -> Stateful<Div> {
@@ -31,23 +32,23 @@ fn pressable(d: Stateful<Div>) -> Stateful<Div> {
 }
 
 fn value() -> Div {
-    div().flex_1().min_w_0().min_h(px(20.)).flex().items_center().gap(px(6.))
+    div().flex_1().min_w_0().min_h(px(20.)).flex().items_center().gap(px(7.))
 }
 
 fn vd() -> Div {
-    div().w(px(1.)).h(px(14.)).flex_none().bg(SEPARATOR_STRONG)
+    div().w(px(1.)).h(px(12.)).flex_none().bg(SEPARATOR)
 }
 
 fn pill(label: impl Into<SharedString>) -> Div {
     div()
-        .h(px(20.))
+        .h(px(22.))
         .px(px(8.))
         .flex_none()
-        .rounded(px(10.))
+        .rounded(px(7.))
         .bg(FILL_2)
-        .text_size(px(11.5))
-        .line_height(px(18.))
-        .text_color(TEXT_2)
+        .text_size(px(12.))
+        .line_height(px(22.))
+        .text_color(TEXT_BODY)
         .whitespace_nowrap()
         .child(label.into())
 }
@@ -57,9 +58,21 @@ fn check_glyph(id: impl Into<ElementId>, o: Outcome) -> AnyElement {
     match o {
         Outcome::Failed => icon("circle-x", 14., FAILED_TEXT).into_any_element(),
         Outcome::Pending => spinner(id, 14., TEXT_2).into_any_element(),
-        Outcome::Passed => ui::seal(14.).into_any_element(),
+        Outcome::Passed => icon("circle-check", 14., SUCCESS_TEXT).into_any_element(),
         Outcome::Skipped => icon("run-skipped", 14., TEXT_3).into_any_element(),
     }
+}
+
+/// A check's mark in the open list, which draws a verdict larger than the summary row does.
+fn run_glyph(id: impl Into<ElementId>, o: Outcome) -> Div {
+    let glyph = match o {
+        Outcome::Passed => {
+            div().size(px(15.)).flex().items_center().justify_center().rounded_full().bg(SUCCESS).child(icon("check", 10., ON_TEXT)).into_any_element()
+        }
+        Outcome::Failed => icon("circle-x", 16., FAILED_TEXT).into_any_element(),
+        _ => check_glyph(id, o),
+    };
+    div().size(px(16.)).flex_none().flex().items_center().justify_center().child(glyph)
 }
 
 fn outcome_text(o: Outcome) -> &'static str {
@@ -85,7 +98,7 @@ fn summary_outcome(pr: &Pr) -> Option<Outcome> {
 }
 
 pub(super) fn panel_card() -> Div {
-    div().mt(px(12.)).p(px(12.)).rounded(px(12.)).bg(CARD).border_1().border_color(SEPARATOR)
+    div().mt(px(12.)).p(px(12.)).flex().flex_col().gap(px(2.)).rounded(px(12.)).bg(FILL_1).border_1().border_color(SEPARATOR)
 }
 
 pub(super) fn wide_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
@@ -98,11 +111,11 @@ pub(super) fn wide_button(id: impl Into<ElementId>, label: impl Into<SharedStrin
         .items_center()
         .justify_center()
         .gap(px(7.))
-        .rounded(px(10.))
+        .rounded(px(8.))
         .bg(TEXT)
         .text_color(ON_TEXT)
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
         .hover(|s| s.opacity(0.88))
@@ -111,7 +124,7 @@ pub(super) fn wide_button(id: impl Into<ElementId>, label: impl Into<SharedStrin
 }
 
 impl PrSide {
-    /// The PR: its title and who opened it, its properties, the description, what to fix, and the way into its conversation.
+    /// The PR: its title and who opened it, its properties, what to fix, the merge buttons, and the description.
     pub(crate) fn pr_main(&self, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let opened = match pr.state {
             PrState::Merged => "merged".to_string(),
@@ -122,13 +135,13 @@ impl PrSide {
             .flex()
             .items_center()
             .gap(px(8.))
-            .text_size(px(12.5))
-            .line_height(px(16.))
-            .text_color(TEXT_2)
+            .text_size(px(13.))
+            .line_height(px(18.))
+            .text_color(TEXT_3)
             .whitespace_nowrap()
             .when(!pr.author.is_empty(), |d| {
-                d.child(self.face(&pr.author, 22.))
-                    .child(div().min_w_0().truncate().text_ellipsis_middle().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(pr.author.clone()))
+                d.child(self.face(&pr.author, 20.))
+                    .child(div().min_w_0().truncate().text_ellipsis_middle().text_color(TEXT_BODY).child(pr.author.clone()))
                     .child(vd())
             })
             .child(
@@ -143,13 +156,12 @@ impl PrSide {
         div()
             .flex()
             .flex_col()
-            .child(
-                div().mt(px(4.)).mb(px(10.)).text_size(px(16.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()),
-            )
+            .child(div().mb(px(10.)).text_size(px(15.5)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()))
             .child(div().flex().items_center().gap(px(8.)).child(byline.flex_1()).child(self.pr_actions(cx)))
             .child(self.props(pr, repo, cx))
-            .child(self.description(pr, cx))
             .children(self.pr_callout(tree, pr, cx))
+            .children(self.merge_bar(tree, pr, cx))
+            .child(self.description(pr, cx))
     }
 
     fn props(&self, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
@@ -211,19 +223,16 @@ impl PrSide {
             .child(
                 value()
                     .font_family(MONO)
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(12.5))
                     .child(div().min_w_0().truncate().child(head.clone()))
-                    .child(icon("chevron-right", 11., TEXT_3))
+                    .child(icon("chevron-right", 12., TEXT_4))
                     .child(div().flex_none().child(base_branch(&pr.base).to_string()))
                     .child(
                         div()
                             .ml(px(4.))
                             .flex()
                             .flex_none()
-                            .gap(px(5.))
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::NORMAL)
+                            .gap(px(7.))
                             .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", pr.additions)))
                             .child(div().text_color(FAILED_TEXT).child(format!("−{}", pr.deletions))),
                     ),
@@ -283,7 +292,7 @@ impl PrSide {
         let labels =
             (!pr.labels.is_empty()).then(|| {
                 prop("pr-labels", "tag", "Labels").child(value().child(
-                    div().id("pr-labels-scroll").min_w_0().flex().gap(px(6.)).overflow_x_scroll().children(pr.labels.iter().map(|l| pill(l.name.clone()))),
+                    div().id("pr-labels-scroll").min_w_0().flex().gap(px(7.)).overflow_x_scroll().children(pr.labels.iter().map(|l| pill(l.name.clone()))),
                 ))
             });
         div()
@@ -312,7 +321,9 @@ impl PrSide {
 
     /// Every run; it fades in as it opens.
     fn checks_list(&self, pr: &Pr, cx: &mut Context<Self>) -> AnyElement {
-        let rows: Vec<AnyElement> = by_outcome(pr)
+        let runs = by_outcome(pr);
+        let last = runs.len().saturating_sub(1);
+        let rows: Vec<AnyElement> = runs
             .into_iter()
             .enumerate()
             .map(|(i, c)| {
@@ -321,35 +332,29 @@ impl PrSide {
                 div()
                     .id(("pr-check", i))
                     .group(group.clone())
-                    .relative()
                     .w_full()
-                    .min_h(px(46.))
                     .px(px(12.))
-                    .py(px(6.))
+                    .py(px(8.))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(px(12.))
+                    .line_height(relative(1.3))
                     .cursor_pointer()
                     .hover(|s| s.bg(FILL_1))
                     .active(|s| s.bg(FILL_3))
-                    .when(i > 0, |d| d.child(div().absolute().top_0().left(px(38.)).right_0().h(px(1.)).bg(SEPARATOR)))
-                    .child(check_glyph(("pr-check-spin", i), c.outcome))
+                    .when(i > 0, |d| d.border_t_1().border_color(SEPARATOR))
+                    // The list's overflow clip is square, so the end rows round their own hover fill, 1px inside the list's border.
+                    .when(i == 0, |d| d.rounded_t(px(11.)))
+                    .when(i == last, |d| d.rounded_b(px(11.)))
+                    .child(run_glyph(("pr-check-spin", i), c.outcome))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(12.5))
-                                    .line_height(px(17.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(TEXT)
-                                    .child(c.name.clone()),
-                            )
-                            .child(div().text_size(px(11.5)).line_height(px(15.)).text_color(TEXT_2).child(outcome_text(c.outcome))),
+                            .child(div().truncate().text_color(TEXT).child(c.name.clone()))
+                            .child(div().text_size(px(12.)).text_color(TEXT_3).child(outcome_text(c.outcome))),
                     )
                     .child(div().opacity(0.).group_hover(group, |s| s.opacity(1.)).child(icon("external", 13., TEXT_3)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx)))
@@ -357,11 +362,9 @@ impl PrSide {
             })
             .collect();
         let list = div()
-            .mt(px(6.))
             .w_full()
-            .mb(px(8.))
+            .mb(px(4.))
             .rounded(px(12.))
-            .bg(CARD)
             .border_1()
             .border_color(SEPARATOR)
             .overflow_hidden()
@@ -379,7 +382,7 @@ impl PrSide {
         } else {
             body_view(&key, &pr.body, &mut |g, p| self.pictures(g, p, cx))
         };
-        div().mt(px(8.)).pt(px(14.)).border_t_1().border_color(SEPARATOR).child(text)
+        div().mt(px(12.)).pt(px(14.)).border_t_1().border_color(SEPARATOR).child(text)
     }
 
     /// What the agent can fix, or is fixing, or the conflict to resolve.
@@ -398,7 +401,7 @@ impl PrSide {
                         .items_start()
                         .gap(px(10.))
                         .child(div().mt(px(2.)).child(spinner("pr-fixing", 14., WAITING_TEXT)))
-                        .child(div().flex_1().min_w_0().child(card_title(title)).child(card_meta("The checks run again once it pushes"))),
+                        .child(div().flex_1().min_w_0().child(card_title(title)).child(card_meta("The checks run again once it pushes").mb_0())),
                 ),
             );
         }
@@ -422,7 +425,7 @@ impl PrSide {
                     )
                     .child(
                         wide_button("pr-resolve", format!("Resolve with {agent}"))
-                            .mt(px(10.))
+                            .mt(px(8.))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.send_conflict(cx))),
                     ),
             );
@@ -434,11 +437,22 @@ impl PrSide {
         let names: Vec<String> = checks.iter().map(|c| c.name.clone()).collect();
         let ids: Vec<String> = threads.iter().map(|t| t.id.clone()).collect();
         let (title, sub) = fix_summary(checks.len(), threads.len());
+        // The button sits right of the text and drops under it when the pane is too narrow for both.
         Some(
-            panel_card().child(card_title(title)).child(card_meta(sub)).child(
-                wide_button("pr-fix-all", format!("Send all to {agent}"))
-                    .mt(px(10.))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&names, &ids, cx))),
+            panel_card().child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w(px(150.)).child(card_title(title)).child(card_meta(sub).mb_0()))
+                    .child(
+                        wide_button("pr-fix-all", format!("Send all to {agent}"))
+                            .w_auto()
+                            .flex_none()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&names, &ids, cx))),
+                    ),
             ),
         )
     }
@@ -471,11 +485,11 @@ pub(super) fn menu_item(id: impl Into<ElementId>) -> Stateful<Div> {
 }
 
 fn card_title(text: String) -> Div {
-    div().text_size(px(12.5)).line_height(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text)
+    div().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text)
 }
 
 fn card_meta(text: impl Into<SharedString>) -> Div {
-    div().mt(px(2.)).text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(text.into())
+    div().mb(px(10.)).text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(text.into())
 }
 
 /// A branch named in running text, as markdown's inline code.

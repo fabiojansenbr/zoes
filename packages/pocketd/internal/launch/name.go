@@ -67,12 +67,15 @@ func (l *Launcher) Prompted(a *agent.Agent, prompt string, env []string) {
 	go func() {
 		if exe, ok := l.find(a.Provider(), env); ok {
 			l.name(a, claim, job{provider: a.Provider(), exe: exe, env: env, prompt: prompt})
+		} else {
+			a.SettleTitle(claim)
 		}
 	}()
 }
 
 // name runs on claim, which a.ClaimNaming gave.
 func (l *Launcher) name(a *agent.Agent, claim int, j job) {
+	defer a.SettleTitle(claim)
 	renamable := j.branch != "" && worktree.Renamable(j.tree, j.branch)
 	var named *naming.Result
 	reply := ""
@@ -80,6 +83,7 @@ func (l *Launcher) name(a *agent.Agent, claim int, j job) {
 		n, err := l.generate(j.provider, j.exe, naming.Prompt(j.prompt, reply), j.env)
 		if errors.Is(err, errNoNaming) {
 			// No failure: such an agent titles its session itself, or leaves it unnamed.
+			a.SettleTitle(claim)
 			if n.Title = ownTitle(a); n.Title == "" {
 				return
 			}

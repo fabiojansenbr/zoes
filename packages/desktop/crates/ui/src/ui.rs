@@ -4,9 +4,11 @@ use std::path::PathBuf;
 use theme::*;
 
 pub mod ease;
+mod morph;
 pub mod nested_scroll;
 mod scramble;
 mod status_pill;
+pub use morph::{MORPH, morph};
 pub use scramble::{scramble, scramble_duration};
 pub use status_pill::{StatusMark, status_pill};
 
@@ -53,9 +55,9 @@ pub fn page<E: Styled>(e: E) -> E {
     e.bg(PAGE)
 }
 
-/// Translucent chrome for the rail and sidebar column, split from the next pane by a hairline.
+/// Translucent chrome for the rail and sidebar column.
 pub fn side<E: Styled>(e: E) -> E {
-    e.bg(SIDE).border_r(px(0.5)).border_color(SEPARATOR)
+    e.bg(SIDE)
 }
 
 /// How opaque a menu is over the user's background image: the faint glass tint would leave the picture under its text.
@@ -102,6 +104,30 @@ pub fn dropdown(top: f32, menu: impl IntoElement) -> Div {
 /// A `dropdown` hung from its parent's right edge.
 pub fn dropdown_right(top: f32, menu: impl IntoElement) -> Div {
     div().absolute().top(px(top)).right_0().child(deferred(anchored().anchor(Anchor::TopRight).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(1))
+}
+
+/// A pane's + menu coming in: a .14s fade and, for the design's scale from .96, a 4px drop over .18s, which GPUI can't scale; reduced motion only fades, over .12s.
+pub fn menu_pop_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, menu: E, reduce_motion: bool) -> AnimationElement<E> {
+    let total = if reduce_motion { 120. } else { 180. };
+    let (fade, settle) = (ease::cubic_bezier(0., 0., 0.58, 1.), ease::cubic_bezier(0.23, 1., 0.32, 1.));
+    menu.with_animation(id, Animation::new(std::time::Duration::from_millis(total as u64)), move |e, t| {
+        if reduce_motion {
+            return e.opacity(fade(t));
+        }
+        e.opacity(fade(t * total / 140.)).mt(px(-4. * (1. - settle(t))))
+    })
+}
+
+/// `menu_pop_in` backwards, for a menu on its way out.
+pub fn menu_pop_out<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, menu: E, reduce_motion: bool) -> AnimationElement<E> {
+    let total = if reduce_motion { 120. } else { 180. };
+    let (fade, settle) = (ease::cubic_bezier(0., 0., 0.58, 1.), ease::cubic_bezier(0.23, 1., 0.32, 1.));
+    menu.with_animation(id, Animation::new(std::time::Duration::from_millis(total as u64)), move |e, t| {
+        if reduce_motion {
+            return e.opacity(1. - fade(t));
+        }
+        e.opacity(1. - fade(t * total / 140.)).mt(px(-4. * settle(t)))
+    })
 }
 
 /// Translucent chrome for floating buttons and groups.
@@ -302,6 +328,40 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + 'static>(
             }))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| on(this, v, cx)))
     }))
+}
+
+/// `segmented` as a pane's head carries it: smaller, and the picked item filled rather than raised.
+pub fn segmented_compact<V: 'static, T: Copy + PartialEq + 'static>(
+    items: Vec<(T, &'static str)>,
+    active: T,
+    on: impl Fn(&mut V, T, &mut Context<V>) + 'static,
+    cx: &mut Context<V>,
+) -> Div {
+    let on = std::rc::Rc::new(on);
+    div().p(px(2.)).flex().flex_none().rounded(px(8.)).bg(FILL_1).children(items.into_iter().enumerate().map(|(i, (v, label))| {
+        let on = on.clone();
+        let selected = v == active;
+        div()
+            .id(("segment", i))
+            .h(px(24.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .text_color(if selected { TEXT } else { TEXT_2 })
+            .when(selected, |d| d.bg(FILL_3))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| on(this, v, cx)))
+            .child(label)
+    }))
+}
+
+/// A chevron pointing right, turned down when `open`.
+pub fn disclosure(open: bool, size: f32, color: Token) -> Svg {
+    icon("chevron-right", size, color).when(open, |i| i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2))))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -573,6 +633,14 @@ pub fn chevron(id: impl Into<ElementId>, open: bool) -> Stateful<Div> {
 /// A row's status mark: its status's glyph.
 pub fn indicator(id: impl Into<ElementId>, state: Option<State>) -> Option<AnyElement> {
     tone(state?).map(|t| glyph(id, t))
+}
+
+/// A tab's status mark, none while nothing runs; `still` holds the working pulse.
+pub fn status_mark(id: impl Into<ElementId>, state: Option<State>, still: bool) -> Option<AnyElement> {
+    Some(match state.and_then(tone)? {
+        Tone { glyph: Glyph::Spinner, .. } if still => gradient_still(11.).into_any_element(),
+        t => glyph(id, t),
+    })
 }
 
 /// A folded row's status glyph, preceded by how many share that status when more than one.
@@ -922,12 +990,12 @@ pub fn status_label(id: impl Into<ElementId>, state: State, stats: bool) -> Div 
 pub fn git_color(letter: char) -> Token {
     match letter {
         'A' => SUCCESS_TEXT,
-        'D' => FAILED,
-        _ => MODIFIED,
+        'D' => FAILED_TEXT,
+        _ => WAITING,
     }
 }
 
-/// `git` tints the name; only a file also shows the letter, as a folder's is drawn from what's inside it.
+/// `git` tints the name: a folder's is drawn from what's inside it, and a deleted file's is struck through.
 #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
 pub fn tree_row(
     id: impl Into<ElementId>,
@@ -939,28 +1007,39 @@ pub fn tree_row(
     touched: bool,
     git: Option<char>,
 ) -> Stateful<Div> {
+    let indent = if folder { 6. } else { 26. } + depth as f32 * 14.;
+    let tint = match git {
+        Some(_) if folder => WAITING,
+        Some(g) => git_color(g),
+        None => TEXT_BODY,
+    };
     div()
         .id(id)
-        .h(px(28.))
-        .pl(px(8. + depth as f32 * 16.))
+        .w_full()
+        .h(px(26.))
+        .pl(px(indent))
         .pr(px(10.))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(6.))
-        .rounded(px(8.))
+        .rounded(px(7.))
         .cursor_pointer()
-        .text_size(px(13.5))
-        .when(selected, |d| d.bg(ACCENT_BG).font_weight(FontWeight::SEMIBOLD))
-        .when(!selected, |d| d.font_weight(FontWeight(450.)).hover(|s| s.bg(FILL_2)))
-        .child(div().w(px(12.)).flex().when(folder, |d| d.child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_4))))
-        .child(file_icon(&label, folder, open, 16.))
-        .child(div().flex_1().truncate().when_some(git, |d, g| d.text_color(git_color(g))).child(label))
-        .when(touched, |d| d.child(dot(6., AGENT_CODEX)))
-        .children(
-            git.filter(|_| !folder)
-                .map(|g| div().font_family(MONO).text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(git_color(g)).child(g.to_string())),
+        .text_size(px(12.5))
+        .when(selected, |d| d.bg(FILL_3))
+        .when(!selected, |d| d.hover(|s| s.bg(FILL_1)).active(|s| s.bg(FILL_3)))
+        .when(folder, |d| d.child(div().w(px(14.)).flex().flex_none().justify_center().child(disclosure(open, 12., TEXT_4))))
+        .child(file_icon(&label, folder, open, 15.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(if selected && git.is_none() { TEXT } else { tint })
+                .when(!folder && git == Some('D'), |d| d.line_through())
+                .child(label),
         )
+        .when(touched, |d| d.child(dot(6., AGENT_CODEX)))
 }
 
 /// An on/off control that turns green when on. Its knob slides when `on` flips, and sits still when it first shows.

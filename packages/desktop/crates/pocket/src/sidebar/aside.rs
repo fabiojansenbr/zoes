@@ -8,7 +8,7 @@ use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
 use crate::desktop::chrome::{HEADER, TOGGLE};
 use crate::inbox::{Inbox, hung};
 use crate::sidebar::rail::inbox_button;
-use crate::sidebar::rail::{slot, tipped};
+use crate::sidebar::rail::slot;
 use crate::spaces::{Heading, SLIDE_MS};
 use crate::star::Star;
 use crate::updates::{Update, release_url};
@@ -797,7 +797,8 @@ impl Render for Sidebar {
         // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
         // toggle, the space's name, and the inbox.
         let collapse = f.collapse.then(|| {
-            tipped(slot("aside-collapse", false, TOGGLE).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
+            slot("aside-collapse", false, TOGGLE)
+                .child(icon("sidebar-collapse", 17., TEXT_2))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Collapse)))
         });
         let reduce_transparency = cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0);
@@ -832,7 +833,6 @@ impl Render for Sidebar {
             .flex()
             .items_center()
             .gap(px(4.))
-            .when(f.rule, |d| d.border_b(px(0.5)).border_color(SEPARATOR))
             .children(collapse)
             .child(head);
         let sections = match &f.body {
@@ -858,7 +858,7 @@ impl Render for Sidebar {
         let body = div().id("aside-repos").track_scroll(&self.reorder.projects).flex_1().min_h_0().overflow_y_scroll().flex().flex_col().child(list);
         let scratch = f.scratch.as_ref().map(|s| self.scratch_section(s, f, cx));
         let aside = ui::side(div())
-            .map(|d| if f.washed || f.unwashing.is_some() { d.bg(transparent_black()).border_r_0() } else { d.bg(nav_fill()) })
+            .map(|d| if f.washed || f.unwashing.is_some() { d.bg(transparent_black()) } else { d.bg(nav_fill()) })
             .relative()
             .children(f.unwashing.map(|n| {
                 div().absolute().inset_0().bg(nav_fill()).with_animation(("aside-unwash", n as usize), crate::spaces::wash::wash_fade(), |d, t| d.opacity(t))

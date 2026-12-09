@@ -369,6 +369,22 @@ pub enum Layout {
     Focus,
 }
 
+/// The side panel beside the panes: whether it shows, and its tab, kept while it is closed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct SidePanel {
+    pub open: bool,
+    pub tab: SideTab,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SideTab {
+    #[default]
+    Sessions,
+    Ports,
+}
+
 /// The window's last windowed rect; `x`/`y` are relative to the origin of the display `display` names.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct WindowGeometry {
@@ -436,6 +452,8 @@ pub struct Store {
     pub collapsed: BTreeSet<String>,
     pub window: Option<WindowGeometry>,
     pub layout: Layout,
+    #[serde(deserialize_with = "lenient")]
+    pub side_panel: SidePanel,
     pub widths: ColumnWidths,
     /// The Changes graph's dragged share; `None` splits evenly.
     pub graph_share: Option<f32>,
@@ -1168,6 +1186,15 @@ mod tests {
         let cfg = RepoConfig { teardown: "docker compose down".into(), ..Default::default() };
         let back: RepoConfig = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
         assert_eq!(back, cfg);
+    }
+
+    #[test]
+    fn the_side_panel_round_trips_and_an_old_desktop_json_loads_it_closed_on_sessions() {
+        let old: Store = serde_json::from_str(r#"{"projects":[]}"#).unwrap();
+        assert_eq!(old.side_panel, SidePanel { open: false, tab: SideTab::Sessions });
+        let s = Store { side_panel: SidePanel { open: true, tab: SideTab::Ports }, ..Default::default() };
+        let back: Store = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.side_panel, s.side_panel);
     }
 
     #[test]

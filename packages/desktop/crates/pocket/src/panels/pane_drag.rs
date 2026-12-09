@@ -4,98 +4,20 @@ use gpui_kit::*;
 use theme::*;
 use workspace::tree::{Edge, PaneId, Rect};
 
-/// What a pane drag carries: the pane held. The marks show where it goes, so the drag has no preview.
-pub(super) struct DragPane(pub PaneId);
-
-/// What is held: a pane of the shown tree, or a top tab.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Source {
-    Pane(PaneId),
-    Top(usize),
-}
-
-/// Where a held pane or top tab would drop: at an edge of a pane, or among the top tabs.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Drop {
-    Pane(PaneId, Edge),
-    Top(usize),
-}
-
-/// A pane or top tab held over the bar and the panes.
+/// A top tab held below the bar, over the panes.
 pub(super) struct Held {
-    pub(super) from: Source,
-    aim: Option<Drop>,
-    /// The pointer, in the window.
-    at: (f32, f32),
+    from: usize,
+    /// The pane and edge it would drop at.
+    aim: Option<(PaneId, Edge)>,
 }
 
 impl Panels {
-    /// Lets pane `p` be dragged by `handle`, which keeps the press from the elements under it.
-    pub(super) fn pane_handle(&self, handle: Stateful<Div>, p: PaneId, cx: &mut Context<Self>) -> Stateful<Div> {
-        let this = cx.weak_entity();
-        handle.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_drag(DragPane(p), move |_, _, window, cx| {
-            let at = window.mouse_position();
-            this.update(cx, |this, cx| {
-                this.pane_drag = Some(Held { from: Source::Pane(p), aim: None, at: (at.x.into(), at.y.into()) });
-                cx.emit(PanelsEvent::Freeze);
-                cx.notify();
-            })
-            .ok();
-            cx.new(|_| EmptyView)
-        })
-    }
-
-    /// Follows a held pane over the bar and worktree `tree`'s panes, redrawing only when where it would drop changes.
-    pub(super) fn aim_pane(&mut self, tree: &str, at: (f32, f32), cx: &mut Context<Self>) {
-        let Some(held) = &self.pane_drag else { return };
-        if held.at == at {
-            return;
-        }
-        let from = match held.from {
-            Source::Pane(p) => Some(p),
-            Source::Top(_) => None,
-        };
-        let Some(w) = self.workspaces.read(cx).get(tree) else { return };
-        let aim = match self.bar_index(tree, at, cx) {
-            Some(i) => Some(Drop::Top(i)),
-            None => pane_aim(&w.tree.drawn_layout(self.bounds), at, from).map(|(p, e)| Drop::Pane(p, e)),
-        };
-        let Some(held) = self.pane_drag.as_mut() else { return };
-        held.at = at;
-        if held.aim != aim {
-            held.aim = aim;
-            cx.notify();
-        }
-    }
-
-    /// Moves pane `from` where it was aimed: to an edge of another pane, or into a top tab of its own.
-    pub(super) fn drop_pane(&mut self, from: PaneId, cx: &mut Context<Self>) {
-        let Some(Held { aim, .. }) = self.pane_drag.take() else { return };
-        let moved = self.edit(cx, |w| match aim {
-            Some(Drop::Pane(to, edge)) => {
-                w.tree.move_pane(from, to, edge);
-                true
-            }
-            Some(Drop::Top(i)) => {
-                w.detach_pane(from, i);
-                true
-            }
-            None => false,
-        });
-        if moved == Some(true) {
-            cx.emit(PanelsEvent::Moved);
-        } else if moved == Some(false) {
-            cx.notify();
-        }
-    }
-
     /// Follows top tab `i`, held below the bar, over worktree `tree`'s panes, redrawing only when where it would drop changes.
     pub(super) fn aim_top(&mut self, i: usize, at: (f32, f32), cx: &mut Context<Self>) {
         let Some(tree) = self.tree() else { return };
         let Some(w) = self.workspaces.read(cx).get(tree) else { return };
-        let aim = pane_aim(&w.tree.drawn_layout(self.bounds), at, None).map(|(p, e)| Drop::Pane(p, e));
-        let held = self.pane_drag.get_or_insert(Held { from: Source::Top(i), aim: None, at });
-        held.at = at;
+        let aim = pane_aim(&w.tree.drawn_layout(self.bounds), at, None);
+        let held = self.pane_drag.get_or_insert(Held { from: i, aim: None });
         if held.aim != aim {
             held.aim = aim;
             cx.notify();
@@ -104,7 +26,7 @@ impl Panels {
 
     /// Moves the held top tab's panes beside the pane it was aimed at; true if it was aimed at one.
     pub(super) fn drop_top(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(Held { from: Source::Top(i), aim: Some(Drop::Pane(pane, edge)), .. }) = self.pane_drag.take() else { return false };
+        let Some(Held { from: i, aim: Some((pane, edge)), .. }) = self.pane_drag.take() else { return false };
         if self.edit(cx, |w| w.place_top(i, pane, edge)).is_none() {
             return false;
         }
@@ -129,25 +51,20 @@ impl Panels {
         Some(div().absolute().left(px(x - 1. - o.x)).top(px(b.y + 7. - o.y)).w(px(2.)).h(px(26.)).rounded(px(1.)).bg(ACCENT))
     }
 
-    /// Where the held pane would drop in worktree `tree`: the half of the pane it would take, edged on its side, or a caret between top tabs.
+    /// Where the held top tab would drop in worktree `tree`: the half of the pane it would take, edged on its side.
     /// Drawn within the box that starts at the bar.
     pub(super) fn pane_marks(&self, tree: &str, cx: &App) -> Option<Deferred> {
-        let aim = self.pane_drag.as_ref()?.aim?;
+        let (p, edge) = self.pane_drag.as_ref()?.aim?;
         let (o, w) = (self.top.read(cx).bounds, self.workspaces.read(cx).get(tree)?);
         let place = |r: Rect| div().absolute().left(px(r.x - o.x)).top(px(r.y - o.y)).w(px(r.w)).h(px(r.h));
-        let mark = match aim {
-            Drop::Pane(p, edge) => {
-                let r = w.tree.drawn_layout(self.bounds).into_iter().find(|&(q, _)| q == p)?.1;
-                let line = match edge {
-                    Edge::Left => Rect { w: 2., ..r },
-                    Edge::Right => Rect { x: r.x + r.w - 2., w: 2., ..r },
-                    Edge::Top => Rect { h: 2., ..r },
-                    Edge::Bottom => Rect { y: r.y + r.h - 2., h: 2., ..r },
-                };
-                div().absolute().inset_0().child(place(half(r, edge)).bg(Hsla::from(ACCENT).opacity(0.15))).child(place(line).bg(ACCENT))
-            }
-            Drop::Top(i) => self.top_caret(tree, i, o, cx)?,
+        let r = w.tree.drawn_layout(self.bounds).into_iter().find(|&(q, _)| q == p)?.1;
+        let line = match edge {
+            Edge::Left => Rect { w: 2., ..r },
+            Edge::Right => Rect { x: r.x + r.w - 2., w: 2., ..r },
+            Edge::Top => Rect { h: 2., ..r },
+            Edge::Bottom => Rect { y: r.y + r.h - 2., h: 2., ..r },
         };
+        let mark = div().absolute().inset_0().child(place(half(r, edge)).bg(Hsla::from(ACCENT).opacity(0.15))).child(place(line).bg(ACCENT));
         Some(deferred(div().absolute().inset_0().child(mark)))
     }
 }

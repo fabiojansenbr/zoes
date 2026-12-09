@@ -9,10 +9,19 @@ pub(crate) struct Selectable {
     text: SharedString,
     layout: TextLayout,
     child: AnyElement,
+    order: u64,
 }
 
 pub(crate) fn selectable(id: impl Into<ElementId>, text: SharedString, layout: TextLayout, child: impl IntoElement) -> Selectable {
-    Selectable { id: id.into(), text, layout, child: child.into_any_element() }
+    Selectable { id: id.into(), text, layout, child: child.into_any_element(), order: 0 }
+}
+
+impl Selectable {
+    /// Where it sits among the window's selectable text, for a copy to join in reading order; text left at 0 is joined in no set order.
+    pub(crate) fn ordered(mut self, order: u64) -> Self {
+        self.order = order;
+        self
+    }
 }
 
 impl IntoElement for Selectable {
@@ -65,7 +74,10 @@ impl Element for Selectable {
         self.child.prepaint(window, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         handle.register(
-            TextSelectionRegistration::new(hitbox.clone(), bounds).with_text_bounds(vec![bounds]).with_rendered_element(handle, window, cx),
+            TextSelectionRegistration::new(hitbox.clone(), bounds)
+                .with_text_bounds(vec![bounds])
+                .with_document_order(self.order)
+                .with_rendered_element(handle, window, cx),
             window,
             cx,
         );
@@ -83,7 +95,7 @@ impl Element for Selectable {
         cx: &mut App,
     ) {
         window.set_cursor_style(CursorStyle::IBeam, hitbox);
-        let projection = handle.update_runs(&[TextSelectionRun::new(self.text.clone(), self.layout.clone(), bounds)], cx);
+        let projection = handle.update_runs(&[TextSelectionRun::new(self.text.clone(), self.layout.clone(), bounds).with_document_order(self.order)], cx);
         let line = self.layout.line_height();
         for range in projection.ranges().iter().flatten() {
             let (Some(start), Some(end)) = (self.layout.position_for_index(range.start), self.layout.position_for_index(range.end)) else { continue };

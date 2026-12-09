@@ -39,6 +39,8 @@ pub enum Pick {
     HostFolder,
     /// Hands off the session in the focused pane, by agent id.
     Handoff(String),
+    /// Shows the apps the selected worktree opens in.
+    OpenIn,
     Sound(Cue),
     Board(BoardCommand),
 }
@@ -576,6 +578,9 @@ impl Desktop {
         if let Some(entry) = self.handoff_entry(cx).filter(|e| matches(words, &[&e.title])) {
             actions.push(entry);
         }
+        if self.opens_in(cx).is_some() && matches(words, &["Open worktree in…"]) {
+            actions.push(Entry { pick: Pick::OpenIn, lead: Lead::Icon("folder"), title: "Open worktree in…".into(), detail: String::new() });
+        }
         let groups = match q {
             Query::Actions(_) => vec![("Actions", actions)],
             Query::All(_) => {
@@ -641,6 +646,7 @@ impl Desktop {
             Pick::PairPhone => self.open(Overlay::PairPhone, window, cx),
             Pick::HostFolder => self.open_host_folder(window, cx),
             Pick::Handoff(id) => self.open_handoff(&id, None, window, cx),
+            Pick::OpenIn => self.open_worktree_in(&crate::actions::OpenWorktreeIn, window, cx),
             Pick::Sound(cue) => {
                 cue.flip(&mut self.store.sounds);
                 self.store.save();

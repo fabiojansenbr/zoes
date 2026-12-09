@@ -41,14 +41,10 @@ pub struct Repo {
     /// Commits not on the branch's upstream yet; `None` before its first push.
     pub unpushed: Option<usize>,
     pub files: Vec<FileStat>,
+    /// Lines `files` add and remove, summed once as they're read since rows draw it every frame.
+    pub totals: (usize, usize),
     pub commits: Vec<Commit>,
     pub remotes: Vec<String>,
-}
-
-impl Repo {
-    pub fn totals(&self) -> (usize, usize) {
-        totals(&self.files)
-    }
 }
 
 pub fn totals(files: &[FileStat]) -> (usize, usize) {
@@ -167,7 +163,7 @@ pub fn read(run: &Runner, cwd: &str, untracked: bool) -> Option<Repo> {
         None => (0, 0, Vec::new()),
     };
     let unpushed = git(run, cwd, &["rev-list", "--count", "@{u}..HEAD"]).and_then(|n| n.trim().parse().ok());
-    Some(Repo { branch, base, ahead, behind, unpushed, files, commits, remotes: remote_names(run, cwd) })
+    Some(Repo { branch, base, ahead, behind, unpushed, totals: totals(&files), files, commits, remotes: remote_names(run, cwd) })
 }
 
 /// What `branch` was created from per its reflog, else origin's default branch, else main or master; origin's copy beats a local one, which may be stale.
@@ -863,6 +859,16 @@ mod tests {
         sh(&repo, &["switch", "-q", "feature"]);
         let got = read(&Runner::Local, r, true).unwrap();
         assert_eq!((got.base.as_deref(), got.ahead, got.behind), (Some("origin/develop"), 0, 0));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_read_sums_the_lines_its_files_change() {
+        let dir = scratch_repo("totals");
+        let repo = dir.join("repo");
+        std::fs::write(repo.join("one"), "a\n").unwrap();
+        std::fs::write(repo.join("two"), "b\nc\n").unwrap();
+        assert_eq!(read(&Runner::Local, repo.to_str().unwrap(), true).unwrap().totals, (3, 0));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

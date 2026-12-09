@@ -243,7 +243,6 @@ impl Render for TerminalPane {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(SURFACE_SUNKEN)
             .overflow_hidden()
             .on_any_mouse_down(cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(PaneEvent::Focus)))
             .drag_over::<ExternalPaths>(|s, _, _, _| s.shadow(vec![BoxShadow { inset: true, ..ui::ring(ACCENT, 1.5) }]))
@@ -319,8 +318,6 @@ impl Desktop {
             .min_h_0()
             .flex()
             .flex_col()
-            .border_t(px(0.5))
-            .border_color(SEPARATOR)
             .when(focused, |d| {
                 d.key_context(keys::CONTEXT)
                     .track_focus(&self.terminal.focus)

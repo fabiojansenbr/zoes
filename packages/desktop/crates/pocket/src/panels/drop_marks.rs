@@ -9,10 +9,12 @@ use workspace::tree::{Target, Tree};
 impl Panels {
     /// The caret or lit pane where the held tab would drop, and the tab itself under the pointer.
     pub(super) fn drop_marks(&self, tree: &str, tab: Option<Lead>, cx: &App) -> Option<Deferred> {
-        let ((_, d), (x, y)) = (self.drag.as_ref()?, self.at?);
-        if !d.away {
-            return None;
-        }
+        let (x, y) = self.at?;
+        let grab = match (&self.drag, self.row) {
+            (_, Some(_)) => 14.,
+            (Some((_, d)), None) if d.away => d.grab,
+            _ => return None,
+        };
         let t = &self.workspaces.read(cx)[tree].tree;
         let o = self.bounds;
         let mark = match self.aim {
@@ -22,7 +24,7 @@ impl Panels {
         };
         let ghost = div()
             .absolute()
-            .left(px(x - d.grab - o.x))
+            .left(px(x - grab - o.x))
             .top(px(y - 14. - o.y))
             .h(px(28.))
             .px(px(10.))
@@ -35,7 +37,7 @@ impl Panels {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(TEXT)
             .whitespace_nowrap()
-            .child(tab?.view());
+            .child(tab?.view(false, true));
         Some(deferred(div().absolute().inset_0().children(mark).child(ghost)))
     }
 
@@ -45,14 +47,34 @@ impl Panels {
         let layout = t.drawn_layout(o);
         let rect_of = |p| layout.iter().find(|&&(q, _)| q == p).map(|&(_, r)| r);
         Some(match target {
-            Target::Into { pane, index } if rect_of(pane).is_some_and(|r| y - r.y < drop::STRIP_H) => {
+            Target::Into { pane, index } if rect_of(pane).is_some_and(|r| y - r.y < drop::strip_h(pane, &self.bare)) => {
                 let r = rect_of(pane)?;
                 let caret = drop::caret(self.slots.get(&pane).map_or(&[][..], Vec::as_slice), index).unwrap_or(r.x + 12.).min(r.x + r.w - 12.).max(r.x + 12.);
                 div().absolute().left(px(caret - 1. - o.x)).top(px(r.y + 8. - o.y)).w(px(2.)).h(px(20.)).rounded(px(1.)).bg(ACCENT)
             }
             Target::Into { pane, .. } | Target::Split { pane, .. } => {
                 let edge = if let Target::Split { edge, .. } = target { Some(edge) } else { None };
-                let h = drop::highlight(rect_of(pane)?, edge);
+                let h = drop::highlight(rect_of(pane)?, drop::strip_h(pane, &self.bare), edge);
+                let label = match edge {
+                    Some(workspace::tree::Edge::Left) => "Split left",
+                    Some(workspace::tree::Edge::Right) => "Split right",
+                    Some(workspace::tree::Edge::Top) => "Split up",
+                    Some(workspace::tree::Edge::Bottom) => "Split down",
+                    None => "Add to this pane",
+                };
+                let chip = div()
+                    .mt(px(48.))
+                    .h(px(30.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .bg(SURFACE_SOLID)
+                    .shadow(ui::row_shadow())
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(TEXT)
+                    .child(label);
                 div()
                     .absolute()
                     .left(px(h.x - o.x))
@@ -63,6 +85,9 @@ impl Panels {
                     .border_1()
                     .border_color(ACCENT)
                     .bg(Hsla::from(ACCENT).opacity(0.12))
+                    .flex()
+                    .justify_center()
+                    .child(chip)
             }
         })
     }

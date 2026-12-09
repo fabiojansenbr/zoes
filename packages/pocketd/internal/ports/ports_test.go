@@ -1,0 +1,108 @@
+package ports
+
+import (
+	"net/netip"
+	"os"
+	"slices"
+	"testing"
+
+	"pocketd/internal/proc"
+	"pocketd/internal/proto"
+)
+
+func TestOnlyProcessesUnderATerminalsRootAreOwned(t *testing.T) {
+	table := map[int]proc.Entry{
+		10: {Pid: 10, Ppid: 1},
+		11: {Pid: 11, Ppid: 10},
+		12: {Pid: 12, Ppid: 11},
+		20: {Pid: 20, Ppid: 1},
+	}
+	got := owned(table, map[int]string{10: "t1"})
+	if len(got) != 3 || got[10] != "t1" || got[11] != "t1" || got[12] != "t1" {
+		t.Fatalf("owned = %v", got)
+	}
+}
+
+func TestAServersForksAndSecondAddressShowAsOnePort(t *testing.T) {
+	v4, v6 := netip.MustParseAddr("0.0.0.0"), netip.MustParseAddr("::")
+	table := map[int]proc.Entry{11: {Pid: 11, Ppid: 10, Pgrp: 11}, 12: {Pid: 12, Ppid: 11, Pgrp: 11}, 13: {Pid: 13, Ppid: 10, Pgrp: 13}}
+	got := list([]listener{{12, 8000, v4}, {13, 3000, v6}, {11, 8000, v6}, {11, 8000, v4}, {12, 8000, v6}}, table,
+		map[int]string{11: "t1", 12: "t1", 13: "t1"})
+	want := []proto.Port{
+		{Pid: 13, Pgid: 13, Port: 3000, Address: "::", TerminalID: "t1"},
+		{Pid: 11, Pgid: 11, Port: 8000, Address: "0.0.0.0", TerminalID: "t1"},
+	}
+	if !slices.EqualFunc(got, want, same) || got[0].Pgid != 13 || got[1].Pgid != 11 {
+		t.Fatalf("list = %+v", got)
+	}
+}
+
+func TestSubscribersHearOfPortsOnlyWhenTheyChange(t *testing.T) {
+	var found []proto.Port
+	m := NewMonitor(func() map[int]string { return nil })
+	m.scan = func(map[int]string) ([]proto.Port, error) { return found, nil }
+	msgs, stop := m.Subscribe()
+	defer stop()
+	one := []proto.Port{{Pid: 11, Port: 8000}}
+	for _, step := range [][]proto.Port{nil, one, one, nil} {
+		found = step
+		m.List()
+	}
+	var got []string
+	for len(msgs) > 0 {
+		got = append(got, string(<-msgs))
+	}
+	want := []string{
+		`{"type":"ports.list","ports":[{"pid":11,"pgid":0,"port":8000,"address":"","terminalId":"","cwd":"","argv":null,"startedAt":0}]}`,
+		`{"type":"ports.list","ports":[]}`,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pushed %q", got)
+	}
+}
+
+func TestAStopInTheTerminalsOwnGroupReachesOnlyTheListenerAndItsDescendants(t *testing.T) {
+	roots := map[int]string{10: "t1"}
+	procs := []proc.Entry{{Pid: 10, Ppid: 1, Pgrp: 10}, {Pid: 11, Ppid: 10, Pgrp: 10}, {Pid: 12, Ppid: 10, Pgrp: 10}, {Pid: 13, Ppid: 12, Pgrp: 10},
+		{Pid: 20, Ppid: 10, Pgrp: 20}, {Pid: 21, Ppid: 20, Pgrp: 20}}
+	if got := reach(12, 10, procs, roots); !slices.Equal(got, []int{12, 13}) {
+		t.Fatalf("sharing the root's group: %v", got)
+	}
+	if got := reach(21, 20, procs, roots); !slices.Equal(got, []int{20, 21}) {
+		t.Fatalf("a group of its own: %v", got)
+	}
+	if got := reach(10, 10, procs, roots); !slices.Equal(got, []int{10, 11, 12, 13}) {
+		t.Fatalf("a Terminal that is the server: %v", got)
+	}
+}
+
+func TestAStopInAGroupHoldingWhatTheListenerDidNotStartReachesOnlyItsOwnTree(t *testing.T) {
+	roots := map[int]string{10: "t1"}
+	procs := []proc.Entry{{Pid: 10, Ppid: 1, Pgrp: 10}, {Pid: 30, Ppid: 10, Pgrp: 30}, {Pid: 31, Ppid: 30, Pgrp: 30}, {Pid: 32, Ppid: 31, Pgrp: 30},
+		{Pid: 33, Ppid: 30, Pgrp: 30}}
+	if got := reach(31, 30, procs, roots); !slices.Equal(got, []int{31, 32}) {
+		t.Fatalf("beside the agent that ran it: %v", got)
+	}
+}
+
+func TestAStopLeavesZombiesOutOfReach(t *testing.T) {
+	roots := map[int]string{10: "t1"}
+	procs := []proc.Entry{{Pid: 10, Ppid: 1, Pgrp: 10}, {Pid: 11, Ppid: 10, Pgrp: 10}, {Pid: 12, Ppid: 11, Pgrp: 10, Zombie: true},
+		{Pid: 20, Ppid: 10, Pgrp: 20}, {Pid: 21, Ppid: 20, Pgrp: 20, Zombie: true}}
+	if got := reach(11, 10, procs, roots); !slices.Equal(got, []int{11}) {
+		t.Fatalf("sharing the root's group: %v", got)
+	}
+	if got := reach(20, 20, procs, roots); !slices.Equal(got, []int{20}) {
+		t.Fatalf("a group of its own: %v", got)
+	}
+}
+
+func TestAStopSparesTheTerminalsOwnProcessAndPocketd(t *testing.T) {
+	roots := map[int]string{10: "t1"}
+	if got := targets(11, []int{1, 10, 11, 12, os.Getpid()}, roots); !slices.Equal(got, []int{11, 12}) {
+		t.Fatalf("targets = %v", got)
+	}
+	if got := targets(10, []int{10, 12}, roots); !slices.Equal(got, []int{10, 12}) {
+		t.Fatalf("a Terminal that is the server: %v", got)
+	}
+}

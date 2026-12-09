@@ -7,12 +7,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-/// A button on the global rail, larger than the panel rail's so its selection reads from across the window.
+/// A button on the global rail, sized so its selection reads from across the window.
 pub(crate) const NAV_SLOT: f32 = 36.;
-
-pub(crate) fn rail_slot(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
-    slot(id, active, 32.)
-}
 
 pub(crate) fn slot(id: impl Into<ElementId>, active: bool, side: f32) -> Stateful<Div> {
     ui::control(div().id(id))
@@ -26,10 +22,6 @@ pub(crate) fn slot(id: impl Into<ElementId>, active: bool, side: f32) -> Statefu
         .cursor_pointer()
         .when(active, |d| d.bg(FILL_3))
         .when(!active, |d| d.hover(|s| s.bg(FILL_2)))
-}
-
-pub(crate) fn rail_button(id: impl Into<ElementId>, name: &str, active: bool) -> Stateful<Div> {
-    button(id, name, active, 32.)
 }
 
 fn button(id: impl Into<ElementId>, name: &str, active: bool, side: f32) -> Stateful<Div> {
@@ -52,7 +44,7 @@ pub(crate) fn inbox_button(
     open: bool,
     press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let button = tipped(button(id, "inbox", open, side), "Inbox").when(unseen > 0, |d| d.child(ui::count_badge(unseen).top(px(-3.)).right(px(-3.))));
+    let button = button(id, "inbox", open, side).when(unseen > 0, |d| d.child(ui::count_badge(unseen).top(px(-3.)).right(px(-3.))));
     ui::popover_trigger(button, open, press)
 }
 
@@ -122,10 +114,9 @@ impl Render for Rail {
                 None => fill.into_any_element(),
             }
         });
-        let title_line = f.rule.then(|| div().absolute().top(px(HEADER)).left_0().right_0().h(px(0.5)).bg(SEPARATOR));
-        let divider = div().absolute().top(px(HEADER)).bottom_0().right_0().w(px(0.5)).bg(SEPARATOR);
         let toggle = f.toggle.map(|toggle| {
-            let button = tipped(slot("rail-sidebar-toggle", false, TOGGLE).child(icon(toggle.icon(), 17., TEXT_2)), toggle.tip())
+            let button = slot("rail-sidebar-toggle", false, TOGGLE)
+                .child(icon(toggle.icon(), 17., TEXT_2))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::ToggleSidebar)));
             div().absolute().top(px((HEADER - TOGGLE) / 2.)).left(px(TOGGLE_AT)).child(button)
         });
@@ -136,8 +127,6 @@ impl Render for Rail {
                 .flex_none()
                 .h_full()
                 .children(fill)
-                .children(title_line)
-                .child(divider)
                 .child(
                     drag_area(div())
                         .relative()

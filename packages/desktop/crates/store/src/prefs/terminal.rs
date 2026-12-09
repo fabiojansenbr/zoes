@@ -43,9 +43,9 @@ impl Default for Terminal {
     fn default() -> Self {
         Self {
             font: Some("Geist Mono".into()),
-            size: 13,
-            line_height: 130,
-            padding: 4,
+            size: 12,
+            line_height: 150,
+            padding: 14,
             ligatures: false,
             scheme: Scheme::Default,
             custom: Scheme::Default.colors(),
@@ -215,9 +215,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_defaults_keep_todays_thirteen_point_seventeen_pixel_rows() {
+    fn the_defaults_are_twelve_point_text_on_eighteen_pixel_rows() {
         let t = Terminal::default();
-        assert_eq!((t.font.as_deref(), t.size, t.line(), t.padding), (Some("Geist Mono"), 13, 17., 4));
+        assert_eq!((t.font.as_deref(), t.size, t.line(), t.padding), (Some("Geist Mono"), 12, 18., 14));
     }
 
     #[test]

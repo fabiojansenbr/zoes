@@ -34,9 +34,18 @@ impl MoreMenu {
     }
 }
 
+impl MoreMenu {
+    /// Where the menu draws, so the pages it overlaps can park.
+    pub(crate) fn frame(&self) -> Bounds<Pixels> {
+        let (width, padding, rows, row) = (px(230.), px(6.), 2., px(32.));
+        Bounds::new(point(self.at.x - px(216.), self.at.y + px(18.)), size(width, padding * 2. + row * rows))
+    }
+}
+
 impl Render for MoreMenu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let menu = ui::pop(div().absolute().left(self.at.x - px(216.)).top(self.at.y + px(18.)).w(px(230.)).p(px(6.)).flex().flex_col()).occlude();
+        let frame = self.frame();
+        let menu = ui::pop(div().absolute().left(frame.origin.x).top(frame.origin.y).w(frame.size.width).p(px(6.)).flex().flex_col()).occlude();
         let Some(path) = self.path.clone() else { return menu };
         let reveal = path.clone();
         menu.child(menu_row("more-open", "external", "Open in editor", None).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
@@ -70,5 +79,19 @@ impl Desktop {
         match ev {
             MoreEvent::Done => self.close_overlay(window, cx),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MoreMenu;
+    use gpui_kit::{Bounds, point, px, size};
+
+    #[test]
+    fn the_menu_overlaps_the_pane_it_opens_in_but_not_the_one_beside_it() {
+        let menu = MoreMenu { at: point(px(900.), px(40.)), ..MoreMenu::default() };
+        let page = |x: f32| Bounds::new(point(px(x), px(80.)), size(px(400.), px(600.)));
+        assert!(menu.frame().intersects(&page(700.)));
+        assert!(!menu.frame().intersects(&page(0.)));
     }
 }

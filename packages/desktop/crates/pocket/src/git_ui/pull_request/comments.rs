@@ -1,8 +1,8 @@
 use super::PrSide;
-use super::body::{body_view, selectable_text};
+use super::body::selectable_text;
 use super::card::{small, thread_chip};
-use super::conversation::{button, fade_in, fade_into, field, gist, hover_actions, hover_button, key_hint, thread_button, who};
-use super::{CLIP, opening, place, spot};
+use super::conversation::{button, fade_in, field, gist, gutter, hover_actions, hover_button, key_hint, thread_button, who};
+use super::{hunk_tail, opening, place, spot};
 use crate::chat::markdown::{BODY_LINE, BODY_SIZE};
 use crate::util::{ago, now_ms};
 use git::github::{Comment, Pr, Thread, ThreadState};
@@ -23,58 +23,18 @@ pub(super) struct Shown<'a> {
     pub(super) can_send: bool,
 }
 
-/// The last `n` lines of a hunk, each with its line number in the new file; a removed line has none.
-fn numbered_tail(hunk: &str, n: usize) -> Vec<(Option<u32>, char, &str)> {
-    let mut at = 0;
-    let mut lines = Vec::new();
-    for l in hunk.lines() {
-        if let Some(head) = l.strip_prefix("@@") {
-            at = head.split('+').nth(1).and_then(|h| h.split([',', ' ']).next()?.parse::<u32>().ok()).map_or(0, |n| n.saturating_sub(1));
-            continue;
-        }
-        let kind = l.chars().next().unwrap_or(' ');
-        let number = (kind != '-').then(|| {
-            at += 1;
-            at
-        });
-        lines.push((number, kind, l.get(1..).unwrap_or("")));
-    }
-    lines.split_off(lines.len().saturating_sub(n))
-}
-
-/// The last lines of the code a thread is on, numbered in the new file.
+/// The last lines of the code a thread is on.
 fn code(t: &Thread) -> Option<Div> {
-    let lines = numbered_tail(t.comments.first().map_or("", |c| c.hunk.as_str()), 4);
+    let lines = hunk_tail(t.comments.first().map_or("", |c| c.hunk.as_str()), 4);
     (!lines.is_empty()).then(|| {
-        div()
-            .py(px(3.))
-            .bg(WELL)
-            .border_1()
-            .border_color(SEPARATOR)
-            .rounded(px(8.))
-            .overflow_hidden()
-            .font_family(MONO)
-            .text_size(px(11.))
-            .line_height(px(17.))
-            .children(lines.into_iter().map(|(n, kind, text)| {
-                let (bg, sign) = match kind {
-                    '+' => (Some(DIFF_ADD_BG), SUCCESS_TEXT),
-                    '-' => (Some(DIFF_DEL_BG), FAILED_TEXT),
-                    _ => (None, TEXT_3),
-                };
-                div()
-                    .flex()
-                    .whitespace_nowrap()
-                    .text_color(TEXT)
-                    .when_some(bg, |d, bg| d.bg(bg))
-                    .child(div().w(px(28.)).flex_none().pr(px(5.)).flex().justify_end().text_color(TEXT_3).children(n.map(|n| n.to_string())))
-                    .child(div().w(px(12.)).flex_none().flex().justify_center().text_color(sign).child(if kind == ' ' {
-                        String::new()
-                    } else {
-                        kind.to_string()
-                    }))
-                    .child(div().flex_1().min_w_0().pr(px(8.)).truncate().child(text.to_string()))
-            }))
+        div().font_family(MONO).text_size(px(12.)).line_height(px(19.)).text_color(TEXT).children(lines.into_iter().map(|l| {
+            let bg = match l.chars().next() {
+                Some('+') => Some(DIFF_ADD_BG),
+                Some('-') => Some(DIFF_DEL_BG),
+                _ => None,
+            };
+            div().px(px(9.)).truncate().when_some(bg, |d, bg| d.bg(bg)).child(l.get(1..).unwrap_or("").to_string())
+        }))
     })
 }
 
@@ -275,7 +235,8 @@ impl PrSide {
     }
 
     /// A thread in the Conversation: its file and line, the code, what was said, and what to do with it. A resolved one folds to a line.
-    pub(super) fn conv_thread(&self, i: usize, shown: &Shown, t: &Thread, cx: &mut Context<Self>) -> AnyElement {
+    /// `headed` has their name over the thread already, so their opening comment goes without one.
+    pub(super) fn conv_thread(&self, i: usize, shown: &Shown, t: &Thread, headed: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
         let (agent, can_send) = (shown.agent, shown.can_send);
         let state = t.state(self.track.thread_sent(shown.tree, shown.pr, &t.id));
         let whole = self.track.expanded.contains(&t.id);
@@ -289,18 +250,10 @@ impl PrSide {
                 });
             }
         };
-        let frame = |d: Stateful<Div>| {
-            d.relative().pl(px(12.)).flex().flex_col().child(
-                div().absolute().left_0().top(px(2.)).bottom(px(2.)).w(px(2.)).rounded_full().bg(if state == ThreadState::Resolved {
-                    SEPARATOR
-                } else {
-                    SEPARATOR_STRONG
-                }),
-            )
-        };
         let outdated = t.outdated.then(|| status_pill("Outdated", StatusMark::None));
         if state == ThreadState::Resolved && !whole {
-            return frame(div().id(("pr-thread-min", i)))
+            return div()
+                .id(("pr-thread-min", i))
                 .child(
                     div()
                         .id(("pr-thread-fold", i))
@@ -331,49 +284,30 @@ impl PrSide {
             .id(("pr-thread-path", i))
             .flex_1()
             .min_w_0()
-            .h(px(24.))
-            .ml(px(-4.))
-            .px(px(4.))
+            .text_ellipsis_start()
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .cursor_pointer()
+            .hover(|s| s.text_color(TEXT))
+            .child(place(t))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.view_thread(&view, cx)));
+        let head = div()
+            .px(px(9.))
+            .py(px(4.))
             .flex()
             .items_center()
-            .gap(px(7.))
-            .rounded(px(7.))
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_2))
-            .active(|s| s.bg(FILL_3))
-            .child(icon("file", 14., TEXT_3))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_ellipsis_start()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .font_family(MONO)
-                    .text_size(px(11.5))
-                    .text_color(TEXT_2)
-                    .child(place(t)),
-            )
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.view_thread(&view, cx)));
-        let head = div().h(px(24.)).mb(px(6.)).flex().items_center().gap(px(6.)).child(path).children(outdated).children(thread_chip(state)).when(
-            state == ThreadState::Resolved,
-            |d| {
-                d.child(
-                    div()
-                        .id(("pr-collapse", i))
-                        .size(px(24.))
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(7.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(FILL_2))
-                        .child(icon("chevron-up", 13., TEXT_3))
-                        .on_click(toggle(t.id.clone())),
-                )
-            },
-        );
+            .gap(px(6.))
+            .bg(FILL_1)
+            .text_size(px(11.5))
+            .line_height(px(16.))
+            .text_color(TEXT_3)
+            .child(path)
+            .children(outdated)
+            .children(thread_chip(state))
+            .when(state == ThreadState::Resolved, |d| {
+                d.child(div().id(("pr-collapse", i)).flex_none().cursor_pointer().child(icon("chevron-up", 13., TEXT_3)).on_click(toggle(t.id.clone())))
+            });
+        let card = div().rounded(px(8.)).border_1().border_color(SEPARATOR).overflow_hidden().child(head).children(code(t));
         let hidden = folded_replies(t.comments.len(), whole);
         let mut rows = Vec::new();
         for (k, comment) in t.comments.iter().enumerate() {
@@ -388,7 +322,6 @@ impl PrSide {
                         div()
                             .id(("pr-more", i))
                             .h(px(28.))
-                            .mt(px(8.))
                             .ml(px(-6.))
                             .px(px(6.))
                             .flex()
@@ -409,7 +342,7 @@ impl PrSide {
                 }
                 continue;
             }
-            rows.push(self.conv_comment(t, comment, cx));
+            rows.push(self.conv_comment(t, comment, k == 0 && headed == Some(comment.author.as_str()), cx));
         }
         let id = t.id.clone();
         let foot = if self.replying.as_deref() == Some(t.id.as_str()) {
@@ -426,7 +359,7 @@ impl PrSide {
                 .child(key_hint("reply"))
                 .child(button("pr-reply-cancel", "Cancel", false).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.cancel_reply(window, cx))))
                 .child(send);
-            fade_in("pr-reply-in", div().pt(px(8.)).child(field(58.).child(Textarea::new(&self.reply).appearance(false))).child(actions)).into_any_element()
+            fade_in("pr-reply-in", div().child(field(58.).child(Textarea::new(&self.reply).appearance(false))).child(actions)).into_any_element()
         } else {
             let reply = {
                 let id = id.clone();
@@ -445,26 +378,14 @@ impl PrSide {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&[], std::slice::from_ref(&id), cx)))
             });
             let fixing = (state == ThreadState::Sent).then(|| div().ml_auto().flex().items_center().children(thread_chip(state)));
-            div().pt(px(8.)).ml(px(-8.)).flex().gap(px(2.)).child(reply).child(resolve).children(send).children(fixing).into_any_element()
+            div().ml(px(-8.)).flex().gap(px(2.)).child(reply).child(resolve).children(send).children(fixing).into_any_element()
         };
-        frame(div().id(("pr-thread", i))).child(head).children(code(t)).children(rows).child(foot).into_any_element()
+        div().id(("pr-thread", i)).flex().flex_col().gap(px(6.)).child(card).children(rows).child(foot).into_any_element()
     }
 
-    fn conv_comment(&self, thread: &Thread, comment: &Comment, cx: &mut Context<Self>) -> AnyElement {
+    fn conv_comment(&self, thread: &Thread, comment: &Comment, headed: bool, cx: &mut Context<Self>) -> AnyElement {
         let key = format!("pr-thread-comment:{}:{}", thread.id, comment.id);
-        let (folded, drawn) = (self.track.folded(&key), self.track.drawn(&key));
-        let fold_key = key.clone();
-        let author = who(
-            SharedString::from(format!("{key}:author")),
-            self.face(&comment.author, 20.),
-            &comment.author,
-            ago(comment.at as i64, now_ms()),
-            folded.then(|| gist(&comment.body)),
-        )
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.track.toggle_folded(&fold_key);
-            cx.notify();
-        }));
+        let (folded, drawn) = (!headed && self.track.folded(&key), headed || self.track.drawn(&key));
         let group = SharedString::from(key.clone());
         let mut actions = Vec::new();
         if !folded {
@@ -481,26 +402,33 @@ impl PrSide {
                 );
             }
         }
-        let head = div().relative().min_h(px(24.)).flex().items_center().child(author).children(hover_actions(group.clone(), actions));
+        let actions = hover_actions(group.clone(), actions);
+        let row = div().id(SharedString::from(key.clone())).group(group);
+        if headed {
+            let body = self.said_body(&key, &comment.body, cx);
+            return row.relative().child(body).children(actions.map(|a| a.bottom_auto())).into_any_element();
+        }
+        let fold_key = key.clone();
+        let what = format!("replied · {}", ago(comment.at as i64, now_ms()));
+        let author = who(SharedString::from(format!("{key}:author")), &comment.author, what, folded.then(|| gist(&comment.body))).on_click(cx.listener(
+            move |this, _: &ClickEvent, _, cx| {
+                this.track.toggle_folded(&fold_key);
+                cx.notify();
+            },
+        ));
+        let head = div().relative().flex().items_center().child(author).children(actions);
         let body = drawn.then(|| {
-            self.folding(
-                &key,
-                div().mt(px(4.)).child(self.clipped(
-                    &key,
-                    CLIP,
-                    body_view(&key, &comment.body, &mut |g, pictures| self.pictures(g, pictures, cx)),
-                    fade_into(None),
-                    cx,
-                )),
-            )
+            let said = self.said_body(&key, &comment.body, cx);
+            self.folding(&key, said)
         });
-        div().id(SharedString::from(key)).group(group).pt(px(10.)).child(head).children(body).into_any_element()
+        let said = [head.into_any_element()].into_iter().chain(body).collect();
+        row.child(gutter(self.face(&comment.author, 20.), said)).into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{authors, folded_replies, numbered_tail};
+    use super::{authors, folded_replies};
     use git::github::Comment;
 
     #[test]
@@ -522,12 +450,5 @@ mod tests {
         let said = |author: &str| Comment { author: author.into(), ..Comment::default() };
         assert_eq!(authors(&[said("mingo"), said("hoang"), said("mingo"), said("linh")]), vec!["mingo", "hoang", "linh"]);
         assert!(authors(&[]).is_empty());
-    }
-
-    #[test]
-    fn a_hunks_tail_numbers_its_lines_in_the_new_file_and_leaves_removed_ones_unnumbered() {
-        let hunk = "@@ -40,3 +41,3 @@\n a\n-b\n+c\n d";
-        assert_eq!(numbered_tail(hunk, 3), vec![(None, '-', "b"), (Some(42), '+', "c"), (Some(43), ' ', "d")]);
-        assert!(numbered_tail("", 3).is_empty());
     }
 }

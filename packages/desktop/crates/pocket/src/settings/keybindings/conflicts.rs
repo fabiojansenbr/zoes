@@ -559,12 +559,12 @@ mod tests {
     fn a_prompts_format_key_keeps_working_ahead_of_an_earlier_spot_and_loses_to_an_added_key() {
         let c = Custom::default();
         assert_eq!(
-            first(&c, "Toggle rail", Slot::Spot, "cmd-i"),
-            (Level::Shared, "In a prompt with text selected, ⌘I is Italic. Everywhere else it runs Toggle rail.".into())
+            first(&c, "Toggle sidebar", Slot::Spot, "cmd-i"),
+            (Level::Shared, "In a prompt with text selected, ⌘I is Italic. Everywhere else it runs Toggle sidebar.".into())
         );
         let mut rail = c.clone();
-        put(&mut rail, &SHORTCUTS[at("Toggle rail")], Slot::Spot, &k("cmd-i"));
-        assert_eq!(dispatch(&rail, "cmd-i", &["Root", "Input"]), ["desktop::FormatItalic", "desktop::ToggleRail"]);
+        put(&mut rail, &SHORTCUTS[at("Toggle sidebar")], Slot::Spot, &k("cmd-i"));
+        assert_eq!(dispatch(&rail, "cmd-i", &["Root", "Input"]), ["desktop::FormatItalic", "desktop::ToggleSidebar"]);
         assert_eq!(
             first(&c, "Go to Activity", Slot::New, "cmd-i"),
             (Level::Warn, "Prompts lose ⌘I (Italic): your shortcut comes later in the keymap, so it runs first.".into())
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn undo_brings_a_removed_key_back_as_an_extra_one_when_a_newer_key_holds_its_spot() {
         let mut c = Custom::default();
-        let rail = at("Toggle rail");
+        let rail = at("Toggle sidebar");
         remove(&mut c, &SHORTCUTS[rail], Slot::Spot);
         put(&mut c, &SHORTCUTS[rail], Slot::New, &k("cmd-u"));
         let told = undo_remove(&SHORTCUTS, &mut c, rail, &k("cmd-\\"), true).unwrap();
@@ -710,7 +710,7 @@ mod tests {
     #[test]
     fn undo_refuses_to_bring_a_key_back_as_an_extra_one_when_that_would_change_what_it_does() {
         let mut c = Custom::default();
-        let rail = at("Toggle rail");
+        let rail = at("Toggle sidebar");
         put(&mut c, &SHORTCUTS[rail], Slot::Spot, &k("cmd-i"));
         remove(&mut c, &SHORTCUTS[rail], Slot::Spot);
         put(&mut c, &SHORTCUTS[rail], Slot::New, &k("cmd-u"));

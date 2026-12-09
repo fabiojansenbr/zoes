@@ -6,6 +6,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::empty;
 use crate::explorer::mermaid::Diagrams;
 use crate::fs::fs_for;
+use crate::git_ui::diff::detail::is_preview;
 use crate::syntax::language_for;
 use crate::util::basename;
 use code::{Mark, code_pane, gutter};
@@ -412,7 +413,7 @@ impl<V> PreviewState<V> {
 
     /// Forgets the files of panes that closed; their unsaved edits stay.
     pub fn retain_panes(&mut self, panes: &[PaneId]) {
-        self.panes.retain(|p, _| panes.contains(p));
+        self.panes.retain(|p, _| panes.contains(p) || is_preview(*p));
     }
 }
 
@@ -465,7 +466,7 @@ impl Previews {
 
     pub(crate) fn retain_panes(&mut self, panes: &[PaneId]) {
         self.state.retain_panes(panes);
-        self.views.retain(|p, _| panes.contains(p));
+        self.views.retain(|p, _| panes.contains(p) || is_preview(*p));
     }
 
     pub(crate) fn set_autosave(&mut self, task: Task<()>) {

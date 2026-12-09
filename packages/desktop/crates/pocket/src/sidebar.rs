@@ -5,7 +5,6 @@ mod filter;
 pub(crate) mod fold;
 pub(crate) mod header;
 pub(crate) mod host;
-pub(crate) mod panel;
 pub(crate) mod rail;
 pub(crate) mod rename;
 mod reorder;
@@ -16,7 +15,7 @@ pub(crate) mod sessions;
 mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Column, HAS_LIGHTS, Layout, Overlay, RAIL, RowMenu, Screen, Side, id, lights_drawn_in_lead, state};
+use crate::desktop::chrome::{Column, HAS_LIGHTS, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
 use crate::desktop::project::Placement;
 use crate::git_ui::pull_requests;
 use crate::glide::Glide;
@@ -26,7 +25,6 @@ use crate::region;
 use crate::renames::{self, Renames, Slot};
 use crate::sidebar::fold::{Closing, Fold};
 use crate::sidebar::header::{HeaderEvent, ProjectsHeader};
-use crate::sidebar::panel::{Panel, PanelRail};
 use crate::sidebar::rail::Rail;
 use crate::sidebar::rename::Rename;
 use crate::sidebar::reorder::Reorder;
@@ -179,11 +177,7 @@ pub struct Sidebar {
     pub(crate) menu_at: Option<Point<Pixels>>,
     pub(crate) inbox: Entity<Inbox>,
     pub(crate) rail: Entity<Rail>,
-    pub(crate) panel_rail: Entity<PanelRail>,
-    pub(crate) panel_view: Entity<Panel>,
     pub(crate) agent_cli: Entity<crate::agent_cli::AgentCli>,
-    /// The right-hand panel shows; collapsed at launch.
-    panel_open: bool,
     /// The worktree row being renamed.
     pub(crate) rename: Option<Rename>,
     /// Which row's hover card shows.
@@ -196,20 +190,16 @@ pub struct Sidebar {
     frame: Option<AsideFrame>,
     /// The lead column, between its `lead_stop`s.
     pub(crate) lead: Glide,
-    /// How far the right-hand panel is open.
-    pub(crate) panel: Glide,
     reorder: Reorder,
     pub(crate) drawer: drawer::Drawer,
 }
 
 impl Sidebar {
-    pub fn new(panel_open: bool, agent_skips: std::collections::BTreeSet<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(agent_skips: std::collections::BTreeSet<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions…"));
         let sessions = cx.new(|_| SessionList::new(search.clone()));
         let inbox = cx.new(|cx| Inbox::new(window, cx));
         let rail = cx.new(|_| Rail::default());
-        let panel_rail = cx.new(|_| PanelRail::default());
-        let panel_view = cx.new(|_| Panel::default());
         let header = cx.new(|cx| ProjectsHeader::new(window, cx));
         let theme_card = cx.new(|_| ThemeCard::new());
         let space_header = cx.new(|cx| SpaceHeader::new(theme_card.clone(), cx));
@@ -223,10 +213,7 @@ impl Sidebar {
             menu_at: None,
             inbox,
             rail,
-            panel_rail,
-            panel_view,
             agent_cli: cx.new(|_| crate::agent_cli::AgentCli::new(agent_skips)),
-            panel_open,
             rename: None,
             hover: Hover::default(),
             header,
@@ -235,7 +222,6 @@ impl Sidebar {
             placement: RefCell::default(),
             frame: None,
             lead: Glide::default().response(LEAD_RESPONSE),
-            panel: Glide::default(),
             reorder: Reorder::default(),
             drawer: Default::default(),
         }
@@ -245,22 +231,9 @@ impl Sidebar {
         [self.reorder.threads.clone(), self.reorder.projects.clone()]
     }
 
-    pub(crate) fn panel_open(&self) -> bool {
-        self.panel_open
-    }
-
-    pub(crate) fn set_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        if self.panel_open != open {
-            self.panel_open = open;
-            cx.notify();
-        }
-    }
-
-    /// Steps the lead column toward `layout` and the panel toward open or shut; true while either still moves.
+    /// Steps the lead column toward `layout`; true while it still moves.
     pub(crate) fn tick(&mut self, layout: Layout, now: Instant, reduce_motion: bool) -> bool {
-        let lead = self.lead.tick(lead_stop(layout), now, reduce_motion);
-        let panel = self.panel.tick(f32::from(u8::from(self.panel_open)), now, reduce_motion);
-        lead || panel
+        self.lead.tick(lead_stop(layout), now, reduce_motion)
     }
 
     pub(crate) fn query(&self, cx: &App) -> String {
@@ -304,7 +277,7 @@ impl Sidebar {
 
 impl Desktop {
     pub(crate) fn sidebar_subs(sidebar: &Entity<Sidebar>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
-        let (search, sessions, space_header, theme_card, rail_spaces, inbox, rail, panel_rail, panel_view, header) = {
+        let (search, sessions, space_header, theme_card, rail_spaces, inbox, rail, header) = {
             let s = sidebar.read(cx);
             (
                 s.search.clone(),
@@ -314,8 +287,6 @@ impl Desktop {
                 s.rail_spaces.clone(),
                 s.inbox.clone(),
                 s.rail.clone(),
-                s.panel_rail.clone(),
-                s.panel_view.clone(),
                 s.header.clone(),
             )
         };
@@ -332,8 +303,6 @@ impl Desktop {
             cx.subscribe_in(&theme_card, window, Self::on_theme_card_event),
             cx.subscribe_in(&rail_spaces, window, Self::on_switcher_event),
             cx.subscribe_in(&rail, window, Self::on_rail_event),
-            cx.subscribe_in(&panel_rail, window, Self::on_panel_rail_event),
-            cx.subscribe_in(&panel_view, window, Self::on_panel_view_event),
         ]
     }
 
@@ -388,7 +357,7 @@ impl Desktop {
                 self.store.save();
                 cx.notify();
             }
-            SidebarEvent::OpenChanges => self.pick_side(Side::Changes, cx),
+            SidebarEvent::OpenChanges => self.show_panel(workspace::Panel::Changes, cx),
             SidebarEvent::Rename(tree) => self.start_rename(tree.clone(), window, cx),
             SidebarEvent::Renamed { tree, title } => self.save_rename(tree, title, cx),
             SidebarEvent::GroupRenamed { group, name } => {
@@ -598,7 +567,7 @@ impl Desktop {
                 } else {
                     RowMark::Status
                 };
-                let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals());
+                let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals);
                 TreeFrame { diff, sub, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {

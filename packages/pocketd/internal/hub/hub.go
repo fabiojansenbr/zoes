@@ -29,6 +29,13 @@ func (h *Hub) subscribe(subagents bool) (<-chan []byte, func()) {
 	return ch, func() { h.drop(ch) }
 }
 
+// Len is how many subscribers there are.
+func (h *Hub) Len() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs)
+}
+
 func (h *Hub) drop(ch chan []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

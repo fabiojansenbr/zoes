@@ -2,7 +2,7 @@ mod lanes;
 mod row;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{SEAM, Side, empty, seam_handle};
+use crate::desktop::chrome::{SEAM, empty, seam_handle};
 use crate::git_ui::diff::{At, changed};
 use git::graph::{GraphRow, Lanes};
 use git::{CommitFile, GraphCommit, Tips};
@@ -12,13 +12,13 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use theme::*;
-use workspace::Doc;
 use workspace::tree::Axis;
+use workspace::{Doc, Panel};
 
 const PAGE: usize = 50;
 const ROW_GROUP: &str = "graph-row";
 const REVEAL: Duration = Duration::from_millis(200);
-const HEADER: f32 = 28.;
+const HEADER: f32 = 32.;
 /// The open graph's top padding, header and three rows.
 const MIN_GRAPH: f32 = 4. + HEADER + 3. * lanes::H;
 const MIN_CHANGES: f32 = 120.;
@@ -389,24 +389,21 @@ impl Render for Graph {
         let header = div()
             .id("graph-header")
             .h(px(HEADER))
-            .pl(px(6.))
-            .pr(px(6.))
+            .px(px(12.))
             .flex()
             .items_center()
             .gap(px(6.))
-            .rounded(px(8.))
             .cursor_pointer()
-            .hover(|s| s.bg(FILL_1))
-            .child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_4))
-            .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child("Graph"))
+            .child(ui::disclosure(open, 12., TEXT_2))
+            .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child("Graph"))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.open = !this.open;
                 this.reload(cx);
                 cx.notify();
             }));
-        let section = div().flex().flex_col().border_t(px(0.5)).border_color(SEPARATOR).pt(px(4.)).child(div().px(px(8.)).child(header));
+        let section = div().flex().flex_col().border_t(px(1.)).border_color(SEPARATOR).pt(px(4.)).child(header);
         if !open {
-            return section.flex_none().pb(px(4.));
+            return section.flex_none().pb(px(6.));
         }
         let body = if !fresh {
             div()
@@ -426,7 +423,7 @@ impl Render for Graph {
 
 impl Desktop {
     pub(crate) fn refresh_graph(&mut self, cx: &mut Context<Self>) {
-        let (cwd, active) = (self.cwd(cx), self.side == Side::Changes);
+        let (cwd, active) = (self.cwd(cx), self.panel_shown(Panel::Changes, cx));
         self.graph.update(cx, |g, cx| g.refresh(cwd, active, cx));
     }
 

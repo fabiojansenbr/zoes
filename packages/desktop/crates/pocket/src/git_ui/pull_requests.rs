@@ -193,41 +193,6 @@ pub(crate) fn detail(pr: &Pr) -> String {
     }
 }
 
-struct PrCard {
-    title: String,
-    line: String,
-}
-
-impl Render for PrCard {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        ui::pop(div())
-            .p(px(10.))
-            .max_w(px(320.))
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .text_size(px(12.))
-            .text_color(TEXT_2)
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(self.title.clone()))
-            .child(self.line.clone())
-    }
-}
-
-/// `#123` in `color`, with its title and checks on hover.
-pub(crate) fn chip(id: impl Into<ElementId>, pr: &Pr, color: Token) -> Stateful<Div> {
-    let (title, line) = (format!("#{} {}", pr.number, pr.title), detail(pr));
-    div()
-        .id(id)
-        .flex_none()
-        .font_family(MONO)
-        .text_size(px(11.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .child(format!("#{}", pr.number))
-        .tooltip(move |_, cx| cx.new(|_| PrCard { title: title.clone(), line: line.clone() }).into())
-        .tooltip_show_delay(Duration::from_millis(350))
-}
-
 /// The PR's icon and its colour, as GitHub shows its state.
 pub(crate) fn glyph(pr: &Pr) -> (&'static str, Token) {
     match pr.state {

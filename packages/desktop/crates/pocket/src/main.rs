@@ -40,6 +40,7 @@ mod registry;
 mod removal;
 mod renames;
 mod settings;
+mod side_panel;
 mod sidebar;
 mod sign_in;
 mod slide;

@@ -53,7 +53,7 @@ impl Desktop {
 
     /// A chat can't change provider, so a model from another one opens a new chat: asked which kind if there's a
     /// conversation to carry, else in this one's place.
-    pub(super) fn switch_chat_agent(&mut self, id: &str, provider: String, model: String, cx: &mut Context<Self>) {
+    pub(crate) fn switch_chat_agent(&mut self, id: &str, provider: String, model: String, cx: &mut Context<Self>) {
         close_menu(self, cx);
         let Some(agent) = self.agents.get(id) else { return };
         let switch = switching(!self.chat_conversation(agent, cx).is_empty(), self.chat_busy(agent, cx), agent.tokens_used);
@@ -61,6 +61,11 @@ impl Desktop {
         if switch == Switch::Ask {
             self.ask(Confirm::SwitchAgent { agent: id.to_string(), provider, model }, cx);
             return cx.notify();
+        }
+        // In its own pane, closing once the new chat is there: a top workspace holding only this chat stays open.
+        if switch == Switch::Replace && self.swap_chat_agent(&terminal, &provider, &model, cx) {
+            self.model_used(&provider, &model, cx);
+            return;
         }
         if self.open_switched_chat(id, &provider, &model, false, cx) && switch == Switch::Replace {
             self.close_pane(&terminal, cx);

@@ -1,10 +1,12 @@
+pub(crate) mod detail;
+use detail::Mode;
 mod row;
 use row::{add_button, fold_start};
 pub(crate) use row::{code, hunk};
 
 use crate::add_to_chat::{Body, ChatComposer, Quote};
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Side, doc_bar, empty};
+use crate::desktop::chrome::{doc_bar, empty};
 use crate::explorer::preview::image_format;
 use crate::git_ui::pull_request::PrSide;
 use crate::syntax::{Spans, language_for, line_spans};
@@ -19,12 +21,16 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use theme::*;
 use ui::{self, Segment};
-use workspace::Doc;
 use workspace::tree::PaneId;
+use workspace::{Doc, Panel};
 
 pub(crate) const NUM: f32 = 44.;
 pub(crate) const SIGN: f32 = 18.;
 pub(crate) const ROW: f32 = 22.;
+/// The diff view's line number column, sign column and line height at 12.5pt.
+const LN: f32 = 34.;
+const MARK: f32 = 16.;
+const LINE: f32 = 20.;
 
 /// Styles `d` as code in the chosen code font at `size` points, its lines never shorter than a row.
 pub(crate) fn code_text(d: Div, size: u32) -> Div {
@@ -73,6 +79,13 @@ pub struct DiffLoad {
     colors: Option<(Sides, Vec<Spans>)>,
     dark: bool,
     images: Option<Images>,
+}
+
+impl DiffLoad {
+    /// The lines read and their colours, for a view that keeps no file of its own.
+    pub(crate) fn lines(self) -> (Vec<Line>, Vec<Spans>) {
+        (self.lines, self.colors.map(|(_, hl)| hl).unwrap_or_default())
+    }
 }
 
 /// Reads and diffs `path` as `at` compares it, colouring it only when the lines differ from `shown`. Run off the UI thread.
@@ -517,7 +530,12 @@ enum Meta {
 
 pub struct DiffPane {
     pub(crate) view: DiffView,
+    /// Whether the sides show apart: the setting, where the pane has room for them.
     pub(crate) split: bool,
+    /// The setting for whether the sides show apart.
+    pref: bool,
+    /// How much room the pane has: a panel's preview says, a tab measures its own.
+    mode: Mode,
     pub(crate) options: git::Options,
     pub(crate) code_size: u32,
     pub(crate) cards: Cards,
@@ -529,7 +547,17 @@ impl EventEmitter<DiffEvent> for DiffPane {}
 
 impl DiffPane {
     fn new(chat: Entity<TextareaState>) -> Self {
-        Self { view: DiffView::default(), split: false, options: git::Options::default(), code_size: 0, cards: Cards::default(), head: None, chat }
+        Self {
+            view: DiffView::default(),
+            split: false,
+            pref: false,
+            mode: Mode::Wide,
+            options: git::Options::default(),
+            code_size: 0,
+            cards: Cards::default(),
+            head: None,
+            chat,
+        }
     }
 
     /// One side of a row: pressing picks its line, dragging or shift-clicking stretches the pick; "+" or a drag opens the composer.
@@ -567,15 +595,16 @@ impl DiffPane {
     fn row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(&row) = self.view.rows.get(ix) else { return Empty.into_any_element() };
         match row {
-            Row::Unified(i) => self.cell("line", i, vec![self.view.lines[i].old, self.view.lines[i].new], 2. * NUM - 10., cx).w_full().into_any_element(),
+            Row::Unified(i) => self.cell("line", i, vec![self.view.lines[i].old, self.view.lines[i].new], 2. * LN - 10., cx).w_full().into_any_element(),
             Row::Split(Some(i), _) | Row::Split(None, Some(i)) if self.view.lines[i].kind == Kind::Hunk => self.fold("fold", i, cx).w_full().into_any_element(),
             Row::Split(l, r) => {
                 let lines = &self.view.lines;
                 let mut side = |id, i: Option<usize>, n: fn(&Line) -> Option<usize>| match i {
-                    Some(i) => self.cell(id, i, vec![n(&lines[i])], NUM - 10., cx).flex_1().min_w_0().into_any_element(),
-                    None => div().flex_1().min_h(px(ROW)).bg(SURFACE_SUNKEN).into_any_element(),
+                    Some(i) => self.cell(id, i, vec![n(&lines[i])], LN - 10., cx).flex_1().min_w_0(),
+                    None => div().id(id).flex_1().min_h(px(LINE)).bg(FILL_1),
                 };
-                div().w_full().flex().child(side("old", l, |l| l.old)).child(side("new", r, |l| l.new)).into_any_element()
+                let (old, new) = (side("old", l, |l| l.old), side("new", r, |l| l.new));
+                div().w_full().flex().child(old).child(new.border_l(px(1.)).border_color(SEPARATOR)).into_any_element()
             }
             Row::Composer => {
                 let card = self.cards.composer.as_ref().map(|(chat, q)| chat.update(cx, |c, cx| c.card(q, false, cx)));
@@ -604,7 +633,17 @@ impl DiffPane {
     }
 
     fn card_margin(&self) -> f32 {
-        if self.split { NUM + SIGN } else { 2. * NUM + SIGN }
+        if self.split { LN + MARK } else { 2. * LN + MARK }
+    }
+
+    /// Lays the rows out again when the setting `pref` or the pane's `mode` changes whether the sides show apart.
+    pub(crate) fn fit(&mut self, pref: bool, mode: Mode) {
+        (self.pref, self.mode) = (pref, mode);
+        let split = detail::splits(pref, mode);
+        if split != self.split {
+            self.split = split;
+            self.view.layout(true, split);
+        }
     }
 
     fn expand(&mut self, start: usize, cx: &mut Context<Self>) {
@@ -658,7 +697,7 @@ impl DiffPane {
             .flex()
             .items_center()
             .gap(px(8.))
-            .when(!head.image, |d| {
+            .when(!head.image && self.mode == Mode::Wide, |d| {
                 d.child(div().id("diff-mode").child(ui::segmented(
                     vec![
                         Segment { icon: None, value: false, label: "Unified".into(), badge: None },
@@ -697,13 +736,11 @@ impl Render for DiffPane {
         let body = match self.view.images.clone() {
             Some(images) => image_sides(images).into_any_element(),
             None => {
-                let rows = list(self.view.list.clone(), cx.processor(|this, ix, _, cx| this.row(ix, cx))).pb(px(8.));
+                let rows = list(self.view.list.clone(), cx.processor(|this, ix, _, cx| this.row(ix, cx))).pb(px(12.));
                 code_text(div(), self.code_size)
+                    .line_height(px((self.code_size as f32 * LINE / 12.5).round().max(LINE)))
                     .flex_1()
                     .min_h_0()
-                    .bg(PAGE)
-                    .border_t(px(0.5))
-                    .border_color(SEPARATOR)
                     .overflow_hidden()
                     .child(rows.size_full())
                     .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| this.end_drag(window, cx)))
@@ -711,7 +748,15 @@ impl Render for DiffPane {
                     .into_any_element()
             }
         };
-        div().flex_1().min_h_0().flex().flex_col().children(bar).child(body)
+        let measure = bar.is_some().then(|| {
+            detail::measure(cx, |p: &mut Self, width, _| {
+                let mode = detail::mode(width);
+                let changed = mode != p.mode;
+                p.fit(p.pref, mode);
+                changed
+            })
+        });
+        div().relative().flex_1().min_h_0().flex().flex_col().children(measure).children(bar).child(body)
     }
 }
 
@@ -755,9 +800,9 @@ impl DiffState {
     /// Shows `load` in `pane` unless another file, fold state, diff option or appearance was picked while it ran.
     pub fn apply(&mut self, pane: PaneId, load: DiffLoad, cx: &mut App) -> bool {
         let Some(entity) = self.get(pane).cloned() else { return false };
-        let (options, split) = (self.options, self.split);
+        let options = self.options;
         let changed = entity.update(cx, |p, cx| {
-            let changed = p.view.apply(load, options, split);
+            let changed = p.view.apply(load, options, p.split);
             if changed {
                 cx.notify();
             }
@@ -769,10 +814,9 @@ impl DiffState {
 
     /// Pins `threads`, of a PR into `pr_base`, to the PR diffs on show, keeping their scroll position, then scrolls to the thread asked for.
     pub fn pin(&mut self, threads: &[Thread], pr_base: Option<&str>, cx: &mut App) {
-        let split = self.split;
         for s in self.panes.values() {
             s.view.update(cx, |p, cx| {
-                p.view.pin(threads, pr_base, split);
+                p.view.pin(threads, pr_base, p.split);
                 cx.notify();
             });
         }
@@ -788,8 +832,8 @@ impl DiffState {
         let split = self.split;
         for s in self.panes.values() {
             s.view.update(cx, |p, cx| {
-                p.split = split;
-                p.view.layout(reset, split);
+                (p.pref, p.split) = (split, detail::splits(split, p.mode));
+                p.view.layout(reset, p.split);
                 cx.notify();
             });
         }
@@ -798,28 +842,26 @@ impl DiffState {
     /// Moves the composer to `pane`, dropping the pick another pane held.
     pub fn draft_in(&mut self, pane: PaneId, cx: &mut App) {
         self.drafting = pane;
-        let split = self.split;
         for s in self.panes.iter().filter(|(p, _)| **p != pane).map(|(_, s)| s) {
             s.view.update(cx, |p, cx| {
-                p.view.drop_pick(split);
+                p.view.drop_pick(p.split);
                 cx.notify();
             });
         }
     }
 
     pub fn cancel_draft(&self, cx: &mut App) {
-        let split = self.split;
         if let Some(entity) = self.get(self.drafting) {
             entity.update(cx, |p, cx| {
                 p.view.pick.cancel();
-                p.view.layout(false, split);
+                p.view.layout(false, p.split);
                 cx.notify();
             });
         }
     }
 
     pub fn retain_panes(&mut self, panes: &[PaneId]) {
-        self.panes.retain(|p, _| panes.contains(p));
+        self.panes.retain(|p, _| panes.contains(p) || detail::is_preview(*p));
     }
 }
 
@@ -858,7 +900,7 @@ impl Desktop {
                 entity
             }
         };
-        entity.update(cx, |p, _| (p.split, p.options, p.code_size) = (split, options, code_size));
+        entity.update(cx, |p, _| (p.pref, p.split, p.options, p.code_size) = (split, detail::splits(split, p.mode), options, code_size));
         entity
     }
 
@@ -880,8 +922,7 @@ impl Desktop {
 
     /// Shows `path` in `pane` as `at` compares it, dropping the pick, folds and lines of another file.
     pub(crate) fn select_diff(&mut self, pane: PaneId, path: String, at: At, cx: &mut Context<Self>) {
-        let split = self.diff.split;
-        self.diff_entity(pane, cx).update(cx, |p, _| p.view.select(path, at, split));
+        self.diff_entity(pane, cx).update(cx, |p, _| p.view.select(path, at, p.split));
     }
 
     pub fn diff_view(&mut self, pane: PaneId, cx: &mut Context<Self>) -> AnyElement {
@@ -924,6 +965,25 @@ impl Desktop {
         entity.into_any_element()
     }
 
+    /// `pane`'s diff as a panel previews `path` in it, read anew when the pane showed another file; `mode` says whether it has room for two sides.
+    pub(crate) fn panel_diff(&mut self, pane: PaneId, path: String, at: At, mode: Mode, cx: &mut Context<Self>) -> Entity<DiffPane> {
+        if !self.diff.view(pane, cx).is_some_and(|v| v.shows(&path, &at)) {
+            let pins = matches!(at, At::Compare(_));
+            self.select_diff(pane, path, at, cx);
+            if pins {
+                self.pin_threads(cx);
+            }
+            self.load_diff(pane, cx);
+        }
+        let cards = self.diff_cards(pane, cx);
+        let (entity, pref) = (self.diff_entity(pane, cx), self.diff.split);
+        entity.update(cx, |p, _| {
+            p.fit(pref, mode);
+            (p.cards, p.head) = (cards, None);
+        });
+        entity
+    }
+
     fn diff_cards(&mut self, pane: PaneId, cx: &mut Context<Self>) -> Cards {
         let Some(v) = self.diff.view(pane, cx) else { return Cards::default() };
         let composing = v.rows.contains(&Row::Composer);
@@ -939,8 +999,7 @@ impl Desktop {
     pub fn open_changes(&mut self, path: Option<String>, pin: bool, cx: &mut Context<Self>) {
         let shown = self.diff.view(self.focused_pane(cx), cx).and_then(|v| v.working_file()).map(str::to_string);
         let path = path.or(shown).or_else(|| self.repo(cx)?.files.first().map(|f| f.path.clone()));
-        self.side = Side::Changes;
-        self.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        self.show_panel(Panel::Changes, cx);
         match path {
             Some(path) => self.open_doc(Doc::Diff(path), pin, cx),
             None => cx.notify(),
@@ -962,6 +1021,7 @@ impl Desktop {
         for pane in self.diff.panes.keys().copied().collect::<Vec<_>>() {
             self.read_diff_in_background(pane, Vec::new(), cx);
         }
+        self.changes.update(cx, |c, cx| c.recolor(cx));
     }
 
     fn read_diff_in_background(&mut self, pane: PaneId, shown: Vec<Line>, cx: &mut Context<Self>) {

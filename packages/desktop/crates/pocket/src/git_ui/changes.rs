@@ -1,28 +1,30 @@
 pub(crate) mod commit_box;
 mod compare;
-mod header;
+mod detail;
+mod feed;
+pub(crate) mod header;
 mod rows;
 mod scope;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, empty};
-use crate::git_ui::diff::At;
+use crate::git_ui::diff::detail::{self as layout, Mode};
+use crate::git_ui::diff::{At, DiffPane, changed};
 use crate::git_ui::graph::{Graph, with_graph};
 use crate::git_ui::pull_requests::PrItem;
 use crate::region;
 use crate::renames::Slot;
 use compare::CompareView;
-use git::github::Pr;
 use git::{FileStat, Repo};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::*;
 use std::collections::{BTreeMap, HashSet};
-use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 use store::scope::Scope;
-use theme::{TEXT_3, Token};
+use theme::{SEPARATOR, TEXT_3};
 use workspace::Doc;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -94,11 +96,13 @@ impl Section {
     }
 }
 
+#[derive(PartialEq)]
 enum Item {
     Dir { key: String, label: String, depth: usize, open: bool },
     File { file: FileStat, depth: usize },
 }
 
+#[derive(PartialEq)]
 enum Row {
     Header(Section, Vec<String>),
     Item(Section, Item),
@@ -223,8 +227,11 @@ pub(crate) struct Inputs {
     pub(crate) scope: Scope,
     pub(crate) tree: bool,
     pub(crate) git: Arc<store::prefs::Git>,
-    pub(crate) shown: Option<(String, At)>,
-    pub(crate) pr: Option<(Arc<Pr>, Token)>,
+    /// The preview's diff, kept under the panel's own preview key.
+    pub(crate) detail: Option<Entity<DiffPane>>,
+    /// Whether the settings show a diff's sides apart.
+    pub(crate) split: bool,
+    pub(crate) options: git::Options,
     pub(crate) offer: Option<Offer>,
     pub(crate) composing: bool,
     pub(crate) ship_menu: bool,
@@ -235,7 +242,7 @@ pub(crate) struct Inputs {
 
 impl PartialEq for Inputs {
     fn eq(&self, other: &Self) -> bool {
-        let Self { cwd, repo, scope, tree, git, shown, pr, offer, composing, ship_menu, branch_was, seamed, viewing } = self;
+        let Self { cwd, repo, scope, tree, git, detail, split, options, offer, composing, ship_menu, branch_was, seamed, viewing } = self;
         let same_repo = match (repo, &other.repo) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (None, None) => true,
@@ -246,8 +253,9 @@ impl PartialEq for Inputs {
             && *scope == other.scope
             && *tree == other.tree
             && *git == other.git
-            && *shown == other.shown
-            && *pr == other.pr
+            && *detail == other.detail
+            && *split == other.split
+            && *options == other.options
             && *offer == other.offer
             && *composing == other.composing
             && *ship_menu == other.ship_menu
@@ -258,20 +266,28 @@ impl PartialEq for Inputs {
 }
 
 pub(crate) enum ChangesEvent {
-    Stage { paths: Vec<String>, staged: bool },
+    Stage {
+        paths: Vec<String>,
+        staged: bool,
+    },
     Discard(Vec<String>),
-    Open { path: String, pin: bool },
+    /// A file picked to preview beside the list, or the panel's width changed how it shows one.
+    Preview,
     OpenDoc(Doc, bool),
+    Split(bool),
     Scope(String, Scope),
     ToggleTree,
     ToggleDraft,
-    ShowPr,
     OpenPr(String),
     CreatePr,
     ShipMenu(bool),
     Refresh,
     WriteMessage,
-    Compared { cwd: String, against: String, read: Result<Option<Vec<FileStat>>, String> },
+    Compared {
+        cwd: String,
+        against: String,
+        read: Result<Option<Vec<FileStat>>, String>,
+    },
     Shipped(String, Repo),
 }
 
@@ -284,7 +300,17 @@ pub struct Changes {
     pub(crate) commit_menu: bool,
     pub(crate) menu: bool,
     folded: HashSet<String>,
-    scroll: UniformListScrollHandle,
+    list: ListState,
+    /// The list's rows as last drawn, so a change remeasures only the rows it touches.
+    rows: Rc<[Row]>,
+    /// The file previewed and how it's compared.
+    pub(crate) preview: Option<(String, At)>,
+    pub(crate) detail_menu: bool,
+    width: f32,
+    /// Where the list's seam was dragged to, beside the preview.
+    list_w: Option<f32>,
+    pub(crate) mode: Mode,
+    feed: feed::Feed,
     view: CompareView,
     pub(crate) compare_menu: bool,
     search: Entity<InputState>,
@@ -326,7 +352,14 @@ impl Changes {
             commit_menu: false,
             menu: false,
             folded: HashSet::new(),
-            scroll: UniformListScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Top, px(400.)),
+            rows: Rc::new([]),
+            preview: None,
+            detail_menu: false,
+            width: 0.,
+            list_w: None,
+            mode: Mode::default(),
+            feed: feed::Feed::default(),
             view: CompareView::default(),
             compare_menu: false,
             search,
@@ -355,12 +388,12 @@ impl Changes {
     }
 
     pub(crate) fn menu_open(&self) -> bool {
-        self.commit_menu || self.menu || self.compare_menu
+        self.commit_menu || self.menu || self.compare_menu || self.detail_menu
     }
 
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
         if self.menu_open() {
-            (self.commit_menu, self.menu, self.compare_menu) = (false, false, false);
+            (self.commit_menu, self.menu, self.compare_menu, self.detail_menu) = (false, false, false, false);
             cx.notify();
         }
     }
@@ -368,30 +401,76 @@ impl Changes {
 
 impl Render for Changes {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let panel = div().flex_1().min_h_0().flex().flex_col();
+        let measure = layout::measure(cx, |this: &mut Self, width, cx| {
+            let (moved, mode) = (this.width != width, layout::mode(width));
+            if mode != this.mode {
+                cx.emit(ChangesEvent::Preview);
+            }
+            (this.width, this.mode) = (width, mode);
+            moved
+        });
+        let panel = div().relative().flex_1().min_h_0().flex().child(measure);
         let Some(repo) = self.inputs.repo.clone() else {
-            return panel.child(empty("Not a git repository."));
+            return panel.flex_col().child(empty("Not a git repository."));
         };
         let cwd = self.inputs.cwd.clone().unwrap_or_default();
         let scope = self.inputs.scope.clone();
         let against = self.compare_branch();
-        let changes = if scope.compare {
-            self.compare_list(&cwd, against.as_deref(), cx)
-        } else if repo.files.is_empty() {
-            div().flex_1().child(empty("No changes."))
-        } else {
-            self.rows_list(change_rows(&repo.files, self.inputs.tree, &self.folded), cx)
+        let narrow = self.mode == Mode::Narrow;
+        let compared = (scope.compare && narrow)
+            .then(|| against.as_deref().and_then(|a| self.view.get(&cwd, a)?.files.clone().filter(|f| !f.is_empty()).map(|f| (a.to_string(), f))))
+            .flatten();
+        let changes = match (scope.compare, compared) {
+            (true, Some((against, files))) => self.feed(&files, At::Compare(against), cx),
+            (true, _) => self.compare_list(&cwd, against.as_deref(), cx),
+            _ if repo.files.is_empty() => clean(&repo),
+            _ if narrow => self.feed(&repo.files, At::Working, cx),
+            _ => self.rows_list(change_rows(&repo.files, self.inputs.tree, &self.folded), cx),
         };
         let notice =
             self.view.notice(&cwd).filter(|_| scope.compare).map(|n| div().px(px(16.)).pb(px(6.)).text_size(px(12.)).text_color(TEXT_3).child(n.to_string()));
         let (graph, seamed, viewing) = (self.graph.clone(), self.inputs.seamed, self.inputs.viewing.clone());
-        panel
+        let list = div()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
             .child(self.changes_header(&repo, cx))
             .child(self.scope_bar(&scope, against.as_deref(), cx))
             .children(notice)
             .children((!scope.compare).then(|| self.commit_box(&repo, cx)))
-            .child(with_graph(&graph, changes, self.inputs.cwd.clone(), seamed, viewing, cx))
+            .child(with_graph(&graph, changes, self.inputs.cwd.clone(), seamed, viewing, cx));
+        if narrow {
+            return panel.flex_col().child(list.flex_1());
+        }
+        let detail = self.detail(&repo, cx);
+        let w = layout::list_width(self.width, self.list_w);
+        let set: fn(&mut Self, Option<f32>) = |this, x| this.list_w = x;
+        panel
+            .child(list.w(px(w)).flex_none().border_r(px(1.)).border_color(SEPARATOR))
+            .child(detail)
+            .child(layout::list_seam("changes-list-seam", w, set, cx))
+            .on_drag_move(layout::on_list_seam("changes-list-seam", set, cx))
     }
+}
+
+/// What the list shows once everything is committed: the last commit, above the graph.
+fn clean(repo: &Repo) -> Div {
+    let last = repo.commits.first().map(|c| format!("Committed “{}” to {}.", c.subject, repo.branch));
+    div()
+        .flex_1()
+        .min_h_0()
+        .p(px(24.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .text_size(px(13.))
+        .text_color(theme::TEXT_3)
+        .child(theme::icon("check", 22., theme::TEXT_3))
+        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(theme::TEXT).child("Working tree clean"))
+        .children(last.map(|l| div().text_center().child(l)))
 }
 
 impl Changes {
@@ -416,26 +495,27 @@ impl Changes {
         }
     }
 
-    fn rows_list(&self, rows: Vec<Row>, cx: &mut Context<Self>) -> Div {
-        let list = uniform_list(
-            "changes",
-            rows.len(),
-            cx.processor(move |this, range: Range<usize>, _, cx| {
-                rows[range]
-                    .iter()
-                    .map(|row| match row {
-                        Row::Header(s, paths) => this.section(*s, paths, cx).into_any_element(),
-                        Row::Item(s, item) => this.tree_item(*s, item, cx),
-                    })
-                    .collect::<Vec<_>>()
+    fn rows_list(&mut self, rows: Vec<Row>, cx: &mut Context<Self>) -> Div {
+        let rows: Rc<[Row]> = rows.into();
+        let (range, count) = changed(&self.rows, &rows);
+        if !range.is_empty() || count > 0 {
+            self.list.splice(range, count);
+        }
+        self.rows = rows.clone();
+        let list = list(
+            self.list.clone(),
+            cx.processor(move |this, ix, _, cx| {
+                let row = match &rows[ix] {
+                    Row::Header(s, paths) => this.section(*s, paths, cx).into_any_element(),
+                    Row::Item(s, item) => this.tree_item(*s, item, cx),
+                };
+                div().px(px(6.)).pb(px(1.)).child(row).into_any_element()
             }),
         )
-        .track_scroll(&self.scroll)
         .size_full()
-        .px(px(8.))
-        .pt(px(6.))
+        .pt(px(2.))
         .pb(px(8.));
-        div().relative().flex_1().min_h_0().child(list).vertical_scrollbar(&self.scroll)
+        div().relative().flex_1().min_h_0().child(list).vertical_scrollbar(&self.list)
     }
 
     fn stage(&mut self, paths: Vec<String>, staged: bool, cx: &mut Context<Self>) {
@@ -564,12 +644,6 @@ impl Desktop {
         let cwd = self.cwd(cx);
         let repo = self.repo_handle(cx);
         let scope = cwd.as_deref().map(|c| self.scope(c)).unwrap_or_default();
-        let shown = self.diff.view(self.focused_pane(cx), cx).and_then(|v| Some((v.file.clone()?, v.at.clone())));
-        let pr = cwd.as_deref().and_then(|tree| {
-            let pr = self.prs.get(tree)?;
-            let shared = held.pr.as_ref().map(|(p, _)| p).filter(|p| ***p == *pr).cloned();
-            Some((shared.unwrap_or_else(|| Arc::new(pr.clone())), self.pr_verdict(tree, pr, cx).0))
-        });
         let offer = cwd.as_deref().zip(repo.as_deref()).and_then(|(tree, r)| self.prs.item(tree, &r.branch, r.base.as_deref())).map(Offer::of);
         let branch_was = cwd
             .as_deref()
@@ -582,8 +656,9 @@ impl Desktop {
             scope,
             tree: self.store.diff.tree,
             git: if *held.git == self.store.git { held.git.clone() } else { Arc::new(self.store.git.clone()) },
-            shown,
-            pr,
+            detail: held.detail.clone(),
+            split: self.store.diff.split,
+            options: self.diff.options,
             offer,
             ship_menu: self.pr.read(cx).ship_menu,
             branch_was,
@@ -594,7 +669,9 @@ impl Desktop {
 
     /// Hands the panel what it reads of `Desktop`; before it draws and before anything calls into it.
     pub(crate) fn sync_changes(&mut self, cx: &mut Context<Self>) {
-        let inputs = self.changes_inputs(self.changes.read(cx).inputs(), cx);
+        let detail = self.changes_detail(cx);
+        let mut inputs = self.changes_inputs(self.changes.read(cx).inputs(), cx);
+        inputs.detail = detail;
         self.changes.update(cx, |c, cx| c.hand(inputs, cx));
     }
 
@@ -670,8 +747,17 @@ impl Desktop {
                 self.changes.update(cx, |c, cx| c.land_compare(cwd.clone(), against.clone(), read.clone(), cx));
             }
             ChangesEvent::Discard(paths) => self.ask_discard(paths.clone(), cx),
-            ChangesEvent::Open { path, pin } => self.open_changes(Some(path.clone()), *pin, cx),
+            ChangesEvent::Preview => {
+                self.sync_changes(cx);
+                cx.notify();
+            }
             ChangesEvent::OpenDoc(doc, pin) => self.open_doc(doc.clone(), *pin, cx),
+            ChangesEvent::Split(split) => {
+                self.store.diff.split = *split;
+                self.apply_diff_style(cx);
+                self.save_soon(cx);
+                cx.notify();
+            }
             ChangesEvent::Scope(cwd, scope) => self.set_scope(cwd.clone(), scope.clone(), cx),
             ChangesEvent::ToggleTree => {
                 self.store.diff.tree = !self.store.diff.tree;
@@ -683,7 +769,6 @@ impl Desktop {
                 self.save_soon(cx);
                 cx.notify();
             }
-            ChangesEvent::ShowPr => self.show_pr_side(cx),
             ChangesEvent::OpenPr(url) => self.open_pr(url.clone(), window, cx),
             ChangesEvent::CreatePr => self.open_pr_composer(window, cx),
             ChangesEvent::ShipMenu(open) => {

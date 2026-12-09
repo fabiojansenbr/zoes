@@ -7,6 +7,8 @@ pub struct Summary {
     pub id: String,
     pub terminal_id: String,
     pub title: String,
+    /// The title is still the first prompt's line, until the agent names the session.
+    pub provisional: bool,
     pub cwd: String,
     pub provider: String,
     pub model: Option<String>,

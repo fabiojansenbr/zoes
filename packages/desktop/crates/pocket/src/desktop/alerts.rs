@@ -142,6 +142,7 @@ impl Desktop {
             Event::Registry(list) => return self.on_registry(host, list, cx),
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
+            Event::PortStopped { request, stopped } => return self.on_port_stopped(request, stopped, cx),
             ev => ev,
         };
         let Some(ev) = self.on_agent_reply(ev, window, cx) else { return };
@@ -208,6 +209,7 @@ impl Desktop {
             self.sync_agent_cli(providers, cx);
         }
         if let Some(before) = &listed {
+            self.renames.retitled(before, &self.agents.list, Instant::now());
             self.delegated_listed();
             self.delegated_roles_changed(before, cx);
         }

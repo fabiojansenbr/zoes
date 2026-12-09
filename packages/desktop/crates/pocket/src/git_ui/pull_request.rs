@@ -28,7 +28,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING_TEXT};
+use theme::{FAILED_TEXT, MERGED, MERGED_TEXT, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING, WAITING_TEXT};
+
+use timeline::said;
 
 const NOTICE: Duration = Duration::from_millis(4000);
 
@@ -153,7 +155,7 @@ pub(crate) fn checks_summary(pr: &Pr) -> String {
 /// The Status row: its glyph, what it says and its colour.
 pub(crate) fn status_label(pr: &Pr) -> (&'static str, &'static str, Token) {
     match pr.state {
-        PrState::Merged => ("merge", "Merged", MERGED),
+        PrState::Merged => ("merge", "Merged", MERGED_TEXT),
         PrState::Closed => ("pull-request-closed", "Closed", FAILED_TEXT),
         _ if pr.draft => ("pull-request-draft", "Draft", TEXT_3),
         _ => ("pull-request", "Ready for review", SUCCESS_TEXT),
@@ -171,12 +173,6 @@ pub(crate) fn fixing_text(agent: &str, items: usize) -> String {
 
 pub(crate) fn resolving_text(agent: &str) -> String {
     format!("{agent} is resolving the conflict")
-}
-
-/// Whether the open PR holds something for someone to fix: a conflict, a failed check, asked-for changes or an unresolved thread, draft or not.
-pub(crate) fn pr_wants_you(pr: &Pr) -> bool {
-    pr.state == PrState::Open
-        && (pr.mergeable == Mergeable::Conflicting || pr.checks.failed > 0 || pr.review == Review::ChangesRequested || pr.unresolved().next().is_some())
 }
 
 /// What `tree`'s card says while `gh` works for it; its open composer says it instead.
@@ -259,10 +255,10 @@ pub(crate) fn merge_head(pr: &Pr) -> (&'static str, &'static str, Token, String)
         Gate::Ready => ("circle-check", "Ready to merge", SUCCESS_TEXT, gate_text(gate, &pr.base)),
         Gate::Conflicts => ("warning", "Conflicts", FAILED_TEXT, gate_text(gate, &pr.base)),
         Gate::ChecksFailed => ("circle-x", "Checks failed", FAILED_TEXT, format!("{} failed", plural(pr.checks.failed.into(), "check"))),
-        Gate::ChecksRunning => ("clock", "Checks pending", WAITING_TEXT, format!("{} in progress", plural(pr.checks.pending.into(), "check"))),
+        Gate::ChecksRunning => ("clock", "Checks pending", WAITING, format!("{} in progress", plural(pr.checks.pending.into(), "check"))),
         Gate::ChangesRequested | Gate::ReviewRequired => {
             let asked = review_lines(pr).into_iter().find(|(r, _)| *r == Review::ChangesRequested).map(|(_, t)| t);
-            ("people", "Review required", WAITING_TEXT, asked.unwrap_or_else(|| gate_text(gate, &pr.base)))
+            ("people", "Review required", WAITING, asked.unwrap_or_else(|| gate_text(gate, &pr.base)))
         }
         Gate::Checking => ("clock", "Checking", TEXT_3, gate_text(gate, &pr.base)),
         Gate::Blocked | Gate::Draft | Gate::Done => ("lock", "Can't merge yet", TEXT_3, gate_text(gate, &pr.base)),
@@ -287,15 +283,13 @@ impl Sent {
     }
 }
 
-/// Which of the panel's two views is on screen; Conversation slides in over the PR.
+/// Which of the panel's two views is on screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum PrView {
     #[default]
     Main,
     Conversation,
 }
-
-pub(crate) const SLIDE: Duration = Duration::from_millis(300);
 
 /// The panel's choices and what agents were sent, apart from the inputs so it tests without a window.
 pub(crate) struct Track {
@@ -304,12 +298,12 @@ pub(crate) struct Track {
     pub(crate) method: Method,
     pub(crate) delete_after: bool,
     pub(crate) view: PrView,
-    /// When the views last started sliding; both are drawn until they settle.
-    slid: Option<Instant>,
     /// The Checks row is unfolded to every run.
     pub(crate) checks_open: bool,
     /// Each two-way control's last flip, so its transition plays only right after one, never when it first shows.
     flips: HashMap<&'static str, Flip>,
+    /// How much was said on each PR, by its address, when its Conversation was last drawn.
+    seen: HashMap<String, usize>,
     /// The Conversation lists resolved threads too.
     pub(crate) all: bool,
     /// Threads shown whole: a resolved one unfolded, or a long one with every reply.
@@ -352,9 +346,9 @@ impl Default for Track {
             method: Method::default(),
             delete_after: true,
             view: PrView::default(),
-            slid: None,
             checks_open: false,
             flips: HashMap::new(),
+            seen: HashMap::new(),
             all: false,
             expanded: HashSet::new(),
             folded: HashSet::new(),
@@ -457,18 +451,15 @@ impl Track {
         flip(&mut self.whole, key);
     }
 
-    /// Slides to `view`; nothing moves when it is already there.
-    pub(crate) fn show(&mut self, view: PrView, now: Instant) {
-        if self.view != view {
-            self.view = view;
-            self.slid = Some(now);
-            self.flip("view", now);
+    /// Marks what is said on `pr` as read, while the Conversation is the view drawn.
+    pub(crate) fn see(&mut self, pr: &Pr) {
+        if self.view == PrView::Conversation {
+            self.seen.insert(pr.url.clone(), said(pr));
         }
     }
 
-    /// Whether the views are still on their way, so the one leaving is drawn too.
-    pub(crate) fn sliding(&self, now: Instant) -> bool {
-        self.slid.is_some_and(|at| now.saturating_duration_since(at) < SLIDE)
+    pub(crate) fn unread(&self, pr: &Pr) -> bool {
+        said(pr) > self.seen.get(&pr.url).copied().unwrap_or_default()
     }
 
     pub(crate) fn toggle_checks(&mut self) {
@@ -759,32 +750,18 @@ impl PrSide {
         }
     }
 
-    /// Slides to `view`, then draws once more after the slide so the view that left stops being drawn.
     pub(crate) fn show_view(&mut self, view: PrView, cx: &mut Context<Self>) {
-        let now = Instant::now();
-        if self.track.view == view {
-            return;
+        if self.track.view != view {
+            self.track.view = view;
+            self.shut_menus(cx);
+            cx.notify();
         }
-        self.track.show(view, now);
-        self.shut_menus(cx);
-        cx.spawn(async |this, cx| {
-            cx.background_executor().timer(SLIDE).await;
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
-        cx.notify();
     }
 
     pub(crate) fn settle(&mut self, status: impl Fn(&str) -> Option<Status>, cx: &mut Context<Self>) {
         if self.track.settle(status) {
             cx.notify();
         }
-    }
-
-    /// Where the PR of `tree` stands, in its colour, as its card's header says it.
-    pub(crate) fn verdict(&self, tree: &str, pr: &Pr, agent: &str) -> (Token, String) {
-        let busy = card_busy(self.busy.as_ref(), self.composing.as_deref(), tree);
-        verdict(pr, self.track.fixing(tree, pr).as_ref(), busy, agent)
     }
 
     pub(crate) fn open_pr(&self, url: String, _: &mut Window, cx: &mut Context<Self>) {
@@ -1077,14 +1054,14 @@ impl PrSide {
 #[cfg(test)]
 mod tests {
     use super::{
-        CLIP, Length, PrView, SLIDE, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits,
-        gate_text, hunk_tail, merge_head, pr_repo, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        CLIP, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits, gate_text,
+        hunk_tail, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
     use git::{Commit, FileStat, Repo};
-    use std::time::{Duration, Instant};
-    use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, WAITING_TEXT};
+    use std::time::Duration;
+    use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, WAITING, WAITING_TEXT};
 
     fn repo(files: usize, ahead: usize, unpushed: Option<usize>) -> Repo {
         let file = |i: usize| FileStat { path: format!("{i}.rs"), added: 1, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None };
@@ -1135,21 +1112,6 @@ mod tests {
 
     fn pr() -> Pr {
         Pr { number: 12, url: "https://github.com/acme/app/pull/12".into(), head: "aaa".into(), base: "main".into(), ..Pr::default() }
-    }
-
-    #[test]
-    fn a_pr_wants_you_for_a_conflict_a_failed_check_asked_changes_or_an_open_thread_while_it_is_open() {
-        assert!(!pr_wants_you(&pr()));
-        assert!(pr_wants_you(&Pr { mergeable: Mergeable::Conflicting, ..pr() }));
-        assert!(pr_wants_you(&Pr { checks: Checks { failed: 1, ..Checks::default() }, ..pr() }));
-        assert!(pr_wants_you(&Pr { review: Review::ChangesRequested, ..pr() }));
-        assert!(pr_wants_you(&Pr { threads: vec![thread("T1")], ..pr() }));
-        assert!(!pr_wants_you(&Pr { threads: vec![thread("T1")], state: PrState::Merged, ..pr() }));
-        assert!(pr_wants_you(&Pr { draft: true, checks: Checks { failed: 1, ..Checks::default() }, ..pr() }), "a draft's failure still wants you");
-        assert!(
-            pr_wants_you(&Pr { review: Review::ChangesRequested, checks: Checks { pending: 1, ..Checks::default() }, ..pr() }),
-            "asked-for changes while checks run"
-        );
     }
 
     fn thread(id: &str) -> Thread {
@@ -1381,7 +1343,7 @@ mod tests {
     #[test]
     fn the_merge_card_heads_with_who_holds_the_merge_back() {
         let asked = super::Pr { review: Review::ChangesRequested, reviews: vec![("kai".into(), Review::ChangesRequested)], ..super::Pr::default() };
-        assert_eq!(merge_head(&asked), ("people", "Review required", WAITING_TEXT, "kai requested changes".into()));
+        assert_eq!(merge_head(&asked), ("people", "Review required", WAITING, "kai requested changes".into()));
         let unasked = super::Pr { review: Review::Required, mergeable: Mergeable::Clean, ..super::Pr::default() };
         assert_eq!(merge_head(&unasked).3, "Needs an approving review");
         let failing = super::Pr { checks: Checks { failed: 2, ..Checks::default() }, ..asked.clone() };
@@ -1454,18 +1416,6 @@ mod tests {
     }
 
     #[test]
-    fn the_views_slide_only_on_a_change_and_draw_both_only_while_sliding() {
-        let (mut track, at) = (Track::default(), Instant::now());
-        track.show(PrView::Main, at);
-        assert!(!track.sliding(at));
-        assert_eq!(track.flips("view"), None);
-        track.show(PrView::Conversation, at);
-        assert_eq!((track.view, track.flips("view").map(|f| f.count)), (PrView::Conversation, Some(1)));
-        assert!(track.sliding(at + SLIDE - Duration::from_millis(1)));
-        assert!(!track.sliding(at + SLIDE));
-    }
-
-    #[test]
     fn a_control_counts_its_flips_so_only_a_flip_animates() {
         let mut track = Track::default();
         assert_eq!(track.flips("checks"), None);
@@ -1476,11 +1426,25 @@ mod tests {
     }
 
     #[test]
-    fn a_flip_plays_only_until_its_transition_ends_so_a_view_shown_again_sits_still() {
-        let (mut track, at) = (Track::default(), Instant::now());
-        track.show(PrView::Conversation, at);
-        let flip = track.flips("view").unwrap();
-        assert!(flip.playing(SLIDE, at + SLIDE - Duration::from_millis(1)));
-        assert!(!flip.playing(SLIDE, at + SLIDE));
+    fn a_flip_plays_only_until_its_transition_ends_so_a_control_shown_again_sits_still() {
+        let mut track = Track::default();
+        track.toggle_checks();
+        let (flip, over) = (track.flips("checks").unwrap(), Duration::from_millis(150));
+        assert!(flip.playing(over, flip.at + over - Duration::from_millis(1)));
+        assert!(!flip.playing(over, flip.at + over));
+    }
+
+    #[test]
+    fn the_conversation_is_unread_until_it_has_been_drawn_with_all_that_was_said() {
+        let mut track = Track::default();
+        let mut pr = Pr { notes: vec![Default::default()], ..pr() };
+        track.see(&pr);
+        assert!(track.unread(&pr), "the Overview shows none of it");
+        track.view = PrView::Conversation;
+        track.see(&pr);
+        track.view = PrView::Main;
+        assert!(!track.unread(&pr));
+        pr.notes.push(Default::default());
+        assert!(track.unread(&pr));
     }
 }

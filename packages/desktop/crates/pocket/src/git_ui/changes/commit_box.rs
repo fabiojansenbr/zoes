@@ -9,11 +9,7 @@ use theme::*;
 
 type Act<V> = Box<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
 
-pub(crate) fn primary_pill() -> Div {
-    ui::primary(div().h(px(30.)).flex().rounded(px(9.))).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(ON_PRIMARY)
-}
-
-/// The primary button with a chevron beside it that opens `menu`; it looks pressable only when `ready`.
+/// The primary button with a chevron beside it that opens `menu`; it takes the primary colour only when `ready`.
 #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
 pub(crate) fn split_button<V: 'static>(
     id: &'static str,
@@ -26,7 +22,8 @@ pub(crate) fn split_button<V: 'static>(
     menu: Stateful<Div>,
     cx: &mut Context<V>,
 ) -> Div {
-    let wash = Token::new(0xffffff1a, 0x1717171a);
+    let wash = black().opacity(0.08);
+    let ink = if ready { ON_PRIMARY } else { TEXT_2 };
     let primary = div()
         .id(id)
         .flex_1()
@@ -35,27 +32,25 @@ pub(crate) fn split_button<V: 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(6.))
-        .rounded_l(px(9.))
+        .gap(px(7.))
+        .rounded_l(px(8.))
         .child(lead)
         .child(label)
         .when(ready, |d| d.cursor_pointer().hover(|s| s.bg(wash)))
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| main(this, window, cx)));
     let chevron = div()
         .id((id, 1u32))
-        .w(px(30.))
+        .w(px(34.))
         .h_full()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded_r(px(9.))
-        .border_l(px(0.5))
-        .border_color(Token::new(0xffffff33, 0x17171733))
+        .rounded_r(px(8.))
         .cursor_pointer()
         .hover(|s| s.bg(wash))
         .when(open, |d| d.bg(wash))
-        .child(icon("chevron-down", 12., ON_PRIMARY));
+        .child(icon("chevron-down", 13., ink));
     let chevron = ui::popover_trigger(
         chevron,
         open,
@@ -64,7 +59,18 @@ pub(crate) fn split_button<V: 'static>(
             cx.notify();
         }),
     );
-    let button = primary_pill().when(!ready, |d| d.opacity(0.5)).child(primary).child(chevron);
+    let button = div()
+        .h(px(32.))
+        .flex()
+        .items_center()
+        .rounded(px(8.))
+        .bg(if ready { PRIMARY } else { FILL_4 })
+        .text_size(px(13.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(ink)
+        .child(primary)
+        .child(div().w(px(1.)).h(px(18.)).flex_none().bg(black().opacity(0.3)))
+        .child(chevron);
     let menu = ui::pop(menu).w(px(232.)).p(px(6.)).flex().flex_col().occlude();
     div().relative().child(button).when(open, |d| d.child(ui::dropdown(34., ui::menu_in((id, 2u32), menu))))
 }
@@ -73,19 +79,18 @@ impl Changes {
     pub(super) fn commit_box(&self, repo: &Repo, cx: &mut Context<Self>) -> Div {
         let item = self.inputs.offer.as_ref().map(Offer::item);
         let shipping = ship(repo, item.as_ref());
-        let wrap = div().flex_none().px(px(10.)).pb(px(6.)).flex().flex_col().gap(px(8.));
+        let wrap = div().flex_none().px(px(8.)).pb(px(6.)).flex().flex_col();
         if self.inputs.composing && shipping != Ship::Commit {
             return wrap.children(self.commit_error());
         }
         if let Some(ship) = Some(shipping).filter(|s| *s != Ship::Commit) {
-            return wrap.child(self.ship_row(repo, ship, cx)).children(self.commit_error());
+            return wrap.child(self.ship_row(repo, ship, cx).mt(px(8.))).children(self.commit_error());
         }
         let has_changes = !repo.files.is_empty();
         let write = div()
             .id("commit-write")
             .size(px(24.))
             .mt(px(5.))
-            .mr(px(5.))
             .flex()
             .flex_none()
             .items_center()
@@ -93,23 +98,28 @@ impl Changes {
             .rounded(px(7.))
             .map(|d| if self.writing { d.child(spinner("commit-writing", 13., TEXT_3)) } else { d.child(icon("sparkle", 14., TEXT_3)) })
             .when(has_changes && !self.writing, |d| {
-                d.cursor_pointer().hover(|s| s.bg(FILL_3)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_message(cx)))
+                d.cursor_pointer().hover(|s| s.bg(FILL_2)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_message(cx)))
             })
             .when(!has_changes, |d| d.opacity(0.4));
         let field = div()
+            .mt(px(4.))
+            .min_h(px(34.))
+            .pl(px(2.))
+            .pr(px(4.))
             .flex()
-            .items_start()
-            .rounded(px(10.))
-            .bg(SURFACE)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
+            .items_center()
+            .rounded(px(8.))
+            .bg(FILL_2)
             .text_size(px(13.))
+            .line_height(px(18.))
+            .text_color(TEXT)
             .child(div().flex_1().min_w_0().child(Textarea::new(&self.input).appearance(false)))
             .when(self.inputs.git.ai, |d| d.child(write));
         let commit_all = self.inputs.git.commit_all;
         let label = commit_label(&repo.files, self.busy, commit_all);
         let ready = commit_ready(&repo.files, &self.input.read(cx).value(), self.busy.is_some(), commit_all);
-        let lead =
-            if self.busy.is_some() { spinner("commit-busy", 13., ON_PRIMARY).into_any_element() } else { icon("check", 14., ON_PRIMARY).into_any_element() };
+        let ink = if ready { ON_PRIMARY } else { TEXT_2 };
+        let lead = if self.busy.is_some() { spinner("commit-busy", 13., ink).into_any_element() } else { icon("check", 14., ink).into_any_element() };
         let menu = div()
             .id("commit-menu")
             .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -146,13 +156,14 @@ impl Changes {
             menu,
             cx,
         );
-        wrap.child(field).child(button).children(self.commit_error())
+        wrap.child(field).child(button.mt(px(8.))).children(self.commit_error())
     }
 
     fn commit_error(&self) -> Option<Stateful<Div>> {
         self.error.clone().map(|e| {
             div()
                 .id("commit-error")
+                .mt(px(4.))
                 .max_h(px(120.))
                 .overflow_y_scroll()
                 .px(px(10.))

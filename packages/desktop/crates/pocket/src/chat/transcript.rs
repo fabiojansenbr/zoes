@@ -677,7 +677,7 @@ impl Render for View {
 impl View {
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if self.list.item_count() == 0 {
-            return div().flex_1().flex().items_center().justify_center().text_size(px(14.)).text_color(TEXT_3).child("Send a message to start.");
+            return div().flex_1();
         }
         if self.scrolled.get().is_some() {
             self.seek = None;
@@ -1176,13 +1176,13 @@ impl View {
                 div()
             }
             Row::Live { turn } => {
-                fold::live(&id, &provider, fold::live_label(who, &model, &live_state(t, chat::folded(t, *turn), ask, s.outgoing.stopping(), now_ms())))
+                fold::live(&id, fold::live_label(who, &model, &live_state(t, chat::folded(t, *turn), ask, s.outgoing.stopping(), now_ms())), cx.reduce_motion())
             }
             Row::Working if s.outgoing.compacting() => working::compacting(),
             Row::Working if s.outgoing.trail() == Some(agents::PromptState::Resending) => working::resending(),
             Row::Working => {
                 let live = if s.outgoing.stopping() { Live::Stopping } else { Live::Thinking };
-                fold::live(&id, &provider, fold::live_label(who, &model, &live))
+                fold::live(&id, fold::live_label(who, &model, &live), cx.reduce_motion())
             }
             Row::Pending(i) => match s.outgoing.echoed().nth(*i) {
                 Some((_, p)) => {

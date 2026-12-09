@@ -34,6 +34,7 @@ import (
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
 	"pocketd/internal/peer"
+	"pocketd/internal/ports"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/skills"
@@ -122,6 +123,9 @@ type Server struct {
 	Files        FileService
 	Push         PushService
 
+	// Ports serves the ports.v1 verbs and feed; nil serves none.
+	Ports *ports.Monitor
+
 	// Skills keeps what skills.list last found; nil serves none.
 	Skills *skills.Store
 	// Orch runs prompts, stops and the queue as commands; nil drives agents directly.
@@ -175,6 +179,7 @@ type conn struct {
 	stopLocals   func()
 	stopRegistry func()
 	stopTeams    func()
+	stopPorts    func()
 
 	stopAutomations func()
 	stopBoard       func()
@@ -502,6 +507,7 @@ func (c *conn) helloAreas() {
 	c.helloGitHub()
 	c.helloFiles()
 	c.helloPush()
+	c.helloPorts()
 }
 
 // closeAreas runs once the socket is gone.
@@ -514,6 +520,7 @@ func (c *conn) closeAreas() {
 	c.closePush()
 	c.closeHosts()
 	c.closeCloud()
+	c.closePorts()
 }
 
 // notImplemented answers a phone verb whose handler hasn't landed.
@@ -728,6 +735,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.registryVerb(m)
 	case "terminal.list", "terminal.attach", "terminal.detach", "terminal.input", "terminal.resize", "terminal.create", "terminal.close":
 		return c.terminalVerb(m)
+	case "ports.list", "port.stop":
+		return c.portVerb(m)
 	case "worktree.create", "worktree.delete", "worktree.inspect", "branch.list", "account.list", "agent.account":
 		return c.workspaceVerb(m)
 	case "git.status", "git.watch", "git.diff", "git.log", "git.commit", "git.stage", "git.discard", "git.commit.create", "git.push", "git.pull", "git.compare":

@@ -210,6 +210,13 @@ pub enum Event {
     Teams(Vec<Team>),
     /// pocketd refused a team message.
     TeamError(String),
+    /// What listens under a pocketd's terminals, sent whole on each change.
+    Ports(Vec<crate::ports::Port>),
+    /// pocketd's answer to the `port.stop` sent as `request`: the pid it stopped, or why it couldn't.
+    PortStopped {
+        request: String,
+        stopped: Result<i64, String>,
+    },
     /// pocketd refused the prompt sent under `request`, the agent didn't take it, or the link stayed down; `reason` says
     /// why. It isn't sent again, so it can't be typed twice.
     PromptFailed {

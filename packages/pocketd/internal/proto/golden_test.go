@@ -54,6 +54,7 @@ var serverGolden = map[string]any{
 	"agent_update_restore_cleared": NewAgentUpdate(with(func(s *AgentSummary) { s.Status = "working" })),
 	"agent_update_model":           NewAgentUpdate(with(func(s *AgentSummary) { s.Model, s.Effort, s.Access = "claude-opus-5-5", "high", "edits" })),
 	"agent_update_options":         NewAgentUpdate(with(func(s *AgentSummary) { s.Options = map[string]string{"fast": "true"} })),
+	"agent_update_provisional":     NewAgentUpdate(with(func(s *AgentSummary) { s.Provisional = true })),
 	"agent_update_pinned":          NewAgentUpdate(with(func(s *AgentSummary) { s.Pinned = true })),
 	"agent_update_remote_control":  NewAgentUpdate(with(func(s *AgentSummary) { s.RemoteURL = "https://claude.ai/code/session_01La8mPYSeyy7PpSsj7a8Yjq" })),
 	"agent_update_activity":        NewAgentUpdate(with(func(s *AgentSummary) { s.Status, s.Activity = "needsYou", "Approve Bash: rm marker" })),
@@ -223,7 +224,7 @@ func all(goldens ...map[string]any) map[string]any {
 
 // TestServerGolden pins the exact JSON the phone decodes.
 func TestServerGolden(t *testing.T) {
-	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden) {
+	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden, portsServerGolden) {
 		got, err := json.MarshalIndent(msg, "", "  ")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

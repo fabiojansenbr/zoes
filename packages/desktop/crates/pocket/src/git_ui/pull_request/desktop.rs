@@ -1,7 +1,6 @@
 use super::{NoPr, PrEvent, PrFrame, PrSide, PrView, Undo, conflict_prompt, fix_prompt, from_commits};
 use crate::chat::Route;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Side;
 use crate::git_ui::changes::push;
 use crate::git_ui::diff::At;
 use crate::git_ui::gh_accounts::Gh;
@@ -11,17 +10,15 @@ use crate::util::now_ms;
 use git::github::{self, Check, Note, Pr, PrState, Thread};
 use gpui_kit::*;
 use std::time::Instant;
-use theme::{Token, provider_name};
-use workspace::Doc;
+use theme::provider_name;
 use workspace::tree::PaneId;
+use workspace::{Doc, Panel};
 
 impl Desktop {
     /// Opens the panel on the Pull request side.
     pub(crate) fn show_pr_side(&mut self, cx: &mut Context<Self>) {
         self.pr.update(cx, |p, cx| p.show_view(PrView::Main, cx));
-        self.side = Side::PullRequest;
-        self.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
-        cx.notify();
+        self.show_panel(Panel::PullRequest, cx);
     }
 
     fn pr_frame(&self, cx: &App) -> PrFrame {
@@ -61,11 +58,6 @@ impl Desktop {
         let tree = self.cwd(cx)?;
         let pr = self.prs.get(&tree)?;
         Some((tree, pr))
-    }
-
-    /// Where the PR of `tree` stands, in its colour, as its card's header says it.
-    pub(crate) fn pr_verdict(&self, tree: &str, pr: &Pr, cx: &App) -> (Token, String) {
-        self.pr.read(cx).verdict(tree, pr, self.fix_agent(cx))
     }
 
     pub(crate) fn on_pr_event(&mut self, _: &Entity<PrSide>, ev: &PrEvent, window: &mut Window, cx: &mut Context<Self>) {

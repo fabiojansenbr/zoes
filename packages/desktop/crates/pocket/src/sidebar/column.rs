@@ -12,11 +12,6 @@ pub(crate) fn changes_dot() -> Div {
     ui::dot(6., ACCENT).absolute().top(px(5.)).right(px(5.)).shadow(vec![ui::ring(RAIL_CUTOUT, 1.5)])
 }
 
-/// How many files the Changes list holds, at the bottom right of its 32px rail icon.
-pub(crate) fn changes_badge(n: usize) -> Div {
-    ui::count_badge(n).top(px(19.)).right(px(-4.)).bg(PRIMARY).text_color(ON_PRIMARY).shadow(vec![ui::ring(RAIL_CUTOUT, 2.)])
-}
-
 #[cfg(test)]
 mod tests {
     use super::has_changes;

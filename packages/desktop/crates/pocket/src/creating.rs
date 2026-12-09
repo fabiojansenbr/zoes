@@ -250,6 +250,14 @@ pub(crate) fn rise(since: Duration, (delay, by): Part, reduce_motion: bool) -> O
     Some(Rise { opacity: t, offset: by * (1. - t) })
 }
 
+const DOCK_IN: Duration = Duration::from_millis(340);
+
+/// A new pane's opacity `since` it appeared, while it still fades in; the design's scale from .97 is left out, as resizing the pane would reflow it each frame.
+/// Reduced motion shows it at once.
+pub(crate) fn dock_in(since: Duration, reduce_motion: bool) -> Option<f32> {
+    (!reduce_motion && since < DOCK_IN).then(|| ui::ease::cubic_bezier(0.23, 1., 0.32, 1.)(since.as_secs_f32() / DOCK_IN.as_secs_f32()))
+}
+
 /// A prompt sent with a new session, as its chat opens.
 struct Arrival {
     at: Instant,
@@ -370,6 +378,11 @@ impl Creates {
     /// How far `part` of `agent`'s chat has risen, while it still moves.
     pub(crate) fn arriving(&self, agent: &str, part: Part, now: Instant, reduce_motion: bool) -> Option<Rise> {
         rise(now - self.arrivals.get(agent)?.at, part, reduce_motion)
+    }
+
+    /// How far the pane of `agent`'s new chat has come in, while it still moves.
+    pub(crate) fn docking(&self, agent: &str, now: Instant, reduce_motion: bool) -> Option<f32> {
+        dock_in(now - self.arrivals.get(agent)?.at, reduce_motion)
     }
 
     pub(crate) fn failed(&self, tree: &str) -> bool {
@@ -614,7 +627,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUBBLE, Create, Creates, Mark, Rise, Step, clock, rise};
+    use super::{BUBBLE, Create, Creates, Mark, Rise, Step, clock, dock_in, rise};
     use serde_json::json;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
@@ -851,5 +864,13 @@ mod tests {
     fn reduced_motion_fades_every_part_in_at_once() {
         assert_eq!(rise(Duration::from_millis(75), BUBBLE, true), Some(Rise { opacity: 0.5, offset: 0. }));
         assert_eq!(rise(Duration::from_millis(150), BUBBLE, true), None);
+    }
+
+    #[test]
+    fn a_new_pane_fades_in_over_a_third_of_a_second_unless_motion_is_reduced() {
+        let at = |ms: u64, reduce: bool| dock_in(Duration::from_millis(ms), reduce);
+        assert_eq!(at(0, false), Some(0.));
+        assert!(at(170, false).is_some_and(|o| o > 0.5 && o < 1.));
+        assert_eq!([at(340, false), at(0, true)], [None, None]);
     }
 }

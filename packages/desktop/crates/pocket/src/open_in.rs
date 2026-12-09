@@ -1,4 +1,4 @@
-use crate::actions::CopyWorktreePath;
+use crate::actions::{CopyWorktreePath, OpenWorktreeIn};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::explorer::toast::Notice;
@@ -36,13 +36,12 @@ impl Flyouts {
 }
 
 pub(crate) enum OpenInEvent {
-    Open,
     Picked(&'static str),
     CopyPath,
     Failed(&'static str),
 }
 
-/// The apps a worktree can open in, and the button's menu.
+/// The apps a worktree can open in, and their menu under the bar's right end.
 #[derive(Default)]
 pub(crate) struct OpenIn {
     apps: Installed,
@@ -84,8 +83,12 @@ impl OpenIn {
         self.choice = choice;
     }
 
-    pub(crate) fn show(&mut self, cx: &mut Context<Self>) {
-        self.menu = Some(Flyouts::default());
+    /// Shows the menu, or shuts it when it shows.
+    pub(crate) fn toggle(&mut self, cx: &mut Context<Self>) {
+        self.menu = match self.menu {
+            Some(_) => None,
+            None => Some(Flyouts::default()),
+        };
         cx.notify();
     }
 
@@ -137,46 +140,7 @@ fn flyout(id: &'static str, rows: Vec<Stateful<Div>>) -> Stateful<Div> {
 
 impl Render for OpenIn {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let flyouts = self.menu;
-        let open = div()
-            .id("open-in-launch")
-            .size(px(28.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.))
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_2))
-            .child(self.opener_icon(self.selected_opener(), 16.))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_folder_in(this.selected_opener(), cx)));
-        let chevron = ui::popover_trigger(
-            div()
-                .id("open-in-chevron")
-                .w(px(18.))
-                .h(px(28.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(|s| s.bg(FILL_2))
-                .when(flyouts.is_some(), |d| d.bg(FILL_2))
-                .child(icon("chevron-down", 12., TEXT_3)),
-            flyouts.is_some(),
-            cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(OpenInEvent::Open)),
-        );
-        div()
-            .relative()
-            .flex_none()
-            .flex()
-            .items_center()
-            // Else the bar's drag_area takes the press and moves the window.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(open)
-            .child(chevron)
-            .when_some(flyouts, |d, flyouts| d.child(self.open_in_menu(flyouts, cx)))
+        div().when_some(self.menu, |d, flyouts| d.child(self.open_in_menu(flyouts, cx)))
     }
 }
 
@@ -292,10 +256,6 @@ impl OpenIn {
 impl Desktop {
     pub(crate) fn on_open_in_event(&mut self, _: &Entity<OpenIn>, ev: &OpenInEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            OpenInEvent::Open => {
-                self.close_menus(cx);
-                self.open_in.update(cx, |o, cx| o.show(cx));
-            }
             OpenInEvent::Picked(id) => {
                 self.store.general.open_in = id.to_string();
                 self.save_soon(cx);
@@ -312,19 +272,29 @@ impl Desktop {
     pub(crate) fn copy_worktree_path(&mut self, _: &CopyWorktreePath, _: &mut Window, cx: &mut Context<Self>) {
         let Some(folder) = self.local_explore_root(cx).filter(|_| self.screen == Screen::Sessions) else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(folder.clone()));
-        self.open_in.update(cx, |o, _| o.menu = None);
+        self.side_panel.open_in.update(cx, |o, _| o.menu = None);
         self.show_notice(Notice::Copied(folder), cx);
     }
 
-    /// The top bar's button, handed the folder and the app it opens in. `None` for a tree on a host or off macOS.
-    pub(crate) fn open_in_button(&self, cx: &mut Context<Self>) -> Option<Entity<OpenIn>> {
-        if !cfg!(target_os = "macos") {
-            return None;
+    /// The folder Open in offers: the shown worktree's, while its panes and their bar are on screen; none for a tree on a host or off macOS.
+    pub(crate) fn opens_in(&self, cx: &App) -> Option<String> {
+        let shown = cfg!(target_os = "macos") && self.session_tree(cx).is_some() && self.shown_create(cx).is_none();
+        self.local_explore_root(cx).filter(|_| shown)
+    }
+
+    /// Shows the apps the selected worktree opens in, under the bar's right end.
+    pub(crate) fn open_worktree_in(&mut self, _: &OpenWorktreeIn, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.opens_in(cx) else { return };
+        let shown = self.side_panel.open_in.read(cx).menu.is_some();
+        if !shown {
+            self.close_menus(cx);
         }
-        let folder = self.local_explore_root(cx)?;
         let choice = self.store.general.open_in.clone();
-        self.open_in.update(cx, |o, _| o.set(folder, choice));
-        Some(self.open_in.clone())
+        self.side_panel.open_in.update(cx, |o, cx| {
+            o.set(folder, choice);
+            o.toggle(cx);
+        });
+        cx.notify();
     }
 }
 

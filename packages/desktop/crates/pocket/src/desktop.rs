@@ -20,7 +20,7 @@ use crate::browser::Browsers;
 use crate::chat::ChatState;
 use crate::creating::Creates;
 use crate::desktop::alerts::Alerts;
-use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen, Side};
+use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen};
 use crate::desktop::geometry::Geometry;
 use crate::desktop::jump::Chips;
 use crate::desktop::sounds::Chime;
@@ -40,12 +40,12 @@ use crate::modals::pair_phone::PairPhone;
 use crate::modals::{add_project, clone_project, new_session};
 use crate::models::Models;
 use crate::notch::Notch;
-use crate::open_in::OpenIn;
 use crate::palette::Palette;
 use crate::panels::Panels;
 use crate::removal::Removals;
 use crate::renames::Renames;
 use crate::settings::Settings;
+use crate::side_panel::SidePanel;
 use crate::sidebar::Sidebar;
 use crate::spaces::Spaces;
 use crate::star::Star;
@@ -86,7 +86,6 @@ pub struct Desktop {
     pub(crate) themes: Themes,
     pub(crate) project: Option<String>,
     pub(crate) screen: Screen,
-    pub(crate) side: Side,
     pub(crate) layout: Layout,
     /// Indexed by `Column`; `None` keeps the design's width.
     pub(crate) widths: [Option<f32>; 2],
@@ -103,7 +102,7 @@ pub struct Desktop {
     pub(crate) commit: Commits,
     pub(crate) terminal: TerminalViewState,
     pub(crate) panels: Entity<Panels>,
-    pub(crate) open_in: Entity<OpenIn>,
+    pub(crate) side_panel: SidePanel,
     pub(crate) browsers: Browsers,
     pub(crate) explorer: Entity<Explorer>,
     pub(crate) git_refresh: ::project::GitRefresh,
@@ -158,7 +157,7 @@ impl Desktop {
         let palette_subs = cx.subscribe_in(&palette, window, Self::on_palette_event);
         let graph = cx.new(|_| Graph::new(store.graph_share, &store.diff));
         let graph_subs = cx.subscribe_in(&graph, window, Self::on_graph_event);
-        let sidebar = cx.new(|cx| Sidebar::new(store.general.panel_open, store.agent_skips.clone(), window, cx));
+        let sidebar = cx.new(|cx| Sidebar::new(store.agent_skips.clone(), window, cx));
         let sidebar_subs = Self::sidebar_subs(&sidebar, window, cx);
         let spaces = Spaces::new(store.sidebar.space.as_deref());
         let settings = cx.new(|cx| Settings::new(&store, window, cx));
@@ -227,9 +226,7 @@ impl Desktop {
         let star = cx.new(|_| Star::new(&mut store, &updates.update, crate::star::unix_now()));
         let star_subs = cx.subscribe_in(&star, window, Self::on_star_event);
         let agent_cli_subs = cx.subscribe_in(&sidebar.read(cx).agent_cli.clone(), window, Self::on_agent_cli_event);
-        let home = store.home().to_path_buf();
-        let open_in = cx.new(|cx| OpenIn::new(&home, cx));
-        let open_in_subs = cx.subscribe_in(&open_in, window, Self::on_open_in_event);
+        let (side_panel, side_panel_subs) = SidePanel::new(&store, window, cx);
         let creates_subs = cx.subscribe_in(&creates, window, Self::on_creates_event);
         let terminals = cx.new(|_| Terminals::new(crate::terminals::sessions::config(&store.terminal)));
         let terminals_subs = [
@@ -268,7 +265,7 @@ impl Desktop {
         _subs.push(graph_subs);
         _subs.push(star_subs);
         _subs.push(agent_cli_subs);
-        _subs.push(open_in_subs);
+        _subs.extend(side_panel_subs);
         _subs.push(creates_subs);
         _subs.extend(sidebar_subs);
         _subs.extend(settings_subs);
@@ -316,7 +313,6 @@ impl Desktop {
             project: store.projects.first().cloned(),
             store,
             screen: Screen::Sessions,
-            side: Side::Sessions,
             layout,
             widths,
             workspaces,
@@ -336,7 +332,7 @@ impl Desktop {
             root,
             terminal: TerminalViewState::new(cx),
             panels,
-            open_in,
+            side_panel,
             browsers,
             activity,
             handoff,
@@ -380,7 +376,6 @@ impl Desktop {
         let Some(term) = self.agents.get(id).map(|a| a.terminal_id.clone()) else { return };
         let Some(tree) = self.terminals.read(cx).sessions.get(&term).and_then(|s| self.place_of(&s.info, cx)) else { return };
         self.show_tree(&tree, cx);
-        self.side = Side::Sessions;
         self.workspace(&tree, cx, |w| {
             if let Some((pane, i)) = w.show_term(&term) {
                 w.tree.select(pane, i);
@@ -441,6 +436,8 @@ impl Desktop {
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         if moved || self.worktree != tree {
             self.worktree = tree;
+            self.changes.update(cx, |c, cx| c.close_preview(cx));
+            self.explorer.update(cx, |e, _| e.preview.path = None);
             self.git_refresh.cadence.wake();
             self.refresh_git(cx);
             self.load_shown_repo(cx);
@@ -463,6 +460,7 @@ impl Desktop {
             }
             Some(Tab::Doc(doc)) => self.show_doc(pane, doc, cx),
             Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
+            Some(Tab::Panel(_)) => window.focus(&self.root, cx),
             None => {}
         }
         self.save_soon(cx);
@@ -487,7 +485,7 @@ impl Desktop {
     pub fn active_doc(&self, cx: &App) -> Option<Doc> {
         match self.pane_tab(self.focused_pane(cx), cx)? {
             Tab::Doc(doc) => Some(doc),
-            Tab::Term(_) | Tab::Web(_) => None,
+            Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
         }
     }
 
@@ -594,7 +592,7 @@ impl Desktop {
             || self.clone_form.read(cx).machine_menu
             || self.chats.files.is_some()
             || self.chats.select.read(cx).menu_open()
-            || self.open_in.read(cx).menu.is_some()
+            || self.side_panel.open_in.read(cx).menu.is_some()
             || self.activity.read(cx).menu.is_some()
     }
 
@@ -620,7 +618,7 @@ impl Desktop {
         self.terminal.menu = None;
         self.chats.files = None;
         self.chats.select.update(cx, |s, _| s.close_menu());
-        self.open_in.update(cx, |o, _| o.menu = None);
+        self.side_panel.open_in.update(cx, |o, _| o.menu = None);
         open
     }
 
@@ -641,6 +639,11 @@ impl Desktop {
         self.place(cx).filter(|tree| self.shows_session(tree))
     }
 
+    /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen or a terminal keeps it.
+    fn escape_unzooms(&self, window: &Window) -> bool {
+        self.screen == Screen::Sessions && self.overlay.is_none() && !self.terminal.focus.is_focused(window)
+    }
+
     /// A git project's main checkout on screen with nothing open in it, once the saved layouts are back: the new session page stands in for its empty panes.
     pub(crate) fn idle_main(&self, cx: &App) -> bool {
         let Some(p) = self.project.as_deref() else { return false };
@@ -658,21 +661,14 @@ impl Desktop {
         self.store.agents.label(provider).unwrap_or_else(|| theme::provider_name(provider).into())
     }
 
-    /// The workspace panel shows beside the page; not beside a new session on No project, where it would show the last project's tree.
-    pub(crate) fn workspace_shown(&self, cx: &App) -> bool {
-        let form = self.new_form.read(cx);
-        self.screen == Screen::Sessions
-            && self.locked_space().is_none()
-            && !(form.shown() && form.no_project())
-            && self.place(cx).is_none_or(|tree| self.shows_session(&tree))
-    }
-
-    fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The page, and whether it is a session's panes or the New session page, which frame themselves on the window's background.
+    fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Div, bool) {
         let now = Instant::now();
         // The hand-back ends on time even when another page covers it, since it keeps the panes hidden.
         if matches!(self.terminals.read(cx).link.update(now), Some(Update::Back(_))) {
             window.request_animation_frame();
         }
+        let mut panes = false;
         let body = match self.session_tree(cx) {
             _ if self.shown_create(cx).is_some() => self.creating_page(window, cx),
             Some(_) if self.idle_main(cx) => {
@@ -684,16 +680,23 @@ impl Desktop {
                 });
                 div()
             }
-            Some(tree) => self.panels_view(&tree, window, cx),
+            Some(tree) => {
+                panes = true;
+                self.panels_view(&tree, window, cx)
+            }
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.screen == Screen::Sessions && self.locked_space().is_some() => self.offline_page(&self.space(), cx),
-            None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => self.new_session_page(cx),
+            None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => {
+                panes = true;
+                self.new_session_page(window, cx)
+            }
             None => match self.screen_view(window, cx) {
                 Some(page) => page,
                 None => self.blank_page(cx),
             },
         };
-        ui::page(div()).relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx))
+        let page = if panes { div() } else { ui::page(div()) };
+        (page.relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx)), panes)
     }
 
     fn link_page(&self, cx: &mut Context<Self>) -> Div {
@@ -813,20 +816,22 @@ impl Render for Desktop {
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
         let wash = shown.then(|| self.wash_layer(window)).flatten();
         let fading = shown.then(|| self.fading_wash(window, cx)).flatten();
+        let mut panes = false;
         let page = shown.then(|| {
             if settings {
                 self.settings.clone().into_any_element()
             } else {
-                let page = self.main_view(window, cx);
-                self.page_corners(page, cx).into_any_element()
+                let (page, framed) = self.main_view(window, cx);
+                panes = framed;
+                if framed { page.into_any_element() } else { self.page_corners(page).into_any_element() }
             }
         });
-        let workspace = (shown && self.workspace_shown(cx)).then(|| self.workspace_side(cx));
         let lead_width = self.lead_width(cx);
-        let (column, page, workspace, lifted) = match wash {
-            Some(_) if !settings => (None, None, None, Some(crate::spaces::wash::lifted(column, page, workspace, lead_width))),
-            Some(_) => (column, None, None, Some(crate::spaces::wash::lifted(None, page, workspace, nav_width))),
-            None => (column, page, workspace, None),
+        let (column, page, lifted) = match wash {
+            Some(_) if panes => (None, page, None),
+            Some(_) if !settings => (None, None, Some(crate::spaces::wash::lifted(column, page, lead_width))),
+            Some(_) => (column, None, Some(crate::spaces::wash::lifted(None, page, nav_width))),
+            None => (column, page, None),
         };
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
@@ -878,6 +883,7 @@ impl Render for Desktop {
                     || this.chat_close_find(window, cx)
                     || this.session_panel_escape(window, cx)
                     || this.delegated_escape(window, cx)
+                    || this.escape_unzooms(window) && this.panels.update(cx, |p, cx| p.unzoom(cx))
                 {
                     cx.notify();
                 } else if this.overlay.is_some_and(|o| o != Overlay::Palette) {
@@ -899,7 +905,7 @@ impl Render for Desktop {
                     }
                 }))
                 .on_action(cx.listener(|this, _: &crate::actions::OpenPalette, window, cx| this.open(Overlay::Palette, window, cx)))
-                .on_action(cx.listener(|this, _: &crate::actions::StartSession, window, cx| this.new_session(None, false, window, cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::StartSession, window, cx| this.start_session_action(window, cx)))
                 .on_action(cx.listener(|this, _: &crate::actions::PrevPrompt, _, cx| this.chat_step_prompt(false, cx)))
                 .on_action(cx.listener(|this, _: &crate::actions::NextPrompt, _, cx| this.chat_step_prompt(true, cx)))
                 .on_action(cx.listener(|this, _: &crate::actions::FindInChat, window, cx| this.chat_find(window, cx)))
@@ -923,7 +929,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::next_session))
                 .on_action(cx.listener(Self::prev_session))
                 .on_modifiers_changed(cx.listener(Self::on_modifiers))
-                .on_action(cx.listener(Self::toggle_rail))
+                .on_action(cx.listener(Self::toggle_panel))
                 .on_action(cx.listener(Self::toggle_sidebar))
                 .on_action(cx.listener(Self::toggle_focus))
                 .on_action(cx.listener(Self::zoom_in))
@@ -946,13 +952,14 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::tree_menu_arrow))
                 .on_action(cx.listener(Self::tree_menu_choose))
                 .on_action(cx.listener(Self::copy_worktree_path))
+                .on_action(cx.listener(Self::open_worktree_in))
+                .on_action(cx.listener(Self::toggle_side_panel))
             })
             .children(wash)
             .children(fading)
             .children(lead)
             .children(column)
             .children(page)
-            .children(workspace)
             .children(lifted)
             .children(shown.then(|| self.drawer(window, cx)).flatten())
             .children(settings_modal)

@@ -1834,12 +1834,12 @@ Bun.serve({
         const create = () => {
           const { project, checkout, provider, prompt } = f.spec;
           const id = `new-${f.requestId}`;
-          const tree = checkout?.new?.name ? join(`${project}.worktrees`, checkout.new.name) : project;
+          const tree = checkout?.worktree ?? (checkout?.new?.name ? join(`${project}.worktrees`, checkout.new.name) : project);
           mkdirSync(tree, { recursive: true });
           const terminal = { id, cmd: provider, args: [], cwd: tree, local: checkout?.local ?? "" };
           if (process.env.FIXTURE_LIST_MS) setTimeout(() => sessions.push(terminal), Number(process.env.FIXTURE_LIST_MS));
           else sessions.push(terminal);
-          summaries.push({ ...summaries[0], id, terminalId: id, title: prompt ?? "New session", cwd: tree, provider, status: "working", pinned: false, chatOnly: !!f.spec.chat, createdAt: Date.now(), updatedAt: Date.now() });
+          summaries.push({ ...summaries[0], id, terminalId: id, title: prompt ?? "New session", cwd: tree, provider, status: prompt ? "working" : "idle", pinned: false, chatOnly: !!f.spec.chat, createdAt: Date.now(), updatedAt: Date.now() });
           ws.send(JSON.stringify({ type: "agent.creating", id: f.id, requestId: f.requestId, terminalId: id, cwd: tree, setup: false }));
           ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
           ws.send(JSON.stringify({ type: "agent.created", id: f.id, requestId: f.requestId, agentId: id }));

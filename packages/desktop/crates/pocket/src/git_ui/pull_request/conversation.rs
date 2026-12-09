@@ -2,7 +2,7 @@ use super::PrSide;
 use super::body::body_view;
 use super::comments::Shown;
 use super::timeline::{Entry, timeline};
-use super::{CLIP, Length, record_height};
+use super::{CLIP, Length, opening, record_height};
 use crate::chat::markdown;
 use crate::util::{ago, now_ms};
 use git::github::{Pr, Review};
@@ -20,32 +20,35 @@ use theme::*;
 
 /// A conversation entry; its hover actions show while the pointer is on it.
 fn said_row(id: impl Into<ElementId>, group: SharedString) -> Stateful<Div> {
-    div().id(id).group(group).py(px(14.)).flex().flex_col().border_b_1().border_color(SEPARATOR)
+    div().id(id).group(group).flex_none()
 }
 
-/// The face, name and age; clicking it folds the card. `hidden` hints at what a folded card keeps out of sight.
-pub(super) fn who(id: impl Into<ElementId>, face: Div, author: &str, when: String, hidden: Option<Div>) -> Stateful<Div> {
+/// A face in the left gutter, with what its owner said beside it.
+pub(super) fn gutter(face: Div, said: Vec<AnyElement>) -> Div {
+    div().flex().items_start().gap(px(10.)).child(face).child(div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).children(said))
+}
+
+/// The name, then what they did and when; clicking it folds what follows. `hidden` hints at what a folded one keeps out of sight.
+pub(super) fn who(id: impl Into<ElementId>, author: &str, what: String, hidden: Option<Div>) -> Stateful<Div> {
     div()
         .id(id)
         .min_w_0()
-        .h(px(26.))
-        .mx(px(-5.))
-        .my(px(-1.))
-        .px(px(5.))
+        .h(px(20.))
+        .mx(px(-4.))
+        .px(px(4.))
         .flex()
         .items_center()
         .gap(px(6.))
-        .rounded(px(8.))
+        .rounded(px(6.))
         .cursor_pointer()
         .hover(|s| s.bg(FILL_1))
         .active(|s| s.bg(FILL_3))
         .text_size(px(12.5))
-        .text_color(TEXT_2)
+        .text_color(TEXT_3)
         .whitespace_nowrap()
         .when(hidden.is_some(), |d| d.flex_1())
-        .child(face)
-        .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(author.to_string()))
-        .child(div().flex_none().child(format!("· {when}")))
+        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(author.to_string()))
+        .child(div().min_w_0().truncate().child(what))
         .children(hidden)
 }
 
@@ -78,13 +81,12 @@ pub(super) fn gist(body: &str) -> Div {
     div().flex_1().min_w_0().ml(px(2.)).truncate().text_color(TEXT_3).child(first_line(body).to_string())
 }
 
-fn verdict(r: Review) -> Div {
-    let (text, fg) = match r {
-        Review::Approved => ("Approved", SUCCESS_TEXT),
-        Review::ChangesRequested => ("Changes requested", FAILED_TEXT),
-        _ => ("Commented", TEXT_3),
-    };
-    div().ml(px(4.)).flex().flex_none().items_center().gap(px(5.)).text_size(px(12.)).line_height(px(16.)).text_color(fg).child(ui::dot(6., fg)).child(text)
+fn did(r: Review) -> &'static str {
+    match r {
+        Review::Approved => "approved",
+        Review::ChangesRequested => "requested changes",
+        _ => "commented",
+    }
 }
 
 pub(super) fn hover_button(id: impl Into<ElementId>, glyph: &'static str, label: &'static str) -> Stateful<Div> {
@@ -187,7 +189,7 @@ impl PrSide {
             .min_h_0()
             .flex()
             .flex_col()
-            .child(div().flex_none().px(px(16.)).pt(px(10.)).pb(px(2.)).child(self.thread_filter(all, unresolved, pr.threads.len(), cx)))
+            .child(div().flex_none().px(px(15.)).pt(px(10.)).child(self.thread_filter(all, unresolved, pr.threads.len(), cx)))
             .child(
                 div()
                     .id("pr-conversation")
@@ -195,11 +197,11 @@ impl PrSide {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.conversation_scroll)
-                    .px(px(16.))
-                    .pt(px(2.))
-                    .pb(px(24.))
+                    .px(px(15.))
+                    .py(px(12.))
                     .flex()
                     .flex_col()
+                    .gap(px(16.))
                     .children(entries)
                     .children(quiet)
                     .child(self.pr_comment_box(tree, cx)),
@@ -318,7 +320,24 @@ impl PrSide {
     fn pr_entry(&self, k: usize, e: Entry, shown: &Shown, cx: &mut Context<Self>) -> AnyElement {
         let (pr, now) = (shown.pr, now_ms());
         match e {
-            Entry::Thread(i) => div().py(px(14.)).border_b_1().border_color(SEPARATOR).child(self.conv_thread(i, shown, &pr.threads[i], cx)).into_any_element(),
+            Entry::Thread(i) => {
+                let t = &pr.threads[i];
+                let (author, at) = t.comments.first().map_or(("", 0), |c| (c.author.as_str(), c.at));
+                let (folded, drawn) = (self.track.folded(&t.id), self.track.drawn(&t.id));
+                let id = t.id.clone();
+                let head = who(("pr-thread-who", k), author, format!("commented · {}", ago(at as i64, now)), folded.then(|| gist(&opening(t)))).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.track.toggle_folded(&id);
+                        cx.notify();
+                    }),
+                );
+                let body = drawn.then(|| {
+                    let thread = div().child(self.conv_thread(i, shown, t, Some(author), cx));
+                    self.folding(&t.id, thread)
+                });
+                let said = [div().flex().child(head).into_any_element()].into_iter().chain(body).collect();
+                div().flex_none().child(gutter(self.face(author, 20.), said)).into_any_element()
+            }
             Entry::Review { at, threads } => {
                 let r = &pr.submitted[at];
                 let (folded, drawn) = (self.track.folded(&r.id), self.track.drawn(&r.id));
@@ -327,12 +346,11 @@ impl PrSide {
                     n => div().flex_1().flex().items_center().gap(px(3.)).text_color(TEXT_3).child(icon("comment", 11., TEXT_3)).child(n.to_string()),
                 });
                 let id = r.id.clone();
-                let who = who(("pr-review-who", k), self.face(&r.author, 20.), &r.author, ago(r.at as i64, now), hidden).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        this.track.toggle_folded(&id);
-                        cx.notify();
-                    },
-                ));
+                let what = format!("{} · {}", did(r.verdict), ago(r.at as i64, now));
+                let who = who(("pr-review-who", k), &r.author, what, hidden).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.track.toggle_folded(&id);
+                    cx.notify();
+                }));
                 let group = SharedString::from(format!("pr-review-{k}"));
                 let has_body = !r.body.trim().is_empty();
                 let quote = (has_body && !folded).then(|| {
@@ -340,24 +358,14 @@ impl PrSide {
                     hover_button(("pr-review-quote", k), "reply", "Quote reply")
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.quote_reply(&said, window, cx)))
                 });
-                let head = div()
-                    .relative()
-                    .min_h(px(24.))
-                    .flex()
-                    .items_center()
-                    .child(who)
-                    .when(!folded, |d| d.child(verdict(r.verdict)))
-                    .children(hover_actions(group.clone(), quote.into_iter().collect()));
+                let head = div().relative().flex().items_center().child(who).children(hover_actions(group.clone(), quote.into_iter().collect()));
                 let body = drawn.then(|| {
-                    let said = has_body.then(|| {
-                        div().mt(px(4.)).child(self.clipped(&r.id, CLIP, body_view(&r.id, &r.body, &mut |g, p| self.pictures(g, p, cx)), fade_into(None), cx))
-                    });
-                    let threads = (!threads.is_empty()).then(|| {
-                        div().mt(px(12.)).flex().flex_col().gap(px(16.)).children(threads.into_iter().map(|i| self.conv_thread(i, shown, &pr.threads[i], cx)))
-                    });
-                    self.folding(&r.id, div().children(said).children(threads))
+                    let said = has_body.then(|| self.said_body(&r.id, &r.body, cx));
+                    let threads: Vec<AnyElement> = threads.into_iter().map(|i| self.conv_thread(i, shown, &pr.threads[i], Some(&r.author), cx)).collect();
+                    self.folding(&r.id, div().flex().flex_col().gap(px(12.)).children(said).children(threads))
                 });
-                said_row(("pr-review", k), group).child(head).children(body).into_any_element()
+                let said = [head.into_any_element()].into_iter().chain(body).collect();
+                said_row(("pr-review", k), group).child(gutter(self.face(&r.author, 20.), said)).into_any_element()
             }
             Entry::Note(i) => {
                 let n = &pr.notes[i];
@@ -365,14 +373,8 @@ impl PrSide {
                 let key = if sending { format!("pr-sending-{k}") } else { n.id.clone() };
                 let (folded, drawn) = (self.track.folded(&key), self.track.drawn(&key));
                 let id = n.id.clone();
-                let who = who(
-                    ("pr-note-who", k),
-                    self.face(&n.author, 20.),
-                    &n.author,
-                    if sending { "Sending…".into() } else { ago(n.at as i64, now) },
-                    folded.then(|| gist(&n.body)),
-                )
-                .when(!sending, |d| {
+                let what = if sending { "Sending…".into() } else { format!("commented · {}", ago(n.at as i64, now)) };
+                let who = who(("pr-note-who", k), &n.author, what, folded.then(|| gist(&n.body))).when(!sending, |d| {
                     d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.track.toggle_folded(&id);
                         cx.notify();
@@ -394,16 +396,21 @@ impl PrSide {
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_link(url.clone(), cx))),
                     );
                 }
-                let head = div().relative().min_h(px(24.)).flex().items_center().child(who).children(hover_actions(group.clone(), actions));
+                let head = div().relative().flex().items_center().child(who).children(hover_actions(group.clone(), actions));
                 let body = drawn.then(|| {
-                    self.folding(
-                        &key,
-                        div().mt(px(4.)).child(self.clipped(&key, CLIP, body_view(&key, &n.body, &mut |g, p| self.pictures(g, p, cx)), fade_into(None), cx)),
-                    )
+                    let said = self.said_body(&key, &n.body, cx);
+                    self.folding(&key, said)
                 });
-                said_row(("pr-note", k), group).when(sending, |d| d.opacity(0.55)).child(head).children(body).into_any_element()
+                let said = [head.into_any_element()].into_iter().chain(body).collect();
+                said_row(("pr-note", k), group).when(sending, |d| d.opacity(0.55)).child(gutter(self.face(&n.author, 20.), said)).into_any_element()
             }
         }
+    }
+
+    /// What someone wrote, at the Conversation's smaller scale, clipped when long.
+    pub(super) fn said_body(&self, key: &str, md: &str, cx: &mut Context<Self>) -> Div {
+        let body = body_view(key, md, &mut |g, p| self.pictures(g, p, cx)).text_size(px(13.)).line_height(px(19.5));
+        self.clipped(key, CLIP, body, fade_into(None), cx)
     }
 
     /// A one-line box until clicked, then the field with Cancel and Comment.
@@ -412,7 +419,6 @@ impl PrSide {
             let me = self.frame.me.clone();
             return div()
                 .id("pr-comment-open")
-                .mt(px(14.))
                 .flex_none()
                 .h(px(40.))
                 .px(px(10.))
@@ -503,7 +509,6 @@ impl PrSide {
         fade_in(
             "pr-comment-in",
             div()
-                .mt(px(14.))
                 .flex_none()
                 .p(px(6.))
                 .rounded(px(12.))

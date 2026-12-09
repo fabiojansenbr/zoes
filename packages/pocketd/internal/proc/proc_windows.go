@@ -208,6 +208,9 @@ func SplitCommandLine(line string) []string {
 // so Windows ends them when pocketd dies.
 func Orphans(uid int) ([]Proc, error) { return nil, nil }
 
+// Table is empty: Windows lists no ports yet, its one reader.
+func Table() ([]Entry, error) { return nil, nil }
+
 func Alive(pid int) bool {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {

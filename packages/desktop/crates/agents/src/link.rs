@@ -1,4 +1,4 @@
-use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP};
+use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
 use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event, team_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
@@ -250,6 +250,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| team_event(&f))
             .or_else(|| registry_event(&f, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
+            .or_else(|| crate::ports::decode(&f.kind, &raw))
             .or_else(|| hosts::decode(&f.kind, &raw))
             .or_else(|| cloud::decode(&f.kind, &raw))
             .or_else(|| delegation_event(&f.kind, &raw))
@@ -263,7 +264,11 @@ pub(crate) fn serve<S: Socket>(
             "hello.ok" => {
                 let host = host_event(&f);
                 let receipts = f.caps.iter().any(|cap| cap == DELIVERY_CAP);
+                let ports = f.caps.iter().any(|cap| cap == PORTS_CAP);
                 tx.unbounded_send(Event::Connected { scopes: f.scopes, caps: f.caps, version: f.version }).ok()?;
+                if ports {
+                    ws.send(Message::text(crate::ports::list_request().to_string())).ok()?;
+                }
                 let (again, events) = carry.resend.linked(receipts, Instant::now());
                 for m in &again {
                     ws.send(Message::text(m.to_string())).ok()?;
@@ -457,7 +462,7 @@ mod tests {
 
         assert_eq!(
             read(&mut ws),
-            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "cloud.v1"]})
+            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "ports.v1", "cloud.v1"]})
         );
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));

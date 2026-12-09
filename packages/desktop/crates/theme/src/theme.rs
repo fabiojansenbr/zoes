@@ -288,6 +288,8 @@ themed! {
     pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1f1f1fff).glass(0x08);
     /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
+    /// The PR panel's merge card, a step above `CARD`.
+    pub CARD_RAISED "card.raised" = Token::new(0xffffffff, 0xebebeb0d);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
     /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.
@@ -354,6 +356,7 @@ themed! {
     pub GOAL_BG_STRONG "goal.bg.strong" = Token::fixed(0x3e8ef73d);
     pub WORKING "working" = Token::new(0xcc4e00ff, 0xf76b15ff);
     pub MERGED "merged" = Token::new(0x8250dfff, 0xa371f7ff);
+    pub MERGED_TEXT "merged.text" = Token::new(0x8250dfff, 0xc4a7ffff);
     /// The Board's action colour, until the user picks an accent.
     pub INDIGO "action" = Token::new(0x5e6ad2ff, 0x7c85e3ff).accent(Accent::Fill(0xff));
     pub ON_INDIGO "action.on" = WHITE.accent(Accent::On);
@@ -770,9 +773,15 @@ pub fn gradient_spinner(id: impl Into<ElementId>, size: f32) -> impl IntoElement
         })
 }
 
+/// The gradient spinner held still, every dot lit in its diagonal's colour: working, with motion reduced.
+pub fn gradient_still(size: f32) -> Div {
+    dot_grid(size).children(dot_rows(size, |row, col| rgb(GRADIENT_DIAGONALS[row + col]).into()))
+}
+
 /// Every dot of a `dot_matrix`, one bit per dot from the top-left, row by row.
 pub const MATRIX_FULL: u16 = 0b111_111_111;
 pub const MATRIX_CROSS: u16 = 0b101_010_101;
+pub const MATRIX_NONE: u16 = 0;
 
 /// The gradient spinner's grid at rest: `lit` dots in `color`, the rest at `GRADIENT_DIM`.
 pub fn dot_matrix(size: f32, color: impl Into<Hsla>, lit: u16) -> Div {
@@ -851,6 +860,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "diff-multiple",
     "diff-split",
     "discard",
+    "expand",
     "explorer",
     "external",
     "eye",
@@ -964,14 +974,17 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "send",
     "send-ring",
     "server",
+    "session",
     "sessions",
     "settings",
     "shield",
     "shield-check",
     "shield-keyhole",
+    "shrink",
     "sidebar",
     "sidebar-collapse",
     "sidebar-expand",
+    "sidebar-right",
     "sliders",
     "sparkle",
     "spinner",

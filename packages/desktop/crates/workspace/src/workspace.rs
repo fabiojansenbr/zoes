@@ -1,6 +1,8 @@
+mod panel;
 pub mod tree;
 mod workspaces;
 
+pub use panel::{Panel, Pressed};
 pub use workspaces::Workspaces;
 
 use serde::{Deserialize, Serialize};
@@ -17,12 +19,13 @@ pub enum Doc {
     CompareFile { against: String, path: String },
 }
 
-/// A tab of one worktree: a pocketd terminal by its id, a doc, or a browser page by the app's id for it.
+/// A tab of one worktree: a pocketd terminal by its id, a doc, a browser page by the app's id for it, or a panel (one of the four `Panel::is_tab`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Tab {
     Term(String),
     Doc(Doc),
     Web(u64),
+    Panel(Panel),
 }
 
 /// Where a new tab opens: in a pane, a fallback pane its kind picks when none is given or it is gone, in a new pane at an edge of one, or in a new top tab.
@@ -242,7 +245,7 @@ impl Workspace {
         let keep = |t: &Tab| match t {
             Tab::Web(_) => false,
             Tab::Doc(d) => self.preview.as_ref() != Some(d),
-            Tab::Term(_) => true,
+            Tab::Term(_) | Tab::Panel(_) => true,
         };
         let mut w = Self { tree: self.tree.clone(), others: self.others.clone(), at: self.at, preview: None };
         w.retain_all(keep);
@@ -254,7 +257,7 @@ impl Workspace {
         self.retain_all(|t| match t {
             Tab::Term(id) => live.contains(id),
             Tab::Web(_) => false,
-            Tab::Doc(_) => true,
+            Tab::Doc(_) | Tab::Panel(_) => true,
         });
         self
     }

@@ -1,18 +1,21 @@
 use super::tab_face::Lead;
 use super::top_bar::Face;
-use super::{Head, Panels, PanelsEvent, head};
+use super::{Panels, PanelsEvent};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, observe_banner};
 use crate::explorer::preview::relative;
-use crate::open_in::OpenIn;
 use gpui_kit::*;
 use std::collections::HashMap;
 use workspace::tree::{Pane, PaneId};
-use workspace::{Doc, Place, Tab};
+use workspace::{Doc, Panel, Place, Tab};
 
 pub(crate) struct Frame {
+    /// The side panel beside the framed panes, pushing them aside.
+    pub(super) side: Option<AnyElement>,
     pub(super) tree: String,
     pub(super) bar: BarFrame,
+    /// What a washed space fills the framed pane area with.
+    pub(super) fill: Option<Hsla>,
     pub(super) banner: Option<Div>,
     pub(super) ghost: Option<Lead>,
     pub(super) draw: Drawing,
@@ -31,7 +34,10 @@ pub(crate) struct BarFrame {
     pub(super) tabs: Vec<Face>,
     pub(super) pad: f32,
     pub(super) toggle: Option<Stateful<Div>>,
-    pub(super) open_in: Option<Entity<OpenIn>>,
+    /// The side panel's toggle, at the bar's right end.
+    pub(super) side_toggle: AnyElement,
+    /// The tabs can be neither switched nor dragged: the New session page's lone tab stands for no workspace.
+    pub(super) fixed: bool,
 }
 
 pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
@@ -39,25 +45,24 @@ pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 pub(crate) struct Dress {
     pub(super) body: Body,
     pub(super) tabs: Vec<TabFace>,
-    pub(super) title: String,
     pub(super) arriving: Option<String>,
+    /// Holds only a chat with nothing sent yet, so it shows no strip.
+    pub(super) bare: bool,
+    /// The shown session's strip, at the tab bar's right end.
+    pub(super) session: Option<AnyElement>,
     /// Focuses the pane before the press reaches what is under it.
     pub(super) press: Press,
 }
 
 pub(crate) enum Body {
     Page(AnyElement),
-    Empty(Empty),
-}
-
-pub(crate) enum Empty {
-    Observing,
-    Offers(Option<(&'static str, String)>),
+    Empty,
 }
 
 pub(crate) struct TabFace {
     pub(super) lead: Lead,
     pub(super) closable: bool,
+    pub(super) tip: String,
 }
 
 #[derive(Default)]
@@ -68,14 +73,19 @@ pub(crate) struct Menus {
 }
 
 pub(crate) struct NewTab {
-    pub(super) branch: String,
-    pub(super) agents: Vec<AgentRow>,
+    pub(super) panels: Vec<PanelRow>,
 }
 
-pub(crate) struct AgentRow {
-    pub(super) provider: &'static str,
-    pub(super) name: String,
-    pub(super) hint: Option<String>,
+#[derive(Clone)]
+pub(crate) struct PanelRow {
+    pub(super) panel: Panel,
+    /// A single panel already open in the workspace, which the row shows rather than opens.
+    pub(super) open: bool,
+    pub(super) count: usize,
+    /// The lines added and removed across the changed files, on the Changes row.
+    pub(super) diff: Option<(usize, usize)>,
+    /// The shortcut that toggles it, as the keymap holds it now.
+    pub(super) key: Option<String>,
 }
 
 #[derive(Default)]
@@ -90,7 +100,7 @@ impl Desktop {
     pub(crate) fn panels_view(&mut self, tree: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let shown: Vec<Pane<Tab>> = {
             let t = &self.workspaces.read(cx)[tree].tree;
-            match t.zoomed.and_then(|z| t.pane(z)) {
+            match t.zoomed.and_then(|z| t.pane(z)).filter(|_| !self.panels.read(cx).flipping()) {
                 Some(p) => vec![p.clone()],
                 None => t.panes().into_iter().cloned().collect(),
             }
@@ -100,33 +110,44 @@ impl Desktop {
         let bar = self.bar_frame(tree, pad, toggle, cx);
         let ghost = self.panels.read(cx).ghost_tab(cx).map(|tab| self.tab_lead(&tab, false, true, cx));
         let frame = Frame {
+            side: self.side_panel_view(self.wash().map(|_| crate::spaces::wash::card_fill()), window, cx),
             tree: tree.to_string(),
             bar,
+            fill: self.wash().map(|_| crate::spaces::wash::card_fill()),
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx) },
         };
-        let panes = self.panels.update(cx, |p, cx| p.view(frame, window, cx));
-        self.page_corners(panes, cx)
+        self.panels.update(cx, |p, cx| p.view(frame, window, cx))
+    }
+
+    /// The New session form, framed as a session's panes are, under a tab for the session it starts.
+    pub(crate) fn new_session_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let bar = self.new_session_bar(cx);
+        let fill = self.wash().map(|_| crate::spaces::wash::card_fill());
+        let side = self.side_panel_view(fill, window, cx);
+        let form = self.new_form.clone().into_any_element();
+        self.panels.update(cx, |p, cx| p.page(bar, fill, side, form, window, cx))
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {
         let p = pane.id;
-        let (focused, shape) = {
-            let t = &self.workspaces.read(cx)[tree].tree;
-            (t.focused == p, head(t, p))
-        };
-        let (tabs, title) = match shape {
-            Head::Bare => (Vec::new(), String::new()),
-            Head::Title => (Vec::new(), pane.active().map(|tab| self.tab_text(tab, cx)).unwrap_or_default()),
-            Head::Tabs => (self.tab_faces(tree, pane, cx), String::new()),
-        };
+        let focused = self.workspaces.read(cx)[tree].tree.focused == p;
+        let tabs = self.tab_faces(tree, pane, cx);
         let arriving = match pane.active() {
             Some(Tab::Term(t)) => self.summary(t).map(|a| a.id.clone()),
             _ => None,
         };
         let body = self.pane_body(p, focused, pane.active().cloned(), window, cx);
-        Dress { body, tabs, title, arriving, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
+        // After the body, which makes a new chat's view, so a fresh chat is bare from its first frame.
+        let bare = super::bare(&pane.tabs, |t| self.fresh_chat(t, cx));
+        let session = match pane.active() {
+            Some(Tab::Term(t)) => {
+                self.summary(t).map(|a| a.id.clone()).and_then(|a| self.delegated_panel(&a, window, cx)).map(|v| v.update(cx, |v, cx| v.trigger(cx)))
+            }
+            _ => None,
+        };
+        Dress { body, tabs, arriving, bare, session, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
     }
 
     fn tab_faces(&self, tree: &str, pane: &Pane<Tab>, cx: &App) -> Vec<TabFace> {
@@ -138,13 +159,13 @@ impl Desktop {
             .map(|(i, tab)| {
                 let doc = match tab {
                     Tab::Doc(d) => Some(d),
-                    Tab::Term(_) | Tab::Web(_) => None,
+                    Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
                 };
                 let closable = match tab {
                     Tab::Term(id) => self.terminals.read(cx).may_close(id, observe),
-                    Tab::Doc(_) | Tab::Web(_) => true,
+                    Tab::Doc(_) | Tab::Web(_) | Tab::Panel(_) => true,
                 };
-                TabFace { lead: self.tab_lead(tab, doc.is_some() && doc == preview.as_ref(), i == pane.active, cx), closable }
+                TabFace { lead: self.tab_lead(tab, doc.is_some() && doc == preview.as_ref(), i == pane.active, cx), closable, tip: self.tab_tip(tab, cx) }
             })
             .collect()
     }
@@ -161,17 +182,40 @@ impl Desktop {
             }
             Some(Tab::Doc(doc @ Doc::Commit(_))) if self.loaded(p, &doc, cx) => self.commit_view(p, cx).into_any_element(),
             Some(Tab::Web(id)) => self.browser_view(p, id, window, cx).into_any_element(),
+            Some(Tab::Panel(panel)) => self.panel_body(panel, cx),
             Some(Tab::Doc(_)) => div().flex_1().into_any_element(),
-            None => return Body::Empty(self.empty()),
+            None => return Body::Empty,
         })
     }
 
-    fn empty(&self) -> Empty {
-        if self.agents.observe_only() {
-            return Empty::Observing;
+    /// What a panel's tab shows.
+    fn panel_body(&mut self, panel: Panel, cx: &mut Context<Self>) -> AnyElement {
+        let body = match panel {
+            Panel::Sessions => self.sessions_view(cx).into_any_element(),
+            Panel::Files => self.explorer_view(cx).into_any_element(),
+            Panel::Changes => self.changes_list(cx).into_any_element(),
+            Panel::PullRequest => self.pr.clone().into_any_element(),
+            Panel::Browser | Panel::Terminal => div().into_any_element(),
+        };
+        div().w_full().flex_1().min_h_0().flex().flex_col().child(body).into_any_element()
+    }
+
+    /// What hovering a tab says: an agent's name and branch, else the tab's name.
+    fn tab_tip(&self, tab: &Tab, cx: &App) -> String {
+        match tab {
+            Tab::Term(t) if let Some(a) = self.summary(t) => {
+                format!("{} · {}", self.agent_name(&a.provider), self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default())
+            }
+            _ => self.tab_text(tab, cx),
         }
-        let provider = (!self.offered().is_empty()).then(|| self.store.agents.default_agent(&self.agents));
-        Empty::Offers(provider.map(|provider| (provider, self.agent_name(provider))))
+    }
+
+    /// Whether terminal `t` shows a chat with nothing sent yet, as the chat's own new-session page decides.
+    fn fresh_chat(&self, t: &str, cx: &App) -> bool {
+        let t = self.delegated_term(t);
+        let Some(a) = self.summary(&t).filter(|_| self.chat_shown(&t)) else { return false };
+        self.chats.views.get(&a.id).is_some_and(|v| v.read(cx).session().transcript.turns.is_empty())
+            && self.creates.read(cx).unsent(&a.id, &t, std::time::Instant::now()).is_none()
     }
 
     fn panel_menus(&self, cx: &App) -> Menus {
@@ -187,12 +231,18 @@ impl Desktop {
     }
 
     fn new_tab_rows(&self, cx: &App) -> NewTab {
+        let tree = self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t));
+        let held = |panel: Panel| tree.is_some_and(|w| w.panel_tab(panel).is_some());
         NewTab {
-            branch: self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default(),
-            agents: self
-                .offered()
+            panels: super::tab_menu::menu_panels("")
                 .into_iter()
-                .map(|provider| AgentRow { provider, name: self.agent_name(provider), hint: self.model_hint(provider) })
+                .map(|panel| PanelRow {
+                    panel,
+                    open: panel.is_tab() && held(panel),
+                    count: self.panel_count(panel, cx),
+                    diff: self.repo(cx).filter(|r| panel == Panel::Changes && !r.files.is_empty()).map(|r| r.totals),
+                    key: crate::settings::hint(&crate::actions::TogglePanel(panel.key()), cx),
+                })
                 .collect(),
         }
     }
@@ -259,21 +309,25 @@ impl Desktop {
                 cx.notify();
             }
             PanelsEvent::NewTabMenu => self.row_menu = None,
-            PanelsEvent::NewShell(place) => self.new_shell(*place, cx),
-            PanelsEvent::NewChat(place) => self.new_chat_tab(*place, cx),
-            PanelsEvent::NewAgent(provider, place) => self.new_agent_tab(provider, *place, cx),
-            PanelsEvent::OpenBrowser(place) => {
-                self.close_menus(cx);
-                self.open_browser_at(*place, None, window, cx);
+            PanelsEvent::Panel(panel, place) => self.pick_panel(*panel, *place, window, cx),
+            PanelsEvent::Place(panel, to) => {
+                self.drop_panel(*panel, *to, window, cx);
+                self.show_placed(window, cx);
             }
-            PanelsEvent::NewBrowser => self.new_browser(&crate::actions::NewBrowser, window, cx),
-            PanelsEvent::GoToFile => self.go_to_file(&crate::actions::GoToFile, window, cx),
+            PanelsEvent::NewSession => self.start_session_action(window, cx),
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),
             PanelsEvent::Fork(agent) => {
                 self.fork_session(agent, Some(Place::Top), cx);
                 cx.notify();
             }
+            PanelsEvent::TopSwitch(i) if self.new_form.read(cx).shown() => {
+                self.leave_new_session(window, cx);
+                self.switch_top(*i, window, cx);
+            }
             PanelsEvent::TopSwitch(i) => self.switch_top(*i, window, cx),
+            // With the form up, the last top tab is the New session page's.
+            PanelsEvent::TopClose(i) if self.new_form.read(cx).shown() && *i < self.tops_behind_new_session(cx) => self.close_top(*i, cx),
+            PanelsEvent::TopClose(_) if self.new_form.read(cx).shown() => self.leave_new_session(window, cx),
             PanelsEvent::TopClose(i) => self.close_top(*i, cx),
             PanelsEvent::Moved => {
                 self.show_placed(window, cx);
@@ -295,18 +349,18 @@ impl Desktop {
             self.panels.update(cx, |p, _| p.hide());
             return;
         };
-        let (at, focused, live, drawn) = self.workspace(&tree, cx, |w| {
+        let (at, focused, live, drawn, zoomed) = self.workspace(&tree, cx, |w| {
             let focused = match w.tree.focused().active() {
                 Some(Tab::Term(id)) => Some(id.clone()),
                 _ => None,
             };
             let live: Vec<PaneId> = w.tree.panes().iter().map(|p| p.id).collect();
             let drawn: Vec<PaneId> = w.tree.drawn().iter().map(|p| p.id).collect();
-            (w.at, focused, live, drawn)
+            (w.at, focused, live, drawn, w.tree.zoomed)
         });
         self.terminal.focused = focused.map(|id| self.delegated_term(&id));
         let creating = self.shown_create(cx).is_some();
-        self.panels.update(cx, |p, _| p.sync(tree, at, live, &drawn, creating));
+        self.panels.update(cx, |p, _| p.sync(tree, at, live, &drawn, zoomed, creating));
     }
 
     /// Moves the focus to pane `p`, and the keys with it.
@@ -323,7 +377,7 @@ impl Desktop {
         match active {
             Some(Tab::Term(id)) => self.focus_chat_or_terminal(id, window, cx),
             Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
-            Some(Tab::Doc(_)) | None => window.focus(&self.root, cx),
+            Some(Tab::Doc(_) | Tab::Panel(_)) | None => window.focus(&self.root, cx),
         }
         self.save_soon(cx);
         cx.notify();

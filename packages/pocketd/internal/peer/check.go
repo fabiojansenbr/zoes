@@ -92,6 +92,8 @@ var Needs = map[string]Scope{
 	"ws:terminal.list":        Observe,
 	"ws:terminal.attach":      Observe,
 	"ws:terminal.detach":      Observe,
+	"ws:ports.list":           Observe,
+	"ws:port.stop":            Drive,
 	"ws:branch.list":          Observe,
 	"ws:account.list":         Observe,
 	"ws:git.status":           Observe,

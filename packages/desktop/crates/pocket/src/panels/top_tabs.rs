@@ -1,16 +1,24 @@
 use super::frame::BarFrame;
 use super::top_bar::Face;
 use crate::desktop::Desktop;
-use crate::util::tilde;
+use crate::desktop::chrome::state;
+use crate::status::Status;
+use agents::Summary;
 use gpui_kit::*;
-use std::path::Path;
+use std::time::Instant;
 use theme::*;
 use workspace::tree::Tree;
 use workspace::{Doc, Tab, Workspace};
 
-/// What a top tab says: the tab it is named after, and the tab its second line names. In a split, a focused doc leads and the first terminal shown follows; otherwise the focused terminal, else the first shown, leads and the first doc shown follows.
-pub(crate) fn copy(t: &Tree<Tab>) -> (Option<&Tab>, Option<&Tab>) {
+/// What a top tab says: the tab it is named after, and the tab its second line names. A workspace holding a terminal is named after the focused one, else its first, even behind another tab, and an agent's goes before a plain shell; without one, a focused doc leads in a split and the first other tab shown follows.
+pub(crate) fn copy(t: &Tree<Tab>, is_agent: impl Fn(&str) -> bool) -> (Option<&Tab>, Option<&Tab>) {
     let focused = t.focused().active();
+    let term = |tab: &&Tab| matches!(tab, Tab::Term(_));
+    let agent = |tab: &&Tab| matches!(tab, Tab::Term(id) if is_agent(id));
+    let all = || t.panes().into_iter().flat_map(|p| p.tabs.iter());
+    if let Some(tab) = focused.filter(agent).or_else(|| all().find(agent)).or_else(|| focused.filter(term)).or_else(|| all().find(term)) {
+        return (Some(tab), None);
+    }
     let shown: Vec<&Tab> = t.panes().into_iter().filter_map(|p| p.active()).collect();
     if shown.len() < 2 {
         return (focused, None);
@@ -27,60 +35,86 @@ impl Desktop {
     pub(super) fn bar_frame(&self, tree: &str, pad: f32, toggle: Option<Stateful<Div>>, cx: &mut Context<Self>) -> BarFrame {
         let w = &self.workspaces.read(cx)[tree];
         let (at, closable) = (w.at, !w.others.is_empty());
-        let tabs = w.tops().into_iter().enumerate().map(|(i, t)| self.top_face(w, i, t, cx)).collect();
-        BarFrame { at, closable, tabs, pad, toggle, open_in: self.open_in_button(cx) }
+        let tabs = w.tops().into_iter().map(|t| self.top_face(w, t, cx)).collect();
+        BarFrame { at, closable, tabs, pad, toggle, side_toggle: self.side_toggle(cx), fixed: false }
     }
 
-    fn top_face(&self, w: &Workspace, i: usize, t: &Tree<Tab>, cx: &App) -> Face {
-        let ink = if i == w.at { TEXT } else { TEXT_3 };
-        let (head, meta) = copy(t);
-        let panes = t.panes().len();
+    /// The worktree on screen whose top tabs the New session page keeps before its own.
+    pub(super) fn behind_new_session(&self, cx: &App) -> Option<String> {
+        let tree = self.place(cx).filter(|t| self.shows_session(t))?;
+        let w = self.workspaces.read(cx).get(&tree)?;
+        w.tops().iter().any(|t| t.panes().iter().any(|p| !p.tabs.is_empty())).then_some(tree)
+    }
+
+    /// How many top tabs stand before the New session page's.
+    pub(super) fn tops_behind_new_session(&self, cx: &App) -> usize {
+        self.behind_new_session(cx).map_or(0, |t| self.workspaces.read(cx)[&t].tops().len())
+    }
+
+    /// The New session page's bar: the worktree's top tabs, then one for the session it starts.
+    pub(super) fn new_session_bar(&self, cx: &mut Context<Self>) -> BarFrame {
+        let provider = self.new_form_pick(cx).provider;
+        let face = Face {
+            lead: Some(provider_icon(&provider, 14., TEXT_2).into_any_element()),
+            mark: None,
+            title: new_session_title(0),
+            italic: false,
+            menu: None,
+            provisional: false,
+            was: None,
+        };
+        let mut tabs: Vec<Face> = match self.behind_new_session(cx) {
+            Some(tree) => {
+                let w = &self.workspaces.read(cx)[&tree];
+                w.tops().into_iter().map(|t| self.top_face(w, t, cx)).collect()
+            }
+            None => Vec::new(),
+        };
+        let at = tabs.len();
+        tabs.push(face);
+        let (pad, toggle) = self.bar_start(6., cx);
+        BarFrame { at, closable: true, tabs, pad, toggle, side_toggle: self.side_toggle(cx), fixed: true }
+    }
+
+    fn top_face(&self, w: &Workspace, t: &Tree<Tab>, cx: &App) -> Face {
+        let (head, meta) = copy(t, |id| self.summary(id).is_some());
         let agent = [head, meta].into_iter().flatten().find_map(|tab| match tab {
             Tab::Term(id) => self.summary(id),
             _ => None,
         });
         let menu = agent.filter(|a| (self.chat_shown(&a.terminal_id) && self.can_fork(a)) || self.can_hand_off()).map(|a| a.id.clone());
-        let lead = match (agent, head) {
-            (Some(a), _) => provider_icon(&a.provider, 14., ink).into_any_element(),
-            (None, Some(Tab::Doc(Doc::Commit(_)))) => icon("diff-multiple", 14., ink).into_any_element(),
-            (
-                None,
-                Some(Tab::Doc(Doc::File(p) | Doc::Diff(p) | Doc::CommitFile { path: p, .. } | Doc::PrFile { path: p, .. } | Doc::CompareFile { path: p, .. })),
-            ) => file_icon(p, false, false, 14.).into_any_element(),
-            (None, Some(Tab::Web(_))) => icon("globe", 14., TEXT_3).into_any_element(),
-            _ => icon("prompt", 14., TEXT_3).into_any_element(),
-        };
+        let mark =
+            agent.and_then(|a| ui::status_mark(SharedString::from(format!("top-mark-{}", a.id)), Status::of(a).map(|s| state(s, 0, 0)), cx.reduce_motion()));
         let italic = matches!(head, Some(Tab::Doc(d)) if w.preview.as_ref() == Some(d));
-        let meta = match (meta, head) {
-            (Some(m), _) => self.tab_text(m, cx),
-            _ if panes > 1 => format!("{panes} panes"),
-            (None, Some(h)) => self.tab_kind(h, cx),
-            (None, None) => String::new(),
+        let lead = match agent {
+            Some(a) => Some(provider_icon(&a.provider, 14., TEXT_2).into_any_element()),
+            None => head.map(kind_icon),
         };
-        Face { lead, title: head.map(|h| self.tab_text(h, cx)).unwrap_or_default(), meta, italic, menu }
+        let named = agent.filter(|a| head == Some(&Tab::Term(a.terminal_id.clone())));
+        let title = match named {
+            Some(a) if self.unnamed_chat(a, cx) => {
+                let earlier =
+                    w.tops().into_iter().filter_map(|t| self.top_agent(t)).filter(|o| self.unnamed_chat(o, cx) && o.created_at < a.created_at).count();
+                new_session_title(earlier)
+            }
+            _ => head.map(|h| self.tab_text(h, cx)).unwrap_or_default(),
+        };
+        let provisional = named.is_some_and(|a| a.provisional);
+        let was = named.and_then(|a| self.renames.title_was(&a.id, &title, Instant::now())).map(|(from, at)| (from.to_string(), at));
+        Face { lead, mark, title, italic, menu, provisional, was }
     }
 
-    /// What kind of tab a lone tab is: its agent, a terminal, the folder of its file, its changes, or a page.
-    fn tab_kind(&self, tab: &Tab, cx: &App) -> String {
-        match tab {
-            Tab::Term(id) => self.summary(id).map_or_else(
-                || "Terminal".to_string(),
-                |a| {
-                    let name = self.agent_name(&a.provider);
-                    self.handoff_tab(&a.id, &name, cx).unwrap_or(name)
-                },
-            ),
-            Tab::Doc(Doc::File(p)) => {
-                let dir = Path::new(p).parent().unwrap_or(Path::new(""));
-                match self.explore_root(cx).map(|root| dir.strip_prefix(root).map(Path::to_path_buf)) {
-                    Some(Ok(rel)) if rel.as_os_str().is_empty() => self.project.as_deref().map(|p| self.repo_name(p)).unwrap_or_default(),
-                    Some(Ok(rel)) => rel.to_string_lossy().into_owned(),
-                    _ => tilde(&dir.to_string_lossy()),
-                }
-            }
-            Tab::Doc(_) => "Changes".to_string(),
-            Tab::Web(_) => "Browser".to_string(),
+    /// The agent a top tab is named after.
+    fn top_agent(&self, t: &Tree<Tab>) -> Option<&Summary> {
+        match copy(t, |id| self.summary(id).is_some()).0 {
+            Some(Tab::Term(id)) => self.summary(id),
+            _ => None,
         }
+    }
+
+    /// A chat with no title that has had no turn yet, which its top tab calls a New session.
+    fn unnamed_chat(&self, a: &Summary, cx: &App) -> bool {
+        a.title.is_empty() && self.chat_fresh(&a.id, &a.terminal_id, cx)
     }
 
     /// Shows top tab `i`, and what its focused pane shows.
@@ -95,9 +129,28 @@ impl Desktop {
     }
 }
 
+/// What a top tab without an agent leads with: the kind of tab it is named after.
+fn kind_icon(tab: &Tab) -> AnyElement {
+    match tab {
+        Tab::Term(_) => icon("terminal", 14., TEXT_2).into_any_element(),
+        Tab::Doc(Doc::File(p)) => file_icon(p, false, false, 14.).into_any_element(),
+        Tab::Doc(_) => icon("diff-multiple", 14., TEXT_2).into_any_element(),
+        Tab::Web(_) => icon("globe", 14., TEXT_2).into_any_element(),
+        Tab::Panel(panel) => icon(super::tab_face::panel_icon(*panel), 14., TEXT_2).into_any_element(),
+    }
+}
+
+/// What a top tab calls a fresh chat, numbered after the `earlier` ones still fresh.
+fn new_session_title(earlier: usize) -> String {
+    match earlier {
+        0 => "New session".to_string(),
+        n => format!("New session {}", n + 1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::copy;
+    use super::{copy, new_session_title};
     use workspace::tree::{Edge, Tree};
     use workspace::{Doc, Tab};
 
@@ -110,30 +163,55 @@ mod tests {
     }
 
     #[test]
+    fn fresh_chats_after_the_first_are_numbered_from_two() {
+        assert_eq!(new_session_title(0), "New session");
+        assert_eq!(new_session_title(1), "New session 2");
+        assert_eq!(new_session_title(2), "New session 3");
+    }
+
+    #[test]
     fn a_lone_pane_is_named_after_what_it_shows() {
         let t = Tree::lone(0, term("a"));
-        assert_eq!(copy(&t), (Some(&term("a")), None));
+        assert_eq!(copy(&t, |_| false), (Some(&term("a")), None));
     }
 
     #[test]
-    fn in_a_split_a_focused_file_leads_and_the_terminal_follows() {
+    fn a_workspace_is_named_after_its_terminal_even_when_a_file_is_focused() {
         let mut t = Tree::lone(0, term("a"));
         t.split(0, Edge::Right, file("/x.md"));
-        assert_eq!(copy(&t), (Some(&file("/x.md")), Some(&term("a"))));
+        assert_eq!(copy(&t, |_| false), (Some(&term("a")), None));
     }
 
     #[test]
-    fn in_a_split_with_the_terminal_focused_it_leads_and_the_file_follows() {
+    fn a_terminal_behind_another_tab_still_names_the_workspace() {
         let mut t = Tree::lone(0, term("a"));
-        t.split(0, Edge::Right, file("/x.md"));
-        t.focus(0);
-        assert_eq!(copy(&t), (Some(&term("a")), Some(&file("/x.md"))));
+        t.push(0, file("/x.md"));
+        assert_eq!(copy(&t, |_| false), (Some(&term("a")), None));
     }
 
     #[test]
-    fn a_split_of_one_kind_leads_with_the_focus_and_counts_its_panes() {
+    fn of_several_terminals_the_focused_one_names_the_workspace() {
         let mut t = Tree::lone(0, term("a"));
         t.split(0, Edge::Right, term("b"));
-        assert_eq!(copy(&t), (Some(&term("b")), None));
+        assert_eq!(copy(&t, |_| false), (Some(&term("b")), None));
+    }
+
+    #[test]
+    fn without_a_terminal_a_focused_file_leads_and_the_other_tab_follows() {
+        let mut t = Tree::lone(0, Tab::Web(1));
+        t.split(0, Edge::Right, file("/x.md"));
+        assert_eq!(copy(&t, |_| false), (Some(&file("/x.md")), Some(&Tab::Web(1))));
+    }
+
+    #[test]
+    fn a_shell_never_names_a_workspace_that_holds_a_chat() {
+        let is_agent = |id: &str| id == "chat";
+        let mut t = Tree::lone(0, term("chat"));
+        t.push(0, term("zsh"));
+        assert_eq!(copy(&t, is_agent), (Some(&term("chat")), None));
+        let mut t = Tree::lone(0, term("zsh"));
+        t.split(0, Edge::Right, term("chat"));
+        t.focus(0);
+        assert_eq!(copy(&t, is_agent), (Some(&term("chat")), None));
     }
 }

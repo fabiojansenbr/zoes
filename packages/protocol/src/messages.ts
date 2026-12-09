@@ -6,6 +6,7 @@ import { Automation, AutomationDraft, Run } from "./automation.js";
 import { BoardClient, Ticket, TicketComment } from "./board.js";
 import { LaunchSpec, PhoneAccess, ProviderInfo } from "./launch.js";
 import { Local, LocalId } from "./locals.js";
+import { PortsClient, PortsServer } from "./ports.js";
 import { TerminalClient, TerminalServer } from "./terminal.js";
 import { WorkspaceClient, WorkspaceServer } from "./workspace.js";
 import { GitClient, GitServer } from "./git.js";
@@ -181,6 +182,7 @@ export const ClientMessage = Schema.Union(
   Schema.Struct({ type: Schema.Literal("automation.run"), id: Schema.String, automationId: Schema.String }),
   ...BoardClient,
   ...TerminalClient,
+  ...PortsClient,
   ...WorkspaceClient,
   ...RegistryClient,
   ...GitClient,
@@ -320,6 +322,7 @@ export const ServerMessage = Schema.Union(
   Schema.Struct({ type: Schema.Literal("board.comment.file"), id: Schema.String, name: Schema.NonEmptyString, fileData: Schema.String }),
   ProjectList,
   ...TerminalServer,
+  ...PortsServer,
   ...WorkspaceServer,
   ...RegistryServer,
   ...GitServer,

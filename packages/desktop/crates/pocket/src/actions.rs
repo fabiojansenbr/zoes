@@ -17,7 +17,6 @@ actions!(
         GoToUpNext,
         NextSession,
         PrevSession,
-        ToggleRail,
         ToggleSidebar,
         ToggleFocus,
         NewWorktree,
@@ -49,6 +48,8 @@ actions!(
         ZoomOut,
         ResetZoom,
         CopyWorktreePath,
+        OpenWorktreeIn,
+        ToggleSidePanel,
         Minimize,
         FormatBold,
         FormatItalic,
@@ -69,6 +70,11 @@ pub struct JumpTo(pub usize);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = desktop, no_json)]
 pub struct JumpToTab(pub usize);
+
+/// The nth panel of the + menu, 1-based: focuses it, opening it in the focused pane if it was closed, and closes it when it is already shown there.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = desktop, no_json)]
+pub struct TogglePanel(pub u8);
 
 /// The nth space in the sidebar's switcher, 1-based.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -117,6 +123,9 @@ fn off_mac(keys: &str, context: Option<&str>) -> String {
     Keystroke { modifiers, ..k }.unparse(keys::OS)
 }
 
+/// The panel keys' modifiers. Off a Mac ⌥⌘ and ⌃⌘ both become Ctrl-Alt, which Switch host holds, so there they take ⌘⇧.
+pub const PANEL_MODS: &str = if cfg!(target_os = "macos") { "cmd-alt" } else { "cmd-shift" };
+
 fn bind<A: Action>(keys: &str, action: A, context: Option<&str>) -> KeyBinding {
     let predicate = context.map(|c| Rc::new(KeyBindingContextPredicate::parse(c).expect("a fixed context parses")));
     KeyBinding::load_for_os(&native(keys, context), Box::new(action), predicate, keys::OS).expect("keymap keys parse")
@@ -134,8 +143,8 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("ctrl-tab", NextSession, None),
         bind("ctrl-shift-tab", PrevSession, None),
         bind("cmd-b", ToggleSidebar, None),
-        bind("cmd-\\", ToggleRail, None),
         bind("cmd-.", ToggleFocus, None),
+        bind("cmd-alt-b", ToggleSidePanel, None),
         bind("cmd-t", NewTab, None),
         bind("cmd-w", CloseTab, None),
         bind("cmd-s", Save, None),
@@ -173,6 +182,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("cmd-{", PrevTab, None),
         bind("cmd-}", NextTab, None),
         bind("cmd-shift-enter", ZoomPane, None),
+        bind("cmd-alt-enter", ZoomPane, None),
         // A text field keeps ⌥↑/⌥↓ for its cursor, being deeper.
         bind("alt-up", PrevPrompt, None),
         bind("alt-down", NextPrompt, None),
@@ -201,9 +211,11 @@ pub fn bindings() -> Vec<KeyBinding> {
     ];
     if cfg!(target_os = "macos") {
         out.push(bind("cmd-shift-c", CopyWorktreePath, None));
+        out.push(bind("cmd-shift-o", OpenWorktreeIn, None));
         out.push(bind("cmd-m", Minimize, None));
     }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));
+    out.extend((1..=6).map(|n| bind(&format!("{PANEL_MODS}-{n}"), TogglePanel(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
     out.extend((1..=9).map(|n| bind(&format!("ctrl-{n}"), JumpTo(n), None)));
     // ⌃n is the session jump above, so spaces take ⌃⌘n.
@@ -221,6 +233,7 @@ pub fn action_id(a: &dyn Action) -> String {
         .downcast_ref::<JumpTo>()
         .map(|a| a.0.to_string())
         .or_else(|| any.downcast_ref::<JumpToTab>().map(|a| a.0.to_string()))
+        .or_else(|| any.downcast_ref::<TogglePanel>().map(|a| a.0.to_string()))
         .or_else(|| any.downcast_ref::<SwitchSpace>().map(|a| a.0.to_string()))
         .or_else(|| any.downcast_ref::<FocusPane>().map(|a| format!("{:?}", a.0)));
     match arg {
@@ -314,7 +327,7 @@ pub fn rebind(keys: &BTreeMap<String, String>, added: &[(String, String)], cx: &
 
 #[cfg(test)]
 mod tests {
-    use super::{CopySelection, NewTab, SplitDown, SplitRight, binding_id, bindings, keymap, native, off_mac, spots, terminal_aliases};
+    use super::{CopySelection, NewTab, PANEL_MODS, SplitDown, SplitRight, binding_id, bindings, keymap, native, off_mac, spots, terminal_aliases};
     use gpui_kit::{KeyBinding, KeyBindingContextPredicate, KeyContext, Keymap, Keystroke, actions};
     use std::collections::BTreeMap;
     use std::collections::HashSet;
@@ -366,6 +379,13 @@ mod tests {
     fn cmd_n_jumps_to_a_tab_and_ctrl_n_to_a_session() {
         assert_eq!([bound("cmd-1"), bound("cmd-9")], [["desktop::JumpToTab"], ["desktop::JumpToTab"]]);
         assert_eq!([bound("ctrl-1"), bound("ctrl-9")], [["desktop::JumpTo"], ["desktop::JumpTo"]]);
+    }
+
+    #[test]
+    fn a_panel_key_toggles_the_nth_panel_and_only_the_six_have_one() {
+        let key = |n: u8| bound(&format!("{PANEL_MODS}-{n}"));
+        assert_eq!([key(1), key(6)], [["desktop::TogglePanel"], ["desktop::TogglePanel"]]);
+        assert!(key(7).is_empty());
     }
 
     #[test]
@@ -426,7 +446,14 @@ mod tests {
     #[test]
     fn a_binding_of_a_set_is_told_apart_by_its_argument() {
         let ids: Vec<String> = bindings().iter().map(binding_id).collect();
-        for id in ["desktop::JumpTo(3)", "desktop::JumpToTab(9)", "desktop::SwitchSpace(1)", "desktop::FocusPane(Left)", "desktop::FocusPane(Top) in Input"] {
+        for id in [
+            "desktop::JumpTo(3)",
+            "desktop::JumpToTab(9)",
+            "desktop::SwitchSpace(1)",
+            "desktop::TogglePanel(6)",
+            "desktop::FocusPane(Left)",
+            "desktop::FocusPane(Top) in Input",
+        ] {
             assert!(ids.iter().any(|i| i == id), "{id}");
         }
         assert!(ids.iter().any(|i| i == "desktop::Reload in Browser") && ids.iter().any(|i| i == "desktop::OpenPalette"));

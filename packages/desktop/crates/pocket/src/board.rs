@@ -286,7 +286,7 @@ impl Board {
                 .detail
                 .as_ref()
                 .filter(|last| last.repo.as_ref().is_some_and(|last_repo| Arc::ptr_eq(last_repo, repo)))
-                .map_or_else(|| repo.totals(), |last| last.totals);
+                .map_or_else(|| repo.totals, |last| last.totals);
         }
         self.side = side;
     }
@@ -908,7 +908,7 @@ impl Desktop {
                         number: pr.number,
                         green: pr.checks.failed == 0 && pr.checks.pending == 0 && pr.checks.passed > 0,
                     }),
-                    diff: self.repos.get(&t.worktree).filter(|r| !r.files.is_empty()).map(|r| r.totals()),
+                    diff: self.repos.get(&t.worktree).filter(|r| !r.files.is_empty()).map(|r| r.totals),
                     branch: self.board_tree(t).map(|tree| tree.branch.clone()),
                 };
                 (t.id.clone(), extra)

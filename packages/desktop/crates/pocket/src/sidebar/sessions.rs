@@ -143,7 +143,7 @@ impl Desktop {
             .visible_sessions(cx)
             .into_iter()
             .map(|c| {
-                let (added, removed) = self.repos.get(&c.cwd).map(|r| r.totals()).unwrap_or_default();
+                let (added, removed) = self.repos.get(&c.cwd).map(|r| r.totals).unwrap_or_default();
                 let pill = match c.kind {
                     _ if matches!(self.handoff_mark(&c.id, cx), Some(crate::handoff::Mark::Moving(_))) => State::Moving,
                     Kind::NotAttached => State::NotAttached,

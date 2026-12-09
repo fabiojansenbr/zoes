@@ -140,6 +140,35 @@ func TestAnAgentWithNoHeadlessRunIsNamedByItsOwnTitleOrLeftUnnamedWithNoFailure(
 	}
 }
 
+func TestASessionNamingCantNameIsNoLongerProvisional(t *testing.T) {
+	for what, err := range map[string]error{"every try fails": errors.New("boom"), "no headless run": errNoNaming} {
+		t.Run(what, func(t *testing.T) {
+			old, wait := replyPoll, replyWait
+			replyPoll, replyWait = time.Millisecond, time.Millisecond
+			t.Cleanup(func() { replyPoll, replyWait = old, wait })
+			l, a, j := placed(t)
+			a.Record(timeline.Event{Kind: "user", Text: "fix the login"})
+			answers(l, err)
+			name(l, a, j)
+			if a.Summary().Provisional {
+				t.Fatalf("%+v", a.Summary())
+			}
+		})
+	}
+}
+
+func TestASessionWhoseCLIIsNotFoundIsNoLongerProvisional(t *testing.T) {
+	l, a, _ := placed(t)
+	l.set.Set("claude.command", filepath.Join(t.TempDir(), "claude"))
+	prompts := answers(l, naming.Result{Title: "Fix login"})
+	a.Record(timeline.Event{Kind: "user", Text: "fix the login"})
+	l.Prompted(a, "fix the login", os.Environ())
+	eventually(t, func() bool { return !a.Summary().Provisional })
+	if len(*prompts) != 0 {
+		t.Fatalf("%q", *prompts)
+	}
+}
+
 func TestARenamedWorktreeKeepsTheUsersName(t *testing.T) {
 	l, a, j := placed(t)
 	l.Names.Rename(j.tree, "Mine")

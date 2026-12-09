@@ -28,6 +28,7 @@ pub(super) const INTERRUPT: &str = "interrupt-";
 pub(super) const REGISTRY: &str = "registry-";
 pub(super) const INSPECT: &str = "wtinspect-";
 pub(super) const DELETE: &str = "wtdelete-";
+pub(super) const PORT_STOP: &str = "portstop-";
 
 pub(super) static NEXT: AtomicU64 = AtomicU64::new(0);
 

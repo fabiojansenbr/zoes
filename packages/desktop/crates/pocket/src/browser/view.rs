@@ -1,11 +1,13 @@
 use super::CONTEXT;
 use crate::actions::{Back, FocusAddress, Forward, PageEdit, Reload};
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Overlay;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::time::Duration;
 use theme::*;
 use workspace::tree::PaneId;
 
@@ -18,12 +20,40 @@ struct Look {
     url: String,
     back: bool,
     forward: bool,
+    loading: bool,
     picking: bool,
     can_pick: bool,
     /// Weak: the pane keeps its last look after the tab closes, and a page kept alive stays drawn over GPUI.
     page: Option<Weak<web::Page>>,
     shot: Option<Arc<RenderImage>>,
     focus: Option<FocusHandle>,
+    /// An open menu a page under it must make room for.
+    menu: Option<Bounds<Pixels>>,
+}
+
+fn button(id: &'static str, glyph: impl IntoElement) -> Stateful<Div> {
+    inert(id, glyph).cursor_pointer().hover(|s| s.bg(FILL_2)).active(|s| s.bg(FILL_3))
+}
+
+fn inert(id: &'static str, glyph: impl IntoElement) -> Stateful<Div> {
+    div().id(id).group(id).size(px(24.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).child(glyph)
+}
+
+fn lit(button: &'static str, name: &str) -> Svg {
+    icon(name, 15., TEXT_2).group_hover(button, |s| s.text_color(TEXT))
+}
+
+fn reload_glyph(loading: bool, reduce_motion: bool) -> AnyElement {
+    let glyph = lit("browser-reload", "reload");
+    if !loading {
+        return glyph.into_any_element();
+    }
+    let turn = Duration::from_millis(if reduce_motion { 2000 } else { 700 });
+    glyph
+        .with_animation("browser-loading", Animation::new(turn).repeat_synced().with_max_fps(30.), |i, t| {
+            i.with_transformation(Transformation::rotate(percentage(t)))
+        })
+        .into_any_element()
 }
 
 pub(crate) enum BrowserEvent {
@@ -74,7 +104,9 @@ impl Render for BrowserPane {
         if !address.focus_handle(cx).is_focused(window) && *address.read(cx).value() != *look.url {
             address.update(cx, |s, cx| s.set_value(look.url.clone(), window, cx));
         }
-        let nav = |id: &'static str, name: &str, on: bool| ui::icon_button(id, name).when(!on, |d| d.opacity(0.35));
+        let nav = |id: &'static str, name: &str, on: bool| {
+            if on { button(id, lit(id, name)) } else { inert(id, icon(name, 15., TEXT_5)) }
+        };
         let url = look.url.clone();
         let bar = div()
             .h(px(40.))
@@ -83,50 +115,53 @@ impl Render for BrowserPane {
             .items_center()
             .gap(px(2.))
             .px(px(8.))
-            .border_b(px(0.5))
+            .border_b_1()
             .border_color(SEPARATOR)
             .child(nav("browser-back", "back", look.back).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.back(&Back, window, cx))))
             .child(nav("browser-forward", "forward", look.forward).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.forward(&Forward, window, cx))))
-            .child(ui::icon_button("browser-reload", "reload").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reload(&Reload, window, cx))))
+            .child(
+                button("browser-reload", reload_glyph(look.loading, cx.reduce_motion()))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reload(&Reload, window, cx))),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .h(px(28.))
                     .mx(px(6.))
-                    .px(px(10.))
+                    .px(px(9.))
                     .flex()
                     .items_center()
-                    .rounded(px(7.))
+                    .gap(px(6.))
+                    .rounded(px(8.))
                     .bg(FILL_2)
-                    .text_size(px(13.))
-                    .child(Input::new(&address).appearance(false).p_0().text_size(px(13.))),
+                    .text_size(px(12.))
+                    .text_color(TEXT_BODY)
+                    .child(Input::new(&address).appearance(false).p_0().text_size(px(12.))),
             )
             .child(
-                ui::icon_button("browser-pick", "pointer")
-                    .when(look.picking, |d| d.bg(FILL_3))
-                    .when(!look.can_pick, |d| d.opacity(0.35))
+                if look.picking { button("browser-pick", icon("pointer", 15., TEXT)).bg(FILL_3) } else { nav("browser-pick", "pointer", look.can_pick) }
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::Pick))),
             )
-            .child(ui::icon_button("browser-external", "external").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+            .child(button("browser-external", lit("browser-external", "external")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                 if !url.is_empty() {
                     cx.open_url(&url);
                 }
             })));
-        let (page, focus, focused) = (look.page.clone(), look.focus.clone(), look.focus.is_some());
+        let (page, focus, focused, menu) = (look.page.clone(), look.focus.clone(), look.focus.is_some(), look.menu);
         let shot = look.shot.clone();
         self.look = Some(look);
         let place = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
+                let covered = menu.is_some_and(|m| m.intersects(&bounds));
                 let bounds = window.unzoomed(bounds);
                 let rect =
                     web::Rect { x: bounds.origin.x.into(), y: bounds.origin.y.into(), width: bounds.size.width.into(), height: bounds.size.height.into() };
-                if let Some(page) = page.and_then(|p| p.upgrade())
-                    && page.place(rect)
-                    && focused
-                    && focus.as_ref().is_some_and(|f| f.is_focused(window))
-                {
+                let Some(page) = page.and_then(|p| p.upgrade()) else { return };
+                if covered {
+                    page.park();
+                } else if page.place(rect) && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
                     page.take_keys();
                 }
             },
@@ -138,7 +173,6 @@ impl Render for BrowserPane {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(SURFACE)
             .key_context(CONTEXT)
             .when_some(self.look.as_ref().and_then(|l| l.focus.clone()), |d, focus| d.track_focus(&focus))
             .on_action(cx.listener(Self::focus))
@@ -199,11 +233,13 @@ impl Desktop {
             url: b.url.clone(),
             back: b.page.as_ref().is_some_and(|p| p.can_go_back()),
             forward: b.page.as_ref().is_some_and(|p| p.can_go_forward()),
+            loading: b.loading,
             picking: b.picking,
             can_pick: b.page.is_some(),
             page: b.page.as_ref().filter(|_| self.browsers.shown.contains(&id)).map(Rc::downgrade),
             shot: b.shot.clone(),
             focus: (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone()),
+            menu: (self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame()),
         };
         view.update(cx, |p, _| p.look = Some(look));
         div().flex_1().min_h_0().flex().flex_col().child(view)

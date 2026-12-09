@@ -1,8 +1,9 @@
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Screen, Side};
+use crate::desktop::chrome::{Confirm, Screen};
 use crate::explorer::preview;
 use crate::fs::fs_for;
 use crate::git_ui::diff;
+use crate::git_ui::diff::detail::{CHANGES_PREVIEW, FILES_PREVIEW};
 use crate::status::{self, Card};
 use crate::terminals::sessions::Session;
 use crate::util;
@@ -17,7 +18,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use store::prefs::sidebar::SessionSort;
 use theme::*;
-use workspace::Workspace;
+use workspace::tree::PaneId;
+use workspace::{Panel, Workspace};
 
 /// A terminal, the tree it is placed in if any, and whether it is hidden: a delegated session's or a sign-in's.
 type Placed = (String, Option<String>, bool);
@@ -297,6 +299,15 @@ impl Desktop {
         project::git_cwds(self.project.as_deref(), sessions, &listed, self.cwd(cx))
     }
 
+    /// Whether a panel's preview key still shows a file: a closed preview, or one in a hidden panel, isn't read again.
+    fn preview_live(&self, pane: PaneId, cx: &App) -> bool {
+        match pane {
+            CHANGES_PREVIEW => self.changes.read(cx).preview.is_some() && self.panel_shown(Panel::Changes, cx),
+            FILES_PREVIEW => self.explorer.read(cx).preview.path.is_some() && self.panel_shown(Panel::Files, cx),
+            _ => true,
+        }
+    }
+
     pub fn refresh_git(&mut self, cx: &mut Context<Self>) {
         self.refresh_git_reading(Reach::All(None), cx);
     }
@@ -317,6 +328,7 @@ impl Desktop {
             .read(cx)
             .panes
             .iter()
+            .filter(|(p, _)| self.preview_live(**p, cx))
             .filter_map(|(p, pane)| {
                 let f = pane.file.clone()?;
                 let changed = self.file_status(&f, cx).is_some();
@@ -337,8 +349,12 @@ impl Desktop {
             .collect();
         let known = project::reads(known, hosts, |t| on_host(t)).read;
         let (untracked, options) = (self.store.git.untracked, self.diff.options);
-        let diffs: Vec<_> =
-            self.diff.views(cx).filter_map(|(p, v)| Some((p, v.followed_file()?.to_string(), v.at.clone(), v.open.clone(), v.lines.clone()))).collect();
+        let diffs: Vec<_> = self
+            .diff
+            .views(cx)
+            .filter(|(p, _)| self.preview_live(*p, cx))
+            .filter_map(|(p, v)| Some((p, v.followed_file()?.to_string(), v.at.clone(), v.open.clone(), v.lines.clone())))
+            .collect();
         let dirs = project::reads(self.explorer.read(cx).listed_dirs(self.explore_root(cx).as_deref()), hosts, |d| on_host(&d.to_string_lossy())).read;
         self.git_refresh.run += 1;
         let run = self.git_refresh.run;
@@ -406,7 +422,7 @@ impl Desktop {
                 }
                 d.poll_prs(cx);
                 d.detect_gh_account(cx);
-                if d.side == Side::Changes && d.sidebar.read(cx).panel_open() && (hosts || !d.cwd(cx).as_deref().is_some_and(on_host)) {
+                if d.panel_shown(workspace::Panel::Changes, cx) && (hosts || !d.cwd(cx).as_deref().is_some_and(on_host)) {
                     d.load_compare(cx);
                 }
                 for (pane, file) in files {

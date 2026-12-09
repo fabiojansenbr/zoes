@@ -37,6 +37,8 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var terminalId: String
     public var title: String
+    /// The title is still the first prompt's, until naming or the provider replaces it.
+    public var provisional: Bool?
     public var cwd: String
     public var provider: String
     public var model: String?
@@ -98,11 +100,12 @@ public struct AgentSummary: Codable, Hashable, Sendable, Identifiable {
         projectId: String? = nil, tree: String? = nil, tokensUsed: Int? = nil, contextWindow: Int? = nil, origin: String? = nil, activity: String? = nil, account: String? = nil,
         switching: String? = nil, chatOnly: Bool? = nil, goal: Goal? = nil, options: [String: String]? = nil,
         parent: String? = nil, relationship: String? = nil, createdBy: String? = nil, delegation: DelegationRef? = nil,
-        recap: Recap? = nil, bot: Bot? = nil
+        recap: Recap? = nil, bot: Bot? = nil, provisional: Bool? = nil
     ) {
         self.id = id
         self.terminalId = terminalId
         self.title = title
+        self.provisional = provisional
         self.cwd = cwd
         self.provider = provider
         self.model = model

@@ -1,0 +1,19 @@
+{
+  "type": "ports.list",
+  "id": "r1",
+  "ports": [
+    {
+      "pid": 4242,
+      "pgid": 4240,
+      "port": 5173,
+      "address": "127.0.0.1",
+      "terminalId": "t1",
+      "cwd": "/Users/me/dev/pocket",
+      "argv": [
+        "node",
+        "/Users/me/dev/pocket/node_modules/.bin/vite"
+      ],
+      "startedAt": 1765180000
+    }
+  ]
+}

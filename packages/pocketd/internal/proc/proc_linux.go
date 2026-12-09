@@ -67,6 +67,21 @@ func pids() ([]int, error) {
 	return ps, nil
 }
 
+// Table lists every process.
+func Table() ([]Entry, error) {
+	all, err := pids()
+	if err != nil {
+		return nil, err
+	}
+	var out []Entry
+	for _, pid := range all {
+		if s, err := readStat(pid); err == nil {
+			out = append(out, Entry{Pid: pid, Ppid: s.ppid, Pgrp: s.pgrp, Zombie: s.state == 'Z'})
+		}
+	}
+	return out, nil
+}
+
 func Members(pgid int) ([]int, error) {
 	all, err := pids()
 	if err != nil {

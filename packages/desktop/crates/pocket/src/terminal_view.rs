@@ -261,7 +261,8 @@ impl Desktop {
 
     pub fn new_tab(&mut self, _: &NewTab, _: &mut Window, cx: &mut Context<Self>) {
         self.panels.update(cx, |p, cx| p.set_menu(None, cx));
-        self.open_tab(Place::Pane(None), cx);
+        let here = self.focused_pane(cx);
+        self.open_tab(Place::Pane(Some(here)), cx);
     }
 
     pub(crate) fn on_term_key(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {

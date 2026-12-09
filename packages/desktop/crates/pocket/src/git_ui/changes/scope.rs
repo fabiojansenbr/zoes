@@ -16,20 +16,21 @@ impl Changes {
         let switch = ui::popover_trigger(
             div()
                 .id("changes-scope")
-                .h(px(24.))
+                .h(px(26.))
                 .min_w_0()
-                .px(px(8.))
+                .mx(px(9.))
+                .px(px(6.))
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(px(5.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(px(12.5))
                 .text_color(TEXT_2)
                 .when(open, |d| d.bg(FILL_3))
                 .hover(|st| st.bg(FILL_2))
                 .child(div().min_w_0().truncate().child(label))
-                .child(icon("chevron-down", 10., TEXT_4)),
+                .child(icon("chevron-down", 12., TEXT_2)),
             open,
             cx.listener(|this, _: &MouseDownEvent, window, cx| this.toggle_compare_menu(window, cx)),
         );
@@ -38,9 +39,8 @@ impl Changes {
             ui::meta_diff(added, removed, 11.)
         });
         div()
-            .h(px(30.))
+            .h(px(26.))
             .flex_none()
-            .pl(px(8.))
             .pr(px(14.))
             .flex()
             .items_center()

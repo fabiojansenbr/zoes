@@ -62,6 +62,7 @@
     "goal.bg.strong": "#0969da3d",
     "working": "#bc4c00",
     "merged": "#8250df",
+    "merged.text": "#8250df",
     "action": "#0969da",
     "action.on": "#ffffff",
     "chat.rail": "#dedfdf",

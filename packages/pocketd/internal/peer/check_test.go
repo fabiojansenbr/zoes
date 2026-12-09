@@ -42,6 +42,8 @@ func TestEveryVerbAndPrincipalMatchesTheMatrix(t *testing.T) {
 		"ws:terminal.list":       {"", "", "", ""},
 		"ws:terminal.attach":     {"", "", "", ""},
 		"ws:terminal.detach":     {"", "", "", ""},
+		"ws:ports.list":          {"", "", "", ""},
+		"ws:port.stop":           {"", "", "", "scope_denied"},
 		"ws:branch.list":         {"", "", "", ""},
 		"ws:account.list":        {"", "", "", ""},
 		"ws:git.status":          {"", "", "", ""},

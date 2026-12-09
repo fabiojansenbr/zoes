@@ -208,6 +208,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BoardPrepared { .. }
         | Event::Teams(_)
         | Event::TeamError(_)
+        | Event::Ports(_)
+        | Event::PortStopped { .. }
         | Event::Hosts(_)
         | Event::HostUpdate { .. }
         | Event::HostProgress { .. }

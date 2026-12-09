@@ -70,6 +70,7 @@ The dark window is glass: the desktop shows through it as far as **Window opacit
 | `surface`, `surface.solid` | Cards; `surface.solid` where nothing may show through |
 | `surface.raised` | Board cards, lifted off their column |
 | `card` | The PR panel's cards and bars |
+| `card.raised` | The PR panel's merge card |
 | `surface.sunken` | The terminal, the diff and other recessed panes |
 | `page`, `canvas` | The page behind a diff, a commit or the git graph, and behind the Board and Activity |
 | `well` | A recessed block inside a page, such as a chat's code block |
@@ -93,6 +94,7 @@ The dark window is glass: the desktop shows through it as far as **Window opacit
 | `success`, `success.text`, `success.bg` | Things that passed |
 | `working` | A running session |
 | `merged` | A merged pull request |
+| `merged.text` | "Merged" in an open pull request's panel |
 | `goal.text`, `goal.bg`, `goal.bg.strong` | An active goal |
 | `modified` | A changed file's mark |
 

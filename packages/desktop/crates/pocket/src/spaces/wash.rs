@@ -141,9 +141,9 @@ pub(crate) fn lift_fill<E: Styled>(e: E, washed: bool, cx: &App) -> E {
     if washed { field_glass(e, cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0)) } else { e.bg(nav_fill()) }
 }
 
-/// The page, and the column and workspace panel either side of it, lifted onto the wash as one card. It sits in from
+/// The page, and the column beside it, lifted onto the wash as one card. It sits in from
 /// the left too once what's beside it, `beside` wide (the lead column, or Settings' nav), narrows past the rail.
-pub(crate) fn lifted(column: Option<AnyElement>, page: Option<AnyElement>, workspace: Option<Div>, beside: f32) -> Div {
+pub(crate) fn lifted(column: Option<AnyElement>, page: Option<AnyElement>, beside: f32) -> Div {
     let card = div()
         .size_full()
         .flex()
@@ -151,8 +151,7 @@ pub(crate) fn lifted(column: Option<AnyElement>, page: Option<AnyElement>, works
         .bg(card_fill())
         .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x0000000d), 1., 2.), ui::shadow(rgba(0x00000014), 6., 20.)])
         .children(column)
-        .children(page)
-        .children(workspace);
+        .children(page);
     let left = INSET * (1. - (beside / crate::desktop::chrome::RAIL).clamp(0., 1.));
     div().flex_1().min_w_0().h_full().p(px(INSET)).pl(px(left)).flex().child(card)
 }
@@ -177,12 +176,11 @@ impl Desktop {
         }
     }
 
-    /// Rounds a page fill's outer corners as the card's, so it doesn't square them off: all four, or the left two beside the workspace panel.
-    pub(crate) fn page_corners<E: Styled>(&self, e: E, cx: &App) -> E {
-        match (self.wash(), self.workspace_shown(cx)) {
-            (None, _) => e,
-            (Some(_), true) => e.rounded_l(px(CARD_RADIUS)),
-            (Some(_), false) => e.rounded(px(CARD_RADIUS)),
+    /// Rounds a page fill's outer corners as the card's, so it doesn't square them off.
+    pub(crate) fn page_corners<E: Styled>(&self, e: E) -> E {
+        match self.wash() {
+            None => e,
+            Some(_) => e.rounded(px(CARD_RADIUS)),
         }
     }
 

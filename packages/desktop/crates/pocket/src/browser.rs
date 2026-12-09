@@ -126,7 +126,12 @@ impl Desktop {
 
     /// Whether GPUI content covers the panes, which a native page would otherwise hide.
     pub(crate) fn covers_pages(&self, cx: &App) -> bool {
-        self.overlay.is_some()
+        self.overlay == Some(Overlay::More) || self.covers_pages_but_more(cx)
+    }
+
+    /// `covers_pages` without the "…" menu, which hides only the pages it overlaps.
+    fn covers_pages_but_more(&self, cx: &App) -> bool {
+        self.overlay.is_some_and(|o| o != Overlay::More)
             || self.host_finder.read(cx).is_open()
             || self.menu_open(cx)
             || self.sidebar.read(cx).menu_at.is_some()
@@ -139,7 +144,7 @@ impl Desktop {
         if self.browsers.tabs.is_empty() {
             return;
         }
-        let covered = self.covers_pages(cx);
+        let covered = self.covers_pages_but_more(cx);
         let shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
             Some(w) if !covered => w.shown().into_iter().filter_map(|(_, t)| web(t)).collect(),
             _ => Vec::new(),

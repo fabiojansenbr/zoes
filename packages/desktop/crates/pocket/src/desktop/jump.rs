@@ -1,6 +1,5 @@
 use crate::actions::{GoToUpNext, JumpTo, NextNeedsYou, NextSession, PrevSession};
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Side;
 use crate::sidebar::in_tree;
 use crate::sidebar::sessions::matching;
 use crate::status::{self, Card};
@@ -65,7 +64,6 @@ impl Desktop {
     fn go_to(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = id else { return };
         self.overlay = None;
-        self.side = Side::Sessions;
         self.focus_agent(&id, window, cx);
     }
 

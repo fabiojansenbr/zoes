@@ -1,19 +1,17 @@
 use super::{Changes, ChangesEvent, Offer};
-use crate::git_ui::pull_requests;
 use crate::renames;
 use git::Repo;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
-use ui::icon_button_sized;
 
 impl Changes {
     pub(super) fn changes_header(&self, repo: &Repo, cx: &mut Context<Self>) -> Div {
-        let view = icon_button_sized("changes-view", if self.inputs.tree { "list-flat" } else { "list-tree" }, 26., TEXT_3)
+        let view = head_button("changes-view", if self.inputs.tree { "list-flat" } else { "list-tree" })
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChangesEvent::ToggleTree)));
         let open = self.menu;
         let more = ui::popover_trigger(
-            icon_button_sized("changes-more", "more", 26., TEXT_3).when(open, |d| d.bg(FILL_3)),
+            head_button("changes-more", "more").when(open, |d| d.bg(FILL_3)),
             open,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.menu = true;
@@ -21,20 +19,16 @@ impl Changes {
                 cx.notify();
             }),
         );
-        let pr = self.inputs.pr.as_ref().map(|(pr, color)| {
-            pull_requests::chip("changes-pr", pr, *color).cursor_pointer().on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChangesEvent::ShowPr)))
-        });
         div()
-            .h(px(40.))
+            .h(px(36.))
             .flex_none()
-            .pl(px(16.))
+            .pl(px(15.))
             .pr(px(8.))
             .flex()
             .items_center()
-            .gap(px(8.))
-            .child(div().flex_none().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).child("Changes"))
-            .child(div().flex_1().min_w_0().flex().items_center().gap(px(4.)).text_color(TEXT_3).child(icon("branch", 12., TEXT_3)).child(
-                div().truncate().font_family(MONO).text_size(px(12.)).child(match &self.inputs.cwd {
+            .gap(px(2.))
+            .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.)).text_color(TEXT_3).child(icon("branch", 13., TEXT_3)).child(
+                div().truncate().font_family(MONO).text_size(px(12.5)).child(match &self.inputs.cwd {
                     Some(tree) => {
                         let was = self.inputs.branch_was.as_ref().map(|(from, at)| (from.as_str(), *at));
                         renames::decoding(format!("changes-branch:{tree}:{}", repo.branch), was, &repo.branch, TEXT_3, cx.reduce_motion())
@@ -43,9 +37,8 @@ impl Changes {
                     None => repo.branch.clone().into_any_element(),
                 }),
             ))
-            .children(pr)
             .child(view)
-            .child(div().relative().child(more).when(open, |d| d.child(ui::dropdown(30., ui::menu_in("changes-menu-in", self.changes_menu_view(repo, cx))))))
+            .child(div().relative().child(more).when(open, |d| d.child(ui::dropdown(28., ui::menu_in("changes-menu-in", self.changes_menu_view(repo, cx))))))
     }
 
     fn changes_menu_view(&self, repo: &Repo, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -84,4 +77,9 @@ impl Changes {
             .children(base.map(info))
             .children(counts.map(info))
     }
+}
+
+/// A 24px square button in a panel's head.
+pub(crate) fn head_button(id: impl Into<ElementId>, name: &str) -> Stateful<Div> {
+    ui::glyph_frame(id, 24., 24., 6.).hover(|s| s.bg(FILL_2)).active(|s| s.bg(FILL_3)).child(icon(name, 15., TEXT_2))
 }

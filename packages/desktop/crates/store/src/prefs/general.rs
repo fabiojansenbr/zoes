@@ -14,7 +14,6 @@ pub struct General {
     /// `None` opens the layout last used.
     #[serde(deserialize_with = "crate::lenient")]
     pub launch_layout: Option<Layout>,
-    pub panel_open: bool,
     /// Closing the window quits, where it would leave Anywhere running in the background.
     pub close_quits: bool,
     #[serde(deserialize_with = "crate::lenient")]
@@ -40,7 +39,6 @@ impl Default for General {
             open_at_login: false,
             restore_layouts: true,
             launch_layout: None,
-            panel_open: false,
             close_quits: false,
             confirm_quit: ConfirmQuit::Always,
             battery_saver: false,

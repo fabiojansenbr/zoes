@@ -1,11 +1,11 @@
-use crate::actions::{ToggleFocus, ToggleRail, ToggleSidebar, TreeMenuArrow};
+use crate::actions::{ToggleFocus, ToggleSidebar, TreeMenuArrow};
 use crate::add_to_chat::Quote;
 use crate::chat::composer::suggest::Prompt;
 use crate::chat::tool_row::{self, Tools};
 use crate::composer::{Held, Menu};
 use crate::creating::Create;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen, Side};
+use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen};
 use crate::explorer::menu::{Arrow, TreeMenu};
 use crate::explorer::toast::Notice;
 use crate::git_ui::diff::At;
@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 430] = [
+const STEPS: [(&str, Step); 450] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -88,6 +88,21 @@ const STEPS: [(&str, Step); 430] = [
         }
     }),
     ("reduce-motion", |_, _, cx| cx.set_reduce_motion(true)),
+    ("top-new-session", |d, window, cx| d.start_session_action(window, cx)),
+    ("top-provisional", |d, _, _| {
+        let id = d.session().map(str::to_string);
+        if let Some(a) = d.agents.list.iter_mut().find(|a| Some(&a.id) == id.as_ref()) {
+            a.title = "can you fix the login redirect when the token expires".into();
+            a.provisional = true;
+        }
+    }),
+    ("top-retitle", |d, _, _| {
+        let before = d.agents.list.clone();
+        for a in d.agents.list.iter_mut().filter(|a| a.provisional) {
+            (a.title, a.provisional) = ("Fix login redirect".into(), false);
+        }
+        d.renames.retitled(&before, &d.agents.list, Instant::now());
+    }),
     ("delegate-solid", |d, window, cx| {
         cx.set_global(crate::desktop::ReduceTransparency(true));
         if let Some(agent) = d.session().map(str::to_string) {
@@ -453,7 +468,6 @@ const STEPS: [(&str, Step); 430] = [
     ("chat-perf", |d, _, _| fixture(d, "perf-1200")),
     ("chat-stream-code", |d, _, _| fixture(d, "stream-code")),
     ("worktree", |d, _, cx| d.worktree = d.cwd(cx).and_then(|cwd| d.worktree_of(&cwd)).map(|w| w.path.clone())),
-    ("rail", |d, window, cx| d.toggle_rail(&ToggleRail, window, cx)),
     ("focus", |d, window, cx| d.toggle_focus(&ToggleFocus, window, cx)),
     ("sidebar", |d, window, cx| d.toggle_sidebar(&ToggleSidebar, window, cx)),
     // The collapsed sidebar's drawer out, as resting on the window's left edge brings it; run after `sidebar`.
@@ -484,9 +498,12 @@ const STEPS: [(&str, Step); 430] = [
         d.sidebar.read(cx).header.read(cx).filter.input.clone().update(cx, |s, cx| s.set_value("fix", window, cx));
     }),
     ("explore", |d, _, cx| {
-        d.side = Side::Explorer;
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.show_panel(workspace::Panel::Files, cx);
         d.refresh_git(cx);
+    }),
+    ("explore-search", |d, window, cx| {
+        let explorer = d.explorer.clone();
+        explorer.update(cx, |e, cx| e.open_search(window, cx));
     }),
     ("tree-menu", |d, window, cx| {
         let Some(root) = d.explore_root(cx).map(PathBuf::from) else { return };
@@ -504,6 +521,55 @@ const STEPS: [(&str, Step); 430] = [
     }),
     ("changes", |d, _, cx| {
         d.open_changes(None, false, cx);
+        d.refresh_graph(cx);
+    }),
+    ("changes-narrow", |d, _, cx| {
+        d.open_changes(None, false, cx);
+        d.refresh_graph(cx);
+    }),
+    // The Changes panel previewing its first file, as wide as its pane lets it; after `sidebar` it has room for a column beside the preview.
+    ("changes-preview", |d, _, cx| {
+        d.show_panel(workspace::Panel::Changes, cx);
+        d.refresh_graph(cx);
+        if let Some(path) = d.repo(cx).and_then(|r| r.files.first()).map(|f| f.path.clone()) {
+            d.changes.update(cx, |c, cx| c.show(path, At::Working, cx));
+        }
+    }),
+    // The Changes panel zoomed over the window, wide enough for a diff's two sides; run before `changes-preview`.
+    ("changes-wide", |d, _, cx| {
+        d.show_panel(workspace::Panel::Changes, cx);
+        if let Some(tree) = d.place(cx) {
+            d.workspace(&tree, cx, |w| w.tree.zoomed = w.panel_tab(workspace::Panel::Changes).map(|(p, _)| p));
+        }
+    }),
+    // The narrow Changes feed scrolled so the row at `CAPTURE_FEED` (default 3) is at its top, under the pinned head of the card it is in.
+    ("feed-scroll", |d, _, cx| {
+        let at = std::env::var("CAPTURE_FEED").ok().and_then(|n| n.parse().ok()).unwrap_or(3);
+        d.changes.update(cx, |c, cx| c.scroll_feed_to(at, cx));
+    }),
+    // The graph as dragged to a quarter of the Changes height, as a saved share would leave it.
+    ("graph-share", |d, _, cx| {
+        d.graph.update(cx, |g, cx| {
+            g.share = Some(0.25);
+            cx.notify();
+        })
+    }),
+    ("diff-unified", |d, _, cx| {
+        d.store.diff.split = false;
+        d.apply_diff_style(cx);
+    }),
+    ("files-drill", |d, _, cx| {
+        d.open_changes(None, false, cx);
+        d.show_panel(workspace::Panel::Files, cx);
+        if let Some(path) = d.cwd(cx).zip(d.repo(cx).and_then(|r| r.files.first())).map(|(root, f)| format!("{root}/{}", f.path)) {
+            d.explorer.update(cx, |e, cx| e.open(path, false, cx));
+        }
+    }),
+    ("changes-clean", |d, _, cx| {
+        d.show_panel(workspace::Panel::Changes, cx);
+        if let Some(repo) = d.cwd(cx).and_then(|cwd| d.repos.get_mut(&cwd)) {
+            Arc::make_mut(repo).files.clear();
+        }
         d.refresh_graph(cx);
     }),
     ("branch-tree", |d, _, cx| {
@@ -546,7 +612,22 @@ const STEPS: [(&str, Step); 430] = [
         let pane = d.focused_pane(cx);
         d.panels.update(cx, |p, cx| p.set_menu(Some(workspace::Place::Pane(Some(pane))), cx));
     }),
-    ("top-menu", |d, _, cx| d.panels.update(cx, |p, cx| p.set_menu(Some(workspace::Place::Top), cx))),
+    // The focused pane expanded over the pane card; run after a step that splits, such as `explore`.
+    ("pane-zoom", |d, window, cx| d.zoom_pane(&crate::actions::ZoomPane, window, cx)),
+    // The split's last pane squeezed to 300px and given a second tab, so its inactive tab shows only its icon; run after `explore`.
+    ("pane-narrow", |d, _, cx| {
+        let (Some(tree), w) = (d.place(cx), d.panels.read(cx).bounds.w) else { return };
+        d.workspace(&tree, cx, |ws| {
+            if let workspace::tree::Node::Split { sizes, children, .. } = &mut ws.tree.root {
+                let n = sizes.len() as f32;
+                let last = 300. / w;
+                *sizes = (0..children.len()).map(|i| if i + 1 == children.len() { last } else { (1. - last) / (n - 1.) }).collect();
+            }
+            if let Some(&(pane, _)) = ws.tree.layout(workspace::tree::UNIT).last() {
+                ws.open_panel(workspace::Panel::Changes, Some(pane));
+            }
+        });
+    }),
     // The focused session's right-click menus: its top tab's, and its row's.
     ("top-actions", |d, _, cx| {
         let Some(workspace::Tab::Term(t)) = d.pane_tab(d.focused_pane(cx), cx) else { return };
@@ -559,6 +640,11 @@ const STEPS: [(&str, Step); 430] = [
     }),
     ("term-menu", |d, _, _| d.terminal.menu = d.terminal.focused.clone().map(|p| (p, point(px(520.), px(300.))))),
     ("browser", |d, window, cx| d.open_browser(None, window, cx)),
+    ("browser-loading", |d, window, cx| {
+        d.open_browser(None, window, cx);
+        d.browsers.tabs.values_mut().for_each(|b| b.loading = true);
+    }),
+    ("pr-overview", |d, _, cx| d.show_pr_side(cx)),
     ("file", |d, _, cx| {
         if let Some(path) = d.cwd(cx).zip(d.repo(cx).and_then(|r| r.files.first())).map(|(root, f)| format!("{root}/{}", f.path)) {
             d.open_file(path, false, cx);
@@ -695,8 +781,55 @@ const STEPS: [(&str, Step); 430] = [
     ("bots-create", |d, _, cx| d.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
     // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
     ("sessions-panel", |d, _, cx| {
-        d.side = Side::Sessions;
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.show_panel(workspace::Panel::Sessions, cx);
+    }),
+    // The side panel beside the panes: every session of the project, grouped by status.
+    ("side-panel", |d, window, cx| {
+        session(d, window, cx);
+        d.side_panel.show(store::SideTab::Sessions, true);
+        cx.notify();
+    }),
+    ("side-panel-search", |d, window, cx| {
+        session(d, window, cx);
+        d.side_panel.show(store::SideTab::Sessions, true);
+        d.side_panel.seek("fix", window, cx);
+    }),
+    // Three servers listening under the project's worktrees, as pocketd's `ports.list` would say.
+    ("side-panel-ports", |d, window, cx| {
+        session(d, window, cx);
+        let trees = d.project_trees();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() as i64);
+        let ports = [("pnpm start", 8081, 2 * 3600 + 14 * 60), ("pnpm storybook", 6006, 38 * 60), ("node mock/server.js", 4000, 5 * 60)];
+        let listed = ports
+            .into_iter()
+            .enumerate()
+            .map(|(i, (cmd, port, up))| agents::ports::Port {
+                pid: 4242 + i as i64,
+                port,
+                cwd: trees.get(i % trees.len().max(1)).map(|t| t.0.clone()).unwrap_or_default(),
+                argv: cmd.split(' ').map(String::from).collect(),
+                started_at: now - up,
+                ..Default::default()
+            })
+            .collect();
+        d.agents.ports.insert(String::new(), listed);
+        d.side_panel.show(store::SideTab::Ports, true);
+        cx.notify();
+    }),
+    ("side-panel-ports-empty", |d, window, cx| {
+        session(d, window, cx);
+        d.agents.ports.clear();
+        d.side_panel.show(store::SideTab::Ports, true);
+        cx.notify();
+    }),
+    ("open-worktree-in", |d, window, cx| d.open_worktree_in(&crate::actions::OpenWorktreeIn, window, cx)),
+    // A right-click on the side panel's first row, which holds the session on screen.
+    ("side-panel-row-menu", |d, window, cx| {
+        session(d, window, cx);
+        d.side_panel.show(store::SideTab::Sessions, true);
+        let Some(id) = d.session().map(str::to_string) else { return };
+        let menu = crate::desktop::chrome::RowMenu::Session(id);
+        d.on_menu_event(crate::sidebar::row_menu::MenuEvent::Context(menu, point(px(1200.), px(150.))), window, cx);
     }),
     // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
     ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),
@@ -1274,6 +1407,7 @@ const STEPS: [(&str, Step); 430] = [
     }),
     ("dark", |d, window, cx| d.set_appearance(WindowAppearance::Dark, window, cx)),
     ("glass", |_, _, _| theme::set_glass(60)),
+    ("opaque", |_, _, _| theme::set_glass(100)),
     // `CAPTURE_BACKGROUND` is the picture's path.
     ("background", |d, _, cx| {
         d.store.appearance.background = next_arg("CAPTURE_BACKGROUND", ';');
@@ -1566,7 +1700,6 @@ const STEPS: [(&str, Step); 430] = [
             pr.url = "https://github.com/acme/payments-service/pull/34".into();
         })
     }),
-    ("panel-narrowest", |d, _, _| d.widths[crate::desktop::chrome::Column::Sessions as usize] = Some(crate::sidebar::panel::MIN)),
     ("pr-conflict", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.mergeable = Mergeable::Conflicting)),
     ("pr-none", |d, _, cx| {
         let Some(tree) = d.cwd(cx) else { return };
@@ -2422,13 +2555,12 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
     d.bots.update(cx, |b, _| b.reset());
-    (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
+    d.screen = Screen::Sessions;
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);
         s.set_menu(None, cx);
     });
     (d.layout, d.widths) = (Layout::Sidebars, [None; 2]);
-    d.sidebar.update(cx, |s, cx| s.set_panel_open(false, cx));
     d.inbox(cx).update(cx, |i, cx| i.shut(cx));
     d.panels.update(cx, |p, cx| p.set_menu(None, cx));
     (d.worktree, d.terminal.focused) = (None, None);

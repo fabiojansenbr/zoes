@@ -684,8 +684,7 @@ fn opt_button(name: &'static str, label: &'static str, tip: &'static str, on: bo
 
 impl Desktop {
     pub(crate) fn search_in_files(&mut self, _: &crate::actions::SearchInFiles, window: &mut Window, cx: &mut Context<Self>) {
-        self.side = crate::desktop::chrome::Side::Explorer;
-        self.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        self.show_panel(workspace::Panel::Files, cx);
         self.sync_explorer(cx);
         self.explorer.update(cx, |e, cx| e.open_search(window, cx));
         cx.notify();

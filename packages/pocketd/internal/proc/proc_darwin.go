@@ -8,6 +8,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Table lists every process.
+func Table() ([]Entry, error) {
+	kps, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, len(kps))
+	for i, kp := range kps {
+		out[i] = Entry{Pid: int(kp.Proc.P_pid), Ppid: int(kp.Eproc.Ppid), Pgrp: int(kp.Eproc.Pgid)}
+	}
+	return out, nil
+}
+
 func Members(pgid int) ([]int, error) {
 	kps, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
 	if err != nil {

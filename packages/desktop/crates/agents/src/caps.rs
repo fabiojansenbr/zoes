@@ -23,9 +23,10 @@ pub(super) const DELIVERY_CAP: &str = "delivery.v1";
 pub(super) const BOTS_CAP: &str = "bots.v1";
 pub(super) const REMOTE_CONTROL_STATE_CAP: &str = "remote-control-state.v1";
 pub(super) const CLOUD_CAP: &str = "cloud.v1";
+pub(super) const PORTS_CAP: &str = "ports.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 31] = [
+pub(super) const CAPS: [&str; 32] = [
     PAIR_CAP,
     "scopes.v1",
     "summary.v2",
@@ -57,4 +58,5 @@ pub(super) const CAPS: [&str; 31] = [
     DELIVERY_CAP,
     BOTS_CAP,
     REMOTE_CONTROL_STATE_CAP,
+    PORTS_CAP,
 ];

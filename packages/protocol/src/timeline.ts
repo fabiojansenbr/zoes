@@ -122,6 +122,7 @@ export const AgentSummary = Schema.Struct({
   id: Schema.String,
   terminalId: Schema.String,
   title: Schema.String,
+  provisional: Schema.optional(Schema.Boolean),
   cwd: Schema.String,
   provider: Schema.String,
   model: Schema.optional(Schema.String),

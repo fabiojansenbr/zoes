@@ -9,6 +9,7 @@ pub mod delegations;
 pub mod direct;
 pub mod hosts;
 pub mod locals;
+pub mod ports;
 pub mod providers;
 pub mod queue;
 pub mod registry;
@@ -96,6 +97,8 @@ pub struct Agents {
     pub deletes: HashMap<String, bool>,
     /// The worktrees each project lists on the sidebar, by the project's key, from its pocketd's `project.list`.
     pub projects: HashMap<String, Vec<worktrees::Tree>>,
+    /// What listens under each pocketd's terminals, this Mac's as "" and a host's by its id, from its `ports.list`.
+    pub ports: HashMap<String, Vec<ports::Port>>,
 }
 
 impl Agents {
@@ -212,6 +215,7 @@ impl Agents {
                 self.version = version;
                 self.names.retain(|path, _| !my_name(path));
                 self.locals.retain(|l| !mine(&l.id));
+                self.ports.remove(source.unwrap_or_default());
             }
             Event::Host(h) => self.host = Some(h),
             Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_) => {}
@@ -246,6 +250,7 @@ impl Agents {
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
+            Event::Ports(ports) => _ = self.ports.insert(source.unwrap_or_default().to_string(), ports),
             Event::AutomationError(_)
             | Event::BoardError(_)
             | Event::BoardMutation { .. }
@@ -263,7 +268,8 @@ impl Agents {
             | Event::Btw { .. }
             | Event::RemoteControl { .. }
             | Event::Mcp { .. }
-            | Event::McpActFailed { .. } => {}
+            | Event::McpActFailed { .. }
+            | Event::PortStopped { .. } => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
             Event::Cloud(_) | Event::Reach(_) => {}
         }

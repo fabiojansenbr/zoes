@@ -1,5 +1,5 @@
 use super::PrSide;
-use super::hero::{code_chip, menu_item};
+use super::hero::menu_item;
 use super::{card_busy, merge_head};
 use git::github::{Gate, Method, Pr, PrState, base_branch};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -9,75 +9,59 @@ use theme::*;
 fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
     div()
         .id(id)
-        .flex_1()
-        .h(px(36.))
+        .flex_none()
+        .h(px(34.))
+        .px(px(14.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(12.))
+        .rounded(px(9.))
         .bg(bg)
         .text_color(fg)
-        .text_size(px(12.5))
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(|s| s.opacity(0.88))
         .active(|s| s.opacity(0.76))
         .child(label)
 }
 
-/// `ui::pop` on macOS, where Metal blurs what's behind. Elsewhere nothing blurs and any see-through tint lets the Overview's text fight the card's, so it stays opaque and only takes glass's sheen, lit from the top.
-fn glass_card() -> Div {
-    if cfg!(target_os = "macos") {
-        return ui::pop(div());
-    }
-    let base = Hsla::from(POPOVER);
-    let lit = Hsla { l: (base.l + 0.05).min(1.), ..base };
-    ui::pop(div()).bg(linear_gradient(180., linear_color_stop(lit, 0.), linear_color_stop(base, 1.)))
+fn head(glyph: &str, title: &'static str, tone: Token, why: String) -> Div {
+    div()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .text_size(px(12.5))
+        .text_color(TEXT_2)
+        .whitespace_nowrap()
+        .child(icon(glyph, 14., tone))
+        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(tone).child(title))
+        .child(div().min_w_0().truncate().child(why))
 }
 
 impl PrSide {
-    /// The card floating over the foot of the PR: merge an open PR, mark a draft ready, or decide a merged one's worktree.
+    /// The buttons under the PR's properties: merge an open PR, mark a draft ready, or decide a merged one's worktree.
     pub(crate) fn merge_bar(&self, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
-        let bar = glass_card()
-            .absolute()
-            .left(px(12.))
-            .right(px(12.))
-            .bottom(px(12.))
-            .rounded(px(18.))
-            .pt(px(14.))
-            .px(px(14.))
-            .pb(px(12.))
-            .block_mouse_except_scroll();
+        let bar = div().mt(px(12.)).flex().flex_col().gap(px(8.)).text_size(px(13.));
         let busy = card_busy(self.busy.as_ref(), self.composing.as_deref(), tree);
         match pr.state {
-            PrState::Merged if self.frame.deletable && !self.track.kept(tree) => {
-                let (keep, delete) = (tree.to_string(), tree.to_string());
-                let text = div()
-                    .mb(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(TEXT_2)
-                    .whitespace_nowrap()
-                    .child("Merged into")
-                    .child(code_chip(base_branch(&pr.base).to_string()))
-                    .child(". Delete its worktree?");
-                let row = div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        row_button("pr-delete-tree", "Delete worktree", FAILED_BG, FAILED_TEXT)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.delete_merged(&delete, cx))),
-                    )
-                    .child(row_button("pr-keep", "Keep", FILL_2, TEXT).font_weight(FontWeight::MEDIUM).on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| {
+            PrState::Merged => {
+                let head = head("merge", "Merged", MERGED_TEXT, format!("into {}", base_branch(&pr.base)));
+                let row = (self.frame.deletable && !self.track.kept(tree)).then(|| {
+                    let (keep, delete) = (tree.to_string(), tree.to_string());
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            row_button("pr-delete-tree", "Delete worktree", FAILED_BG, FAILED_TEXT)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.delete_merged(&delete, cx))),
+                        )
+                        .child(row_button("pr-keep", "Keep", FILL_2, TEXT).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.track.keep(&keep);
                             cx.notify();
-                        },
-                    )));
-                Some(bar.child(text).child(row))
+                        })))
+                });
+                Some(bar.child(head).children(row))
             }
             PrState::Open if pr.draft => {
                 let lead = match busy {
@@ -86,17 +70,16 @@ impl PrSide {
                 };
                 let button = div()
                     .id("pr-ready")
-                    .w_full()
-                    .h(px(36.))
+                    .h(px(34.))
+                    .px(px(14.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .gap(px(7.))
-                    .rounded(px(12.))
+                    .rounded(px(9.))
                     .bg(TEXT)
                     .text_color(ON_TEXT)
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .child(lead)
                     .child(busy.unwrap_or("Ready for review"))
                     .when(busy.is_some(), |d| d.opacity(0.45))
@@ -106,86 +89,68 @@ impl PrSide {
                             .active(|s| s.opacity(0.76))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.mark_ready(cx)))
                     });
-                Some(bar.child(button))
+                Some(bar.child(div().flex().child(button)))
             }
             PrState::Open => {
                 let ready = pr.gate() == Gate::Ready && busy.is_none();
                 let (glyph, title, tone, why) = merge_head(pr);
-                let head = div()
-                    .mb(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.5))
-                    .child(icon(glyph, 14., tone))
-                    .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(tone).child(title))
-                    .child(div().flex_1().min_w_0().truncate().text_right().text_color(TEXT_3).child(why));
+                // The Checks row above already says it.
+                let says_checks = matches!(title, "Checks failed" | "Checks pending");
                 let after = self.frame.deletable.then(|| {
                     div()
                         .id("pr-delete-after")
-                        .h(px(22.))
-                        .mt(px(10.))
+                        .flex_none()
                         .flex()
                         .items_center()
-                        .justify_between()
+                        .gap(px(7.))
                         .cursor_pointer()
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .text_color(TEXT_2)
-                        .child(div().flex().items_center().gap(px(6.)).child(icon("trash", 13., TEXT_3)).child("Delete the worktree after merging"))
+                        .child(icon("trash", 13., TEXT_2))
+                        .child(div().whitespace_nowrap().child("Delete the worktree after merging"))
                         .child(ui::toggle("pr-delete-after-switch", self.track.delete_after))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.track.toggle_delete_after();
                             cx.notify();
                         }))
                 });
-                Some(bar.child(head).child(self.split(ready, busy, cx)).children(after))
+                // The toggle sits right of the button and drops under it when the pane is too narrow for both.
+                let actions = div().flex().flex_wrap().items_center().justify_between().gap(px(8.)).child(self.split(ready, busy, cx)).children(after);
+                Some(bar.children((!says_checks).then(|| head(glyph, title, tone, why))).child(actions))
             }
             _ => None,
         }
     }
 
-    /// Merge with the chosen method, and the methods above it.
+    /// Merge with the chosen method, and the methods under it.
     fn split(&self, ready: bool, busy: Option<&'static str>, cx: &mut Context<Self>) -> Div {
         let method = self.track.method;
         let tint = |a: f32| Hsla::from(ON_TEXT).opacity(a);
-        let (fill, ink) = if ready || busy.is_some() { (TEXT, ON_TEXT) } else { (FILL_2, TEXT_3) };
+        let filled = ready || busy.is_some();
+        let (fill, ink) = if filled { (TEXT, ON_TEXT) } else { (FILL_2, TEXT_2) };
+        let glyph = |name: &str, group: &'static str| icon(name, 14., ink).when(!filled, |i| i.group_hover(group, |s| s.text_color(TEXT)));
+        let cell = |id: &'static str| div().id(id).group(id).h_full().flex().items_center().justify_center().when(!filled, |d| d.hover(|s| s.text_color(TEXT)));
         let lead = match busy {
             Some(_) => spinner("pr-merging", 14., ink).into_any_element(),
-            None => icon("merge", 14., ink).into_any_element(),
+            None => glyph("merge", "pr-merge").into_any_element(),
         };
-        let main = div()
-            .id("pr-merge")
-            .flex_1()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(6.))
-            .rounded_l(px(12.))
-            .text_size(px(13.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(lead)
-            .child(busy.unwrap_or(method.label()))
-            .when(ready, |d| {
-                d.cursor_pointer()
-                    .hover(move |s| s.bg(tint(0.12)))
-                    .active(move |s| s.bg(tint(0.22)))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.merge_pr(cx)))
-            });
-        let chevron =
-            div().id("pr-merge-methods").w(px(40.)).flex().items_center().justify_center().rounded_r(px(12.)).child(icon("chevron-up", 12., ink)).when(
-                ready,
-                |d| {
-                    ui::popover_trigger(
-                        d.cursor_pointer().hover(move |s| s.bg(tint(0.12))).active(move |s| s.bg(tint(0.22))),
-                        self.merge_menu,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            this.shut_menus(cx);
-                            this.merge_menu = true;
-                            cx.notify();
-                        }),
-                    )
-                },
-            );
+        let main = cell("pr-merge").flex_1().px(px(14.)).gap(px(7.)).rounded_l(px(9.)).child(lead).child(busy.unwrap_or(method.label())).when(ready, |d| {
+            d.cursor_pointer()
+                .hover(move |s| s.bg(tint(0.12)))
+                .active(move |s| s.bg(tint(0.22)))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.merge_pr(cx)))
+        });
+        let chevron = cell("pr-merge-methods").w(px(36.)).rounded_r(px(9.)).child(glyph("chevron-up", "pr-merge-methods")).when(ready, |d| {
+            ui::popover_trigger(
+                d.cursor_pointer().hover(move |s| s.bg(tint(0.12))).active(move |s| s.bg(tint(0.22))),
+                self.merge_menu,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.shut_menus(cx);
+                    this.merge_menu = true;
+                    cx.notify();
+                }),
+            )
+        });
         let menu = (ready && self.merge_menu).then(|| {
             let rows = [Method::Merge, Method::Squash, Method::Rebase].into_iter().enumerate().map(|(i, m)| {
                 menu_item(("pr-method", i))
@@ -205,20 +170,23 @@ impl PrSide {
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.shut_menus(cx)))
                 .children(rows);
-            div().absolute().right_0().bottom(px(44.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
+            div().absolute().left_0().top(px(38.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
         });
+        let divider = if filled { Hsla::from(ink).opacity(0.26) } else { SEPARATOR.into() };
         div()
             .relative()
+            .flex_none()
             .child(
                 div()
-                    .h(px(36.))
+                    .h(px(34.))
                     .flex()
-                    .items_stretch()
-                    .rounded(px(12.))
+                    .items_center()
+                    .rounded(px(9.))
                     .bg(fill)
                     .text_color(ink)
+                    .font_weight(FontWeight::MEDIUM)
                     .child(main)
-                    .child(div().w(px(1.)).my(px(8.)).flex_none().bg(Hsla::from(ink).opacity(0.26)))
+                    .child(div().w(px(1.)).h(px(18.)).flex_none().bg(divider))
                     .child(chevron),
             )
             .children(menu)

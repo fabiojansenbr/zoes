@@ -99,16 +99,6 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .hint("Focus tucks the sidebar away; rest the pointer on the window's left edge to bring it out"),
     Setting::choice(
-        "panel-at-launch",
-        "Launch layout",
-        "Right panel at launch",
-        &["Open", "Closed"],
-        Look::Segmented,
-        |s| usize::from(!s.general.panel_open),
-        |s, i| s.general.panel_open = i == 0,
-    )
-    .hint("Sessions, Explorer and Changes"),
-    Setting::choice(
         "close-window",
         "Quitting & sleep",
         "When the window closes",
@@ -316,14 +306,13 @@ mod tests {
         let picked: Vec<_> = ROWS
             .iter()
             .filter_map(|r| r.value(&store).map(|v| (r.id, v)))
-            .filter(|(id, _)| ["check-every", "launch-layout", "panel-at-launch", "confirm-quit", "stay-awake"].contains(id))
+            .filter(|(id, _)| ["check-every", "launch-layout", "confirm-quit", "stay-awake"].contains(id))
             .collect();
         assert_eq!(
             picked,
             [
                 ("check-every", "Every 6 hours".into()),
                 ("launch-layout", "Last used".into()),
-                ("panel-at-launch", "Closed".into()),
                 ("confirm-quit", "Always".into()),
                 ("stay-awake", "2 minutes".into())
             ]

@@ -288,9 +288,9 @@ mod tests {
     }
 
     #[test]
-    fn default_settings_keep_todays_terminal_text() {
+    fn default_settings_draw_twelve_point_terminal_text() {
         let m = Metrics::of(&store::prefs::Terminal::default());
-        assert_eq!((m.font.family.as_ref(), m.size, m.line, m.pad), ("Geist Mono", 13., 17., 4.));
+        assert_eq!((m.font.family.as_ref(), m.size, m.line, m.pad), ("Geist Mono", 12., 18., 14.));
     }
 
     #[test]

@@ -15,6 +15,8 @@ const READ_FOR: Duration = Duration::from_secs(5);
 #[derive(Clone, PartialEq)]
 pub(crate) enum Notice {
     Copied(String),
+    /// Something done, said whole: "Stopped vite on :5173".
+    Said(String),
     Trashed(PathBuf),
     Mentioned {
         provider: String,
@@ -182,6 +184,7 @@ pub(crate) fn notice(notice: &Notice, cx: &mut Context<Toasts>) -> Option<Statef
         Notice::Copied(text) => {
             toast.child(ui::seal(15.)).child("Copied").child(div().font_family(MONO).text_size(px(11.5)).text_color(TEXT).child(short(text)))
         }
+        Notice::Said(text) => toast.child(ui::seal(15.)).child(div().text_color(TEXT).child(text.clone())),
         Notice::Mentioned { provider, title } => toast.child(provider_icon(provider, 13., TEXT_2)).child(
             div()
                 .flex()

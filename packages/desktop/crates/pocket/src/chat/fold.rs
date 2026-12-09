@@ -1,4 +1,4 @@
-use super::shimmer::shimmer;
+use super::shimmer::live_shimmer;
 use super::working::format_elapsed;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -59,9 +59,14 @@ fn slot(child: impl IntoElement) -> Div {
     div().size(px(16.)).flex_none().flex().items_center().justify_center().child(child)
 }
 
-/// The line heading a live reply: the agent's mark and what it's doing, light sweeping across it.
-pub(super) fn live(id: &str, provider: &str, label: String) -> Div {
-    line().child(slot(glyph(provider))).child(div().min_w_0().flex_1().child(shimmer(SharedString::from(format!("fold-{id}")), label, TEXT_3)))
+/// The line heading a live reply: the working glyph and what the agent's doing, light sweeping across it; both hold still with motion reduced.
+pub(super) fn live(id: &str, label: String, reduce_motion: bool) -> Div {
+    let mark = if reduce_motion {
+        gradient_still(11.).into_any_element()
+    } else {
+        gradient_spinner(SharedString::from(format!("fold-spin-{id}")), 11.).into_any_element()
+    };
+    line().child(slot(mark)).child(div().min_w_0().flex_1().child(live_shimmer(SharedString::from(format!("fold-{id}")), label, reduce_motion)))
 }
 
 /// The line heading a settled reply; it opens the work behind the answer.

@@ -25,7 +25,7 @@ use ui::nested_scroll::{Wheeled, inner_wheel, outer_wheel};
 /// Keep the outcome in view for a moment once the last task settles.
 const COLLAPSE_AFTER: Duration = Duration::from_millis(3500);
 const FULL_W: f32 = 360.;
-const PANEL_TOP: f32 = 44.;
+const PANEL_TOP: f32 = 8.;
 const SIDE: f32 = 12.;
 const HEAD_H: f32 = 36.;
 const ROW_H: f32 = 48.;
@@ -590,7 +590,7 @@ impl PanelView {
             .child(close_button(cx));
         let search_shown = c.total > FOLD_ABOVE;
         let search = search_shown.then(|| {
-            div().mx(px(14.)).mb(px(8.)).h(px(28.)).flex_none().rounded_full().bg(FILL_2).child(
+            div().mx(px(14.)).mb(px(8.)).h(px(28.)).flex_none().flex().items_center().rounded_full().bg(FILL_2).child(
                 Input::new(&self.search).aria_label("Search delegated sessions").small().appearance(false).cleanable(true).prefix(icon("search", 14., TEXT_3)),
             )
         });
@@ -726,30 +726,6 @@ impl Render for PanelView {
         )
         .absolute()
         .size_full();
-        let c = self.tasks.counts;
-        let delegate = (c.total > 0).then(|| {
-            let phase = match c.headline() {
-                Headline::Asking(_) => Phase::Asking,
-                Headline::Working(_) => Phase::Working,
-                Headline::Settled { failed: 0, .. } => Phase::Done,
-                Headline::Settled { .. } => Phase::Failed,
-            };
-            (headline(&c), phase, c.total)
-        });
-        let label = session::strip_label(&self.face, self.workflow.as_ref(), delegate.as_ref());
-        let tip = label.clone();
-        let strip = session::strip(&self.face, self.workflow.as_ref(), delegate, self.popover.open)
-            .track_focus(&self.trigger)
-            .tab_stop(true)
-            .focus_visible(|s| s.border_color(ACCENT_RING))
-            .aria_label(label)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .on_click(cx.listener(|this, click: &ClickEvent, window, cx| {
-                if !matches!(click, ClickEvent::Mouse(_)) {
-                    this.set_open(!this.popover.open, window, cx);
-                }
-            }));
-        let strip = ui::popover_trigger(strip, self.popover.open, cx.listener(|this, _, window, cx| this.set_open(true, window, cx)));
         let popover = (self.popover.open || spread > 0.001).then(|| {
             let reduce_transparency = cx.try_global::<ReduceTransparency>().is_some_and(|r| r.0);
             let max_h = (f32::from(self.chat.height) - PANEL_TOP - 8.).max(0.);
@@ -779,7 +755,38 @@ impl Render for PanelView {
                 })
                 .child(content)
         });
-        div().absolute().inset_0().child(measure).children(popover).child(strip)
+        div().absolute().inset_0().child(measure).children(popover)
+    }
+}
+
+impl PanelView {
+    /// The session's strip, which opens the popover; its pane's tab bar carries it.
+    pub(crate) fn trigger(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let c = self.tasks.counts;
+        let delegate = (c.total > 0).then(|| {
+            let phase = match c.headline() {
+                Headline::Asking(_) => Phase::Asking,
+                Headline::Working(_) => Phase::Working,
+                Headline::Settled { failed: 0, .. } => Phase::Done,
+                Headline::Settled { .. } => Phase::Failed,
+            };
+            (headline(&c), phase, c.total)
+        });
+        let label = session::strip_label(&self.face, self.workflow.as_ref(), delegate.as_ref());
+        let tip = label.clone();
+        let strip = session::strip(&self.face, self.workflow.as_ref(), delegate, self.popover.open)
+            .track_focus(&self.trigger)
+            .tab_stop(true)
+            .focus_visible(|s| s.border_color(ACCENT_RING))
+            .aria_label(label)
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(cx.listener(|this, click: &ClickEvent, window, cx| {
+                if !matches!(click, ClickEvent::Mouse(_)) {
+                    this.set_open(!this.popover.open, window, cx);
+                }
+            }));
+        let strip = ui::popover_trigger(strip, self.popover.open, cx.listener(|this, _, window, cx| this.set_open(true, window, cx)));
+        strip.into_any_element()
     }
 }
 

@@ -40,13 +40,14 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "GoToFile" => ("Go to file", Navigation),
         "SearchInFiles" => ("Search in files", Navigation),
         "ToggleSidebar" => ("Toggle sidebar", Navigation),
-        "ToggleRail" => ("Toggle rail", Navigation),
         "ToggleFocus" => ("Focus mode", Navigation),
+        "ToggleSidePanel" => ("Toggle side panel", Navigation),
         "NewTab" => ("New tab", Panels),
         "CloseTab" => ("Close tab", Panels),
         "PrevTab" => ("Previous tab", Panels),
         "NextTab" => ("Next tab", Panels),
         "JumpToTab" => ("Jump to tab", Panels),
+        "TogglePanel" => ("Toggle panel", Panels),
         "SwitchSpace" => ("Switch host", Navigation),
         "SplitRight" => ("Split right", Panels),
         "SplitDown" => ("Split down", Panels),
@@ -71,7 +72,21 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "SelectAll" => ("Select all", App),
         "Paste" => ("Paste", App),
         "CopyWorktreePath" => ("Copy worktree path", App),
+        "OpenWorktreeIn" => ("Open worktree in…", App),
         _ => return None,
+    })
+}
+
+/// Each ⌥⌘ panel key is a row of its own, named for its panel, so each can be changed apart.
+fn panel_label(a: &dyn gpui_kit::Action) -> Option<&'static str> {
+    let panel = workspace::Panel::from_key(a.as_any().downcast_ref::<actions::TogglePanel>()?.0)?;
+    Some(match panel {
+        workspace::Panel::Sessions => "Sessions panel",
+        workspace::Panel::Files => "Files panel",
+        workspace::Panel::Changes => "Changes panel",
+        workspace::Panel::PullRequest => "Pull request panel",
+        workspace::Panel::Browser => "Browser panel",
+        workspace::Panel::Terminal => "Terminal panel",
     })
 }
 
@@ -244,7 +259,9 @@ pub(crate) fn shortcut_rows(bindings: &[KeyBinding]) -> Vec<Shortcut> {
             continue;
         }
         let key = key_of(b);
-        if actions::action_id(b.action()) == b.action().name() {
+        let panel = panel_label(b.action());
+        let label = panel.unwrap_or(label);
+        if panel.is_some() || actions::action_id(b.action()) == b.action().name() {
             rows.push(Shortcut { id: spot.clone(), label, topic, place, default: Some(key), set: None });
             continue;
         }
@@ -401,6 +418,18 @@ mod tests {
     }
 
     #[test]
+    fn each_panel_key_is_a_row_that_changes_alone() {
+        let files = row("Files panel");
+        assert_eq!(
+            (files.id.as_str(), files.default.clone(), files.set.is_none()),
+            ("desktop::TogglePanel(2)", Some(k(&format!("{}-2", actions::PANEL_MODS))), true)
+        );
+        let mut c = Custom::default();
+        put(&mut c, files, Slot::Spot, &k("cmd-shift-f"));
+        assert_eq!(row("Changes panel").keys(&c), [k(&format!("{}-3", actions::PANEL_MODS))]);
+    }
+
+    #[test]
     fn an_action_bound_once_per_argument_is_one_set_whose_modifier_changes_together() {
         let jump = row("Jump to session");
         let set = jump.set.as_ref().unwrap();
@@ -443,7 +472,7 @@ mod tests {
     #[test]
     fn removing_the_built_in_key_leaves_its_spot_empty_and_a_key_added_then_takes_it() {
         let mut c = Custom::default();
-        let rail = row("Toggle rail");
+        let rail = row("Toggle sidebar");
         put(&mut c, rail, Slot::New, &k("cmd-i"));
         remove(&mut c, rail, Slot::Spot);
         assert_eq!(rail.chips(&c), [Chip { key: k("cmd-i"), slot: Slot::Added(0) }]);

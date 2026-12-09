@@ -10,6 +10,7 @@ export * from "./hosts.js";
 export * from "./cloud.js";
 export * from "./locals.js";
 export * from "./terminal.js";
+export * from "./ports.js";
 export * from "./workspace.js";
 export * from "./git.js";
 export * from "./gh.js";

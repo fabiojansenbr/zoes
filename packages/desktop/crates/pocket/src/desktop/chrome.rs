@@ -1,5 +1,5 @@
 use crate::accounts::Key;
-use crate::actions::{ResetZoom, ToggleFocus, ToggleRail, ToggleSidebar, ZoomIn, ZoomOut};
+use crate::actions::{ResetZoom, ToggleFocus, ToggleSidebar, ZoomIn, ZoomOut};
 use crate::desktop::Desktop;
 use crate::removal::{Inspection, Removal};
 use crate::settings::Section;
@@ -20,14 +20,6 @@ pub enum Screen {
     Board,
     Bots,
     Settings,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Side {
-    Sessions,
-    Explorer,
-    Changes,
-    PullRequest,
 }
 
 pub use store::Layout;
@@ -52,7 +44,6 @@ pub(crate) const HEADER: f32 = 42.;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Column {
     Projects,
-    Sessions,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -279,13 +270,6 @@ impl RailToggle {
             Self::Show => "sidebar-expand",
         }
     }
-
-    pub(crate) fn tip(self) -> &'static str {
-        match self {
-            Self::Hide => "Hide sidebar",
-            Self::Show => "Show sidebar",
-        }
-    }
 }
 
 /// The rail's sidebar toggle: none where the traffic lights hold the corner and the sidebar's own title bar has it;
@@ -366,7 +350,6 @@ pub(crate) fn apply_zoom(zoom: f32, window: &mut Window) {
 fn bounds(col: Column) -> (f32, f32) {
     match col {
         Column::Projects => (240., 420.),
-        Column::Sessions => (280., 600.),
     }
 }
 
@@ -480,14 +463,6 @@ impl Desktop {
             .child(div().flex().flex_none().items_center().gap(px(8.)).child(right))
     }
 
-    pub(crate) fn toggle_rail(&mut self, _: &ToggleRail, _: &mut Window, cx: &mut Context<Self>) {
-        // The panel shows only on the Sessions screen; flipping it elsewhere would surprise on the way back.
-        if self.screen == Screen::Sessions {
-            self.sidebar.update(cx, |s, cx| s.set_panel_open(!s.panel_open(), cx));
-            cx.notify();
-        }
-    }
-
     pub(crate) fn toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(cx);
         self.sidebar.update(cx, |s, _| s.pin_drawer());
@@ -584,16 +559,14 @@ mod tests {
     }
 
     #[test]
-    fn the_projects_sidebar_collapses_once_dragged_under_its_narrowest_and_the_sessions_column_holds_there() {
+    fn the_projects_sidebar_collapses_once_dragged_under_its_narrowest() {
         let projects = [100., 239., 240., 300., 900.].map(|w| dragged(Column::Projects, Layout::Sidebars, w));
         assert_eq!(projects, [Edge::Collapse, Edge::Collapse, Edge::Width(240.), Edge::Width(300.), Edge::Width(420.)]);
-        assert_eq!([100., 900.].map(|w| dragged(Column::Sessions, Layout::Sidebars, w)), [Edge::Width(280.), Edge::Width(600.)]);
     }
 
     #[test]
     fn a_collapsing_sidebar_ignores_the_rest_of_the_drag() {
         assert_eq!([100., 300.].map(|w| dragged(Column::Projects, Layout::Focus, w)), [Edge::Ignore, Edge::Ignore]);
-        assert_eq!(dragged(Column::Sessions, Layout::Focus, 300.), Edge::Width(300.));
     }
 
     #[test]

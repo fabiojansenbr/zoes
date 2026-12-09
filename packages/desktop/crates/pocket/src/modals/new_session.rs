@@ -1184,17 +1184,10 @@ impl Desktop {
         }
     }
 
-    pub fn new_session_page(&mut self, cx: &mut Context<Self>) -> Div {
+    pub fn new_session_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let side = self.new_session_side(cx);
-        let name = side.project.as_ref().map_or_else(|| NO_PROJECT.to_string(), |p| p.name.clone());
-        let host = side.host.clone();
         self.new_form.update(cx, |f, _| f.set(side));
-        div()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .child(self.page_bar(spaces::crumbs(host, [name, "New session".into()]), Vec::new(), div(), cx))
-            .child(self.new_form.clone())
+        self.new_session_frame(window, cx)
     }
 }
 

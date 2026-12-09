@@ -231,6 +231,14 @@ impl ComposerState {
         self.input.update(cx, |s, cx| s.set_value(text, window, cx));
     }
 
+    /// Gives `from`'s draft to `to`, whose chat takes its place.
+    pub(crate) fn hand_draft(&mut self, from: &str, to: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((text, draft)) = self.drafts.hand(from, to) {
+            self.draft = draft;
+            self.input.update(cx, |s, cx| s.set_value(text, window, cx));
+        }
+    }
+
     pub(crate) fn close_draft(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.drafts.close(agent) {
             self.draft.clear();

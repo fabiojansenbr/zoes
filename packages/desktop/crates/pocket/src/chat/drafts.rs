@@ -36,6 +36,20 @@ impl<T: Default> Drafts<T> {
         held
     }
 
+    /// Gives `from`'s draft to `to`. Returns it when `to`'s chat has the input, to put in.
+    pub(crate) fn hand(&mut self, from: &str, to: &str) -> Option<T> {
+        if self.owner.as_deref() == Some(from) {
+            self.owner = Some(to.to_string());
+            return None;
+        }
+        let draft = self.parked.remove(from)?;
+        if self.owner.as_deref() == Some(to) {
+            return Some(draft);
+        }
+        self.parked.insert(to.to_string(), draft);
+        None
+    }
+
     pub(crate) fn owner(&self) -> Option<&str> {
         self.owner.as_deref()
     }
@@ -101,5 +115,19 @@ mod tests {
         input.clear();
         to(&mut drafts, &mut input, "a");
         assert_eq!(input, "");
+    }
+
+    #[test]
+    fn a_handed_draft_follows_the_chat_that_takes_its_place() {
+        let (mut drafts, mut input) = (Drafts::default(), String::new());
+        to(&mut drafts, &mut input, "a");
+        input.push_str("for a");
+        assert_eq!(drafts.hand("a", "b"), None, "the input keeps the text, now b's");
+        assert_eq!(drafts.owner(), Some("b"));
+        to(&mut drafts, &mut input, "c");
+        to(&mut drafts, &mut input, "b");
+        assert_eq!(input, "for a");
+        to(&mut drafts, &mut input, "c");
+        assert_eq!(drafts.hand("b", "c"), Some("for a".to_string()), "c holds the input, so it gets the text to put in");
     }
 }

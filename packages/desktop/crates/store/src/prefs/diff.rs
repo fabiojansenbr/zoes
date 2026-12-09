@@ -15,7 +15,7 @@ pub struct Diff {
 
 impl Default for Diff {
     fn default() -> Self {
-        Self { split: false, tree: false, context: 3, ignore_whitespace: false, all_branches: false, page: 50 }
+        Self { split: true, tree: false, context: 3, ignore_whitespace: false, all_branches: false, page: 50 }
     }
 }
 
@@ -25,8 +25,8 @@ mod tests {
 
     #[test]
     fn a_saved_diff_section_keeps_what_it_has_and_defaults_the_rest() {
-        let diff: Diff = serde_json::from_str(r#"{"split":true,"page":200}"#).unwrap();
-        assert_eq!(diff, Diff { split: true, page: 200, ..Diff::default() });
+        let diff: Diff = serde_json::from_str(r#"{"split":false,"page":200}"#).unwrap();
+        assert_eq!(diff, Diff { split: false, page: 200, ..Diff::default() });
         assert_eq!(serde_json::from_str::<Diff>(&serde_json::to_string(&diff).unwrap()).unwrap(), diff);
     }
 }

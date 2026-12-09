@@ -1,14 +1,17 @@
-use super::frame::{BarFrame, Drawing};
-use super::strip::{DragTop, GAP, slots};
+use super::frame::{BarFrame, TopActions};
+use super::strip::{DragTop, slots};
 use super::{Panels, PanelsEvent, rect};
 use crate::desktop::chrome::drag_area;
 use crate::slide::Slide;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
 use theme::*;
-use workspace::Place;
 use workspace::tree::Rect;
+
+/// The space between two top tabs.
+const TAB_GAP: f32 = 4.;
 
 #[derive(Default)]
 pub(crate) struct TopBar {
@@ -34,11 +37,15 @@ pub(crate) enum TopEvent {
 impl EventEmitter<TopEvent> for TopBar {}
 
 pub(super) struct Face {
-    pub(super) lead: AnyElement,
+    pub(super) lead: Option<AnyElement>,
+    pub(super) mark: Option<AnyElement>,
     pub(super) title: String,
-    pub(super) meta: String,
     pub(super) italic: bool,
     pub(super) menu: Option<String>,
+    /// The title is still the prompt's first line, dimmed until the agent names the session.
+    pub(super) provisional: bool,
+    /// What the title read before the agent named the session, and when, while the swap runs.
+    pub(super) was: Option<(String, Instant)>,
 }
 
 pub(super) struct Bar {
@@ -48,6 +55,7 @@ pub(super) struct Bar {
     pub(super) tabs: Vec<Face>,
     pub(super) pad: f32,
     pub(super) toggle: Option<Stateful<Div>>,
+    pub(super) fixed: bool,
     pub(super) plus: Div,
     pub(super) trailing: Vec<AnyElement>,
 }
@@ -70,7 +78,7 @@ impl TopBar {
     }
 
     pub(super) fn view(&mut self, bar: Bar, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Bar { tree, at, closable, tabs, pad, toggle, plus, trailing } = bar;
+        let Bar { tree, at, closable, tabs, pad, toggle, fixed, plus, trailing } = bar;
         let shown = Some((tree, at));
         if self.revealed != shown {
             self.scroll.scroll_to_item(at);
@@ -92,13 +100,18 @@ impl TopBar {
         }
         let held = self.drag.as_ref().and_then(Slide::held);
         let offsets = self.drag.as_ref().map(|d| d.offsets.clone()).unwrap_or_default();
+        let page = fixed.then(|| tabs.len().saturating_sub(1));
         let tabs: Vec<_> = tabs
             .into_iter()
             .enumerate()
             .map(|(i, face)| {
-                let tab = self.tab(i, i == at, closable, face, cx).left(px(offsets.get(i).copied().unwrap_or(0.)));
+                let tab = self.tab(i, i == at, closable, fixed, page == Some(i), face, cx).left(px(offsets.get(i).copied().unwrap_or(0.)));
                 // The slot holds the tab's place while it slides, so the bar can measure where tabs sit; deferred, the held tab draws over the rest.
-                div().w(px(224.)).min_w(px(112.)).flex_shrink(1.).child(if held == Some(i) { deferred(tab).into_any_element() } else { tab.into_any_element() })
+                div().flex().flex_initial().min_w_0().max_w(px(230.)).child(if held == Some(i) {
+                    deferred(tab).into_any_element()
+                } else {
+                    tab.into_any_element()
+                })
             })
             .collect();
         let strip = div()
@@ -110,7 +123,7 @@ impl TopBar {
             .h_full()
             .flex()
             .items_center()
-            .gap(px(GAP))
+            .gap(px(TAB_GAP))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragTop>, _, cx| this.hold((e.event.position.x.into(), e.event.position.y.into()), cx)))
             .capture_any_mouse_up(cx.listener(|this, e: &MouseUpEvent, _, cx| {
                 if e.button == MouseButton::Left {
@@ -130,83 +143,92 @@ impl TopBar {
         .absolute()
         .inset_0();
         drag_area(div())
-            .h(px(40.))
+            .h(px(44.))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(6.))
             .pl(px(pad))
-            .pr(px(6.))
-            .border_b(px(0.5))
-            .border_color(SEPARATOR)
+            .pr(px(8.))
             .children(toggle)
             .child(strip)
             .children(trailing)
             .child(measure)
     }
 
-    fn tab(&self, i: usize, selected: bool, closable: bool, face: Face, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Face { lead, title, meta, italic, menu } = face;
-        let ink = if selected { TEXT } else { TEXT_3 };
+    /// `fixed` holds every tab in place; `page` is the New session page's own tab, which isn't switched to either.
+    #[expect(clippy::too_many_arguments, reason = "a tab's state, each from the bar")]
+    fn tab(&self, i: usize, selected: bool, closable: bool, fixed: bool, page: bool, face: Face, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Face { lead, mark, title, italic, menu, provisional, was } = face;
+        let held = self.drag.is_some();
+        let title = match was.filter(|_| !cx.reduce_motion()) {
+            Some((from, at)) => ui::morph(SharedString::from(format!("top-title-{title}")), from.into(), title.clone().into(), at).into_any_element(),
+            None => div().truncate().when(provisional, |d| d.opacity(0.5)).child(title).into_any_element(),
+        };
+        // Kept in the layout even when it can't close, so content-sized tabs don't change width mid-drag, nor grow under the pointer as the + adds a second.
+        let armed = closable && !held;
         let close = ui::control(div().id(("close-top", i)))
-            .absolute()
-            .right(px(4.))
-            .top(px(5.))
             .size(px(20.))
             .flex()
+            .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
-            .cursor_pointer()
-            .opacity(0.)
-            .group_hover("top-tab", |s| s.opacity(1.))
-            .hover(|s| s.bg(FILL_3))
-            .child(icon("x", 12., TEXT_3))
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                cx.emit(TopEvent::Close(i));
-            }));
-        let text = div()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .line_height(relative(1.2))
-            .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).truncate().when(italic, |d| d.italic()).child(title))
-            .child(div().text_size(px(11.)).text_color(TEXT_3).truncate().child(meta));
+            .rounded(px(5.))
+            .group("top-close")
+            .opacity(if selected && armed { 1. } else { 0. })
+            .when(armed, |d| {
+                d.cursor_pointer().group_hover("top-tab", |s| s.opacity(1.)).hover(|s| s.bg(FILL_2)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(TopEvent::Close(i));
+                }))
+            })
+            .child(icon("x", 12., TEXT_3).group_hover("top-close", |s| s.text_color(TEXT)));
+        let text = div().min_w_0().flex().flex_col().justify_center().line_height(relative(1.15)).child(
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .when(italic, |d| d.italic())
+                .child(div().min_w_0().child(title))
+                .children(mark.map(|m| div().flex_none().flex().child(m))),
+        );
         div()
             .id(("top-tab", i))
             .group("top-tab")
             .relative()
-            .w_full()
+            .min_w_0()
             .h(px(30.))
             .flex()
             .items_center()
-            .gap(px(7.))
-            .pl(px(8.))
-            .pr(px(28.))
-            .rounded(px(6.))
-            .cursor_pointer()
-            .text_color(ink)
+            .gap(px(8.))
+            .pl(px(10.))
+            .pr(px(6.))
+            .rounded(px(9.))
+            .text_color(if selected { TEXT } else { TEXT_2 })
             .when(selected, |d| d.bg(FILL_3))
-            .when(!selected, |d| d.hover(|s| s.bg(FILL_1).text_color(TEXT)))
-            .child(div().flex_none().flex().when(!selected, |d| d.opacity(0.55)).child(lead))
+            .when(!selected, |d| d.bg(FILL_1).hover(|s| s.bg(FILL_2)))
+            .children(lead.map(|l| div().flex_none().flex().child(l)))
             .child(text)
-            .when(closable && self.drag.is_none(), |d| d.child(close))
+            .child(close)
             // Else the bar's drag_area takes the press and moves the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TopEvent::Switch(i))))
-            .on_drag(DragTop, {
-                let this = cx.weak_entity();
-                move |_, grab, window, cx| {
-                    let pointer = f32::from(window.mouse_position().x);
-                    this.update(cx, |this, cx| {
-                        this.drag = Some(Slide::new(i, grab.x.into(), pointer, GAP));
-                        cx.emit(TopEvent::Grabbed);
-                    })
-                    .ok();
-                    cx.new(|_| EmptyView)
-                }
+            .when(!page, |d| d.cursor_pointer().on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TopEvent::Switch(i)))))
+            .when(!fixed, |d| {
+                d.on_drag(DragTop, {
+                    let this = cx.weak_entity();
+                    move |_, grab, window, cx| {
+                        let pointer = f32::from(window.mouse_position().x);
+                        this.update(cx, |this, cx| {
+                            this.drag = Some(Slide::new(i, grab.x.into(), pointer, TAB_GAP));
+                            cx.emit(TopEvent::Grabbed);
+                        })
+                        .ok();
+                        cx.new(|_| EmptyView)
+                    }
+                })
             })
             .when(closable, |d| d.on_mouse_up(MouseButton::Middle, cx.listener(move |_, _: &MouseUpEvent, _, cx| cx.emit(TopEvent::Close(i)))))
             .when_some(menu, |d, agent| {
@@ -233,9 +255,41 @@ impl TopBar {
 }
 
 impl Panels {
-    /// The bar over worktree `tree`'s panes: its top tabs and a + whose menu opens a new one. It moves the window.
-    pub(super) fn top_bar(&mut self, tree: &str, bar: BarFrame, draw: &Drawing, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let BarFrame { at, closable, tabs, pad, toggle, open_in } = bar;
+    /// The + that opens the New session page, with no menu.
+    fn new_workspace_button(&self, cx: &mut Context<Self>) -> Div {
+        let plus = ui::control(div().id("new-workspace"))
+            .group("new-workspace")
+            .size(px(24.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_2))
+            .active(|s| s.bg(FILL_3))
+            .child(icon("plus", 15., TEXT_2).group_hover("new-workspace", |s| s.text_color(TEXT)))
+            .tooltip(|window, cx| {
+                let key = crate::settings::hint(&crate::actions::StartSession, cx);
+                Tooltip::element(move |_, _| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .child("New session")
+                        .children(key.clone().map(|k| div().ml(px(8.)).text_size(px(11.)).text_color(TEXT_3).child(k)))
+                })
+                .build(window, cx)
+            })
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.menu = None;
+                cx.emit(PanelsEvent::NewSession);
+            }));
+        div().relative().flex().flex_none().items_center().child(plus)
+    }
+
+    /// The bar over worktree `tree`'s panes: its top tabs and a + that opens a new one. It moves the window.
+    pub(super) fn top_bar(&mut self, tree: &str, bar: BarFrame, top: Option<&TopActions>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let BarFrame { at, closable, tabs, pad, toggle, side_toggle, fixed } = bar;
         let bar = Bar {
             tree: tree.to_string(),
             at,
@@ -243,10 +297,14 @@ impl Panels {
             tabs,
             pad,
             toggle,
-            plus: self.new_tab_controls(Place::Top, TEXT_3, draw, cx),
-            trailing: [open_in.map(IntoElement::into_any_element), self.top_actions(draw.menus.top.as_ref(), cx).map(IntoElement::into_any_element)]
+            fixed,
+            plus: self.new_workspace_button(cx),
+            trailing: self
+                .top_actions(top, cx)
+                .map(IntoElement::into_any_element)
                 .into_iter()
-                .flatten()
+                // With the bar's gap and end padding, the toggle sits 8 after the tabs and 10 before the edge.
+                .chain([div().flex_none().flex().items_center().px(px(2.)).child(side_toggle).into_any_element()])
                 .collect(),
         };
         self.top.update(cx, |b, cx| b.view(bar, window, cx))

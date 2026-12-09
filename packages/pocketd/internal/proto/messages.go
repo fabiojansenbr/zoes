@@ -139,6 +139,8 @@ type ClientMessage struct {
 	Trash        bool
 	TeardownSecs int
 	Teardown     *bool
+	// Pid is the listener port.stop ends.
+	Pid int
 }
 
 // McpActions are what agent.mcp may do to a server before it lists them.
@@ -310,6 +312,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if decode := cloudVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
+		if decode := portVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}

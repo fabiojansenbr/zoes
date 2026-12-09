@@ -1,0 +1,146 @@
+use crate::actions::TogglePanel;
+use crate::desktop::Desktop;
+use gpui_kit::*;
+use workspace::tree::{Edge, Target};
+use workspace::{Panel, Place, Pressed, Tab};
+
+impl Desktop {
+    /// Brings `panel` into view for something that asks for it: shown where it is, else opened beside the focused pane.
+    pub(crate) fn show_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        let bounds = self.panels.read(cx).bounds;
+        self.workspace(&tree, cx, |w| {
+            let room = w.tree.can_split(w.tree.focused, Edge::Right, bounds);
+            w.reveal_panel(panel, room);
+        });
+        self.panel_opened(panel, cx);
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    /// Whether `panel` is the tab its pane shows, in the worktree on screen.
+    pub(crate) fn panel_shown(&self, panel: Panel, cx: &App) -> bool {
+        self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t)).is_some_and(|w| w.panel_shown(panel))
+    }
+
+    fn panel_opened(&mut self, panel: Panel, cx: &mut Context<Self>) {
+        if panel == Panel::Changes {
+            self.refresh_graph(cx);
+            self.load_compare(cx);
+        }
+    }
+
+    /// A ⌥⌘ key. Sessions, Files, Changes and the pull request toggle their tab; a browser or a terminal is focused where it is, else opened in the focused pane, never closed, since a terminal may hold a running program.
+    pub(crate) fn toggle_panel(&mut self, a: &TogglePanel, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(panel), Some(tree)) = (Panel::from_key(a.0), self.panel_tree(cx)) else { return };
+        if panel.is_tab() {
+            let pressed = self.workspace(&tree, cx, |w| w.press_panel(panel));
+            match pressed {
+                Pressed::Shown(pane, i) => {
+                    self.select_tab(pane, i, window, cx);
+                    self.panel_opened(panel, cx);
+                }
+                Pressed::Closed => self.load_active(cx),
+            }
+            self.save_soon(cx);
+            cx.notify();
+            return;
+        }
+        let here = self.focused_pane(cx);
+        self.focus_or_open(panel, Place::Pane(Some(here)), window, cx);
+    }
+
+    /// A browser or a terminal: focused where one is, else opened at `place`.
+    fn focus_or_open(&mut self, panel: Panel, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        let tabs = self.workspace(&tree, cx, |w| {
+            w.tree.panes().into_iter().flat_map(|p| p.tabs.iter().cloned().enumerate().map(|(i, t)| (p.id, i, t))).collect::<Vec<_>>()
+        });
+        let existing = tabs.into_iter().find_map(|(pane, i, t)| {
+            let shell = match &t {
+                Tab::Web(_) => panel == Panel::Browser,
+                Tab::Term(id) => panel == Panel::Terminal && self.summary(id).is_none(),
+                _ => false,
+            };
+            shell.then_some((pane, i))
+        });
+        match (existing, panel) {
+            (Some((pane, i)), _) => self.select_tab(pane, i, window, cx),
+            (None, Panel::Browser) => self.open_browser_at(place, None, window, cx),
+            (None, _) => self.new_shell(place, cx),
+        }
+    }
+
+    /// A row of a pane's + menu: a single panel open anywhere is shown where it is, else opens at `place`; a browser or a terminal always opens a new one there.
+    pub(crate) fn pick_panel(&mut self, panel: Panel, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.panels.update(cx, |p, cx| p.close_menus(cx));
+        let Some(tree) = self.place(cx) else { return };
+        let to = match place {
+            Place::Pane(pane) => pane,
+            _ => None,
+        };
+        let open = self.workspace(&tree, cx, |w| w.panel_tab(panel).is_some());
+        let (pane, i) = match pick(panel, open) {
+            Pick::NewInstance if panel == Panel::Browser => return self.open_browser_at(place, None, window, cx),
+            Pick::NewInstance => return self.new_shell(place, cx),
+            Pick::Show => self.workspace(&tree, cx, |w| w.open_panel(panel, None)),
+            Pick::Open => self.workspace(&tree, cx, |w| w.open_panel(panel, to)),
+        };
+        self.select_tab(pane, i, window, cx);
+        self.panel_opened(panel, cx);
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    /// A + menu row dropped at `to`: a single panel moves or opens there, a browser or a terminal opens anew.
+    pub(crate) fn drop_panel(&mut self, panel: Panel, to: Target, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        if panel.is_tab() {
+            self.workspace(&tree, cx, |w| w.place_panel(panel, to));
+            self.panel_opened(panel, cx);
+            self.save_soon(cx);
+            return cx.notify();
+        }
+        let place = match to {
+            Target::Into { pane, .. } => Place::Pane(Some(pane)),
+            Target::Split { pane, edge } => Place::Split(pane, edge),
+        };
+        if panel == Panel::Browser { self.open_browser_at(place, None, window, cx) } else { self.new_shell(place, cx) }
+    }
+}
+
+/// What picking a panel from a + menu does.
+#[derive(Debug, PartialEq)]
+enum Pick {
+    /// Shows the panel's one tab where it already is.
+    Show,
+    /// Opens the panel's one tab in the menu's pane.
+    Open,
+    /// Opens another browser or terminal in the menu's pane.
+    NewInstance,
+}
+
+fn pick(panel: Panel, open: bool) -> Pick {
+    match (panel.is_tab(), open) {
+        (false, _) => Pick::NewInstance,
+        (true, true) => Pick::Show,
+        (true, false) => Pick::Open,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pick, pick};
+    use workspace::Panel;
+
+    #[test]
+    fn an_open_single_panel_is_shown_where_it_is_and_a_closed_one_opens_here() {
+        assert_eq!(pick(Panel::Changes, true), Pick::Show);
+        assert_eq!(pick(Panel::Files, false), Pick::Open);
+    }
+
+    #[test]
+    fn a_browser_or_terminal_always_opens_another() {
+        assert_eq!([pick(Panel::Browser, true), pick(Panel::Terminal, false)], [Pick::NewInstance, Pick::NewInstance]);
+    }
+}
