@@ -80,15 +80,19 @@ func (s *Service) Diff(tree, path string, at proto.DiffAt, o DiffOptions) (proto
 				return d, &Failed{Message: "This branch has no base to compare with"}
 			}
 		}
-		if strings.HasPrefix(base, "-") {
+		from, to, isRange := Range(base)
+		if strings.HasPrefix(base, "-") || isRange && strings.HasPrefix(to, "-") {
 			return d, &Failed{Message: "Not a revision: " + base}
 		}
-		fork, err := s.text(tree, "merge-base", base, "HEAD")
-		if err != nil {
-			return d, err
+		if !isRange {
+			fork, err := s.text(tree, "merge-base", base, "HEAD")
+			if err != nil {
+				return d, err
+			}
+			from, to = fork, "HEAD"
 		}
-		d.OldPath = s.renamedFrom(tree, fork, "HEAD", path)
-		args = append(append(args, fork, "HEAD", "--"), pair(d.OldPath, path)...)
+		d.OldPath = s.renamedFrom(tree, from, to, path)
+		args = append(append(args, from, to, "--"), pair(d.OldPath, path)...)
 	}
 	if working {
 		if fi, err := os.Stat(filepath.Join(tree, path)); err == nil && fi.Size() > MaxRead {

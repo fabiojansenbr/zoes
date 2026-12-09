@@ -157,6 +157,25 @@ func TestABaseDiffShowsTheFileFromWhereTheBranchLeftItsBaseToHead(t *testing.T) 
 	}
 }
 
+func TestABaseDiffOfARangeShowsTheFileFromItsStartToItsEnd(t *testing.T) {
+	repo := scratch(t)
+	write(t, repo, "a", "start\n")
+	sh(t, repo, "commit", "-qam", "start")
+	start := strings.TrimSpace(sh(t, repo, "rev-parse", "HEAD"))
+	write(t, repo, "a", "end\n")
+	sh(t, repo, "commit", "-qam", "end")
+	end := strings.TrimSpace(sh(t, repo, "rev-parse", "HEAD"))
+	write(t, repo, "a", "later\n")
+	sh(t, repo, "commit", "-qam", "later")
+	d, err := service().Diff(repo, "a", proto.DiffAt{Kind: "base", Rev: start + ".." + end}, DiffOptions{})
+	if err != nil || !reflect.DeepEqual(lines(d)[1:], []string{"d start", "a end"}) {
+		t.Fatalf("%v %v", lines(d), err)
+	}
+	if _, err := service().Diff(repo, "a", proto.DiffAt{Kind: "base", Rev: start + "..-p"}, DiffOptions{}); err == nil {
+		t.Fatal("a range ending in an option was read")
+	}
+}
+
 func TestBinariesImagesAndHugeFilesSendNoLines(t *testing.T) {
 	repo := scratch(t)
 	write(t, repo, "shot.png", "\x89PNG\x00\x00")

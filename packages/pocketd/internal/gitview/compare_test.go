@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"pocketd/internal/proto"
@@ -74,5 +75,43 @@ func TestACompareTakesItsLaterPagesFromTheFirstRead(t *testing.T) {
 	second, _ := s.Compare(repo, "main", *first.NextCursor, 3)
 	if len(first.Files) != 3 || len(second.Files) != 2 || second.NextCursor != nil || second.Totals.Files != 5 || second.Files[1].Path != "f4" {
 		t.Fatalf("%+v\n%+v", first, second)
+	}
+}
+
+func TestACompareOfARangeShowsWhatItsEndChangedFromItsStart(t *testing.T) {
+	repo := forked(t)
+	start := strings.TrimSpace(sh(t, repo, "rev-parse", "main"))
+	end := strings.TrimSpace(sh(t, repo, "rev-parse", "feature"))
+	c, err := service().Compare(repo, start+".."+end, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// From main's tip, so main's c reads as removed: a range compares the two commits, not where one left the other.
+	got := []string{}
+	for _, f := range c.Files {
+		got = append(got, f.Status+" "+f.Path)
+	}
+	if !reflect.DeepEqual(got, []string{"M a", "A b", "D c"}) || c.Against != start+".."+end {
+		t.Fatalf("%v %+v", got, c)
+	}
+}
+
+func TestACompareOfARangeWhoseEndNamesNoCommitIsUnknown(t *testing.T) {
+	repo := forked(t)
+	for _, ref := range []string{"main..0000000000000000000000000000000000000000", "main..--all"} {
+		if _, err := service().Compare(repo, ref, 0, 0); !errors.Is(err, ErrUnknownRef) {
+			t.Errorf("%s: %v", ref, err)
+		}
+	}
+}
+
+func TestOnlyTwoCommitsJoinedByTwoDotsAreARange(t *testing.T) {
+	if from, to, ok := Range("abc..def"); !ok || from != "abc" || to != "def" {
+		t.Fatal(from, to, ok)
+	}
+	for _, ref := range []string{"main", "..def", "abc..", "a...b"} {
+		if _, _, ok := Range(ref); ok {
+			t.Error(ref)
+		}
 	}
 }

@@ -19,6 +19,8 @@ type comparison struct {
 
 // Compare is one page of what HEAD committed since it left against
 // (`against...HEAD`, crates/git/src/compare.rs read), files sorted by path.
+// An against of `from..to`, as a chat turn's checkpoints, is what to changed
+// from from.
 // A page past the first comes from the read that served the first, while it
 // is fresh, so pages agree.
 func (s *Service) Compare(tree, against string, cursor, limit int) (proto.GitCompare, error) {
@@ -53,21 +55,23 @@ func (s *Service) Compare(tree, against string, cursor, limit int) (proto.GitCom
 }
 
 func (s *Service) readCompare(tree, against string) (proto.GitCompare, error) {
-	if strings.HasPrefix(against, "-") {
-		return proto.GitCompare{}, ErrUnknownRef
+	from, to := against, "HEAD"
+	revs := []string{against}
+	if a, b, ok := Range(against); ok {
+		from, to, revs = a, b, []string{a, b}
 	}
-	if _, err := s.git(tree, nil, readTimeout, []string{"rev-parse", "--verify", "--quiet", against + "^{commit}"}); err != nil {
-		if _, ok := errors.AsType[*Failed](err); ok {
-			return proto.GitCompare{}, ErrUnknownRef
+	for _, rev := range revs {
+		if err := s.isCommit(tree, rev); err != nil {
+			return proto.GitCompare{}, err
 		}
-		return proto.GitCompare{}, err
 	}
-	// Where HEAD left against, so a compare shows what a PR would; against itself when they share no history.
-	fork, err := s.text(tree, "merge-base", against, "HEAD")
-	if err != nil {
-		fork = against
+	if to == "HEAD" {
+		// Where HEAD left against, so a compare shows what a PR would; against itself when they share no history.
+		if fork, err := s.text(tree, "merge-base", against, "HEAD"); err == nil {
+			from = fork
+		}
 	}
-	files, err := s.changedFiles(tree, fork, "HEAD")
+	files, err := s.changedFiles(tree, from, to)
 	if err != nil {
 		return proto.GitCompare{}, err
 	}
@@ -81,4 +85,28 @@ func (s *Service) readCompare(tree, against string) (proto.GitCompare, error) {
 		}
 	}
 	return c, nil
+}
+
+// isCommit is nil when rev names a commit, ErrUnknownRef when it names none.
+func (s *Service) isCommit(tree, rev string) error {
+	if strings.HasPrefix(rev, "-") {
+		return ErrUnknownRef
+	}
+	if _, err := s.git(tree, nil, readTimeout, []string{"rev-parse", "--verify", "--quiet", rev + "^{commit}"}); err != nil {
+		if _, ok := errors.AsType[*Failed](err); ok {
+			return ErrUnknownRef
+		}
+		return err
+	}
+	return nil
+}
+
+// Range is the two commits a ref of `from..to` names, as crates/git/src/compare.rs
+// range reads it; a branch name can't hold "..".
+func Range(ref string) (from, to string, ok bool) {
+	from, to, ok = strings.Cut(ref, "..")
+	if !ok || from == "" || to == "" || strings.HasPrefix(to, ".") {
+		return "", "", false
+	}
+	return from, to, true
 }

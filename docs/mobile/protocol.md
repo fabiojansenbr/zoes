@@ -214,6 +214,8 @@ Usage = {pct, resetsAt?}                 // pct 0..100, resetsAt unix seconds
    // against...HEAD: from where HEAD left against (merge-base), or against itself with no shared history, to HEAD.
    //   Nothing uncommitted. Files sorted by path. A page past the first comes from the read that served cursor 0, for up to 30 s.
    // a ref that names no commit is error{code:"unknown_ref"}; the phone opens a row with git.diff at {kind:"base", rev:against}
+   // against = from..to (two commits, as a chat turn's checkpoints) compares them straight, no merge-base; so does git.diff's
+   //   base rev. Served by a pocketd that agrees to checkpoint.v1.
 ```
 
 ## gh.v1
@@ -323,7 +325,7 @@ A chat's turn checkpoints and Edit from here (`packages/protocol/src/checkpoint.
    // failures: error{id, message}. The timeline's epoch moves, so the chat reloads from the cut.
 ```
 
-The phone shows what a turn changed under its answer but can't open the diff: `git.diff` and `git.compare` take no `start..end` range yet.
+The phone shows what a turn changed under its answer, and the chip opens it: `git.compare` with `against` = the turn's `start..end`, and `git.diff` at `{kind:"base", rev:"start..end"}` for a file.
 
 ## push.v1
 
