@@ -55,8 +55,8 @@ func TestARealChatRewoundToAPromptForgetsItAndPutsItsFilesBack(t *testing.T) {
 	if os.Getenv("ZOES_REAL_AGENTS") == "" {
 		t.Skip("set ZOES_REAL_AGENTS=1, or to a list of providers, to run the real agents")
 	}
-	commands := map[string]string{"claude": "claude", "codex": "codex", "pi": "pi", "antigravity": "agy", "opencode": "opencode", "cursor": "cursor-agent"}
-	for _, provider := range []string{"claude", "codex", "pi", "antigravity", "opencode", "cursor"} {
+	commands := map[string]string{"claude": "claude", "codex": "codex", "pi": "pi", "antigravity": "agy", "opencode": "opencode", "cursor": "cursor-agent", "grok": "grok"}
+	for _, provider := range []string{"claude", "codex", "pi", "antigravity", "opencode", "cursor", "grok"} {
 		t.Run(provider, func(t *testing.T) {
 			if only := os.Getenv("ZOES_REAL_AGENTS"); only != "1" && !slices.Contains(strings.Split(only, ","), provider) {
 				t.Skip("not in ZOES_REAL_AGENTS")
