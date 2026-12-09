@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.89
+
+- fix(pocketd): retry a host that refused the key when a phone or desktop says hello (#714): (817c7b67)
+- feat(desktop): new tab in a worktree, PR tab states, #121212 pane card (#715): (7ee119d4)
+- feat(desktop): window shell — panes, panel tabs, side panel (#709): (92cb5a42)
+- feat: regenerate a worktree's title from its latest conversation (#708): (2fbd0f59)
+
 ## 0.1.88
 
 - fix(pocketd): read a terminal's group from its own tree on Linux (#694): (a0a2fabc)
