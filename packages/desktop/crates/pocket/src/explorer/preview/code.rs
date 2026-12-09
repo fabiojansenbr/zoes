@@ -89,7 +89,7 @@ fn hunks(code: Entity<EditorState>, marks: Rc<[(usize, Mark)]>) -> impl IntoElem
 pub fn code_pane(code: &Entity<EditorState>, marks: Rc<[(usize, Mark)]>, size: f32, readonly: bool) -> Div {
     frame()
         .relative()
-        .when(!see_through(), |d| d.bg(SURFACE_SUNKEN))
+        .when_some(crate::panels::bare_card(), |d, fill| d.bg(fill))
         .child(
             Editor::new(code)
                 .appearance(false)

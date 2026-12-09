@@ -123,6 +123,57 @@ pub(crate) fn fix_summary(checks: usize, comments: usize) -> (String, String) {
     (format!("{} to fix", plural(checks + comments, "thing")), parts.join(" · "))
 }
 
+/// What the Overview's fix button offers.
+#[derive(Debug, PartialEq)]
+pub(crate) enum FixAction {
+    /// Hand these to the agent; `why` names them for the tooltip.
+    Send {
+        checks: Vec<String>,
+        threads: Vec<String>,
+        conflict: bool,
+        why: String,
+    },
+    /// Everything is with the agent; the button opens its session.
+    InHand,
+    None,
+}
+
+impl FixAction {
+    pub(crate) fn count(&self) -> usize {
+        match self {
+            FixAction::Send { checks, threads, conflict, .. } => checks.len() + threads.len() + usize::from(*conflict),
+            _ => 0,
+        }
+    }
+}
+
+/// What the fix button does for open PR `pr`, given what the agent already has.
+pub(crate) fn fix_action(pr: &Pr, fixing: Option<&Sent>, observe_only: bool) -> FixAction {
+    if pr.state != PrState::Open {
+        return FixAction::None;
+    }
+    let (checks, threads) = to_fix(pr, fixing);
+    let conflict = pr.mergeable == Mergeable::Conflicting && !fixing.is_some_and(|s| s.conflict);
+    if observe_only || (checks.is_empty() && threads.is_empty() && !conflict) {
+        return if fixing.is_some() { FixAction::InHand } else { FixAction::None };
+    }
+    let mut why = vec![fix_summary(checks.len(), threads.len()).1].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>();
+    if conflict {
+        why.push(format!("conflicts with {}", github::base_branch(&pr.base)));
+    }
+    FixAction::Send {
+        checks: checks.iter().map(|c| c.name.clone()).collect(),
+        threads: threads.iter().map(|t| t.id.clone()).collect(),
+        conflict,
+        why: why.join(" · "),
+    }
+}
+
+/// What still holds `pr` back, as the Conversation tab counts it: open threads, failed checks and a conflict.
+pub(crate) fn left_to_fix(pr: &Pr) -> usize {
+    pr.unresolved().count() + failed(pr).len() + usize::from(pr.mergeable == Mergeable::Conflicting)
+}
+
 /// The checks named one by one, failed before pending; the passed ones are only counted.
 pub(crate) struct CheckRows<'a> {
     pub(crate) named: Vec<&'a Check>,
@@ -269,7 +320,7 @@ pub(crate) fn merge_head(pr: &Pr) -> (&'static str, &'static str, Token, String)
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Sent {
     head: String,
-    agent: String,
+    pub(crate) agent: String,
     /// The agent has been seen working since it was sent this.
     started: bool,
     pub(crate) threads: HashSet<String>,
@@ -292,11 +343,11 @@ pub(crate) enum PrView {
 }
 
 /// The panel's choices and what agents were sent, apart from the inputs so it tests without a window.
+#[derive(Default)]
 pub(crate) struct Track {
     sent: HashMap<String, Sent>,
     kept: HashSet<String>,
     pub(crate) method: Method,
-    pub(crate) delete_after: bool,
     pub(crate) view: PrView,
     /// The Checks row is unfolded to every run.
     pub(crate) checks_open: bool,
@@ -304,8 +355,6 @@ pub(crate) struct Track {
     flips: HashMap<&'static str, Flip>,
     /// How much was said on each PR, by its address, when its Conversation was last drawn.
     seen: HashMap<String, usize>,
-    /// The Conversation lists resolved threads too.
-    pub(crate) all: bool,
     /// Threads shown whole: a resolved one unfolded, or a long one with every reply.
     pub(crate) expanded: HashSet<String>,
     /// Descriptions, reviews and comments folded to their heading.
@@ -338,28 +387,6 @@ pub(crate) fn about(pr: &Pr) -> String {
     format!("about:{}", pr.url)
 }
 
-impl Default for Track {
-    fn default() -> Self {
-        Self {
-            sent: HashMap::new(),
-            kept: HashSet::new(),
-            method: Method::default(),
-            delete_after: true,
-            view: PrView::default(),
-            checks_open: false,
-            flips: HashMap::new(),
-            seen: HashMap::new(),
-            all: false,
-            expanded: HashSet::new(),
-            folded: HashSet::new(),
-            closing: Closing::default(),
-            opening: Closing::default(),
-            whole: HashSet::new(),
-            heights: Rc::default(),
-        }
-    }
-}
-
 impl Track {
     /// Records `threads`, `checks` or the conflict as sent to `agent` for `tree`'s PR; what was sent before its head moved is done.
     pub(crate) fn send(&mut self, tree: &str, agent: &str, pr: &Pr, threads: &[&Thread], checks: &[&Check], conflict: bool) {
@@ -386,6 +413,7 @@ impl Track {
             threads: sent.threads.iter().filter(|id| !resolved(id)).cloned().collect(),
             checks: sent.checks.iter().filter(|name| !passed(name)).cloned().collect(),
             conflict: sent.conflict && pr.mergeable != Mergeable::Clean,
+            agent: sent.agent.clone(),
             ..Sent::default()
         };
         (left.items() > 0 || left.conflict).then_some(left)
@@ -465,10 +493,6 @@ impl Track {
     pub(crate) fn toggle_checks(&mut self) {
         self.checks_open = !self.checks_open;
         self.flip("checks", Instant::now());
-    }
-
-    pub(crate) fn toggle_delete_after(&mut self) {
-        self.delete_after = !self.delete_after;
     }
 
     fn flip(&mut self, key: &'static str, now: Instant) {
@@ -569,7 +593,6 @@ pub(crate) struct PrFrame {
     pub(crate) pr: Option<Arc<Pr>>,
     pub(crate) offer: Option<NoPr>,
     pub(crate) asking: bool,
-    pub(crate) agent: &'static str,
     pub(crate) observe_only: bool,
     pub(crate) deletable: bool,
     pub(crate) me: String,
@@ -592,7 +615,6 @@ impl PartialEq for PrFrame {
             && self.branch == other.branch
             && self.offer == other.offer
             && self.asking == other.asking
-            && self.agent == other.agent
             && self.observe_only == other.observe_only
             && self.deletable == other.deletable
             && self.me == other.me
@@ -612,8 +634,11 @@ pub(crate) enum PrEvent {
     SetDraft(bool),
     Merge,
     Ready,
-    Fix { checks: Vec<String>, threads: Vec<String> },
+    Fix { checks: Vec<String>, threads: Vec<String>, conflict: bool },
     Conflict,
+    Apply(String),
+    Rerun(String),
+    OpenSession,
     Resolve { thread: String, resolved: bool },
     Reply { thread: String, body: String },
     Comment { tree: String, body: String },
@@ -797,7 +822,25 @@ impl PrSide {
     }
 
     pub(crate) fn send_fix(&self, checks: &[String], threads: &[String], cx: &mut Context<Self>) {
-        cx.emit(PrEvent::Fix { checks: checks.to_vec(), threads: threads.to_vec() });
+        cx.emit(PrEvent::Fix { checks: checks.to_vec(), threads: threads.to_vec(), conflict: false });
+    }
+
+    /// Sends whatever the fix button covers in one prompt, as a terminal agent takes a second paste before the first one's Enter.
+    pub(crate) fn send_action(&self, action: &FixAction, cx: &mut Context<Self>) {
+        let FixAction::Send { checks, threads, conflict, .. } = action else { return };
+        cx.emit(PrEvent::Fix { checks: checks.clone(), threads: threads.clone(), conflict: *conflict });
+    }
+
+    pub(crate) fn apply_suggestion(&self, thread: String, cx: &mut Context<Self>) {
+        cx.emit(PrEvent::Apply(thread));
+    }
+
+    pub(crate) fn rerun(&self, check: String, cx: &mut Context<Self>) {
+        cx.emit(PrEvent::Rerun(check));
+    }
+
+    pub(crate) fn open_session(&self, cx: &mut Context<Self>) {
+        cx.emit(PrEvent::OpenSession);
     }
 
     pub(crate) fn resolve_thread(&self, thread: String, resolved: bool, _undo: bool, cx: &mut Context<Self>) {
@@ -1054,8 +1097,8 @@ impl PrSide {
 #[cfg(test)]
 mod tests {
     use super::{
-        CLIP, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits, gate_text,
-        hunk_tail, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        CLIP, FixAction, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_action, fix_prompt, fix_summary,
+        from_commits, gate_text, hunk_tail, left_to_fix, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
@@ -1159,8 +1202,8 @@ mod tests {
     fn what_was_sent_is_being_fixed_until_the_agent_pushes() {
         let (mut track, t) = (Track::default(), thread("T1"));
         assert!(track.fixing("/a", &pr()).is_none());
-        track.send("/a", "agent", &pr(), &[&t], &[], false);
-        assert_eq!(track.fixing("/a", &pr()).map(|s| s.items()), Some(1));
+        track.send("/a", "codex-1", &pr(), &[&t], &[], false);
+        assert_eq!(track.fixing("/a", &pr()).map(|s| (s.items(), s.agent)), Some((1, "codex-1".to_string())));
         assert!(track.thread_sent("/a", &pr(), "T1"));
         assert!(track.fixing("/b", &pr()).is_none());
         let pushed = Pr { head: "bbb".into(), ..pr() };
@@ -1230,13 +1273,59 @@ mod tests {
         assert!(track.fixing("/a", &rerun).is_some());
     }
 
-    #[test]
-    fn worktrees_are_deleted_after_merging_unless_unticked() {
-        assert!(Track::default().delete_after);
-    }
-
     fn check(name: &str, outcome: Outcome) -> Check {
         Check { name: name.into(), outcome, url: String::new() }
+    }
+
+    fn holding() -> Pr {
+        let open = |id: &str| Thread { comments: thread(id).comments[..1].to_vec(), ..thread(id) };
+        Pr {
+            runs: vec![check("test", Outcome::Failed), check("lint", Outcome::Passed)],
+            threads: vec![open("T1"), open("T2")],
+            mergeable: Mergeable::Conflicting,
+            ..pr()
+        }
+    }
+
+    #[test]
+    fn the_fix_button_sends_failed_checks_open_threads_and_the_conflict_and_names_them() {
+        let action = fix_action(&holding(), None, false);
+        assert_eq!(
+            action,
+            FixAction::Send {
+                checks: vec!["test".into()],
+                threads: vec!["T1".into(), "T2".into()],
+                conflict: true,
+                why: "1 failed check · 2 review comments · conflicts with main".into(),
+            }
+        );
+        assert_eq!(action.count(), 4);
+    }
+
+    #[test]
+    fn the_fix_button_sends_only_what_the_agent_lacks_then_opens_its_session() {
+        let pr = holding();
+        let mut track = Track::default();
+        track.send("/a", "agent", &pr, &[&pr.threads[0]], &[&pr.runs[0]], false);
+        assert_eq!(fix_action(&pr, track.fixing("/a", &pr).as_ref(), false).count(), 2);
+        track.send("/a", "agent", &pr, &[&pr.threads[1]], &[], true);
+        assert_eq!(fix_action(&pr, track.fixing("/a", &pr).as_ref(), false), FixAction::InHand);
+    }
+
+    #[test]
+    fn the_fix_button_offers_nothing_on_a_clean_merged_or_watched_pr() {
+        assert_eq!(fix_action(&pr(), None, false), FixAction::None);
+        assert_eq!(fix_action(&Pr { state: PrState::Merged, ..holding() }, None, false), FixAction::None);
+        assert_eq!(fix_action(&holding(), None, true), FixAction::None);
+    }
+
+    #[test]
+    fn the_conversation_tab_counts_open_threads_failed_checks_and_the_conflict() {
+        let mut pr = holding();
+        assert_eq!(left_to_fix(&pr), 4);
+        pr.threads[0].resolved = true;
+        pr.mergeable = Mergeable::Clean;
+        assert_eq!(left_to_fix(&pr), 2);
     }
 
     #[test]

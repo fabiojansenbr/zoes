@@ -14,7 +14,7 @@ use workspace::{Place, Tab};
 
 pub(super) const GAP: f32 = 2.;
 /// The + menu's top: 6px below a 24px + centred in the strip.
-const MENU_TOP: f32 = 30.;
+pub(super) const MENU_TOP: f32 = 30.;
 
 /// Whether a menu opened from `x` hangs leftward from its trigger: when the trigger sits in the window's right 40%.
 pub(super) fn opens_leftward(x: f32, window: f32) -> bool {
@@ -29,6 +29,27 @@ pub(super) struct DragTop;
 pub(super) fn slots(scroll: &ScrollHandle, n: usize) -> Vec<(f32, f32)> {
     let scrolled = f32::from(scroll.offset().x);
     (0..n).map_while(|i| scroll.bounds_for_item(i)).map(|b| (f32::from(b.left()) + scrolled, f32::from(b.size.width))).collect()
+}
+
+/// A hovered tab's close, over the end of its label, which fades out under it into the tab's `tint` on the pane's fill.
+fn close_over(button: impl IntoElement, tint: Token) -> Div {
+    let fade = |solid: Hsla| linear_gradient(90., linear_color_stop(solid.opacity(0.), 0.), linear_color_stop(solid, 0.45));
+    let tint: Hsla = tint.into();
+    let layer = || div().absolute().inset_0().rounded_r(px(7.));
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .w(px(44.))
+        .flex()
+        .items_center()
+        .justify_end()
+        .pr(px(5.))
+        // Over glass the pane has no fill of its own; the window's tint stands in, so the label still fades out.
+        .child(layer().bg(fade(if see_through() { WINDOW.into() } else { super::pane_fill() })))
+        .child(layer().bg(fade(tint)))
+        .child(div().relative().child(button))
 }
 
 impl Panels {
@@ -108,6 +129,7 @@ impl Panels {
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 this.open_search(window, cx);
                 this.menu = Some(place);
+                this.tools = None;
                 this.menu_right = opens_leftward(e.position.x.into(), window.viewport_size().width.into());
                 this.actions = None;
                 this.top_actions = None;
@@ -184,7 +206,7 @@ impl Panels {
                 let lifted = held == Some(i);
                 let selected = i == active;
                 let bare = compact && !selected;
-                let TabFace { lead, closable, tip } = face;
+                let TabFace { lead, closable } = face;
                 let button = ui::control(div().id(("close-tab", i)))
                     .size(px(18.))
                     .flex()
@@ -214,10 +236,9 @@ impl Panels {
                     .flex()
                     .items_center()
                     .pl(px(8.))
-                    .pr(px(if hovered.is_some() { 4. } else { 8. }))
+                    .pr(px(8.))
                     .cursor_pointer()
-                    .child(lead.view(bare, hovered.is_none()).flex_1().min_w_0())
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(lead.view(bare).flex_1().min_w_0())
                     .on_click(cx.listener(move |_, ev: &ClickEvent, _, cx| {
                         let pin = doc.clone().filter(|_| ev.click_count() > 1);
                         cx.emit(PanelsEvent::Select { pane: p, tab: i, pin });
@@ -259,9 +280,9 @@ impl Panels {
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |_, _: &MouseDownEvent, _, cx| cx.emit(PanelsEvent::Close(p, i))))
                     .on_hover(cx.listener(move |this, on: &bool, _, cx| this.hover_tab(p, i, *on, cx)))
                     .child(tab)
-                    .when(hovered.is_some(), |d| d.child(div().mr(px(5.)).child(button)));
+                    .when(hovered.is_some(), |d| d.child(close_over(button, if selected { FILL_3 } else { FILL_1 })));
                 // The slot holds the tab's place while it slides, so the strip can measure where tabs sit; deferred, the held tab draws over the rest.
-                // Held at its width while hovered, so the close takes room from the label rather than widening the tab.
+                // Held at its width while hovered, so the close lies over the label's end rather than widening the tab.
                 let slot = div().min_w_0().max_w(px(240.)).h_full().flex().items_center();
                 slot.map(|d| match hovered {
                     Some(w) => d.flex_none().w(px(w)),
@@ -273,7 +294,7 @@ impl Panels {
         // As f32: Pixels orders -0 below 0, so a strip that can't scroll would show its right fade.
         let (offset, max) = (f32::from(scroll.offset().x), f32::from(scroll.max_offset().x));
         let fade = |left: bool| {
-            let solid: Hsla = SURFACE_SUNKEN.into();
+            let solid = super::pane_fill();
             let (solid, clear) = (solid, solid.opacity(0.));
             let (from, to) = if left { (solid, clear) } else { (clear, solid) };
             div().absolute().top_0().bottom_0().w(px(24.)).when(left, |d| d.left_0()).when(!left, |d| d.right_0()).bg(linear_gradient(

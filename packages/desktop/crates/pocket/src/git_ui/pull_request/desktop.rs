@@ -33,7 +33,6 @@ impl Desktop {
         let shown = pr.is_some().then_some(tree.as_deref()).flatten();
         PrFrame {
             asking: tree.as_deref().is_some_and(|t| self.prs.asking(t)),
-            agent: if shown.is_some() { self.fix_agent(cx) } else { "agent" },
             observe_only: self.agents.observe_only(),
             deletable: tree.as_deref().is_some_and(|t| self.deletable(t)),
             me: shown.map(|t| self.login(&self.gh_in(t, cx))).unwrap_or_default(),
@@ -74,8 +73,16 @@ impl Desktop {
             }
             PrEvent::Merge => self.merge_pr(cx),
             PrEvent::Ready => self.mark_ready(cx),
-            PrEvent::Fix { checks, threads } => self.send_fix(checks, threads, cx),
+            PrEvent::Fix { checks, threads, conflict } => self.send_fix(checks, threads, *conflict, cx),
             PrEvent::Conflict => self.send_conflict(cx),
+            PrEvent::Apply(thread) => self.apply_suggestion(thread.clone(), cx),
+            PrEvent::Rerun(check) => self.rerun_check(check, cx),
+            PrEvent::OpenSession => {
+                let sent = self.shown_pr(cx).and_then(|(tree, pr)| self.pr.read(cx).track.fixing(&tree, pr)).map(|s| s.agent);
+                if let Some(agent) = sent.or_else(|| self.chat_target(&self.chat_choices(cx), cx)) {
+                    self.focus_agent(&agent, window, cx);
+                }
+            }
             PrEvent::Resolve { thread, resolved } => self.resolve_thread(thread.clone(), *resolved, true, cx),
             PrEvent::Reply { thread, body } => self.send_reply(thread.clone(), body.clone(), window, cx),
             PrEvent::Comment { tree, body } => self.send_comment(tree.clone(), body.clone(), window, cx),
@@ -212,9 +219,6 @@ impl Desktop {
             d.prs.edit(&tree, |pr| pr.state = PrState::Merged);
             d.prs.expire(&tree, Instant::now());
             d.notify_pr(format!("Merged PR #{number} into {base}"), None, cx);
-            if d.pr.read(cx).track.delete_after {
-                d.delete_merged(&tree, cx);
-            }
         });
     }
 
@@ -309,17 +313,21 @@ impl Desktop {
     }
 
     /// Hands failed checks and review threads of the PR on screen to its agent.
-    pub(crate) fn send_fix(&mut self, checks: &[String], threads: &[String], cx: &mut Context<Self>) {
+    pub(crate) fn send_fix(&mut self, checks: &[String], threads: &[String], conflict: bool, cx: &mut Context<Self>) {
         let Some((tree, pr)) = self.shown_pr(cx) else { return };
         let pr = pr.clone();
         let checks: Vec<&Check> = pr.runs.iter().filter(|c| checks.contains(&c.name)).collect();
         let threads: Vec<&Thread> = pr.threads.iter().filter(|t| threads.contains(&t.id)).collect();
-        if checks.is_empty() && threads.is_empty() {
-            return;
-        }
-        if let Some(agent) = self.send_to_agent(&fix_prompt(&pr, &checks, &threads), cx) {
+        let fix = (!checks.is_empty() || !threads.is_empty()).then(|| fix_prompt(&pr, &checks, &threads));
+        let prompt = match (fix, conflict) {
+            (Some(fix), true) => format!("{fix}\n\n{}", conflict_prompt(&pr.base)),
+            (Some(fix), false) => fix,
+            (None, true) => conflict_prompt(&pr.base),
+            (None, false) => return,
+        };
+        if let Some(agent) = self.send_to_agent(&prompt, cx) {
             self.pr.update(cx, |p, cx| {
-                p.track.send(&tree, &agent, &pr, &threads, &checks, false);
+                p.track.send(&tree, &agent, &pr, &threads, &checks, conflict);
                 cx.notify();
             });
         }
@@ -334,6 +342,52 @@ impl Desktop {
                 cx.notify();
             });
         }
+    }
+
+    /// Commits the newest suggestion in thread `id` to its file, pushes it, then resolves the thread.
+    pub(crate) fn apply_suggestion(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some((tree, pr)) = self.shown_pr(cx) else { return };
+        let Some(git::Suggested { path, start, end, code, author }) = pr.threads.iter().find(|t| t.id == id).and_then(git::suggested) else { return };
+        let (dir, push_argv, head) = (tree.clone(), self.push_argv(cx), pr.head.clone());
+        if !self.pr.update(cx, |p, cx| p.begin_gh(&tree, "Applying…", cx)) {
+            return;
+        }
+        let message = format!("Apply suggestion from @{author}");
+        let task = cx.background_executor().spawn(async move {
+            git::apply_suggestion(&hosts::runner_for(&dir), &dir, &head, &path, start, end, &code)?;
+            crate::util::run_login(&["git", "commit", "-q", "-F", "-", "--", &path], &dir, &message)?;
+            push(&dir, &push_argv)
+        });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            this.update(cx, |d, cx| {
+                d.pr.update(cx, |p, cx| p.end_gh(cx));
+                match res {
+                    Ok(()) => {
+                        d.resolve_in(tree.clone(), id, true, false, cx);
+                        d.notify_pr("Committed and pushed the suggestion".into(), None, cx);
+                        d.prs.expire(&tree, Instant::now());
+                        d.poll_prs(cx);
+                    }
+                    Err(e) => d.fail(format!("Couldn't apply the suggestion: {e}"), cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(crate) fn rerun_check(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some((tree, pr)) = self.shown_pr(cx) else { return };
+        let Some(id) = pr.runs.iter().find(|c| c.name == name).and_then(|c| github::run_id(&c.url)) else { return };
+        let name = name.to_string();
+        self.run_gh("Re-running…", github::rerun_argv(id), cx, move |d, _, cx| {
+            d.notify_pr(format!("Re-running {name}"), None, cx);
+            d.prs.expire(&tree, Instant::now());
+            d.poll_prs(cx);
+        });
     }
 
     /// Posts the reply at once and shows it as sent; a failure takes it back out.

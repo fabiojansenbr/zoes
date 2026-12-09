@@ -62,7 +62,6 @@ pub(crate) enum Body {
 pub(crate) struct TabFace {
     pub(super) lead: Lead,
     pub(super) closable: bool,
-    pub(super) tip: String,
 }
 
 #[derive(Default)]
@@ -165,7 +164,7 @@ impl Desktop {
                     Tab::Term(id) => self.terminals.read(cx).may_close(id, observe),
                     Tab::Doc(_) | Tab::Web(_) | Tab::Panel(_) => true,
                 };
-                TabFace { lead: self.tab_lead(tab, doc.is_some() && doc == preview.as_ref(), i == pane.active, cx), closable, tip: self.tab_tip(tab, cx) }
+                TabFace { lead: self.tab_lead(tab, doc.is_some() && doc == preview.as_ref(), i == pane.active, cx), closable }
             })
             .collect()
     }
@@ -200,17 +199,7 @@ impl Desktop {
         div().w_full().flex_1().min_h_0().flex().flex_col().child(body).into_any_element()
     }
 
-    /// What hovering a tab says: an agent's name and branch, else the tab's name.
-    fn tab_tip(&self, tab: &Tab, cx: &App) -> String {
-        match tab {
-            Tab::Term(t) if let Some(a) = self.summary(t) => {
-                format!("{} · {}", self.agent_name(&a.provider), self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default())
-            }
-            _ => self.tab_text(tab, cx),
-        }
-    }
-
-    /// Whether terminal `t` shows a chat with nothing sent yet, as the chat's own new-session page decides.
+    /// Whether terminal `t` shows a chat with nothing sent yet.
     fn fresh_chat(&self, t: &str, cx: &App) -> bool {
         let t = self.delegated_term(t);
         let Some(a) = self.summary(&t).filter(|_| self.chat_shown(&t)) else { return false };
@@ -310,11 +299,18 @@ impl Desktop {
             }
             PanelsEvent::NewTabMenu => self.row_menu = None,
             PanelsEvent::Panel(panel, place) => self.pick_panel(*panel, *place, window, cx),
+            PanelsEvent::Tool(panel, pane) => self.pick_tool(*panel, *pane, window, cx),
             PanelsEvent::Place(panel, to) => {
                 self.drop_panel(*panel, *to, window, cx);
                 self.show_placed(window, cx);
             }
-            PanelsEvent::NewSession => self.start_session_action(window, cx),
+            PanelsEvent::NewSession => {
+                let on_tree = self.screen == crate::desktop::chrome::Screen::Sessions && !self.new_form.read(cx).shown();
+                match self.place(cx).filter(|tree| on_tree && self.shows_session(tree)) {
+                    Some(tree) => self.start_here_action(tree, window, cx),
+                    None => self.start_session_action(window, cx),
+                }
+            }
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),
             PanelsEvent::Fork(agent) => {
                 self.fork_session(agent, Some(Place::Top), cx);
@@ -397,7 +393,7 @@ impl Desktop {
         self.load_active(cx);
     }
 
-    fn show_placed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_placed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tree) = self.place(cx) {
             self.show_focused(&tree, window, cx);
         }

@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 450] = [
+const STEPS: [(&str, Step); 452] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1747,6 +1747,30 @@ const STEPS: [(&str, Step); 450] = [
         })
     }),
     ("pr-conversation", |d, _, cx| d.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx))),
+    ("pane-tools", |d, _, cx| d.panels.update(cx, |p, cx| p.open_tools(cx))),
+    ("pr-suggestion", |d, _, cx| {
+        let head = d.shown_pr(cx).and_then(|(tree, _)| std::process::Command::new("git").args(["-C", &tree, "rev-parse", "HEAD"]).output().ok());
+        reshape_shown_pr(d, cx, |pr| {
+            if let Some(out) = head {
+                pr.head = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            }
+            // README.md is committed and clean in the fixture's worktree, so the suggestion can land there.
+            if let Some(t) = pr.threads.iter_mut().find(|t| t.id == "t1") {
+                (t.path, t.line) = ("README.md".into(), Some(1));
+                t.comments[0].body = "Say what it is.\n```suggestion\n# app-android: the Android app\n```".into();
+            }
+        })
+    }),
+    ("pr-sent-all", |d, _, cx| {
+        let Some((tree, pr)) = d.shown_pr(cx) else { return };
+        let pr = pr.clone();
+        let failed: Vec<&Check> = pr.runs.iter().filter(|c| c.outcome == Outcome::Failed).collect();
+        let open: Vec<&Thread> = pr.threads.iter().filter(|t| !t.resolved).collect();
+        d.pr.update(cx, |p, cx| {
+            p.track.send(&tree, "capture", &pr, &open, &failed, true);
+            cx.notify();
+        });
+    }),
     ("pr-reviewers", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
             p.reviewers_menu = true;
@@ -1762,12 +1786,6 @@ const STEPS: [(&str, Step); 450] = [
     ("pr-status-menu", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
             p.status_menu = true;
-            cx.notify();
-        })
-    }),
-    ("pr-all", |d, _, cx| {
-        d.pr.update(cx, |p, cx| {
-            p.track.all = true;
             cx.notify();
         })
     }),
@@ -2575,7 +2593,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.creates.update(cx, |c, _| c.list.clear());
     d.graph.update(cx, |g, _| *g = Graph::default());
     d.pr.update(cx, |p, cx| {
-        (p.track.view, p.track.all, p.track.checks_open) = (PrView::Main, false, false);
+        (p.track.view, p.track.checks_open) = (PrView::Main, false);
         p.lightbox = None;
         cx.notify();
     });

@@ -42,7 +42,6 @@ use crate::explorer::mermaid::Diagrams;
 use crate::region::{self, Region};
 use agents::Summary;
 use gpui_kit::component::input::TextareaState;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -190,7 +189,6 @@ impl Desktop {
     /// An agent terminal's body while it shows the chat: the transcript over the composer.
     pub(crate) fn chat_view(&mut self, terminal: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let agent = self.summary(terminal).map(|s| s.id.clone());
-        let agent_id = agent.clone();
         if let Some(agent) = agent.as_ref().filter(|_| self.terminal.focused.as_deref() == Some(terminal)) {
             self.chat_take_input(agent, window, cx);
         }
@@ -235,62 +233,12 @@ impl Desktop {
             self.store.appearance.background.clone().map(|path| {
                 crate::field::chat_backdrop(path, transcript::WIDTH.max(composer::MAX_WIDTH), self.store.appearance.background_dim() as f32 / 100.)
             });
-        let fresh = agent_id.as_ref().is_some_and(|a| self.chat_fresh(a, terminal, cx));
-        let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().children(backdrop);
-        let column = if fresh {
-            let (who, branch) =
-                (self.summary(terminal).map(|s| self.agent_name(&s.provider)).unwrap_or_default(), self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default());
-            let heading = div()
-                .pb(px(14.))
-                .flex()
-                .justify_center()
-                .gap(px(6.))
-                .text_size(px(17.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("What should {who} do in"))
-                .child(div().flex().child(div().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(branch)).child("?"));
-            let current = self.summary(terminal).map(|s| s.provider.clone()).unwrap_or_default();
-            let chips = div().pt(px(12.)).flex().justify_center().gap(px(8.)).children(self.offered().into_iter().map(|provider| {
-                let on = provider == current;
-                let (id, term) = (agent_id.clone().unwrap_or_default(), terminal.to_string());
-                div()
-                    .id(format!("agent-chip-{provider}"))
-                    .h(px(28.))
-                    .px(px(11.))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if on { TEXT_3 } else { SEPARATOR })
-                    .text_size(px(12.5))
-                    .text_color(if on { TEXT } else { TEXT_2 })
-                    .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(FILL_2)))
-                    .child(provider_icon(provider, 13., if on { TEXT } else { TEXT_2 }))
-                    .child(self.agent_name(provider))
-                    .when(!on, |d| {
-                        d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            // A second click before the first swap's chat is there would send a second create.
-                            if !this.terminals.read(cx).swaps.values().any(|old| *old == term) {
-                                this.switch_chat_agent(&id, provider.to_string(), String::new(), cx);
-                            }
-                        }))
-                    })
-            }));
-            // The stage stays under it, empty, so the find bar and quotes have their place.
-            column
-                .justify_center()
-                .items_center()
-                .child(div().absolute().inset_0().child(stage))
-                .child(div().w_full().max_w(px(600.)).px(px(18.)).pb(px(60.)).flex().flex_col().child(heading).child(composer).child(chips))
-        } else {
-            column.child(stage).child(composer)
-        };
+        let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().children(backdrop).child(stage).child(composer);
         let column = column.children(files).children(drop);
         div().key_context(CONTEXT).relative().flex_1().min_h_0().flex().border_t(px(0.5)).border_color(SEPARATOR).child(column).children(dock)
     }
 
-    /// Whether `agent`'s chat in `terminal` has had no turn yet and none on its way, so it shows the fresh chat page.
+    /// Whether `agent`'s chat in `terminal` has had no turn yet and none on its way.
     pub(crate) fn chat_fresh(&self, agent: &str, terminal: &str, cx: &App) -> bool {
         self.agents.get(agent).is_some_and(|a| a.tokens_used == 0)
             && self.chats.views.get(agent).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty())
@@ -372,7 +320,7 @@ impl Desktop {
             LinkHost(hint) => self.link_host(hint.clone(), window, cx),
             ShowHosts => self.show_hosts(window, cx),
             ShowPr => self.show_pr_side(cx),
-            SendFix(checks, threads) => self.send_fix(checks, threads, cx),
+            SendFix(checks, threads) => self.send_fix(checks, threads, false, cx),
             Scrolled(away) => self.delegated_scrolled(agent, *away, window, cx),
             ReachedTop => self.outbox.older(agent),
         }

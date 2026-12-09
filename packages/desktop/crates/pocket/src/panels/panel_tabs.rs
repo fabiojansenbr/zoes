@@ -1,7 +1,8 @@
+use super::tools::{ToolTarget, tool_target};
 use crate::actions::TogglePanel;
 use crate::desktop::Desktop;
 use gpui_kit::*;
-use workspace::tree::{Edge, Target};
+use workspace::tree::{Edge, PaneId, Target};
 use workspace::{Panel, Place, Pressed, Tab};
 
 impl Desktop {
@@ -90,6 +91,23 @@ impl Desktop {
         self.panel_opened(panel, cx);
         self.save_soon(cx);
         cx.notify();
+    }
+
+    /// A Tools menu tile: a single panel already open is shown where it is, else the tool opens beside a lone pane that has room, else in the corner pane.
+    pub(crate) fn pick_tool(&mut self, panel: Panel, corner: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.panels.update(cx, |p, cx| p.close_menus(cx));
+        let Some(tree) = self.place(cx) else { return };
+        let bounds = self.panels.read(cx).bounds;
+        let (open, drawn, room) =
+            self.workspace(&tree, cx, |w| (w.panel_tab(panel).is_some(), w.tree.drawn().len(), w.tree.can_split(corner, Edge::Right, bounds)));
+        match tool_target(drawn, corner, room) {
+            _ if panel.is_tab() && open => self.pick_panel(panel, Place::Pane(None), window, cx),
+            ToolTarget::Split(pane) => {
+                self.drop_panel(panel, Target::Split { pane, edge: Edge::Right }, window, cx);
+                self.show_placed(window, cx);
+            }
+            ToolTarget::Into(pane) => self.pick_panel(panel, Place::Pane(Some(pane)), window, cx),
+        }
     }
 
     /// A + menu row dropped at `to`: a single panel moves or opens there, a browser or a terminal opens anew.

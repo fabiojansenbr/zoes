@@ -584,7 +584,7 @@ impl FileView {
             .detach();
         }
         let page = match model.read(cx).videos.page(pane, path) {
-            None => return frame().bg(SURFACE_SUNKEN).into_any_element(),
+            None => return frame().bg(crate::panels::pane_fill()).into_any_element(),
             Some(Err(e)) => return empty(format!("This video can't play: {e}")).into_any_element(),
             Some(Ok(page)) => Rc::downgrade(page),
         };
@@ -601,7 +601,7 @@ impl FileView {
         )
         .absolute()
         .size_full();
-        frame().relative().bg(SURFACE_SUNKEN).child(place).into_any_element()
+        frame().relative().bg(crate::panels::pane_fill()).child(place).into_any_element()
     }
 }
 
@@ -641,7 +641,7 @@ impl Render for FileView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(SURFACE_SUNKEN)
+                .bg(crate::panels::pane_fill())
                 .child(
                     img(bytes.map_or_else(|| ImageSource::from(PathBuf::from(&path)), ImageSource::from))
                         .max_w_full()

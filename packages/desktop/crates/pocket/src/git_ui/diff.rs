@@ -880,7 +880,7 @@ fn image_sides((old, new): Images) -> Div {
         .flex()
         .gap(px(24.))
         .p(px(24.))
-        .bg(SURFACE_SUNKEN)
+        .bg(crate::panels::pane_fill())
         .border_t(px(0.5))
         .border_color(SEPARATOR)
         .children(old.map(|i| side("Before", i)))

@@ -127,6 +127,8 @@ pub struct Thread {
     pub id: String,
     pub path: String,
     pub line: Option<u32>,
+    /// The first line of a comment on several lines; `line` is the last.
+    pub start: Option<u32>,
     /// On the old side of the diff.
     pub left: bool,
     pub outdated: bool,
@@ -219,7 +221,7 @@ pub fn ready_argv(number: u32) -> Vec<String> {
     vec!["gh".into(), "pr".into(), "ready".into(), number.to_string()]
 }
 
-const THREADS: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved isOutdated path line originalLine diffSide comments(first:50){nodes{id url author{login} body createdAt diffHunk pullRequestReview{id}}}}}}}}";
+const THREADS: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved isOutdated path line originalLine startLine diffSide comments(first:50){nodes{id url author{login} body createdAt diffHunk pullRequestReview{id}}}}}}}}";
 const REPLY: &str = "mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{id}}}";
 const RESOLVE: &str = "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}";
 const UNRESOLVE: &str = "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{isResolved}}}";
@@ -318,6 +320,17 @@ pub fn resolve_argv(thread: &str, resolved: bool) -> Vec<String> {
     ["gh", "api", "graphql", "-f", &id, "-f", &query].map(String::from).to_vec()
 }
 
+/// The GitHub Actions run behind a check, from its log's address; `None` for a check another service ran.
+pub fn run_id(url: &str) -> Option<u64> {
+    let rest = url.split("/actions/runs/").nth(1)?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+pub fn rerun_argv(id: u64) -> Vec<String> {
+    ["gh", "run", "rerun", &id.to_string(), "--failed"].map(String::from).to_vec()
+}
+
 /// Reads what [`threads_argv`] printed.
 pub fn threads_result(json: &str) -> Option<Vec<Thread>> {
     let v: Value = serde_json::from_str(json).ok()?;
@@ -329,6 +342,7 @@ pub fn threads_result(json: &str) -> Option<Vec<Thread>> {
                 id: str(&t["id"]),
                 path: str(&t["path"]),
                 line: t["line"].as_u64().or_else(|| t["originalLine"].as_u64()).and_then(|l| u32::try_from(l).ok()),
+                start: t["startLine"].as_u64().and_then(|l| u32::try_from(l).ok()),
                 left: t["diffSide"].as_str() == Some("LEFT"),
                 outdated: t["isOutdated"].as_bool().unwrap_or(false),
                 resolved: t["isResolved"].as_bool().unwrap_or(false),
@@ -1135,5 +1149,26 @@ mod tests {
         assert_eq!(status(Err("zsh:1: command not found: gh".into()), Err(String::new())), GhStatus::Missing);
         let signed_out = "You are not logged into any GitHub hosts. To log in, run: gh auth login\n";
         assert_eq!(status(Ok(VERSION_OUT.into()), Err(signed_out.into())), GhStatus::SignedOut { version: "2.81.0".into() });
+    }
+
+    #[test]
+    fn a_thread_on_several_lines_keeps_its_first_line() {
+        let json = r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
+            {"id":"a","path":"x.rs","line":12,"startLine":10,"comments":{"nodes":[]}},
+            {"id":"b","path":"x.rs","line":12,"startLine":null,"comments":{"nodes":[]}}
+        ]}}}}}"#;
+        let threads = threads_result(json).unwrap();
+        assert_eq!((threads[0].start, threads[0].line), (Some(10), Some(12)));
+        assert_eq!(threads[1].start, None);
+    }
+
+    #[test]
+    fn a_check_reruns_only_when_github_actions_ran_it() {
+        assert_eq!(run_id("https://github.com/acme/app/actions/runs/123456/job/789"), Some(123_456));
+        assert_eq!(run_id("https://github.com/acme/app/actions/runs/42"), Some(42));
+        assert_eq!(run_id("https://github.com/acme/app/actions/runs/"), None);
+        assert_eq!(run_id("https://vercel.com/acme/app/deployments/abc"), None);
+        assert_eq!(run_id(""), None);
+        assert_eq!(rerun_argv(42), ["gh", "run", "rerun", "42", "--failed"]);
     }
 }

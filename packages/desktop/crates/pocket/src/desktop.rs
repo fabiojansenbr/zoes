@@ -823,7 +823,13 @@ impl Render for Desktop {
             } else {
                 let (page, framed) = self.main_view(window, cx);
                 panes = framed;
-                if framed { page.into_any_element() } else { self.page_corners(page).into_any_element() }
+                if framed {
+                    page.into_any_element()
+                } else if matches!(self.screen, Screen::Activity | Screen::Board | Screen::Automations) {
+                    self.page_frame(page)
+                } else {
+                    self.page_corners(page).into_any_element()
+                }
             }
         });
         let lead_width = self.lead_width(cx);

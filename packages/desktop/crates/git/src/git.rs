@@ -12,6 +12,8 @@ pub use runner::{Exec, MAX_READ, NotConnected, Output, Runner, Stat, too_large};
 mod diff;
 pub use diff::{Kind, Line, Options, blobs, diff_texts, file_diff, hunk_start, parse, split, texts, words};
 pub use graph::{GraphCommit, Tip, Tips, log_graph, tips};
+mod suggestion;
+pub use suggestion::{Suggested, apply_suggestion, suggested};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileStat {

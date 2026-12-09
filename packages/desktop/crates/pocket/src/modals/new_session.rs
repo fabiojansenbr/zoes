@@ -45,6 +45,8 @@ pub struct NewForm {
     detached_plan: Option<bool>,
     /// Board tickets the send starts, shown as cards in the composer.
     pub(crate) tickets: Vec<LaunchTicket>,
+    /// The worktree the page starts its session in, as a top tab of its own, instead of a new checkout.
+    pub(crate) here: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -280,6 +282,11 @@ impl Draft {
             (true, Source::Pr(_)) => self.repo.is_some() && parse_pr(name).is_some(),
         };
         place && !self.copying && !self.reply.waiting()
+    }
+
+    /// Starting in a worktree that exists needs no branch or name.
+    fn ready_here(&self) -> bool {
+        self.repo.is_some() && !self.copying && !self.reply.waiting()
     }
 
     /// The copies made on `project`'s host, which its prompt names instead of the files here.
@@ -528,12 +535,13 @@ impl NewForm {
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown != shown {
             self.shown = shown;
+            self.here = None;
             cx.notify();
         }
     }
 
     pub(crate) fn ready(&self) -> bool {
-        self.draft.ready(&self.draft.name())
+        if self.here.is_some() { self.draft.ready_here() } else { self.draft.ready(&self.draft.name()) }
     }
 
     pub(crate) fn set(&mut self, side: Side) {
@@ -676,6 +684,7 @@ impl NewForm {
             side: None,
             detached_plan: None,
             tickets: Vec::new(),
+            here: None,
             _subs,
         }
     }
@@ -851,6 +860,9 @@ impl Desktop {
         if self.copy_attachments_first(&project, window, cx) {
             return cx.notify();
         }
+        if let Some(tree) = self.new_form.read(cx).here.clone() {
+            return self.start_here(tree, project, cx);
+        }
         let (name, prompt, target) = {
             let f = self.new_form.read(cx);
             (f.draft.name(), f.prompt.read(cx).value().to_string(), f.draft.target())
@@ -899,6 +911,29 @@ impl Desktop {
         self.clear_new_form(window, cx);
         self.leave_new_session(window, cx);
         self.select_tree(project, Some(path), cx);
+    }
+
+    fn start_here(&mut self, tree: String, project: String, cx: &mut Context<Self>) {
+        let pick = self.new_form_pick(cx);
+        let sent = {
+            let f = self.new_form.read(cx);
+            let prompt = f.prompt.read(cx).value().to_string();
+            f.composer.read(cx).draft.prompt_with(&prompt, f.draft.copied_for(&project))
+        };
+        let chat = self.store.agents.starts_as_chat(&pick.provider);
+        let mut spec = pick.spec(&project, agents::locals::checkout(&tree), sent.trim());
+        spec["chat"] = chat.into();
+        self.fill_launch(&mut spec, pick, &project, cx);
+        self.store.save();
+        let Some(request) = self.send_create(spec, cx) else { return cx.notify() };
+        self.creates.update(cx, |c, _| c.sent_in_place(request.clone(), sent.trim()));
+        self.terminals.update(cx, |t, _| {
+            let tabs = if chat { &mut t.tab_chats } else { &mut t.tab_terms };
+            tabs.insert(request.clone(), workspace::Place::Top);
+        });
+        // The page stays until pocketd makes the terminal, so the tab it leaves for never shows in between.
+        self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.reply.sent(request)));
+        cx.notify();
     }
 
     /// Copies the draft's attachments to `project`'s host, then starts the session again, so the agent there can read them.
@@ -1283,6 +1318,14 @@ mod tests {
         assert!(!Draft { reply: sent("r1"), repo: Some("/s".into()), scratch: true, ..Draft::default() }.ready(""));
         assert!(!Draft { making_scratch: true, scratch: true, ..Draft::default() }.ready(""));
         assert!(!Draft { copying: true, repo: Some("//devbox/s".into()), scratch: true, ..Draft::default() }.ready(""));
+    }
+
+    #[test]
+    fn a_page_for_an_existing_worktree_starts_before_its_branches_are_read() {
+        let draft = Draft { repo: Some("/r".into()), picked_checkout: Target::Worktree, ..Draft::default() };
+        assert!(!draft.ready(&draft.name()) && draft.ready_here());
+        assert!(!Draft { reply: sent("r1"), ..draft }.ready_here());
+        assert!(!Draft::default().ready_here());
     }
 
     #[test]

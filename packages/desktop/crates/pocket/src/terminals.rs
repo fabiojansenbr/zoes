@@ -472,6 +472,15 @@ impl Desktop {
         }
     }
 
+    /// The New session page for `tree`, whose session opens in a top tab of its own there.
+    pub(crate) fn start_here_action(&mut self, tree: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_session_action(window, cx);
+        self.new_form.update(cx, |f, cx| {
+            f.here = Some(tree);
+            cx.notify();
+        });
+    }
+
     /// Starts the agent last picked here as a chat in the worktree on screen, its tab at `place`.
     pub(crate) fn new_chat_tab(&mut self, place: Place, cx: &mut Context<Self>) {
         self.new_chat_tab_with(None, place, None, cx);

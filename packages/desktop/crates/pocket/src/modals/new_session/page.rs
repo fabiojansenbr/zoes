@@ -150,7 +150,8 @@ impl Render for NewForm {
             ),
             None => (!scratch && f.target() == Target::Worktree).then(|| self.branch_select(side, cx)),
         };
-        let link = (!scratch && pr.is_none() && side.opens).then(|| self.pr_select(cx));
+        let here = self.here.is_some();
+        let link = (!scratch && !here && pr.is_none() && side.opens).then(|| self.pr_select(cx));
         let prompt = &self.prompt;
         let empty = prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text() && self.tickets.is_empty();
         let typing = !empty || prompt.read(cx).focus_handle(cx).is_focused(window);
@@ -243,7 +244,7 @@ impl Render for NewForm {
             .child(div().text_size(px(21.)).line_height(px(25.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("What should we build next?"))
             .child(div().w_full().max_w(px(600.)).mt(px(20.)).child(composer))
             .children(error)
-            .child(footer)
+            .when(!here, |d| d.child(footer))
             .children(notice);
         let background = side.background.clone();
         let prompt = self.prompt.clone();

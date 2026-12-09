@@ -5,7 +5,7 @@ use super::timeline::{Entry, timeline};
 use super::{CLIP, Length, opening, record_height};
 use crate::chat::markdown;
 use crate::util::{ago, now_ms};
-use git::github::{Pr, Review};
+use git::github::{self, Pr, PrState, Review};
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::tooltip::Tooltip;
@@ -139,6 +139,54 @@ pub(super) fn thread_button(id: impl Into<ElementId>, label: impl Into<SharedStr
         .child(label.into())
 }
 
+pub(super) fn act_button(id: impl Into<ElementId>, glyph: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(8.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(TEXT_2)
+        .hover(|s| s.bg(FILL_2).text_color(TEXT))
+        .active(|s| s.bg(FILL_3))
+        .child(icon(glyph, 13., TEXT_2))
+        .child(label.into())
+}
+
+/// What an entry handed to the agent says in place of its Send button.
+pub(super) fn sent_mark() -> Div {
+    div()
+        .h(px(28.))
+        .px(px(8.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .text_size(px(12.5))
+        .text_color(TEXT_3)
+        .child(icon("check", 13., TEXT_3))
+        .child("Sent to agent")
+}
+
+/// Something that happened rather than was said: a muted line with its glyph in the gutter.
+fn event_row(glyph: &'static str, tone: impl Into<Hsla>, text: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .text_size(px(12.5))
+        .line_height(px(18.))
+        .text_color(TEXT_3)
+        .child(div().w(px(20.)).flex_none().flex().justify_center().child(icon(glyph, 14., tone)))
+        .child(div().flex_1().min_w_0().child(text))
+}
+
 pub(super) fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool) -> Stateful<Div> {
     let b = div()
         .id(id)
@@ -176,36 +224,25 @@ pub(super) fn fade_in<E: IntoElement + Styled + 'static>(id: &'static str, e: E)
 impl PrSide {
     /// The Conversation: what was said on the PR in time order, each review with its threads, then a box to say more.
     pub(crate) fn pr_conversation(&self, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Div {
-        let all = self.track.all;
-        let unresolved = pr.unresolved().count();
         let shown = self.shown(tree, pr);
-        let entries: Vec<AnyElement> = timeline(pr, all).into_iter().rev().enumerate().map(|(k, e)| self.pr_entry(k, e, &shown, cx)).collect();
-        let quiet = entries.is_empty().then(|| {
-            let text = if !all && !pr.threads.is_empty() { "All conversations resolved" } else { "Nothing said yet" };
-            div().pt(px(28.)).pb(px(4.)).text_center().text_size(px(12.5)).text_color(TEXT_2).child(text)
-        });
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(div().flex_none().px(px(15.)).pt(px(10.)).child(self.thread_filter(all, unresolved, pr.threads.len(), cx)))
-            .child(
-                div()
-                    .id("pr-conversation")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.conversation_scroll)
-                    .px(px(15.))
-                    .py(px(12.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
-                    .children(entries)
-                    .children(quiet)
-                    .child(self.pr_comment_box(tree, cx)),
-            )
+        let entries: Vec<AnyElement> = timeline(pr).into_iter().enumerate().map(|(k, e)| self.pr_entry(k, e, &shown, cx)).collect();
+        let quiet = entries.is_empty().then(|| div().pt(px(28.)).pb(px(4.)).text_center().text_size(px(12.5)).text_color(TEXT_2).child("Nothing said yet"));
+        div().flex_1().min_h_0().flex().flex_col().child(
+            div()
+                .id("pr-conversation")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.conversation_scroll)
+                .px(px(15.))
+                .py(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(16.))
+                .children(entries)
+                .children(quiet)
+                .child(self.pr_comment_box(tree, cx)),
+        )
     }
 
     /// `body` cut to `clip` tall under a fade, with Show more; it grows to its full height as it opens.
@@ -280,46 +317,51 @@ impl PrSide {
             .into_any_element()
     }
 
-    /// Unresolved or All, with how many threads each shows.
-    fn thread_filter(&self, all: bool, unresolved: usize, total: usize, cx: &mut Context<Self>) -> Div {
-        let option = |value: bool, label: &'static str, n: usize| {
-            let on = value == all;
-            div()
-                .id(("pr-filter", usize::from(value)))
-                .flex_1()
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(6.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if on { TEXT } else { TEXT_2 })
-                .when(on, |d| d.bg(SURFACE).shadow(vec![ui::shadow(rgba(0x00000024), 1., 2.), ui::ring(SEPARATOR_STRONG, 0.5)]))
-                .when(!on, |d| d.hover(|s| s.text_color(TEXT)))
-                .child(label)
-                .child(div().text_size(px(11.)).text_color(if on { TEXT_2 } else { TEXT_3 }).child(n.to_string()))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.track.all = value;
-                    cx.notify();
-                }))
-        };
-        div()
-            .flex()
-            .p(px(2.))
-            .rounded(px(9.))
-            .bg(FILL_1)
-            .border_1()
-            .border_color(SEPARATOR)
-            .child(option(false, "Unresolved", unresolved))
-            .child(option(true, "All", total))
-    }
-
     fn pr_entry(&self, k: usize, e: Entry, shown: &Shown, cx: &mut Context<Self>) -> AnyElement {
         let (pr, now) = (shown.pr, now_ms());
         match e {
+            Entry::Opened => {
+                let text = format!("{} opened this pull request · {}", pr.author, ago(pr.opened as i64, now));
+                event_row("pull-request", TEXT_3, text).into_any_element()
+            }
+            Entry::Commits(ix) => {
+                let commits: Vec<_> = ix.iter().filter_map(|&i| pr.commits.get(i)).collect();
+                let Some(last) = commits.last() else { return div().into_any_element() };
+                let what = if commits.len() == 1 { "a commit".to_string() } else { format!("{} commits", commits.len()) };
+                let text = format!("{} pushed {what} · {}", last.author, ago(last.at as i64, now));
+                let list = commits.iter().map(|c| {
+                    let url = format!("{}/commits/{}", pr.url, c.oid);
+                    let sha = div()
+                        .id(SharedString::from(format!("pr-commit-{}", c.oid)))
+                        .flex_none()
+                        .font_family(MONO)
+                        .text_color(TEXT_3)
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(TEXT).underline())
+                        .on_click(move |_: &ClickEvent, _, cx| cx.open_url(&url))
+                        .child(c.oid.chars().take(7).collect::<String>());
+                    div()
+                        .flex()
+                        .gap(px(10.))
+                        .text_size(px(12.))
+                        .line_height(px(18.))
+                        .child(sha)
+                        .child(div().min_w_0().truncate().text_color(TEXT_BODY).child(c.subject.clone()))
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(event_row("commit", TEXT_3, text))
+                    .child(div().pl(px(30.)).flex().flex_col().children(list))
+                    .into_any_element()
+            }
+            Entry::Check(i) => self.check_entry(k, i, shown, cx),
+            Entry::Conflict => self.conflict_entry(shown, cx),
+            Entry::Ended => match pr.state {
+                PrState::Merged => event_row("merge", MERGED_TEXT, format!("Merged into {}", github::base_branch(&pr.base))).into_any_element(),
+                _ => event_row("pull-request-closed", FAILED_TEXT, "Closed").into_any_element(),
+            },
             Entry::Thread(i) => {
                 let t = &pr.threads[i];
                 let (author, at) = t.comments.first().map_or(("", 0), |c| (c.author.as_str(), c.at));
@@ -405,6 +447,53 @@ impl PrSide {
                 said_row(("pr-note", k), group).when(sending, |d| d.opacity(0.55)).child(gutter(self.face(&n.author, 20.), said)).into_any_element()
             }
         }
+    }
+
+    /// A failed check, with Send to agent and, when GitHub Actions ran it, Re-run.
+    fn check_entry(&self, k: usize, i: usize, shown: &Shown, cx: &mut Context<Self>) -> AnyElement {
+        let Some(check) = shown.pr.runs.get(i) else { return div().into_any_element() };
+        let sent = self.track.fixing(shown.tree, shown.pr).is_some_and(|s| s.checks.contains(&check.name));
+        let name = check.name.clone();
+        let send = (shown.can_send && !sent).then(|| {
+            let name = name.clone();
+            act_button(("pr-check-send", k), "agent", "Send to agent")
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(std::slice::from_ref(&name), &[], cx)))
+        });
+        let rerun = github::run_id(&check.url).is_some().then(|| {
+            act_button(("pr-check-rerun", k), "reload", "Re-run").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.rerun(name.clone(), cx)))
+        });
+        let title = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(check.name.clone()))
+            .child("check failed");
+        self.held_entry("circle-x", FAILED_TEXT, title, sent, send.into_iter().chain(rerun).collect(), cx)
+    }
+
+    fn conflict_entry(&self, shown: &Shown, cx: &mut Context<Self>) -> AnyElement {
+        let sent = self.track.fixing(shown.tree, shown.pr).is_some_and(|s| s.conflict);
+        let send = (shown.can_send && !sent)
+            .then(|| act_button("pr-conflict-send", "agent", "Send to agent").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.send_conflict(cx))));
+        let title = div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(format!("Conflicts with {}", github::base_branch(&shown.pr.base)));
+        self.held_entry("warning", WAITING_TEXT, title, sent, send.into_iter().collect(), cx)
+    }
+
+    /// What holds the merge back: its glyph and title, then its actions, or that the agent has it.
+    fn held_entry(&self, glyph: &'static str, tone: Token, title: Div, sent: bool, mut actions: Vec<Stateful<Div>>, cx: &mut Context<Self>) -> AnyElement {
+        let mut foot: Vec<AnyElement> = Vec::new();
+        if sent {
+            foot.push(sent_mark().into_any_element());
+            foot.push(
+                act_button("pr-held-session", "comment", "Open session")
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_session(cx)))
+                    .into_any_element(),
+            );
+        }
+        foot.extend(actions.drain(..).map(IntoElement::into_any_element));
+        let head = div().h(px(20.)).flex().items_center().text_size(px(12.5)).text_color(TEXT_3).child(title);
+        let said = vec![head.into_any_element(), div().ml(px(-8.)).flex().flex_wrap().gap(px(2.)).children(foot).into_any_element()];
+        gutter(div().size(px(20.)).flex().items_center().justify_center().child(icon(glyph, 15., tone)), said).into_any_element()
     }
 
     /// What someone wrote, at the Conversation's smaller scale, clipped when long.

@@ -1,7 +1,7 @@
 use super::PrSide;
 use super::body::selectable_text;
 use super::card::{small, thread_chip};
-use super::conversation::{button, fade_in, field, gist, gutter, hover_actions, hover_button, key_hint, thread_button, who};
+use super::conversation::{act_button, button, fade_in, field, gist, gutter, hover_actions, hover_button, key_hint, sent_mark, thread_button, who};
 use super::{hunk_tail, opening, place, spot};
 use crate::chat::markdown::{BODY_LINE, BODY_SIZE};
 use crate::util::{ago, now_ms};
@@ -19,7 +19,6 @@ const LATEST_SHOWN: usize = 2;
 pub(super) struct Shown<'a> {
     pub(super) tree: &'a str,
     pub(super) pr: &'a Pr,
-    pub(super) agent: &'static str,
     pub(super) can_send: bool,
 }
 
@@ -64,10 +63,10 @@ fn comment_text(t: &Thread, c: &Comment) -> impl IntoElement {
 }
 
 impl PrSide {
-    /// Threads of `pr` can go to the agent when sessions aren't only watched and it isn't fixing this PR already.
+    /// Threads of `pr` can go to the agent when sessions aren't only watched.
     pub(super) fn shown<'a>(&self, tree: &'a str, pr: &'a Pr) -> Shown<'a> {
-        let can_send = !self.frame.observe_only && self.track.fixing(tree, pr).is_none();
-        Shown { tree, pr, agent: self.frame.agent, can_send }
+        let can_send = !self.frame.observe_only;
+        Shown { tree, pr, can_send }
     }
 
     /// Thread `id` of the PR on screen, as a card under its line in the PR diff.
@@ -79,7 +78,7 @@ impl PrSide {
 
     /// A thread on its own card under its line in the diff. A long one folds its middle replies.
     fn pr_thread(&self, i: usize, shown: &Shown, t: &Thread, cx: &mut Context<Self>) -> AnyElement {
-        let (agent, can_send, now) = (shown.agent, shown.can_send, now_ms());
+        let (can_send, now) = (shown.can_send, now_ms());
         let state = t.state(self.track.thread_sent(shown.tree, shown.pr, &t.id));
         let frame = |d: Stateful<Div>| d.px(px(10.)).rounded(px(10.)).bg(SURFACE).shadow(ui::row_shadow());
         let at = at_line(t);
@@ -218,7 +217,7 @@ impl PrSide {
                 ThreadState::Open => {
                     let send = can_send.then(|| {
                         let id = id.clone();
-                        small(("pr-thread-send", i), Variant::Primary, format!("Send to {agent}"))
+                        small(("pr-thread-send", i), Variant::Primary, "Send to agent")
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&[], std::slice::from_ref(&id), cx)))
                     });
                     send.into_iter().chain([reply, resolve(Variant::Secondary, true)]).collect()
@@ -237,7 +236,7 @@ impl PrSide {
     /// A thread in the Conversation: its file and line, the code, what was said, and what to do with it. A resolved one folds to a line.
     /// `headed` has their name over the thread already, so their opening comment goes without one.
     pub(super) fn conv_thread(&self, i: usize, shown: &Shown, t: &Thread, headed: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
-        let (agent, can_send) = (shown.agent, shown.can_send);
+        let can_send = shown.can_send;
         let state = t.state(self.track.thread_sent(shown.tree, shown.pr, &t.id));
         let whole = self.track.expanded.contains(&t.id);
         let entity = cx.weak_entity();
@@ -371,14 +370,21 @@ impl PrSide {
                 thread_button(("pr-resolve", i), if resolved { "Unresolve" } else { "Resolve" })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.resolve_thread(id.clone(), !resolved, true, cx)))
             };
+            let apply = (can_send && state != ThreadState::Resolved && git::suggested(t).is_some()).then(|| {
+                let id = id.clone();
+                act_button(("pr-apply", i), "commit", "Apply suggestion")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.apply_suggestion(id.clone(), cx)))
+            });
             let send = (can_send && state == ThreadState::Open).then(|| {
-                thread_button(("pr-thread-send", i), format!("Send to {agent}"))
-                    .ml_auto()
-                    .text_color(TEXT)
+                act_button(("pr-thread-send", i), "agent", "Send to agent")
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&[], std::slice::from_ref(&id), cx)))
             });
-            let fixing = (state == ThreadState::Sent).then(|| div().ml_auto().flex().items_center().children(thread_chip(state)));
-            div().ml(px(-8.)).flex().gap(px(2.)).child(reply).child(resolve).children(send).children(fixing).into_any_element()
+            let sent = (state == ThreadState::Sent).then(|| {
+                let session =
+                    act_button(("pr-thread-session", i), "comment", "Open session").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_session(cx)));
+                div().flex().child(sent_mark()).child(session)
+            });
+            div().ml(px(-8.)).flex().flex_wrap().gap(px(2.)).child(reply).child(resolve).children(apply).children(send).children(sent).into_any_element()
         };
         div().id(("pr-thread", i)).flex().flex_col().gap(px(6.)).child(card).children(rows).child(foot).into_any_element()
     }

@@ -1,8 +1,8 @@
 use super::PrSide;
 use super::body::body_view;
-use super::{Branch, about, checks_summary, fix_summary, fixing_text, flipped, pr_repo, resolving_text, status_label, to_fix};
+use super::{Branch, about, checks_summary, flipped, pr_repo, status_label};
 use crate::util::{ago, now_ms};
-use git::github::{Check, Gate, Outcome, Pr, PrState, Review, base_branch};
+use git::github::{Check, Outcome, Pr, PrState, Review, base_branch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
@@ -97,34 +97,7 @@ fn summary_outcome(pr: &Pr) -> Option<Outcome> {
     [Outcome::Failed, Outcome::Pending, Outcome::Passed].into_iter().find(|o| pr.runs.iter().any(|c| c.outcome == *o))
 }
 
-pub(super) fn panel_card() -> Div {
-    div().mt(px(12.)).p(px(12.)).flex().flex_col().gap(px(2.)).rounded(px(12.)).bg(FILL_1).border_1().border_color(SEPARATOR)
-}
-
-pub(super) fn wide_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w_full()
-        .h(px(30.))
-        .px(px(12.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .rounded(px(8.))
-        .bg(TEXT)
-        .text_color(ON_TEXT)
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.88))
-        .active(|s| s.opacity(0.76))
-        .child(label.into())
-}
-
 impl PrSide {
-    /// The PR: its title and who opened it, its properties, what to fix, the merge buttons, and the description.
     pub(crate) fn pr_main(&self, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let opened = match pr.state {
             PrState::Merged => "merged".to_string(),
@@ -158,9 +131,8 @@ impl PrSide {
             .flex_col()
             .child(div().mb(px(10.)).text_size(px(15.5)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()))
             .child(div().flex().items_center().gap(px(8.)).child(byline.flex_1()).child(self.pr_actions(cx)))
-            .child(self.props(pr, repo, cx))
-            .children(self.pr_callout(tree, pr, cx))
             .children(self.merge_bar(tree, pr, cx))
+            .child(self.props(pr, repo, cx))
             .child(self.description(pr, cx))
     }
 
@@ -384,78 +356,6 @@ impl PrSide {
         };
         div().mt(px(12.)).pt(px(14.)).border_t_1().border_color(SEPARATOR).child(text)
     }
-
-    /// What the agent can fix, or is fixing, or the conflict to resolve.
-    fn pr_callout(&self, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
-        if pr.state != PrState::Open {
-            return None;
-        }
-        let agent = self.frame.agent;
-        let fixing = self.track.fixing(tree, pr);
-        if let Some(f) = fixing.as_ref() {
-            let title = if f.items() > 0 { fixing_text(agent, f.items()) } else { resolving_text(agent) };
-            return Some(
-                panel_card().child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(10.))
-                        .child(div().mt(px(2.)).child(spinner("pr-fixing", 14., WAITING_TEXT)))
-                        .child(div().flex_1().min_w_0().child(card_title(title)).child(card_meta("The checks run again once it pushes").mb_0())),
-                ),
-            );
-        }
-        if self.frame.observe_only {
-            return None;
-        }
-        if pr.gate() == Gate::Conflicts {
-            let base = base_branch(&pr.base).to_string();
-            let title = div().flex().flex_wrap().items_center().gap(px(4.)).child(card_title("This branch has conflicts with".into())).child(code_chip(base));
-            return Some(
-                panel_card()
-                    .bg(FAILED_BG)
-                    .border_color(transparent_black())
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(10.))
-                            .child(icon("circle-x", 14., FAILED_TEXT).mt(px(2.)))
-                            .child(div().flex_1().min_w_0().child(title)),
-                    )
-                    .child(
-                        wide_button("pr-resolve", format!("Resolve with {agent}"))
-                            .mt(px(8.))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.send_conflict(cx))),
-                    ),
-            );
-        }
-        let (checks, threads) = to_fix(pr, None);
-        if checks.is_empty() && threads.is_empty() {
-            return None;
-        }
-        let names: Vec<String> = checks.iter().map(|c| c.name.clone()).collect();
-        let ids: Vec<String> = threads.iter().map(|t| t.id.clone()).collect();
-        let (title, sub) = fix_summary(checks.len(), threads.len());
-        // The button sits right of the text and drops under it when the pane is too narrow for both.
-        Some(
-            panel_card().child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.))
-                    .child(div().flex_1().min_w(px(150.)).child(card_title(title)).child(card_meta(sub).mb_0()))
-                    .child(
-                        wide_button("pr-fix-all", format!("Send all to {agent}"))
-                            .w_auto()
-                            .flex_none()
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&names, &ids, cx))),
-                    ),
-            ),
-        )
-    }
 }
 
 /// Who reviewed and how, then who is still asked, each once.
@@ -482,19 +382,6 @@ pub(super) fn menu_item(id: impl Into<ElementId>) -> Stateful<Div> {
         .cursor_pointer()
         .hover(|s| s.bg(FILL_2))
         .active(|s| s.bg(FILL_3))
-}
-
-fn card_title(text: String) -> Div {
-    div().text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text)
-}
-
-fn card_meta(text: impl Into<SharedString>) -> Div {
-    div().mb(px(10.)).text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(text.into())
-}
-
-/// A branch named in running text, as markdown's inline code.
-pub(super) fn code_chip(text: String) -> Div {
-    div().px(px(5.)).py(px(1.)).rounded(px(5.)).bg(FILL_2).font_family(MONO).text_size(px(11.5)).child(text)
 }
 
 #[cfg(test)]

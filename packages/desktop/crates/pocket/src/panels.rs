@@ -11,6 +11,7 @@ mod strip;
 mod tab_actions;
 pub(crate) mod tab_face;
 mod tab_menu;
+mod tools;
 mod top_actions;
 mod top_bar;
 mod top_tabs;
@@ -57,6 +58,8 @@ pub(crate) enum PanelsEvent {
     TopMenu(String, Point<Pixels>),
     NewTabMenu,
     Panel(workspace::Panel, Place),
+    /// A Tools menu tile, opened from the corner pane.
+    Tool(workspace::Panel, PaneId),
     /// A + menu row dropped on a strip or a pane's edge.
     Place(workspace::Panel, workspace::tree::Target),
     NewSession,
@@ -80,6 +83,8 @@ pub(crate) struct Panels {
     menu: Option<Place>,
     /// Whether the open + menu hangs leftward from its trigger.
     menu_right: bool,
+    /// The corner pane whose Tools menu is open.
+    tools: Option<PaneId>,
     fade: tab_menu::Fade<tab_menu::Look>,
     /// The tab whose right-click menu is open, its pane, and where the click was.
     actions: Option<(PaneId, Tab, Point<Pixels>)>,
@@ -139,6 +144,7 @@ impl Panels {
             strips: HashMap::new(),
             menu: None,
             menu_right: false,
+            tools: None,
             fade: Default::default(),
             actions: None,
             top_actions: None,
@@ -194,7 +200,7 @@ impl Panels {
     }
 
     pub(crate) fn menu_open(&self) -> bool {
-        self.menu.is_some() || self.actions.is_some() || self.top_actions.is_some()
+        self.menu.is_some() || self.tools.is_some() || self.actions.is_some() || self.top_actions.is_some()
     }
 
     /// Esc: gives an expanded pane back; true if one was.
@@ -207,8 +213,8 @@ impl Panels {
     }
 
     pub(crate) fn close_menus(&mut self, cx: &mut Context<Self>) {
-        if self.menu.is_some() || self.actions.is_some() || self.top_actions.is_some() {
-            (self.menu, self.actions, self.top_actions) = (None, None, None);
+        if self.menu_open() {
+            (self.menu, self.tools, self.actions, self.top_actions) = (None, None, None, None);
             cx.notify();
         }
     }
@@ -259,6 +265,7 @@ impl Panels {
         if self.tree.as_ref() != Some(&(tree.clone(), at)) {
             self.drag = None;
             self.fade = Default::default();
+            self.tools = None;
             self.tree = Some((tree, at));
             // Pane ids repeat between trees, so one new here was not born of a split, and a zoom differing from the last tree's was not toggled.
             (self.panes, self.born, self.entered, self.flip, self.zoom_seen) = (Vec::new(), None, None, None, zoomed);
@@ -276,6 +283,7 @@ impl Panels {
             self.flip = None;
         }
         self.strips.retain(|p, _| live.contains(p));
+        self.tools = self.tools.filter(|p| live.contains(p));
         if matches!(self.menu, Some(Place::Pane(Some(p))) if !live.contains(&p)) {
             self.menu = None;
         }
@@ -318,7 +326,7 @@ impl Panels {
             let t = &self.workspaces.read(cx)[tree.as_str()].tree;
             (t.root.clone(), t.zoomed.and_then(|z| t.pane(z)).cloned())
         };
-        let card = fill.unwrap_or_else(|| SURFACE_SUNKEN.into());
+        let card = fill.unwrap_or_else(pane_fill);
         draw.seams &= zoomed.is_none() && self.flip.is_none();
         let body = match (self.flip_view(&mut draw, &tree, card, window, cx), zoomed) {
             (Some(flying), _) => flying,
@@ -421,7 +429,11 @@ impl Panels {
         let arriving = dress.arriving.clone();
         let bar = (!dress.bare).then(|| {
             let session = dress.session.map(|s| div().mr(px(4.)).child(s));
-            let bar = self.tabs_head(draw, tree, pane, dress.tabs, window, cx).children(session).children(self.expand_button(p, cx));
+            let bar = self
+                .tabs_head(draw, tree, pane, dress.tabs, window, cx)
+                .children(session)
+                .children(self.expand_button(p, cx))
+                .children(self.tools_button(p, cx));
             match dress.arriving {
                 Some(agent) => creating::arriving(&self.creates, &agent, creating::BAR, bar, window, cx),
                 None => bar,
@@ -620,6 +632,16 @@ pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {
     Rect { x: b.origin.x.into(), y: b.origin.y.into(), w: b.size.width.into(), h: b.size.height.into() }
 }
 
+/// A pane card's colour with no wash: none where the window's glass shows through; in dark, the window's own colour, as a wash gives it.
+pub(crate) fn bare_card() -> Option<Hsla> {
+    (!see_through()).then(|| if is_dark() { WINDOW_SOLID.into() } else { SURFACE_SUNKEN.into() })
+}
+
+/// What fills a pane edge to edge: the bare card's colour, or a sunken tint over glass.
+pub(crate) fn pane_fill() -> Hsla {
+    bare_card().unwrap_or_else(|| SURFACE_SUNKEN.into())
+}
+
 /// The main area's frame: the top bar over a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
 fn shell(bar: Div, fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
     div().relative().flex_1().min_h_0().flex().flex_col().when(fill.is_none(), |d| d.bg(nav_fill())).child(bar).child(
@@ -637,11 +659,7 @@ fn shell(bar: Div, fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement
                     .size_full()
                     .flex()
                     .overflow_hidden()
-                    .map(|d| match fill {
-                        Some(fill) => d.bg(fill),
-                        None if !see_through() => d.bg(SURFACE_SUNKEN),
-                        None => d,
-                    })
+                    .when_some(fill.or_else(bare_card), |d, fill| d.bg(fill))
                     .border_1()
                     .border_color(SEPARATOR)
                     .rounded(px(crate::spaces::wash::CARD_RADIUS))

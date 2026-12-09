@@ -815,6 +815,7 @@ macro_rules! embed {
 
 const ICONS: &[(&str, &[u8])] = embed!(
     "activity",
+    "agent",
     "agent-arc",
     "agent-done",
     "agent-failed",

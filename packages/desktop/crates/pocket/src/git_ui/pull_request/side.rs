@@ -1,5 +1,4 @@
-use super::timeline::said;
-use super::{Branch, NoPr, PrSide, PrView, commits};
+use super::{Branch, NoPr, PrSide, PrView, commits, left_to_fix};
 use crate::desktop::chrome::empty;
 use crate::lightbox::Gallery as _;
 use git::github::{Pr, base_branch};
@@ -104,7 +103,7 @@ impl PrSide {
                             .bg(FILL_2)
                             .text_size(px(11.))
                             .text_color(TEXT_2)
-                            .child(said(pr).to_string()),
+                            .child(left_to_fix(pr).to_string()),
                     )
                     .when(self.track.unread(pr), |d| d.child(ui::dot(6., WAITING)))
                 })

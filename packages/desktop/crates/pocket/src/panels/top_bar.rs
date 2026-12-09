@@ -269,17 +269,7 @@ impl Panels {
             .hover(|s| s.bg(FILL_2))
             .active(|s| s.bg(FILL_3))
             .child(icon("plus", 15., TEXT_2).group_hover("new-workspace", |s| s.text_color(TEXT)))
-            .tooltip(|window, cx| {
-                let key = crate::settings::hint(&crate::actions::StartSession, cx);
-                Tooltip::element(move |_, _| {
-                    div()
-                        .flex()
-                        .items_center()
-                        .child("New session")
-                        .children(key.clone().map(|k| div().ml(px(8.)).text_size(px(11.)).text_color(TEXT_3).child(k)))
-                })
-                .build(window, cx)
-            })
+            .tooltip(|window, cx| Tooltip::new("New session").build(window, cx))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.menu = None;
                 cx.emit(PanelsEvent::NewSession);

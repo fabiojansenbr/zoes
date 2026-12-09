@@ -184,6 +184,16 @@ impl Desktop {
         }
     }
 
+    /// Insets and outlines a screen's page as the panes' card is while the window shows through, where the page's fill alone draws no edge.
+    pub(crate) fn page_frame(&self, page: Div) -> AnyElement {
+        match self.wash() {
+            None if theme::see_through() => {
+                div().flex_1().min_w_0().h_full().flex().p(px(INSET)).child(page.border_1().border_color(SEPARATOR).rounded(px(CARD_RADIUS))).into_any_element()
+            }
+            _ => self.page_corners(page).into_any_element(),
+        }
+    }
+
     pub(crate) fn wash_layer(&self, window: &Window) -> Option<Div> {
         Some(layer(self.wash()?, is_dark(), window.viewport_size()))
     }

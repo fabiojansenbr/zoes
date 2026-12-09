@@ -181,11 +181,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .map(|d| match fill {
-                Some(fill) => d.bg(fill),
-                None if !see_through() => d.bg(SURFACE_SUNKEN),
-                None => d,
-            })
+            .when_some(fill.or_else(crate::panels::bare_card), |d, fill| d.bg(fill))
             .border_1()
             .border_color(SEPARATOR)
             .rounded(px(crate::spaces::wash::CARD_RADIUS))
