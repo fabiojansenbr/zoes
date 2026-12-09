@@ -62,7 +62,7 @@ func groupB() []Tool {
 				`,"isolation":{"type":"string","enum":["shared","worktree"]},"title":{"type":"string"},"prompt":{"type":"string"},"sourcePoint":{"type":"integer"}}}`,
 			Run: threadTransfer},
 		{Name: "anywhere_thread_update", Group: "B",
-			Description: "Rename a session, or have Zoes name it again from its first prompt and latest reply.",
+			Description: "Rename a session, or have Zoes name it again from its latest prompts and reply.",
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"title":{"type":"string"},"regenerateTitle":{"type":"boolean"},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadUpdate},
 		{Name: "schedule_task", Group: "B",

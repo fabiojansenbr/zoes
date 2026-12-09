@@ -190,7 +190,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
                 refusal.path = crate::place(host, &refusal.path);
             }
         }
-        Event::Connected { .. } | Event::SettingsFailed(_) | Event::Btw { .. } | Event::RegistryFailed(_) => {}
+        Event::Connected { .. } | Event::SettingsFailed(_) | Event::RetitleFailed(_) | Event::Btw { .. } | Event::RegistryFailed(_) => {}
         Event::Host(_)
         | Event::Cloud(_)
         | Event::Reach(_)
@@ -298,6 +298,10 @@ impl Outboxes {
 
     pub fn pin(&self, agent_id: &str, pinned: bool) {
         self.by_id(agent_id, |o, id| o.pin(id, pinned));
+    }
+
+    pub fn retitle(&self, agent_id: &str) {
+        self.by_id(agent_id, |o, id| o.retitle(id));
     }
 
     /// The request id a refusal names, once sent.

@@ -3,6 +3,9 @@ package proto
 // CapNames gates worktree.names, naming.failed and worktree.rename.
 const CapNames = "names.v1"
 
+// CapRetitle gates agent.retitle.
+const CapRetitle = "retitle.v1"
+
 // WorktreeNames is every Worktree's display name by path, sent whole on hello and on each change.
 type WorktreeNames struct {
 	Type  string            `json:"type"`

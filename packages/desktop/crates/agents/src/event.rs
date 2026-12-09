@@ -1,7 +1,7 @@
 use crate::automations::{self, Automation, Run};
 use crate::delegations::Delegation;
 use crate::hosts;
-use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, SETTINGS, TEAM};
+use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, RETITLE, SETTINGS, TEAM};
 use crate::locals::Local;
 use crate::providers::ProviderInfo;
 use crate::queue::Entry;
@@ -155,6 +155,8 @@ pub enum Event {
     Names(HashMap<String, String>),
     /// pocketd couldn't name the session from its prompt.
     NamingFailed(String),
+    /// pocketd couldn't name a session again, for the reason given.
+    RetitleFailed(String),
     /// Every Local the user added, sent whole.
     Locals(Vec<Local>),
     /// The projects, tracked worktrees and shared settings the pocketd owns, sent whole.
@@ -335,6 +337,7 @@ pub(super) fn names_event(f: &Frame) -> Option<Event> {
             Some(Event::Skills { provider: f.provider.clone(), account: f.account.clone(), project: f.project.clone(), commands: f.commands.clone() })
         }
         "agent.btw" => Some(Event::Btw { request: f.id.clone(), answer: Ok(f.answer.clone()) }),
+        "error" if f.id.starts_with(RETITLE) => Some(Event::RetitleFailed(readable(&f.message))),
         "error" if f.id.starts_with(BTW) => Some(Event::Btw { request: f.id.clone(), answer: Err(readable(&f.message)) }),
         "agent.remote_control" => Some(Event::RemoteControl { agent: f.agent_id.clone(), url: Ok(f.url.clone()) }),
         "error" if f.id.starts_with(REMOTE_CONTROL) => {
@@ -634,6 +637,12 @@ mod tests {
         assert!(matches!(names_event(&f), Some(Event::Mcp { acted: true, .. })), "an action's reply says it is one");
         let f: Frame = serde_json::from_str(r#"{"type":"error","id":"mcpact-a1","message":"Server not found: x"}"#).unwrap();
         assert!(matches!(names_event(&f), Some(Event::McpActFailed { agent, reason }) if agent == "a1" && reason == "Server not found: x"));
+    }
+
+    #[test]
+    fn a_refused_retitle_brings_its_reason() {
+        let f: Frame = serde_json::from_str(r#"{"type":"error","id":"retitle-3","message":"This session has no prompt to name it from"}"#).unwrap();
+        assert!(matches!(names_event(&f), Some(Event::RetitleFailed(e)) if e == "This session has no prompt to name it from"));
     }
 
     #[test]

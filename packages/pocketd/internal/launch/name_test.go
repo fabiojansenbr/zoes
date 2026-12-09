@@ -17,6 +17,7 @@ import (
 	"pocketd/internal/envdir"
 	"pocketd/internal/names"
 	"pocketd/internal/naming"
+	"pocketd/internal/proto"
 	"pocketd/internal/statedb/dbtest"
 	"pocketd/internal/timeline"
 	"pocketd/internal/worktree"
@@ -325,5 +326,44 @@ func TestTheNamingPromptReachesTheAgentWholeOnItsStdin(t *testing.T) {
 	n, err := generate("claude", exe, naming.Prompt("fix the\nlogin", ""), []string{"PATH=" + os.Getenv("PATH")})
 	if err != nil || n.Title != "Fix the login" {
 		t.Fatalf("%+v %v", n, err)
+	}
+}
+
+func TestRecentIsTheLatestPromptsOldestFirstAndTheLastReply(t *testing.T) {
+	items := []proto.Item{
+		{Kind: "user", Text: "set up the repo"},
+		{Kind: "assistant", Text: "Done"},
+		{Kind: "user", Text: "add login"},
+		{Kind: "user", Text: "sub-agent's prompt", ParentToolUseID: "t1"},
+		{Kind: "user", Text: "woken", Origin: "wake"},
+		{Kind: "user", Text: "pocketd's context", Origin: "context"},
+		{Kind: "user", Text: "now add CSV export"},
+		{Kind: "user", Text: "and a test for it"},
+		{Kind: "assistant", Text: "Added the export and its test"},
+		{Kind: "assistant", Text: "a sub-agent's reply", ParentToolUseID: "t1"},
+	}
+	prompt, reply := recent(items)
+	if prompt != "add login\n\nnow add CSV export\n\nand a test for it" || reply != "Added the export and its test" {
+		t.Fatalf("%q %q", prompt, reply)
+	}
+}
+
+func TestRecentFindsTheLastReplyBeforePromptsSentWhileTheAgentWorked(t *testing.T) {
+	items := []proto.Item{{Kind: "user", Text: "fix login"}, {Kind: "assistant", Text: "Fixed the login form"}}
+	for _, p := range []string{"one", "two", "three"} {
+		items = append(items, proto.Item{Kind: "user", Text: p})
+	}
+	if prompt, reply := recent(items); prompt != "one\n\ntwo\n\nthree" || reply != "Fixed the login form" {
+		t.Fatalf("%q %q", prompt, reply)
+	}
+}
+
+func TestRecentDropsOlderPromptsPastTheLimitButKeepsTheNewest(t *testing.T) {
+	long := strings.Repeat("x", naming.MaxPrompt)
+	if prompt, _ := recent([]proto.Item{{Kind: "user", Text: "older"}, {Kind: "user", Text: long}}); prompt != long {
+		t.Fatalf("kept %d runes", len(prompt))
+	}
+	if prompt, _ := recent([]proto.Item{{Kind: "user", Text: long}, {Kind: "user", Text: "newest"}}); prompt != "newest" {
+		t.Fatalf("%.20q", prompt)
 	}
 }

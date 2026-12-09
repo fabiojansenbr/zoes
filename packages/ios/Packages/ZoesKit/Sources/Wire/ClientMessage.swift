@@ -9,6 +9,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case agentSendNow(ClientMessage.AgentRef)
     case agentCompact(ClientMessage.AgentRef)
     case agentClose(ClientMessage.AgentRef)
+    case agentRetitle(ClientMessage.AgentRef)
     case agentCommands(ClientMessage.AgentRef)
     case skillsList(ClientMessage.SkillsList)
     case agentMcp(ClientMessage.AgentMcp)
@@ -123,6 +124,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "agent.send_now": self = .agentSendNow(try ClientMessage.AgentRef(from: decoder))
         case "agent.compact": self = .agentCompact(try ClientMessage.AgentRef(from: decoder))
         case "agent.close": self = .agentClose(try ClientMessage.AgentRef(from: decoder))
+        case "agent.retitle": self = .agentRetitle(try ClientMessage.AgentRef(from: decoder))
         case "agent.commands": self = .agentCommands(try ClientMessage.AgentRef(from: decoder))
         case "skills.list": self = .skillsList(try ClientMessage.SkillsList(from: decoder))
         case "agent.mcp": self = .agentMcp(try ClientMessage.AgentMcp(from: decoder))
@@ -242,6 +244,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentSendNow(let m): try m.encode(to: encoder)
         case .agentCompact(let m): try m.encode(to: encoder)
         case .agentClose(let m): try m.encode(to: encoder)
+        case .agentRetitle(let m): try m.encode(to: encoder)
         case .agentCommands(let m): try m.encode(to: encoder)
         case .skillsList(let m): try m.encode(to: encoder)
         case .agentMcp(let m): try m.encode(to: encoder)
@@ -351,6 +354,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentSendNow: "agent.send_now"
         case .agentCompact: "agent.compact"
         case .agentClose: "agent.close"
+        case .agentRetitle: "agent.retitle"
         case .agentCommands: "agent.commands"
         case .skillsList: "skills.list"
         case .agentMcp: "agent.mcp"

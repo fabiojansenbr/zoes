@@ -347,6 +347,10 @@ impl Desktop {
                 self.fail("Couldn't name the session from its prompt", cx);
                 cx.notify();
             }
+            Event::RetitleFailed(reason) => {
+                self.fail(format!("Couldn't regenerate the title: {reason}"), cx);
+                cx.notify();
+            }
             ev => return Some(ev),
         }
         None

@@ -2,8 +2,8 @@ use crate::McpAction;
 use crate::automations::AutomationDraft;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, SETTINGS, auto_id, board_id, cloud_id, delete_id, host_id,
-    inspect_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, auto_id, board_id, cloud_id, delete_id,
+    host_id, inspect_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -52,6 +52,11 @@ impl Outbox {
 
     pub fn pin(&self, agent_id: &str, pinned: bool) {
         self.send(json!({"type": "agent.pin", "id": "pin", "agentId": agent_id, "pinned": pinned}));
+    }
+
+    /// Names the agent's session, and the Worktree or Local it runs in, again from its latest conversation.
+    pub fn retitle(&self, agent_id: &str) {
+        self.send(json!({"type": "agent.retitle", "id": format!("{RETITLE}{}", NEXT.fetch_add(1, Ordering::Relaxed)), "agentId": agent_id}));
     }
 
     /// Types `text` into the agent's terminal and presses Enter; returns the request id a refusal names.
@@ -693,6 +698,11 @@ mod tests {
     #[test]
     fn commands_sends_the_golden_agent_commands_frame_but_its_id() {
         assert_eq!(sent_but_id(|o| o.commands("a1")), without_id(golden!("client/agent_commands.json")));
+    }
+
+    #[test]
+    fn retitle_sends_the_golden_agent_retitle_frame_but_its_id() {
+        assert_eq!(sent_but_id(|o| o.retitle("a1")), without_id(golden!("client/agent_retitle.json")));
     }
 
     #[test]

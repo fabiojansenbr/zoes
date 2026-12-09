@@ -1,7 +1,9 @@
 use crate::accounts;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, RowMenu, id};
+use crate::sidebar::in_tree;
 use crate::sidebar::sections::emoji_mark;
+use crate::status::Card;
 use crate::terminals::link;
 use agents::Summary;
 use agents::locals::is_local;
@@ -41,6 +43,11 @@ fn offers_fork(s: &Summary, observe: bool, prefs: &Agents, offered: bool) -> boo
         && s.provider_session_id.is_some()
         && LaunchPick::PROVIDERS.contains(&s.provider.as_str())
         && !prefs.args(&s.provider, Args::Fork).is_empty()
+}
+
+/// The session a tree's title is named again from: the one that ran last, other than those another session delegated to.
+fn retitle_source(cards: &[Card]) -> Option<String> {
+    cards.iter().filter(|c| !c.child).max_by_key(|c| c.at).map(|c| c.id.clone())
 }
 
 /// `fork` is whether pocketd takes a fork; `handoff`, whether it can be handed off and whether that is underway.
@@ -85,6 +92,7 @@ pub(crate) enum MenuAction {
     NewGroup(Option<String>),
     RemoveProject(String),
     Rename(String),
+    Retitle(String),
     RenameGroup(u32),
     DeleteWorktree { project: String, tree: String },
     DeleteLocal(String),
@@ -318,6 +326,7 @@ impl Desktop {
             MenuAction::NewGroup(project) => return self.new_group(project, window, cx),
             MenuAction::RemoveProject(p) => return self.ask_remove_project(p, cx),
             MenuAction::Rename(tree) => return self.start_rename(tree, window, cx),
+            MenuAction::Retitle(id) => self.outbox.retitle(&id),
             MenuAction::RenameGroup(id) => return self.start_group_rename(id, window, cx),
             MenuAction::DeleteWorktree { project, tree } => return self.ask_delete_worktree(project, tree, cx),
             MenuAction::DeleteLocal(local) => return self.ask_delete_local(local, cx),
@@ -342,6 +351,16 @@ impl Desktop {
     fn pin_item(&self, pin: Pin) -> MenuItem {
         let label = if self.store.sections.is_pinned(&pin) { "Unpin" } else { "Pin to top" };
         row("aside-menu-pin", "pin", label, MenuAction::Pin(pin))
+    }
+
+    /// Names `tree` again from its latest session's conversation; none while it has no session or pocketd can't.
+    /// Only sessions in `tree` itself count: pocketd renames a session's own tree, not a row it is folded into.
+    fn retitle_item(&self, project: &str, tree: &str, cx: &App) -> Option<MenuItem> {
+        if !self.agents.retitle_offered() {
+            return None;
+        }
+        let id = retitle_source(&in_tree(self.cards(project, cx), Some(tree), |cwd| self.tree_of(cwd, cx)))?;
+        Some(row("aside-menu-retitle", "regenerate", "Regenerate title", MenuAction::Retitle(id)))
     }
 
     /// Moves `p` into a group, out of every group, or into a new one.
@@ -410,6 +429,7 @@ impl Desktop {
                 if self.agents.names_offered() {
                     rows.push(row("aside-menu-rename", "compose", "Rename…", MenuAction::Rename(tree.clone())));
                 }
+                rows.extend(self.retitle_item(&project, &tree, cx));
                 if !rows.is_empty() {
                     rows.push(MenuItem::Divider);
                 }
@@ -419,11 +439,12 @@ impl Desktop {
             RowMenu::Local { project, local } => {
                 let mut rows = vec![];
                 if self.store.projects.contains(&project) {
-                    rows.push(self.pin_item(Pin::Tree { project, tree: local.clone() }));
+                    rows.push(self.pin_item(Pin::Tree { project: project.clone(), tree: local.clone() }));
                 }
                 if self.agents.renames_offered(&local) {
                     rows.push(row("aside-menu-rename", "compose", "Rename…", MenuAction::Rename(local.clone())));
                 }
+                rows.extend(self.retitle_item(&project, &local, cx));
                 if is_local(&local) && self.agents.locals_offered_on(agents::locals::host(&local)) {
                     if !rows.is_empty() {
                         rows.push(MenuItem::Divider);
@@ -473,10 +494,19 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{SessionItem, fork_spec, resume_command, session_items};
+    use super::{SessionItem, fork_spec, resume_command, retitle_source, session_items};
+    use crate::status::Card;
     use agents::Summary;
     use serde_json::json;
     use store::prefs::agents::{Agents, Args};
+
+    #[test]
+    fn a_tree_is_retitled_from_its_latest_session_the_user_started() {
+        let card = |id: &str, at, child| Card { id: id.into(), at, child, ..crate::status::card(&Summary::default(), "/w") };
+        assert_eq!(retitle_source(&[card("old", 1, false), card("new", 3, false), card("delegated", 5, true)]).as_deref(), Some("new"));
+        assert_eq!(retitle_source(&[card("delegated", 5, true)]), None);
+        assert_eq!(retitle_source(&[]), None);
+    }
 
     #[test]
     fn resume_command_quotes_the_cwd() {

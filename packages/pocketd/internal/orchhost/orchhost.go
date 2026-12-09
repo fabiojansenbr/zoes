@@ -155,7 +155,8 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		a.Rename(p.Title)
 		return nil, nil
 	case orch.EffNaming:
-		return nil, h.Launcher.Retitle(a)
+		_, err := h.Launcher.Retitle(a)
+		return nil, err
 	case orch.EffConfigure:
 		var p orch.ConfigPayload
 		json.Unmarshal(e.Payload, &p)

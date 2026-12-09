@@ -9,10 +9,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/agent"
 	"pocketd/internal/naming"
+	"pocketd/internal/proto"
 	"pocketd/internal/terminal"
 	"pocketd/internal/worktree"
 )
@@ -204,37 +206,56 @@ func firstReply(a *agent.Agent) string {
 	return ""
 }
 
-// Retitle names a's session again from its first prompt and latest reply.
+// Retitle names a's session again from its latest prompts and reply.
 // Only the session's title changes: its Worktree and branch keep their names.
-func (l *Launcher) Retitle(a *agent.Agent) error {
+func (l *Launcher) Retitle(a *agent.Agent) (string, error) {
 	items, _ := a.Timeline.Page(0, 1<<20)
-	prompt, reply := "", ""
-	for _, it := range items {
-		if it.ParentToolUseID != "" {
-			continue
-		}
-		if it.Kind == "user" && prompt == "" {
-			prompt = it.Text
-		}
-		if it.Kind == "assistant" && it.Text != "" {
-			reply = it.Text
-		}
-	}
+	prompt, reply := recent(items)
 	if prompt == "" {
-		return errors.New("This session has no prompt to name it from")
+		return "", errors.New("This session has no prompt to name it from")
 	}
 	env := l.d.LoginEnv()
 	exe, ok := l.find(a.Provider(), env)
 	if !ok {
-		return errors.New(command(a.Provider()) + " isn't installed on your " + machine.Word)
+		return "", errors.New(command(a.Provider()) + " isn't installed on your " + machine.Word)
 	}
 	n, err := l.generate(a.Provider(), exe, naming.Prompt(prompt, reply), env)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if n.Title == "" {
-		return errors.New("Naming gave no title")
+		return "", errors.New("Naming gave no title")
 	}
 	a.Rename(n.Title)
-	return nil
+	return n.Title, nil
+}
+
+const recentPrompts = 3
+
+// recent is the user's own last few prompts, oldest first and within
+// naming.MaxPrompt so its clip keeps the newest, and its last reply.
+func recent(items []proto.Item) (prompt, reply string) {
+	var prompts []string
+	size := 0
+	full := false
+	for i := len(items) - 1; i >= 0 && (!full || reply == ""); i-- {
+		it := items[i]
+		if it.ParentToolUseID != "" || it.Text == "" {
+			continue
+		}
+		if it.Kind == "assistant" && reply == "" {
+			reply = it.Text
+		}
+		if it.Kind != "user" || it.Origin != "" || full {
+			continue
+		}
+		if size += utf8.RuneCountInString(it.Text) + 2; size > naming.MaxPrompt && len(prompts) > 0 {
+			full = true
+			continue
+		}
+		prompts = append(prompts, it.Text)
+		full = len(prompts) == recentPrompts
+	}
+	slices.Reverse(prompts)
+	return strings.Join(prompts, "\n\n"), reply
 }

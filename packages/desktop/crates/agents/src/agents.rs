@@ -44,7 +44,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 use automations::Automations;
 use caps::{
     ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
-    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, SETTINGS_CAP, WORKTREES_CAP,
+    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -221,7 +221,8 @@ impl Agents {
             | Event::Created { .. }
             | Event::CreateFailed { .. }
             | Event::SettingsFailed(_)
-            | Event::NamingFailed(_) => {}
+            | Event::NamingFailed(_)
+            | Event::RetitleFailed(_) => {}
             Event::Names(names) => {
                 self.names.retain(|path, _| !my_name(path));
                 self.names.extend(names);
@@ -332,6 +333,11 @@ impl Agents {
     /// pocketd names worktrees from their prompt and takes this client's renames.
     pub fn names_offered(&self) -> bool {
         self.caps.iter().any(|c| c == NAMES_CAP) && !self.observe_only()
+    }
+
+    /// pocketd names a session and its Worktree or Local again from its latest conversation.
+    pub fn retitle_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == RETITLE_CAP) && !self.observe_only()
     }
 
     /// pocketd keeps Locals and takes this client's changes to them.
@@ -764,6 +770,18 @@ mod tests {
         assert!(a.names_offered() && a.locals_offered());
         a.apply(Event::Connected { scopes: vec!["observe".into()], caps, version: String::new() });
         assert!(!a.names_offered() && !a.locals_offered());
+    }
+
+    #[test]
+    fn regenerating_a_title_is_offered_only_by_a_pocketd_with_retitle_to_an_owner() {
+        let mut a = Agents::default();
+        a.apply(Event::Connected { scopes: vec!["owner".into()], caps: vec![NAMES_CAP.to_string()], version: String::new() });
+        assert!(a.names_offered() && !a.retitle_offered());
+        let caps = vec![NAMES_CAP.to_string(), RETITLE_CAP.to_string()];
+        a.apply(Event::Connected { scopes: vec!["owner".into()], caps: caps.clone(), version: String::new() });
+        assert!(a.retitle_offered());
+        a.apply(Event::Connected { scopes: vec!["observe".into()], caps, version: String::new() });
+        assert!(!a.retitle_offered());
     }
 
     #[test]

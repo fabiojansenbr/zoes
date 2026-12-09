@@ -953,6 +953,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "qr-code",
     "radar",
     "redo",
+    "regenerate",
     "reload",
     "replace",
     "replace-all",

@@ -747,10 +747,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 			c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't in a project on your "+machine.Word))
 			return nil
 		}
-		if err := c.s.Names.Rename(m.Path, m.Title); err != nil {
+		if err := c.renameWorktree(m.Path, m.Title); err != nil {
 			return err
 		}
-		c.retitle(func(t terminal.Info) bool { return t.Local == "" && inside(t.Cwd, m.Path) }, m.Title)
 		c.send(proto.NewAck(m.ID))
 		return nil
 	}
@@ -845,6 +844,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 			c.send(proto.NewAgentRemoteControl(m.ID, a.ID(), url))
 		}()
 		return nil
+	case "agent.retitle":
+		return c.regenerate(a, m.ID)
 	case "agent.close":
 		a.Driver().Close()
 	case "agent.pin":
