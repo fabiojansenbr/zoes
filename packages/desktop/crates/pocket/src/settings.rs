@@ -899,12 +899,15 @@ fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
         .child(body)
 }
 
+/// GPUI clips overflow to a rectangle, so a row with a hover fill in a card's corner rounds that corner itself.
+const CARD_RADIUS: f32 = 12.;
+
 fn card(rows: Vec<Div>) -> Div {
     let rows = rows.into_iter().enumerate().map(|(i, r)| r.when(i > 0, |r| r.border_t(px(0.5)).border_color(SEPARATOR)));
     div()
         .flex()
         .flex_col()
-        .rounded(px(12.))
+        .rounded(px(CARD_RADIUS))
         .bg(SURFACE)
         .shadow(vec![ui::ring(SEPARATOR, 0.5), ui::shadow(rgba(0x00000009), 1., 2.)])
         .overflow_hidden()
