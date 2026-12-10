@@ -1,7 +1,7 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Pair an iPhone – Zoes, coding agent workspace" description="Pair the Zoes iPhone app with your Mac over Tailscale and get push notifications." path="/docs/iphone">
+<Docs title="Pair an iPhone – Zoes, coding agent workspace" description="Install the Zoes iPhone app from TestFlight, pair it with your Mac over Tailscale and get push notifications." path="/docs/iphone">
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -10,7 +10,7 @@ import Docs from "../../layouts/Docs.astro";
 			"@type": "TechArticle",
 			"@id": "https://zoes.dev/docs/iphone#article",
 			"headline": "Pair an iPhone",
-			"description": "Pair the Zoes iPhone app with your Mac over Tailscale and get push notifications.",
+			"description": "Install the Zoes iPhone app from TestFlight, pair it with your Mac over Tailscale and get push notifications.",
 			"inLanguage": "en",
 			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
 			"image": "https://zoes.dev/assets/og.png",
@@ -30,11 +30,16 @@ import Docs from "../../layouts/Docs.astro";
 	</script>
 			<article>
 				<p class="eyebrow">How-to guide</p>
-				<h1>Pair an iPhone <span class="badge-soon">Coming soon</span></h1>
+				<h1>Pair an iPhone <span class="badge-soon">Public beta</span></h1>
 				<p class="lede">The Zoes iPhone app shows your sessions, lets you answer agents that need you, and sends push notifications. It connects straight to the Mac over Tailscale.</p>
-				<div class="callout warning">
-					<p><span class="callout-title">Coming soon</span>The iPhone app isn't publicly available yet. This page describes how pairing works so you are ready when it is.</p>
-				</div>
+
+				<h2 id="install-the-app">Install the app</h2>
+				<p>The app is in public beta on TestFlight, Apple's beta app.</p>
+				<ol>
+					<li>On the iPhone, install <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> from the App Store.</li>
+					<li>Open <a href="/download/ios">the Zoes beta invite</a> on the iPhone and tap <strong>Accept</strong>, then <strong>Install</strong>.</li>
+				</ol>
+				<p>TestFlight updates the app when a new beta comes out. Each beta build stops working 90 days after its release, so keep it updated.</p>
 
 				<h2 id="before-you-start">Before you start</h2>
 				<ul>

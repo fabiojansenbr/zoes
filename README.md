@@ -22,7 +22,7 @@ Watch and drive many coding agents (Claude Code, Codex, Cursor CLI, Grok Build, 
 - Sessions keep running after you close the window.
 - Connect another Mac, Linux, or Windows machine; its projects and sessions show up in the same sidebar. See [hosts docs](https://zoes.dev/docs/hosts).
 - The `zoes` CLI starts sessions, sends prompts and manages work from a shell (`anywhere` still works). See [CLI docs](https://zoes.dev/docs/cli).
-- Answer agents from your iPhone. See [iPhone docs](https://zoes.dev/docs/iphone) for pairing.
+- Answer agents from your iPhone. Join the public beta on [TestFlight](https://testflight.apple.com/join/tDtJcTJJ), then see [iPhone docs](https://zoes.dev/docs/iphone) for pairing.
 
 Supported agents and how to install them: [zoes.dev/docs/agents](https://zoes.dev/docs/agents).
 

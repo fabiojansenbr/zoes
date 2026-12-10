@@ -203,7 +203,7 @@ import Head from "../components/Head.astro";
 
     <section class="iphone" id="iphone">
       <div class="iphone-copy">
-        <span class="eyebrow">iPhone and iPad <b class="soon">Coming soon</b></span>
+        <span class="eyebrow">iPhone and iPad <b class="soon">Public beta</b></span>
         <h2>Answer your agents <em>from the couch</em></h2>
         <p>A native SwiftUI app pairs with your Mac over Tailscale. Your code and your agents stay on the Mac. The phone reads the same sessions, the same chats and the same diffs.</p>
         <ul class="checks">
@@ -212,6 +212,10 @@ import Head from "../components/Head.astro";
           <li>Live Activities that follow a running agent on the Lock Screen.</li>
           <li>Browse files, read diffs and check a pull request.</li>
         </ul>
+        <div class="ctas">
+          <a class="btn primary" href="/download/ios">Join the TestFlight beta</a>
+          <a class="btn ghost" href="/docs/iphone">How to pair</a>
+        </div>
         <div class="phone-tabs" role="tablist" aria-label="iPhone screens">
           <button role="tab" data-phone="sessions" aria-selected="true">Sessions</button>
           <button role="tab" data-phone="chat">Chat</button>
@@ -281,7 +285,7 @@ import Head from "../components/Head.astro";
           <details><summary>Can one agent hand work to other agents?</summary><p>Yes. Zoes's orchestrator gives each chat tools over MCP to start delegated sessions, wait for them and read their results. Each delegated session gets its own worktree, can run on another machine, and wakes its parent when it settles.</p></details>
           <details><summary>Can I move a session to another machine or another agent?</summary><p>Yes. Hand a session to a connected host and Zoes moves its branch, uncommitted files and Claude Code or Codex conversation there. A chat can also fork itself onto another agent, such as Claude Code onto Codex, with its conversation as context.</p></details>
           <details><summary>Do sessions keep running if I close the window?</summary><p>Yes. The daemon, pocketd, owns the terminals, so agents keep running. Automations also run while the desktop app is closed.</p></details>
-          <details><summary>Can I answer an agent from my phone?</summary><p>Coming soon. A native SwiftUI app for iPhone and iPad pairs with your Mac over Tailscale, with push notifications and Live Activities.</p></details>
+          <details><summary>Can I answer an agent from my phone?</summary><p>Yes. A native SwiftUI app for iPhone and iPad, in public beta on TestFlight, pairs with your Mac over Tailscale, with push notifications and Live Activities.</p></details>
           <details><summary>Is Zoes free and open source?</summary><p>Yes. It is MIT licensed, with no account, no cloud tier and no premium tier. The source is at <a href="https://github.com/mingo023/anywhere">github.com/mingo023/anywhere</a>.</p></details>
         </div>
       </div>
@@ -444,7 +448,7 @@ import Head from "../components/Head.astro";
           "name": "Can I answer an agent from my phone?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Coming soon. A native SwiftUI app for iPhone and iPad pairs with your Mac over Tailscale, with push notifications and Live Activities."
+            "text": "Yes. A native SwiftUI app for iPhone and iPad, in public beta on TestFlight, pairs with your Mac over Tailscale, with push notifications and Live Activities."
           }
         },
         {
