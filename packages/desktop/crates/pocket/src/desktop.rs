@@ -688,6 +688,7 @@ impl Desktop {
             None if self.screen == Screen::Sessions && self.locked_space().is_some() => self.offline_page(&self.space(), cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => {
                 panes = true;
+                theme::set_image_behind(self.store.appearance.background.is_some());
                 self.new_session_page(window, cx)
             }
             None => match self.screen_view(window, cx) {
@@ -781,6 +782,8 @@ fn replaced_on_disk(cx: &App) -> Task<bool> {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Only the New session page draws the background image; `main_view` sets this when it shows that page.
+        theme::set_image_behind(false);
         self.track_reach(window, cx);
         self.sync_panels(cx);
         self.sync_pr_side(cx);

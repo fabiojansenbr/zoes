@@ -250,18 +250,14 @@ pub struct Appearance {
     /// Percent opaque the dark window's glass is; read it through `glass()`.
     #[serde(deserialize_with = "lenient")]
     pub glass: Option<u32>,
-    /// The image behind the New session page and chats: a copy in the shared home's `backgrounds/`.
+    /// The image behind the New session page: a copy in the shared home's `backgrounds/`.
     #[serde(deserialize_with = "lenient")]
     pub background: Option<String>,
-    /// Percent of the page's colour over the background under a chat's text; read it through `background_dim()`.
-    #[serde(deserialize_with = "lenient")]
-    pub background_dim: Option<u32>,
 }
 
 impl Appearance {
     pub const CODE_SIZES: (u32, u32) = (10, 20);
     pub const GLASS: (u32, u32) = (40, 100);
-    pub const BACKGROUND_DIM: (u32, u32) = (0, 100);
     /// Safari's steps, in percent.
     pub const ZOOMS: [u32; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
 
@@ -288,11 +284,6 @@ impl Appearance {
     /// The dark window's opacity: 85% unless set, kept in range.
     pub fn glass(&self) -> u32 {
         self.glass.unwrap_or(85).clamp(Self::GLASS.0, Self::GLASS.1)
-    }
-
-    /// The dim under a chat's text: 85% unless set, kept in range.
-    pub fn background_dim(&self) -> u32 {
-        self.background_dim.unwrap_or(85).clamp(Self::BACKGROUND_DIM.0, Self::BACKGROUND_DIM.1)
     }
 
     /// The diff and preview text size: 12pt unless set, kept in range.
@@ -1263,7 +1254,6 @@ mod tests {
             zoom: Some(125),
             glass: Some(60),
             background: Some("/home/backgrounds/sky.png".into()),
-            background_dim: Some(60),
         };
         s.sounds.all = false;
         s.worktree.root = "/wt".into();
@@ -1285,12 +1275,6 @@ mod tests {
     fn glass_is_85_percent_unless_set_and_stays_in_range() {
         let at = |glass| Appearance { glass: Some(glass), ..Appearance::default() };
         assert_eq!((Appearance::default().glass(), at(60).glass(), at(5).glass(), at(150).glass()), (85, 60, 40, 100));
-    }
-
-    #[test]
-    fn background_dim_is_85_percent_unless_set_and_stays_in_range() {
-        let at = |dim| Appearance { background_dim: Some(dim), ..Appearance::default() };
-        assert_eq!((Appearance::default().background_dim(), at(0).background_dim(), at(40).background_dim(), at(150).background_dim()), (85, 0, 40, 100));
     }
 
     #[test]

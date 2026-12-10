@@ -29,14 +29,9 @@ const GLASS: Setting = Setting::custom("glass", "Theme", "Window opacity", glass
     .effect(apply_glass);
 
 const BACKGROUND: Setting = Setting::custom("background-image", "Theme", "Background image", background_row)
-    .hint("Shown behind the New session page and chats")
+    .hint("Shown behind the New session page")
     .resets(background_name, |s, d| s.appearance.background = d.appearance.background.clone())
     .effect(apply_background);
-
-const BACKGROUND_DIM: Setting = Setting::custom("background-dim", "Theme", "Dim under chats", background_dim_row)
-    .hint("Higher hides more of the image behind a chat's text")
-    .under(|s| s.appearance.background.is_some())
-    .resets(|s| format!("{}%", s.appearance.background_dim()), |s, d| s.appearance.background_dim = d.appearance.background_dim);
 
 pub(super) const ROWS: &[Setting] = &[
     themes::THEME,
@@ -49,7 +44,6 @@ pub(super) const ROWS: &[Setting] = &[
         .effect(apply_accent),
     GLASS,
     BACKGROUND,
-    BACKGROUND_DIM,
     Setting::choice(
         "reduce-motion",
         "Theme",
@@ -217,11 +211,6 @@ pub(super) fn glass_slider(store: &Store, window: &mut Window, cx: &mut Context<
     percent_slider(&GLASS, Appearance::GLASS, store.appearance.glass(), |s, v| s.appearance.glass = Some(v), window, cx)
 }
 
-/// The background dim slider, saving and repainting as it's dragged.
-pub(super) fn background_dim_slider(store: &Store, window: &mut Window, cx: &mut Context<Settings>) -> (Entity<SliderState>, Subscription) {
-    percent_slider(&BACKGROUND_DIM, Appearance::BACKGROUND_DIM, store.appearance.background_dim(), |s, v| s.appearance.background_dim = Some(v), window, cx)
-}
-
 fn percent_slider(
     setting: &'static Setting,
     (min, max): (u32, u32),
@@ -249,10 +238,6 @@ fn glass_row(d: &mut Settings, setting: &'static Setting, _: &mut Context<Settin
     percent_row(setting, &d.glass, d.store.appearance.glass(), !theme::is_dark())
 }
 
-fn background_dim_row(d: &mut Settings, setting: &'static Setting, _: &mut Context<Settings>) -> Div {
-    percent_row(setting, &d.background_dim, d.store.appearance.background_dim(), false)
-}
-
 fn apply_background(d: &mut Desktop, cx: &mut Context<Desktop>) {
     show_background(d.store.appearance.background.as_deref(), cx);
 }
@@ -261,7 +246,6 @@ fn apply_background(d: &mut Desktop, cx: &mut Context<Desktop>) {
 static SHOWN: Mutex<Option<String>> = Mutex::new(None);
 
 pub(crate) fn show_background(path: Option<&str>, cx: &mut App) {
-    theme::set_image_behind(path.is_some());
     let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(old) = shown.take().filter(|old| Some(old.as_str()) != path) {
         ImageSource::from(PathBuf::from(old)).remove_asset(cx);

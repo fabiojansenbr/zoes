@@ -35,7 +35,7 @@ static THEME_ACCENT: AtomicU32 = AtomicU32::new(0);
 static THEMED: [AtomicU64; KEYS.len()] = [const { AtomicU64::new(0) }; KEYS.len()];
 /// The dark window's alpha, out of 0xff.
 static GLASS_ALPHA: AtomicU32 = AtomicU32::new(WINDOW.pick(true) & 0xff);
-/// Whether the user's background image is set, which prompt boxes and menus veil themselves against.
+/// Whether the user's background image is behind the page on screen, which menus veil themselves against.
 static IMAGE_BEHIND: AtomicBool = AtomicBool::new(false);
 /// The interface and code fonts the user picked; `None` is `SANS` and `MONO`.
 static CHOSEN_FONTS: RwLock<(Option<SharedString>, Option<SharedString>)> = RwLock::new((None, None));
@@ -1151,13 +1151,13 @@ fn nav_rgba(dark: bool, glass: u32) -> u32 {
     if dark && glass < 0xff { 0 } else { NAV.resolve(dark) }
 }
 
-/// Whether what's behind the page shows through it: dark glass below full opacity, or a background picture.
+/// Whether what's behind the page shows through it: dark glass below full opacity.
 pub fn see_through() -> bool {
-    shows_through(is_dark(), GLASS_ALPHA.load(Ordering::Relaxed), image_behind())
+    shows_through(is_dark(), GLASS_ALPHA.load(Ordering::Relaxed))
 }
 
-fn shows_through(dark: bool, glass: u32, image: bool) -> bool {
-    image || (dark && glass < 0xff)
+fn shows_through(dark: bool, glass: u32) -> bool {
+    dark && glass < 0xff
 }
 
 /// Glass in dark; pale desktops make translucent light chrome illegible.
@@ -1404,11 +1404,10 @@ mod tests {
     }
 
     #[test]
-    fn the_page_shows_through_under_dark_glass_or_a_picture_and_not_when_solid() {
-        assert!(shows_through(true, glass_alpha(99), false), "dark glass");
-        assert!(shows_through(false, 0xff, true), "a picture, light or dark");
-        assert!(!shows_through(true, glass_alpha(100), false), "full opacity");
-        assert!(!shows_through(false, glass_alpha(40), false), "light ignores the dark window's opacity");
+    fn the_page_shows_through_under_dark_glass_and_not_when_solid() {
+        assert!(shows_through(true, glass_alpha(99)), "dark glass");
+        assert!(!shows_through(true, glass_alpha(100)), "full opacity");
+        assert!(!shows_through(false, glass_alpha(40)), "light ignores the dark window's opacity");
     }
 
     #[test]
