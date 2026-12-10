@@ -63,11 +63,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         PushCenter.presents(remote: remote, mac: mac, agent: agent, visible: PushCenter.shared.visibleAgent) { app.host(mac: $0) != nil }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    /// UIKit's completion handler must run on the main thread; the async variant's thunk calls it from wherever the body last resumed.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
         var info: [String: String] = [:]
         for case let (key as String, value as String) in response.notification.request.content.userInfo { info[key] = value }
         let text = (response as? UNTextInputNotificationResponse)?.userText
-        await handle(action: response.actionIdentifier, info: info, text: text)
+        let action = response.actionIdentifier
+        Task { @MainActor in
+            await handle(action: action, info: info, text: text)
+            completionHandler()
+        }
     }
 
     private func handle(action: String, info: [String: String], text: String?) async {
