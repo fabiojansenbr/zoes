@@ -126,6 +126,11 @@ fn off_mac(keys: &str, context: Option<&str>) -> String {
 /// The panel keys' modifiers. Off a Mac ⌥⌘ and ⌃⌘ both become Ctrl-Alt, which Switch host holds, so there they take ⌘⇧.
 pub const PANEL_MODS: &str = if cfg!(target_os = "macos") { "cmd-alt" } else { "cmd-shift" };
 
+/// Focus pane's modifiers, written for macOS. Off a Mac ⌥⌘ becomes Ctrl-Alt, which GNOME takes for switching
+/// workspaces, so Linux takes ⌃⇧, pressed as Alt-Shift. Text fields there lose Alt-Shift-←/→ but still select by word
+/// with Ctrl-Shift-←/→.
+pub const PANE_MODS: &str = if cfg!(target_os = "linux") { "ctrl-shift" } else { "cmd-alt" };
+
 fn bind<A: Action>(keys: &str, action: A, context: Option<&str>) -> KeyBinding {
     let predicate = context.map(|c| Rc::new(KeyBindingContextPredicate::parse(c).expect("a fixed context parses")));
     KeyBinding::load_for_os(&native(keys, context), Box::new(action), predicate, keys::OS).expect("keymap keys parse")
@@ -166,13 +171,13 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("cmd-shift-b", NewBrowser, None),
         bind("cmd-d", SplitRight, None),
         bind("cmd-shift-d", SplitDown, None),
-        bind("cmd-alt-left", FocusPane(Edge::Left), None),
-        bind("cmd-alt-right", FocusPane(Edge::Right), None),
-        bind("cmd-alt-up", FocusPane(Edge::Top), None),
-        bind("cmd-alt-down", FocusPane(Edge::Bottom), None),
+        bind(&format!("{PANE_MODS}-left"), FocusPane(Edge::Left), None),
+        bind(&format!("{PANE_MODS}-right"), FocusPane(Edge::Right), None),
+        bind(&format!("{PANE_MODS}-up"), FocusPane(Edge::Top), None),
+        bind(&format!("{PANE_MODS}-down"), FocusPane(Edge::Bottom), None),
         // gpui-base's `Input` binds these to add cursors; at equal depth the later binding wins, so panels keep them in the code editor too.
-        bind("cmd-alt-up", FocusPane(Edge::Top), Some("Input")),
-        bind("cmd-alt-down", FocusPane(Edge::Bottom), Some("Input")),
+        bind(&format!("{PANE_MODS}-up"), FocusPane(Edge::Top), Some("Input")),
+        bind(&format!("{PANE_MODS}-down"), FocusPane(Edge::Bottom), Some("Input")),
         // A prompt formats its selection with these; unhandled, as with none or in another field, they stay the app's.
         bind("cmd-b", FormatBold, Some("Input")),
         bind("cmd-i", FormatItalic, Some("Input")),
@@ -327,7 +332,7 @@ pub fn rebind(keys: &BTreeMap<String, String>, added: &[(String, String)], cx: &
 
 #[cfg(test)]
 mod tests {
-    use super::{CopySelection, NewTab, PANEL_MODS, SplitDown, SplitRight, binding_id, bindings, keymap, native, off_mac, spots, terminal_aliases};
+    use super::{CopySelection, NewTab, PANE_MODS, PANEL_MODS, SplitDown, SplitRight, binding_id, bindings, keymap, native, off_mac, spots, terminal_aliases};
     use gpui_kit::{KeyBinding, KeyBindingContextPredicate, KeyContext, Keymap, Keystroke, actions};
     use std::collections::BTreeMap;
     use std::collections::HashSet;
@@ -357,13 +362,14 @@ mod tests {
 
     #[test]
     fn the_panel_shortcuts_work_everywhere() {
+        let [left, right, up, down] = ["left", "right", "up", "down"].map(|edge| format!("{PANE_MODS}-{edge}"));
         let panel = [
             ("cmd-d", "desktop::SplitRight"),
             ("cmd-shift-d", "desktop::SplitDown"),
-            ("cmd-alt-left", "desktop::FocusPane"),
-            ("cmd-alt-right", "desktop::FocusPane"),
-            ("cmd-alt-up", "desktop::FocusPane"),
-            ("cmd-alt-down", "desktop::FocusPane"),
+            (&*left, "desktop::FocusPane"),
+            (&*right, "desktop::FocusPane"),
+            (&*up, "desktop::FocusPane"),
+            (&*down, "desktop::FocusPane"),
             ("cmd-{", "desktop::PrevTab"),
             ("cmd-}", "desktop::NextTab"),
             ("cmd-shift-enter", "desktop::ZoomPane"),

@@ -145,7 +145,8 @@ pub(crate) struct Set {
 }
 
 const DIGITS: &[&str] = &["ctrl", "cmd", "alt", "ctrl-cmd", "alt-cmd", "ctrl-alt"];
-const ARROWS: &[&str] = &["alt-cmd", "ctrl-cmd", "ctrl-alt", "ctrl-shift"];
+/// Off a Mac ⌥⌘ and ⌃⌘ both become Ctrl-Alt, which GNOME takes for switching workspaces, so Linux leaves them out.
+const ARROWS: &[&str] = if cfg!(target_os = "linux") { &["ctrl-shift", "ctrl-alt"] } else { &["alt-cmd", "ctrl-cmd", "ctrl-alt", "ctrl-shift"] };
 
 impl Set {
     /// Each member's key under `mods`, a modifier from `options`.

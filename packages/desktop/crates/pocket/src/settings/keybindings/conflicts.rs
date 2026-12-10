@@ -10,9 +10,18 @@ use crate::actions::{self, FormatBold, FormatCode, FormatItalic, FormatLink, Pag
 use gpui_kit::{KeyBinding, Keystroke};
 use std::collections::BTreeMap;
 
-/// gpui-base's text-field bindings with ⌘, ⌃ or ⌥ on macOS (`input/base/state.rs`, `text/state.rs`), bound before ours.
+/// gpui-base's text-field bindings with a modifier besides Shift on this OS (`input/base/state.rs`, `text/state.rs`),
+/// bound before ours.
+const BASE: &[(&str, &str, &str)] = if cfg!(target_os = "macos") {
+    MAC_BASE
+} else if cfg!(target_os = "linux") {
+    LINUX_BASE
+} else {
+    &[]
+};
+
 /// Left out: ⌘⌥↑/↓, which our own Input bindings already take, and ⌃⌘Space, which macOS keeps.
-const BASE: &[(&str, &str, &str)] = &[
+const MAC_BASE: &[(&str, &str, &str)] = &[
     ("ctrl-backspace", "Delete back", "Text fields"),
     ("cmd-backspace", "Delete to line start", "Text fields"),
     ("cmd-delete", "Delete to line end", "Text fields"),
@@ -50,6 +59,36 @@ const BASE: &[(&str, &str, &str)] = &[
     ("cmd-c", "Copy", "Selectable text"),
 ];
 
+/// Left out: Alt-Shift-↑/↓, which our own Input bindings already take.
+const LINUX_BASE: &[(&str, &str, &str)] = &[
+    ("ctrl-backspace", "Delete word back", "Text fields"),
+    ("ctrl-delete", "Delete word forward", "Text fields"),
+    ("ctrl-enter", "Secondary Enter", "Text fields"),
+    ("ctrl-]", "Indent", "Text fields"),
+    ("ctrl-[", "Outdent", "Text fields"),
+    ("ctrl-a", "Select all", "Text fields"),
+    ("ctrl-c", "Copy", "Text fields"),
+    ("ctrl-x", "Cut", "Text fields"),
+    ("ctrl-v", "Paste", "Text fields"),
+    ("ctrl-z", "Undo", "Text fields"),
+    ("ctrl-y", "Redo", "Text fields"),
+    ("ctrl-f", "Find", "Text fields"),
+    ("ctrl-h", "Replace", "Text fields"),
+    ("ctrl-.", "Code actions", "Text fields"),
+    ("ctrl-home", "Text start", "Text fields"),
+    ("ctrl-end", "Text end", "Text fields"),
+    ("ctrl-shift-home", "Select to start", "Text fields"),
+    ("ctrl-shift-end", "Select to end", "Text fields"),
+    ("ctrl-left", "Previous word", "Text fields"),
+    ("ctrl-right", "Next word", "Text fields"),
+    ("ctrl-shift-left", "Select previous word", "Text fields"),
+    ("ctrl-shift-right", "Select next word", "Text fields"),
+    ("alt-shift-left", "Select previous word", "Text fields"),
+    ("alt-shift-right", "Select next word", "Text fields"),
+    ("ctrl-a", "Select all", "Selectable text"),
+    ("ctrl-c", "Copy", "Selectable text"),
+];
+
 /// Keys macOS takes before the app sees them.
 const SYSTEM: &[(&str, &str)] = &[
     ("cmd-tab", "switching apps"),
@@ -63,6 +102,42 @@ const SYSTEM: &[(&str, &str)] = &[
     ("cmd-`", "cycling windows"),
     ("ctrl-cmd-space", "Emoji & Symbols"),
     ("cmd-alt-escape", "Force Quit"),
+];
+
+/// Keys GNOME takes out of the box (`org.gnome.desktop.wm.keybindings`, `org.gnome.mutter.keybindings`, `org.gnome.shell.keybindings`). Other desktops
+/// differ, and users rebind them, so these warn instead of refusing.
+const GNOME: &[(&str, &str)] = &[
+    ("ctrl-alt-left", "switching workspaces"),
+    ("ctrl-alt-right", "switching workspaces"),
+    ("ctrl-alt-up", "switching workspaces"),
+    ("ctrl-alt-down", "switching workspaces"),
+    ("super-alt-left", "switching workspaces"),
+    ("super-alt-right", "switching workspaces"),
+    ("ctrl-alt-shift-left", "moving windows between workspaces"),
+    ("ctrl-alt-shift-right", "moving windows between workspaces"),
+    ("ctrl-alt-shift-up", "moving windows between workspaces"),
+    ("ctrl-alt-shift-down", "moving windows between workspaces"),
+    ("alt-tab", "switching apps"),
+    ("alt-shift-tab", "switching apps"),
+    ("super-tab", "switching apps"),
+    ("alt-`", "switching windows"),
+    ("ctrl-alt-tab", "switching panels"),
+    ("alt-f2", "the Run a command prompt"),
+    ("alt-f4", "closing windows"),
+    ("alt-space", "the window menu"),
+    ("super-space", "switching input sources"),
+    ("super-pageup", "switching workspaces"),
+    ("super-pagedown", "switching workspaces"),
+    ("super-left", "tiling windows"),
+    ("super-right", "tiling windows"),
+    ("super-up", "maximizing windows"),
+    ("super-down", "restoring windows"),
+    ("super-h", "hiding windows"),
+    ("super-a", "showing apps"),
+    ("super-s", "Quick Settings"),
+    ("super-v", "notifications"),
+    ("super-l", "locking the screen"),
+    ("ctrl-alt-delete", "logging out"),
 ];
 
 /// ⌃ and a letter in a shell. On macOS no binding keeps them for the terminal, so a shortcut on one takes it.
@@ -200,13 +275,11 @@ fn pool_for(rows: &[Shortcut], c: &Custom, editing: Option<usize>) -> Vec<Held> 
             out.push(Held { row: Some(r), key: key_of(b), label: row.label.into(), place: row.place, kind, at });
         }
     }
-    if cfg!(target_os = "macos") {
-        let ours: Vec<String> = out.iter().filter(|h| h.place.is_none() && (editing.is_none() || h.row != editing)).map(|h| h.key.clone()).collect();
-        let base = BASE.iter().map(|(key, label, place)| (canon(key), label, place)).filter(|(key, _, _)| !ours.contains(key));
-        let base: Vec<Held> =
-            base.map(|(key, label, place)| Held { row: None, key, label: (*label).into(), place: Some(place), kind: Kind::Base, at: -1 }).collect();
-        out.splice(0..0, base);
-    }
+    let ours: Vec<String> = out.iter().filter(|h| h.place.is_none() && (editing.is_none() || h.row != editing)).map(|h| h.key.clone()).collect();
+    let base = BASE.iter().map(|(key, label, place)| (canon(key), label, place)).filter(|(key, _, _)| !ours.contains(key));
+    let base: Vec<Held> =
+        base.map(|(key, label, place)| Held { row: None, key, label: (*label).into(), place: Some(place), kind: Kind::Base, at: -1 }).collect();
+    out.splice(0..0, base);
     for b in keys::bindings() {
         let key = key_of(&b);
         let label = match b.keystrokes()[0].inner().key.as_str() {
@@ -229,12 +302,16 @@ fn capitalized(s: &str) -> String {
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-/// What macOS uses `key` for, if it takes it first.
+/// What the desktop uses `key` for, if it takes it first: macOS, or GNOME on Linux.
 fn system(key: &str) -> Option<&'static str> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    SYSTEM.iter().find(|(k, _)| canon(k) == key).map(|(_, what)| *what)
+    let taken = if cfg!(target_os = "macos") {
+        SYSTEM
+    } else if cfg!(target_os = "linux") {
+        GNOME
+    } else {
+        &[]
+    };
+    taken.iter().find(|(k, _)| canon(k) == key).map(|(_, what)| *what)
 }
 
 /// The readline key ⌃ and a letter would take from terminal programs, on macOS.
@@ -254,7 +331,11 @@ pub(crate) fn conflicts(rows: &[Shortcut], c: &Custom, row: usize, slot: Slot, k
     let (place, g, mine_label) = (me.place, compact(key), me.label);
     let mut notes = Vec::new();
     if let Some(what) = system(key) {
-        notes.push(Note::new(Level::Refuse, format!("macOS uses **{g}** for {what}. Pick another shortcut.")));
+        notes.push(if cfg!(target_os = "macos") {
+            Note::new(Level::Refuse, format!("macOS uses **{g}** for {what}. Pick another shortcut."))
+        } else {
+            Note::new(Level::Warn, format!("GNOME uses **{g}** for {what}, so there it never reaches Zoes."))
+        });
     }
     if me.chips(c).iter().any(|chip| chip.key == key && chip.slot != slot) {
         notes.push(Note::new(Level::Refuse, format!("This action already has **{g}**.")));
@@ -615,6 +696,36 @@ mod tests {
             first(&Custom::default(), "Toggle sidebar", Slot::New, "cmd-h"),
             (Level::Refuse, "macOS uses ⌘H for Hide Zoes. Pick another shortcut.".into())
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn keys_gnome_takes_warn_on_linux() {
+        assert_eq!(
+            first(&Custom::default(), "Toggle sidebar", Slot::New, "cmd-alt-left"),
+            (Level::Warn, format!("GNOME uses {} for switching workspaces, so there it never reaches Zoes.", compact(&k("cmd-alt-left"))))
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn no_shipped_shortcut_sits_on_a_key_gnome_takes() {
+        let taken: Vec<String> = GNOME.iter().map(|(key, _)| canon(key)).collect();
+        let clashes: Vec<String> = Custom::default().keymap().iter().map(key_of).filter(|key| taken.contains(key)).collect();
+        assert!(clashes.is_empty(), "{clashes:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_global_key_takes_a_text_fields_key_on_linux_too() {
+        let c = Custom::default();
+        assert_eq!(
+            first(&c, "Go to Activity", Slot::New, "cmd-z"),
+            (Level::Warn, format!("Text fields lose {} (Undo): your shortcut runs before them.", compact(&k("cmd-z"))))
+        );
+        let mut edited = c.clone();
+        put(&mut edited, &SHORTCUTS[at("Go to Activity")], Slot::New, &k("cmd-z"));
+        assert_eq!(dispatch(&edited, "cmd-z", &["Root", "Input"])[0], "desktop::OpenActivity");
     }
 
     #[test]
