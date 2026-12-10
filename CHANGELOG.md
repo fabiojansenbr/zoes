@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.90
+
+- feat(desktop): add Zoes to the Linux app menu and Windows Start menu (#721): (740562cc)
+- Background image shows only on the New session page (#720): (110e36f7)
+- fix(ios): call the notification-tap completion handler on the main thread (#719): (9bdd8c46)
+- fix(desktop): Providers rows round their hover at the card's corners and track the pointer (#718): (fdd39b89)
+- Site and README point iPhone users to the TestFlight public beta (#717): (dceecd63)
+
 ## 0.1.89
 
 - fix(pocketd): retry a host that refused the key when a phone or desktop says hello (#714): (817c7b67)
