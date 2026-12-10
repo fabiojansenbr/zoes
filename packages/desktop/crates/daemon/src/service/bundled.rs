@@ -89,11 +89,7 @@ pub fn open_at_login(on: bool) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        let dir = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .ok_or("HOME isn't set")?
-            .join("autostart");
+        let dir = xdg_dir("XDG_CONFIG_HOME", ".config")?.join("autostart");
         let path = dir.join(format!("{}.desktop", channel::bundle_id()));
         if !on {
             return match std::fs::remove_file(&path) {
@@ -102,27 +98,132 @@ pub fn open_at_login(on: bool) -> Result<(), String> {
             };
         }
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        std::fs::write(&path, autostart_entry(&exe.to_string_lossy())).map_err(|e| e.to_string())
+        std::fs::write(&path, autostart_entry(&exe.to_string_lossy(), channel::bundle_id())).map_err(|e| e.to_string())
     }
+}
+
+/// Points the app-menu entry at this binary; runs every launch so a moved folder is picked up.
+pub fn add_to_app_menu() {
+    if let Err(e) = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| app_menu_entry(&exe)) {
+        eprintln!("app menu entry: {e}");
+    }
+}
+
+#[cfg(not(windows))]
+fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
+    let id = channel::bundle_id();
+    let data = xdg_dir("XDG_DATA_HOME", ".local/share")?;
+    // hicolor has no 1024x1024 folder; a 1024px icon is the doubled 512.
+    let icons = data.join("icons/hicolor/512x512@2/apps");
+    let apps = data.join("applications");
+    for dir in [&icons, &apps] {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let icon: &[u8] = include_bytes!("../../../../assets/AppIcon.png");
+    let icon_path = icons.join(format!("{id}.png"));
+    if std::fs::read(&icon_path).ok().as_deref() != Some(icon) {
+        std::fs::write(icon_path, icon).map_err(|e| e.to_string())?;
+    }
+    let path = apps.join(format!("{id}.desktop"));
+    let exe = exe.to_string_lossy();
+    // A menu editor saves the user's changes (hidden, renamed) into this file; replace it only once the app has moved.
+    if std::fs::read_to_string(&path).is_ok_and(|old| old.lines().any(|l| l == exec_line(&exe))) {
+        return Ok(());
+    }
+    std::fs::write(path, desktop_entry(&exe, id)).map_err(|e| e.to_string())
+}
+
+/// Start menu shortcut with the process's AppUserModelID, so the taskbar groups the window and pins under it.
+#[cfg(windows)]
+fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
+    use std::mem::ManuallyDrop;
+    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile};
+    use windows::Win32::System::Variant::VT_LPWSTR;
+    use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+    use windows::Win32::UI::Shell::{IShellLinkW, SHStrDupW, ShellLink};
+    use windows::core::{HSTRING, Interface};
+
+    let programs = std::env::var_os("APPDATA").map(PathBuf::from).ok_or("APPDATA isn't set")?.join(r"Microsoft\Windows\Start Menu\Programs");
+    let shortcut = || -> windows::core::Result<()> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&HSTRING::from(exe.as_os_str()))?;
+            // The ID must be a VT_LPWSTR, which windows-rs has no constructor for; PropVariantClear on drop frees the copy.
+            let id = PROPVARIANT {
+                Anonymous: PROPVARIANT_0 {
+                    Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
+                        vt: VT_LPWSTR,
+                        Anonymous: PROPVARIANT_0_0_0 { pwszVal: SHStrDupW(&HSTRING::from(channel::bundle_id()))? },
+                        ..Default::default()
+                    }),
+                },
+            };
+            let store: IPropertyStore = link.cast()?;
+            store.SetValue(&PKEY_AppUserModel_ID, &id)?;
+            store.Commit()?;
+            link.cast::<IPersistFile>()?.Save(&HSTRING::from(programs.join("Zoes.lnk").as_os_str()), true)
+        }
+    };
+    shortcut().map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn xdg_dir(var: &str, default: &str) -> Result<PathBuf, String> {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(default)))
+        .ok_or_else(|| "HOME isn't set".to_string())
 }
 
 /// Only macOS can switch the service off behind the app's back, so there is nothing to open.
 pub fn open_login_items() {}
 
 #[cfg(not(windows))]
-fn autostart_entry(exe: &str) -> String {
-    // The Exec key quotes with "…" and escapes ", `, $ and \ inside them.
-    let exe: String = exe.chars().flat_map(|c| if matches!(c, '"' | '`' | '$' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
-    format!("[Desktop Entry]\nType=Application\nName=Zoes\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n")
+fn exec_line(exe: &str) -> String {
+    // The Exec key quotes with "…", escapes ", `, $ and \ inside them, and doubles % so it isn't a field code. The
+    // key's string unescaping runs first, so each of those backslashes is itself written doubled.
+    let exe: String = exe
+        .chars()
+        .flat_map(|c| match c {
+            '"' | '`' | '$' => vec!['\\', '\\', c],
+            '\\' => vec!['\\'; 4],
+            '%' => vec!['%', '%'],
+            _ => vec![c],
+        })
+        .collect();
+    format!("Exec=\"{exe}\"")
+}
+
+#[cfg(not(windows))]
+fn desktop_entry(exe: &str, id: &str) -> String {
+    format!("[Desktop Entry]\nType=Application\nName=Zoes\n{}\nIcon={id}\nStartupWMClass={id}\nCategories=Development;\n", exec_line(exe))
+}
+
+#[cfg(not(windows))]
+fn autostart_entry(exe: &str, id: &str) -> String {
+    desktop_entry(exe, id) + "X-GNOME-Autostart-enabled=true\n"
 }
 
 #[cfg(all(test, not(windows)))]
 mod tests {
-    use super::autostart_entry;
+    use super::{autostart_entry, desktop_entry};
 
     #[test]
     fn the_autostart_entry_quotes_the_app_path() {
-        assert!(autostart_entry("/opt/Any where/anywhere").contains("Exec=\"/opt/Any where/anywhere\"\n"));
-        assert!(autostart_entry("/home/a$b/x").contains("Exec=\"/home/a\\$b/x\"\n"));
+        assert!(autostart_entry("/opt/Any where/anywhere", "id").contains("Exec=\"/opt/Any where/anywhere\"\n"));
+        assert!(autostart_entry("/home/a$b/x", "id").contains("Exec=\"/home/a\\\\$b/x\"\n"));
+        assert!(autostart_entry("/home/100%/x", "id").contains("Exec=\"/home/100%%/x\"\n"));
+    }
+
+    #[test]
+    fn the_app_menu_entry_names_its_icon_and_window_by_the_app_id() {
+        let entry = desktop_entry("/opt/Zoes/pocket-desktop", "dev.mingo.anywhere");
+        assert!(entry.starts_with("[Desktop Entry]\n"));
+        assert!(entry.contains("\nIcon=dev.mingo.anywhere\n"));
+        assert!(entry.contains("\nStartupWMClass=dev.mingo.anywhere\n"));
+        assert!(!entry.contains("Autostart"));
     }
 }

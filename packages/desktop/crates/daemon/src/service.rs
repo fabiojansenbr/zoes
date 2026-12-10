@@ -7,7 +7,7 @@ mod bundled;
 #[cfg(windows)]
 pub use bundled::own_token;
 #[cfg(not(target_os = "macos"))]
-pub use bundled::{bundle_version, open_at_login, open_login_items, register, restart, status};
+pub use bundled::{add_to_app_menu, bundle_version, open_at_login, open_login_items, register, restart, status};
 
 /// What macOS reports for the bundled agent (`SMAppServiceStatus`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -24,6 +24,14 @@ objc2-service-management = { workspace = true, features = ["block2"] }
 [target.'cfg(windows)'.dependencies]
 uds_windows.workspace = true
 which.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Storage_EnhancedStorage",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
 
 [lints]
 workspace = true

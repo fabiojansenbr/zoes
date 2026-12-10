@@ -57,6 +57,9 @@ import Docs from "../../layouts/Docs.astro";
 					<li>Run <code>pocket-desktop</code> from that folder. On Windows, run <code>pocket-desktop.exe</code>.</li>
 				</ol>
 				<p>On first launch, pocketd installs itself as a background service. On Linux it is a systemd user service. On Windows it is a scheduled task.</p>
+				<p>Each launch also adds Zoes, with its icon, to the app menu on Linux and the Start menu on Windows, pointing at the folder you ran it from. If you move the folder, run <code>pocket-desktop</code> from its new place once to update the entry.</p>
+				<p>The Linux build needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later) and these libraries, which a desktop install usually has: libxcb, libxkbcommon and libxkbcommon-x11, plus libwayland-client and libwayland-egl on Wayland, and Vulkan or EGL for drawing. On Debian or Ubuntu:</p>
+				<pre><code>sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-egl1 libvulkan1 libegl1</code></pre>
 
 				<h2 id="install-an-agent">Install an agent</h2>
 				<p>Zoes doesn't include any agent. It runs the agent command line tools it finds on your login <code>PATH</code>. Install at least one and sign in to it. The commands for each agent are in <a href="/docs/agents">Supported agents</a>.</p>

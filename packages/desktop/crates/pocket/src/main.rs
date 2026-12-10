@@ -68,6 +68,8 @@ use store::Store;
 fn main() {
     if channel::is_release() {
         std::thread::spawn(daemon::service::register_if_needed);
+        #[cfg(not(target_os = "macos"))]
+        std::thread::spawn(daemon::service::add_to_app_menu);
     }
     let capture = capture::Capture::from_args();
     let own = daemon::Endpoint::own();
@@ -137,6 +139,7 @@ fn main() {
             window_background: theme::window_background(),
             // Else AppKit drags the window from the titlebar band before a tab there sees the press; drag_area moves it instead.
             app_owns_titlebar_drag: true,
+            app_id: Some(channel::bundle_id().into()),
             ..Default::default()
         };
         if capture.is_some() {

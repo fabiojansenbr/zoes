@@ -52,6 +52,7 @@ pub(super) fn open(source: SharedString, canvas: Token, heading: Option<SharedSt
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display.map(|d| d.id()), size(px(w), px(h)), cx))),
         titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
         window_min_size: Some(size(px(640.), px(360.))),
+        app_id: Some(channel::bundle_id().into()),
         ..Default::default()
     };
     if let Ok(handle) = cx.open_window(options, |window, cx| cx.new(|cx| Popup::new(source, canvas, window, cx))) {
