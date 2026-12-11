@@ -36,6 +36,47 @@ const IPC_SCRIPT: &str = "(() => {
     Object.defineProperty(window, 'ipc', { value: ipc });
 })();";
 
+/// The prefix of a console message saying what a copy or cut in a frame put on the clipboard; see [`COPY_SCRIPT`].
+pub(super) const COPIED: &str = "__anywhere_copied__:";
+
+/// Run in every frame before its own scripts. Chromium without a window of its own keeps its clipboard to itself, so
+/// what a frame copies (the user's copy or cut, or the page's own copy button) also goes to the app: what the page set
+/// as the copy's text, else the selection.
+const COPY_SCRIPT: &str = "(() => {
+    const debug = console.debug.bind(console);
+    const post = (t) => { if (typeof t === 'string' && t) debug('__anywhere_copied__:' + t); };
+    const selected = () => {
+        const e = document.activeElement;
+        if ((e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) && typeof e.selectionStart === 'number') {
+            return e.value.slice(e.selectionStart, e.selectionEnd);
+        }
+        return String(getSelection());
+    };
+    let pending = null;
+    const setData = DataTransfer.prototype.setData;
+    DataTransfer.prototype.setData = function (type, data) {
+        if (pending && ['text', 'text/plain'].includes(String(type).toLowerCase())) pending.data = String(data);
+        return setData.call(this, type, data);
+    };
+    for (const kind of ['copy', 'cut']) {
+        addEventListener(kind, (e) => {
+            const p = (pending = { data: null, selected: selected() });
+            setTimeout(() => {
+                if (pending === p) pending = null;
+                post(p.data ?? (e.defaultPrevented ? '' : p.selected));
+            });
+        }, true);
+    }
+    const clip = navigator.clipboard;
+    if (clip && clip.writeText) {
+        const write = clip.writeText.bind(clip);
+        clip.writeText = (t) => {
+            post(String(t));
+            return write(t).catch(() => {});
+        };
+    }
+})();";
+
 /// Where the engine keeps cookies, storage and its cache; unset, pages forget everything when the app quits.
 pub fn set_profile(dir: PathBuf) {
     let _ = PROFILE.set(dir);
@@ -230,10 +271,8 @@ wrap_render_process_handler! {
     impl RenderProcessHandler {
         fn on_context_created(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             let (Some(frame), Some(context)) = (frame, context) else { return };
-            if frame.is_main() == 0 {
-                return;
-            }
-            for script in [IPC_SCRIPT, crate::pick::SCRIPT] {
+            let scripts: &[&str] = if frame.is_main() == 0 { &[COPY_SCRIPT] } else { &[COPY_SCRIPT, IPC_SCRIPT, crate::pick::SCRIPT] };
+            for &script in scripts {
                 let (mut value, mut exception) = (None, None);
                 context.eval(Some(&script.into()), None, 0, Some(&mut value), Some(&mut exception));
             }

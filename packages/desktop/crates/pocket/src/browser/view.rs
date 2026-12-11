@@ -1,4 +1,5 @@
 use super::CONTEXT;
+use super::ask::{MenuItem, Sheet, menu_items};
 use super::surface::{self, Surface, Typing};
 use crate::actions::{Back, FocusAddress, Forward, PageEdit, Reload};
 use crate::desktop::Desktop;
@@ -10,6 +11,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 use theme::*;
+use ui::Variant;
 use workspace::tree::PaneId;
 
 pub(crate) struct Slot {
@@ -32,6 +34,10 @@ struct Look {
     focus: Option<FocusHandle>,
     /// An open menu a page under it must make room for.
     menu: Option<Bounds<Pixels>>,
+    /// The page's question, numbered, for the sheet over it.
+    ask: Option<(u64, Sheet)>,
+    /// The page's right-click menu: where, in the page, and its rows.
+    page_menu: Option<(Point<Pixels>, Vec<Option<MenuItem>>)>,
 }
 
 fn button(id: &'static str, glyph: impl IntoElement) -> Stateful<Div> {
@@ -62,15 +68,23 @@ fn reload_glyph(loading: bool, reduce_motion: bool) -> AnyElement {
 pub(crate) enum BrowserEvent {
     Browse(String),
     Pick,
+    /// The sheet's OK (true) or Cancel, with what its field holds.
+    Answer(bool, String),
+    /// A row of the page's menu, or `None` as it shut.
+    MenuPick(Option<MenuItem>),
 }
 
 /// One pane's browser tab: its toolbar and address bar over the page, which WebKit draws above GPUI, or which the app
 /// draws itself ([`web::OFFSCREEN`]).
 pub(crate) struct BrowserPane {
     address: Entity<InputState>,
+    /// A `prompt`'s field in the sheet.
+    field: Entity<InputState>,
+    /// The question the sheet last showed, to set up the next one once.
+    asked: u64,
     look: Option<Look>,
     typing: Typing,
-    _sub: Subscription,
+    _subs: [Subscription; 2],
 }
 
 impl EventEmitter<BrowserEvent> for BrowserPane {}
@@ -86,7 +100,103 @@ impl BrowserPane {
                 cx.emit(BrowserEvent::Browse(text.to_string()));
             }
         });
-        Self { address, look: None, typing: Typing::new(), _sub: sub }
+        let field = cx.new(|cx| InputState::new(window, cx));
+        let enter = cx.subscribe_in(&field, window, |this, _, ev: &InputEvent, _, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                this.answer(true, cx);
+            }
+        });
+        Self { address, field, asked: 0, look: None, typing: Typing::new(), _subs: [sub, enter] }
+    }
+
+    fn answer(&mut self, ok: bool, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).value().to_string();
+        cx.emit(BrowserEvent::Answer(ok, text));
+    }
+
+    /// The page's question over it, holding the pointer and the keys until answered.
+    fn sheet(&self, sheet: &Sheet, cx: &mut Context<Self>) -> Stateful<Div> {
+        let ok =
+            ui::large(ui::button("page-ask-ok", Variant::Primary, None, sheet.ok)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.answer(true, cx)));
+        let cancel = sheet.cancel.map(|c| {
+            ui::large(ui::button("page-ask-cancel", Variant::Secondary, None, c)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.answer(false, cx)))
+        });
+        let card = ui::sheet(div())
+            .w(px(400.))
+            .max_w(relative(0.9))
+            .line_height(relative(1.45))
+            .rounded(px(R_DIALOG))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px(px(16.))
+                    .pt(px(16.))
+                    .pb(px(12.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(sheet.title.clone()))
+                    .when(!sheet.message.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("page-ask-message")
+                                .max_h(px(240.))
+                                .overflow_y_scroll()
+                                .text_size(px(13.))
+                                .text_color(TEXT_BODY)
+                                .child(sheet.message.clone()),
+                        )
+                    })
+                    .when(sheet.field.is_some(), |d| {
+                        d.child(
+                            div()
+                                .mt(px(4.))
+                                .h(px(30.))
+                                .px(px(9.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(8.))
+                                .bg(FILL_2)
+                                .text_size(px(13.))
+                                .child(Input::new(&self.field).appearance(false).p_0()),
+                        )
+                    }),
+            )
+            .child(div().px(px(16.)).py(px(12.)).flex().justify_end().gap(px(8.)).border_t_1().border_color(HAIRLINE).children(cancel).child(ok));
+        div().id("page-ask").absolute().inset_0().occlude().bg(SCRIM).flex().items_start().justify_center().pt(px(56.)).child(card)
+    }
+
+    /// The page's right-click menu, hung where the click landed.
+    fn page_menu(&self, at: Point<Pixels>, rows: &[Option<MenuItem>], cx: &mut Context<Self>) -> Div {
+        let rows = rows.iter().enumerate().map(|(i, row)| match *row {
+            None => ui::menu_divider().into_any_element(),
+            Some(item) => div()
+                .id(("page-menu-row", i))
+                .h(px(30.))
+                .px(px(10.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .rounded(px(8.))
+                .cursor_pointer()
+                .text_size(px(13.5))
+                .text_color(TEXT)
+                .hover(|s| s.bg(FILL_2))
+                .child(item.label())
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::MenuPick(Some(item)))))
+                .into_any_element(),
+        });
+        let menu = ui::pop(div().id("page-menu"))
+            .w(px(220.))
+            .p(px(6.))
+            .flex()
+            .flex_col()
+            .occlude()
+            .on_mouse_down_out(cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(BrowserEvent::MenuPick(None))))
+            .children(rows);
+        div().absolute().left(at.x).top(at.y).child(deferred(anchored().snap_to_window_with_margin(px(8.)).child(menu)).with_priority(1))
     }
 
     pub(crate) fn focus_address(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -153,10 +263,30 @@ impl Render for BrowserPane {
                     cx.open_url(&url);
                 }
             })));
-        let (page, focus, focused, menu) = (look.page.clone(), look.focus.clone(), look.focus.is_some(), look.menu);
+        let (page, focus, menu) = (look.page.clone(), look.focus.clone(), look.menu);
         let (shot, sim) = (look.shot.clone(), look.sim);
+        let (ask, page_menu) = (look.ask.clone(), look.page_menu.clone());
+        // While the page asks, the sheet holds the keys; a page holding them would take its Enter.
+        let focused = look.focus.is_some() && ask.is_none();
+        if let Some((n, sheet)) = &ask
+            && self.asked != *n
+        {
+            self.asked = *n;
+            match &sheet.field {
+                Some(text) => self.field.update(cx, |f, cx| {
+                    f.set_value(text.clone(), window, cx);
+                    f.focus(window, cx);
+                    f.select_all(window, cx);
+                }),
+                None => {
+                    if let Some(focus) = &focus {
+                        window.focus(focus, cx);
+                    }
+                }
+            }
+        }
         self.look = Some(look);
-        let keys = web::OFFSCREEN.then(|| (page.clone(), focus.clone()));
+        let keys = (web::OFFSCREEN && ask.is_none()).then(|| (page.clone(), focus.clone()));
         let place = match page {
             Some(page) if web::OFFSCREEN => {
                 let (entity, held, focus) = (cx.entity(), page.clone(), focus.filter(|_| focused));
@@ -219,8 +349,39 @@ impl Render for BrowserPane {
                     }
                 })
             })
+            // On the pane, which holds the keys unless the prompt's field does.
+            .when(ask.is_some(), |d| {
+                d.on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| match e.keystroke.key.as_str() {
+                    "escape" => {
+                        this.answer(false, cx);
+                        cx.stop_propagation();
+                    }
+                    "enter" => {
+                        this.answer(true, cx);
+                        cx.stop_propagation();
+                    }
+                    _ => {}
+                }))
+            })
+            .when(page_menu.is_some(), |d| {
+                d.on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        cx.emit(BrowserEvent::MenuPick(None));
+                        cx.stop_propagation();
+                    }
+                }))
+            })
             .when(!sim, |d| d.child(bar))
-            .child(div().flex_1().min_h_0().relative().child(place).when_some(shot, |d, shot| d.child(img(shot).absolute().inset_0().size_full().opacity(0.6))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(place)
+                    .when_some(shot, |d, shot| d.child(img(shot).absolute().inset_0().size_full().opacity(0.6)))
+                    .when_some(page_menu.filter(|_| ask.is_none()), |d, (at, rows)| d.child(self.page_menu(at, &rows, cx)))
+                    .when_some(ask, |d, (_, sheet)| d.child(self.sheet(&sheet, cx))),
+            )
     }
 }
 
@@ -251,10 +412,20 @@ impl BrowserPane {
         }
     }
 
-    fn page_edit(&mut self, edit: &PageEdit, _: &mut Window, _: &mut Context<Self>) {
+    fn page_edit(&mut self, edit: &PageEdit, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(page) = self.page() {
-            page.edit(edit.0);
+            paste_or_edit(&page, edit.0, cx);
         }
+    }
+}
+
+/// `edit` in the page. A page the app draws pastes the app's clipboard, typed in: Chromium's own isn't the system's.
+pub(crate) fn paste_or_edit(page: &Surface, edit: web::Edit, cx: &App) {
+    if !(web::OFFSCREEN && edit == web::Edit::Paste) {
+        return page.edit(edit);
+    }
+    if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()).filter(|t| !t.is_empty()) {
+        page.send(web::Input::Text(text));
     }
 }
 
@@ -324,6 +495,11 @@ impl Desktop {
             shot: b.shot.clone(),
             focus: (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone()),
             menu: (!web::OFFSCREEN && self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame()),
+            ask: b.asking.as_ref().map(|a| (b.asked, a.sheet(&b.url))),
+            page_menu: b.menu.as_ref().map(|m| {
+                let rows = menu_items(m, b.page.as_ref().is_some_and(|p| p.can_go_back()), b.page.as_ref().is_some_and(|p| p.can_go_forward()));
+                (point(px(m.x), px(m.y)), rows)
+            }),
         };
         view.update(cx, |p, _| p.look = Some(look));
         div().flex_1().min_h_0().flex().flex_col().child(view)
@@ -344,6 +520,8 @@ impl Desktop {
         match ev {
             BrowserEvent::Browse(text) => self.browse(id, web::resolve(text, self.store.browser.search_url()), window, cx),
             BrowserEvent::Pick => self.toggle_pick(id, window, cx),
+            BrowserEvent::Answer(ok, text) => self.answer_page(id, *ok, text.clone(), window, cx),
+            BrowserEvent::MenuPick(item) => self.page_menu_pick(id, *item, window, cx),
         }
     }
 }

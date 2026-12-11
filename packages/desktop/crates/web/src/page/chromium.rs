@@ -16,8 +16,11 @@ use super::{Edit, Rect, marks_json};
 use crate::{Button, Cursor, Event, Input};
 use cef::{Browser, BrowserSettings, CefString, ImplBrowser, ImplBrowserHost, ImplFrame, KeyEvent, KeyEventType, MouseButtonType, MouseEvent, WindowInfo};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 pub use engine::{Gpu, pump, set_gpu, set_profile, set_waker, subprocess};
 
@@ -78,6 +81,10 @@ struct Shared {
     fresh: Cell<bool>,
     /// A frame didn't import: the page opens again drawing through memory.
     failed: Cell<bool>,
+    /// Downloads under way, by CEF's id, and the path each saves to.
+    saving: RefCell<HashMap<u32, PathBuf>>,
+    /// When the user last pressed, typed or edited in the page.
+    touched: Cell<Option<Instant>>,
 }
 
 impl Shared {
@@ -151,6 +158,8 @@ impl Page {
             popup_texture: RefCell::default(),
             fresh: Cell::new(false),
             failed: Cell::new(false),
+            saving: RefCell::default(),
+            touched: Cell::new(None),
         });
         let browser = open(url, &shared)?;
         engine::PAGES.set(engine::PAGES.get() + 1);
@@ -274,12 +283,15 @@ impl Page {
         }
     }
 
+    /// Copy and cut also reach the app, as [`Event::Copied`]. Paste is the app's to send, as [`Input::Text`]:
+    /// Chromium would read a clipboard of its own, and wait on it.
     pub fn edit(&self, edit: Edit) {
+        self.shared.touched.set(Some(Instant::now()));
         let Some(frame) = self.browser().focused_frame().or_else(|| self.browser().main_frame()) else { return };
         match edit {
             Edit::Copy => frame.copy(),
             Edit::Cut => frame.cut(),
-            Edit::Paste => frame.paste(),
+            Edit::Paste => {}
             Edit::SelectAll => frame.select_all(),
             Edit::Undo => frame.undo(),
             Edit::Redo => frame.redo(),
@@ -344,6 +356,7 @@ impl Page {
             Input::Move { x, y, held, mods } => host.send_mouse_move_event(Some(&mouse(x, y, input::flags(mods, held))), 0),
             Input::Leave => host.send_mouse_move_event(Some(&mouse(0., 0., 0)), 1),
             Input::Press { x, y, button, clicks, mods } => {
+                self.shared.touched.set(Some(Instant::now()));
                 (self.shared.sink)(Event::Pressed);
                 host.send_mouse_click_event(Some(&mouse(x, y, input::flags(mods, Some(button)))), kind(button), 0, clicks.clamp(1, 3) as _);
             }
@@ -352,6 +365,7 @@ impl Page {
             }
             Input::Wheel { x, y, dx, dy, mods } => host.send_mouse_wheel_event(Some(&mouse(x, y, input::flags(mods, None))), dx.round() as _, dy.round() as _),
             Input::KeyDown { key, mods } => {
+                self.shared.touched.set(Some(Instant::now()));
                 let code = input::vkey(&key);
                 let flags = input::flags(mods, None);
                 if code != 0 {

@@ -1,3 +1,4 @@
+pub(crate) mod ask;
 mod pick;
 mod simulator;
 pub(crate) mod surface;
@@ -34,6 +35,12 @@ pub(crate) struct Browser {
     pub(crate) picked_into: Option<String>,
     /// Whether this is the Simulator's tab, showing pocketd's page without the address bar.
     pub(crate) sim: bool,
+    /// What the page waits on the user for, shown over it in the tab.
+    pub(crate) asking: Option<ask::Asking>,
+    /// Counts the questions, so the sheet knows a new one.
+    pub(crate) asked: u64,
+    /// The right-click menu open over the page.
+    pub(crate) menu: Option<web::Menu>,
 }
 
 impl Browser {
@@ -290,6 +297,13 @@ impl Desktop {
             }
             // The view draws the newest frame.
             web::Event::Painted => {}
+            web::Event::Dialog { kind, message, reply } => self.ask_in_tab(id, ask::Asking::Dialog { kind, message, reply }, cx),
+            web::Event::DialogGone => self.dialog_gone(id, cx),
+            web::Event::Media { origin, camera, microphone, reply } => self.ask_in_tab(id, ask::Asking::Media { origin, camera, microphone, reply }, cx),
+            web::Event::Files { pick, reply } => self.pick_page_files(pick, reply, cx),
+            web::Event::Menu(menu) => b.menu = Some(menu),
+            web::Event::Download(d) => self.downloaded(d, cx),
+            web::Event::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             web::Event::Pressed => {
                 let focused = self.place(cx).is_some_and(|tree| {
                     self.workspaces.update(cx, |all, _| {

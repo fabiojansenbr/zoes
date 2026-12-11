@@ -50,6 +50,31 @@ pub enum Event {
     Posted(String),
     /// A page the app draws ([`crate::OFFSCREEN`]) has a new frame for [`Page::take_frame`].
     Painted,
+    /// A script's dialog, which the page waits on; `Some` answers OK, with what was typed into a `prompt`.
+    Dialog {
+        kind: crate::Dialog,
+        message: String,
+        reply: crate::Reply<String>,
+    },
+    /// The page took back any dialog it was waiting on, as it navigated away.
+    DialogGone,
+    /// A file input or a save asks for paths.
+    Files {
+        pick: crate::Files,
+        reply: crate::Reply<Vec<std::path::PathBuf>>,
+    },
+    /// `origin` asks for the camera, the microphone, or both.
+    Media {
+        origin: String,
+        camera: bool,
+        microphone: bool,
+        reply: crate::Reply<()>,
+    },
+    /// A right-click on the page, for the app's menu.
+    Menu(crate::Menu),
+    Download(crate::Download),
+    /// What the user copied or cut in a page that keeps a clipboard of its own, for the app's.
+    Copied(String),
 }
 
 /// Edits WKWebView takes only as responder actions: without an Edit menu, ⌘C in the page copies nothing.

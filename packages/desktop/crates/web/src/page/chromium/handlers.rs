@@ -1,16 +1,33 @@
-//! CEF's callbacks for a page: its pictures, title, address, loads, cursor, the windows and links it opens, and the
-//! messages its script posts. All run on the main thread, inside [`super::pump`].
+//! CEF's callbacks for a page: its pictures, title, address, loads, cursor, the windows and links it opens, the
+//! messages its script posts, and what it asks the app (dialogs, files, downloads, its right-click menu, the camera
+//! and microphone). All run on the main thread, inside [`super::pump`]; so do the replies, from the app's loop.
 
 use super::super::opens_here;
 use super::Shared;
-use super::engine::IPC;
-use crate::{Cursor, Event};
+use super::engine::{COPIED, IPC};
+use std::time::Duration;
+
+/// How long after the user's last press or key a frame's copy still counts as theirs.
+const COPY_WINDOW: Duration = Duration::from_secs(2);
+use crate::{Cursor, Event, Reply};
 use cef::*;
 use std::os::raw::c_int;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 pub(super) fn client(shared: Rc<Shared>) -> Client {
-    Handlers::new(Paint::new(shared.clone()), Display::new(shared.clone()), Loads::new(shared.clone()), Opens::new(shared.clone()), Links::new(shared))
+    Handlers::new(
+        Paint::new(shared.clone()),
+        Display::new(shared.clone()),
+        Loads::new(shared.clone()),
+        Opens::new(shared.clone()),
+        Links::new(shared.clone()),
+        shared,
+    )
+}
+
+fn text(s: Option<&CefString>) -> String {
+    s.map(|s| s.to_string()).unwrap_or_default()
 }
 
 fn url_of(browser: Option<&mut Browser>) -> String {
@@ -24,6 +41,8 @@ wrap_client! {
         loads: LoadHandler,
         opens: LifeSpanHandler,
         links: RequestHandler,
+        // For the handlers of what a page asks, made when CEF asks for them: rarely, unlike those above.
+        shared: Rc<Shared>,
     }
 
     impl Client {
@@ -45,6 +64,26 @@ wrap_client! {
 
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(self.links.clone())
+        }
+
+        fn jsdialog_handler(&self) -> Option<JsdialogHandler> {
+            Some(Dialogs::new(self.shared.clone()))
+        }
+
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            Some(FileDialogs::new(self.shared.clone()))
+        }
+
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(Downloads::new(self.shared.clone()))
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(Menus::new(self.shared.clone()))
+        }
+
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            Some(Permissions::new(self.shared.clone()))
         }
     }
 }
@@ -169,6 +208,13 @@ wrap_display_handler! {
 
         fn on_console_message(&self, _browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, _source: Option<&CefString>, _line: c_int) -> c_int {
             let Some(message) = message.map(|m| m.to_string()) else { return 0 };
+            if let Some(text) = message.strip_prefix(COPIED) {
+                // Only a copy the user just made: any script can log this, and the clipboard isn't the page's to fill.
+                if self.shared.touched.get().is_some_and(|t| t.elapsed() < COPY_WINDOW) {
+                    (self.shared.sink)(Event::Copied(text.to_string()));
+                }
+                return 1;
+            }
             let Some(body) = message.strip_prefix(IPC) else { return 0 };
             (self.shared.sink)(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string())));
             1
@@ -264,6 +310,224 @@ wrap_request_handler! {
         fn on_open_urlfrom_tab(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, target_url: Option<&CefString>, _target_disposition: WindowOpenDisposition, _user_gesture: c_int) -> c_int {
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
             (self.shared.sink)(if opens_here(&url) { Event::Open(url) } else { Event::External(url) });
+            1
+        }
+    }
+}
+
+wrap_jsdialog_handler! {
+    struct Dialogs {
+        shared: Rc<Shared>,
+    }
+
+    impl JsdialogHandler {
+        /// Without a window of its own, Chromium can't show these: it would cancel them. The app asks in the tab instead.
+        fn on_jsdialog(
+            &self,
+            _browser: Option<&mut Browser>,
+            _origin_url: Option<&CefString>,
+            dialog_type: JsdialogType,
+            message_text: Option<&CefString>,
+            default_prompt_text: Option<&CefString>,
+            callback: Option<&mut JsdialogCallback>,
+            _suppress_message: Option<&mut c_int>,
+        ) -> c_int {
+            let Some(callback) = callback.map(|c| c.clone()) else { return 0 };
+            let kind = if dialog_type == JsdialogType::ALERT {
+                crate::Dialog::Alert
+            } else if dialog_type == JsdialogType::CONFIRM {
+                crate::Dialog::Confirm
+            } else if dialog_type == JsdialogType::PROMPT {
+                crate::Dialog::Prompt(text(default_prompt_text))
+            } else {
+                return 0;
+            };
+            let reply = Reply::new(move |answer: Option<String>| callback.cont(answer.is_some() as _, answer.as_deref().map(CefString::from).as_ref()));
+            (self.shared.sink)(Event::Dialog { kind, message: text(message_text), reply });
+            1
+        }
+
+        fn on_before_unload_dialog(&self, _browser: Option<&mut Browser>, message_text: Option<&CefString>, is_reload: c_int, callback: Option<&mut JsdialogCallback>) -> c_int {
+            let Some(callback) = callback.map(|c| c.clone()) else { return 0 };
+            let reply = Reply::new(move |answer: Option<String>| callback.cont(answer.is_some() as _, None));
+            (self.shared.sink)(Event::Dialog { kind: crate::Dialog::Leave { reload: is_reload != 0 }, message: text(message_text), reply });
+            1
+        }
+
+        fn on_reset_dialog_state(&self, _browser: Option<&mut Browser>) {
+            (self.shared.sink)(Event::DialogGone);
+        }
+    }
+}
+
+wrap_dialog_handler! {
+    struct FileDialogs {
+        shared: Rc<Shared>,
+    }
+
+    impl DialogHandler {
+        fn on_file_dialog(
+            &self,
+            _browser: Option<&mut Browser>,
+            mode: FileDialogMode,
+            _title: Option<&CefString>,
+            default_file_path: Option<&CefString>,
+            _accept_filters: Option<&mut CefStringList>,
+            _accept_extensions: Option<&mut CefStringList>,
+            _accept_descriptions: Option<&mut CefStringList>,
+            callback: Option<&mut FileDialogCallback>,
+        ) -> c_int {
+            let Some(callback) = callback.map(|c| c.clone()) else { return 0 };
+            let pick = if mode == FileDialogMode::OPEN_MULTIPLE {
+                crate::Files::Open { many: true }
+            } else if mode == FileDialogMode::OPEN_FOLDER {
+                crate::Files::Folder
+            } else if mode == FileDialogMode::SAVE {
+                crate::Files::Save(crate::download_name(&text(default_file_path)))
+            } else {
+                crate::Files::Open { many: false }
+            };
+            let reply = Reply::new(move |paths: Option<Vec<PathBuf>>| match paths {
+                Some(paths) if !paths.is_empty() => {
+                    let mut list = CefStringList::new();
+                    for path in &paths {
+                        list.append(&path.to_string_lossy());
+                    }
+                    callback.cont(Some(&mut list));
+                }
+                _ => callback.cancel(),
+            });
+            (self.shared.sink)(Event::Files { pick, reply });
+            1
+        }
+    }
+}
+
+/// Where downloads go: the user's Downloads folder.
+fn downloads_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_DOWNLOAD_DIR").filter(|d| !d.is_empty()) {
+        return dir.into();
+    }
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Downloads")
+}
+
+wrap_download_handler! {
+    struct Downloads {
+        shared: Rc<Shared>,
+    }
+
+    impl DownloadHandler {
+        /// Chromium would ask where to save in a window it doesn't have, and drop the file: each goes straight to
+        /// Downloads, numbered beside one of the same name, and the app says when it lands.
+        fn can_download(&self, _browser: Option<&mut Browser>, _url: Option<&CefString>, _request_method: Option<&CefString>) -> c_int {
+            1
+        }
+
+        fn on_before_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            suggested_name: Option<&CefString>,
+            callback: Option<&mut BeforeDownloadCallback>,
+        ) -> c_int {
+            let (Some(item), Some(callback)) = (download_item, callback) else { return 0 };
+            let dir = downloads_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            let name = crate::download_name(&text(suggested_name));
+            let path = {
+                let saving = self.shared.saving.borrow();
+                crate::free_path(&dir, &name, |p| p.exists() || saving.values().any(|s| s == p))
+            };
+            self.shared.saving.borrow_mut().insert(item.id(), path.clone());
+            callback.cont(Some(&path.to_string_lossy().as_ref().into()), 0);
+            (self.shared.sink)(Event::Download(crate::Download::Started(name)));
+            1
+        }
+
+        fn on_download_updated(&self, _browser: Option<&mut Browser>, download_item: Option<&mut DownloadItem>, _callback: Option<&mut DownloadItemCallback>) {
+            let Some(item) = download_item else { return };
+            let (done, failed) = (item.is_complete() != 0, item.is_canceled() != 0 || item.is_interrupted() != 0);
+            if !done && !failed {
+                return;
+            }
+            // Each ends once: later updates of an ended download say nothing new.
+            let Some(path) = self.shared.saving.borrow_mut().remove(&item.id()) else { return };
+            let ended = if done {
+                crate::Download::Saved(path)
+            } else {
+                crate::Download::Failed(path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            };
+            (self.shared.sink)(Event::Download(ended));
+        }
+    }
+}
+
+fn non_empty(s: CefStringUserfree) -> Option<String> {
+    Some(CefString::from(&s).to_string()).filter(|s| !s.is_empty())
+}
+
+wrap_context_menu_handler! {
+    struct Menus {
+        shared: Rc<Shared>,
+    }
+
+    impl ContextMenuHandler {
+        /// Chromium's menu needs a window of its own; the app draws its own from what the click landed on.
+        fn run_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            _model: Option<&mut MenuModel>,
+            callback: Option<&mut RunContextMenuCallback>,
+        ) -> c_int {
+            if let Some(callback) = callback {
+                callback.cancel();
+            }
+            let Some(p) = params else { return 1 };
+            let image = (p.media_type() == ContextMenuMediaType::IMAGE).then(|| non_empty(p.source_url())).flatten();
+            let menu = crate::Menu {
+                x: p.xcoord() as f32,
+                y: p.ycoord() as f32,
+                link: non_empty(p.link_url()),
+                image,
+                selection: non_empty(p.selection_text()).unwrap_or_default(),
+                editable: p.is_editable() != 0,
+            };
+            (self.shared.sink)(Event::Menu(menu));
+            1
+        }
+    }
+}
+
+wrap_permission_handler! {
+    struct Permissions {
+        shared: Rc<Shared>,
+    }
+
+    impl PermissionHandler {
+        /// The camera and microphone, asked of the user in the tab; sharing the screen isn't offered.
+        fn on_request_media_access_permission(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut MediaAccessCallback>,
+        ) -> c_int {
+            let Some(callback) = callback.map(|c| c.clone()) else { return 0 };
+            let (mic, cam) = (MediaAccessPermissionTypes::DEVICE_AUDIO_CAPTURE.get_raw(), MediaAccessPermissionTypes::DEVICE_VIDEO_CAPTURE.get_raw());
+            let devices = requested_permissions & (mic | cam);
+            if devices == 0 || devices != requested_permissions {
+                callback.cancel();
+                return 1;
+            }
+            let reply = Reply::new(move |allow: Option<()>| match allow {
+                Some(()) => callback.cont(devices),
+                None => callback.cancel(),
+            });
+            let origin = text(requesting_origin);
+            (self.shared.sink)(Event::Media { origin, camera: devices & cam != 0, microphone: devices & mic != 0, reply });
             1
         }
     }

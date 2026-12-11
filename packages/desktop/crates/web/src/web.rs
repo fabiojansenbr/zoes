@@ -2,12 +2,14 @@
 //! app on Linux), and what turns typed or printed text into a URL.
 
 mod address;
+mod ask;
 mod link;
 mod offscreen;
 mod page;
 mod pick;
 
 pub use address::{file_url, host, resolve};
+pub use ask::{Dialog, Download, Files, Menu, Reply, download_name, free_path};
 pub use link::link_at;
 pub use offscreen::{Button, Cursor, Frame, Input, Mods};
 pub use page::{Edit, Event, Page, Parent, Rect};
