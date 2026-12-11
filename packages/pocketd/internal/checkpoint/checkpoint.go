@@ -172,12 +172,16 @@ func (g Git) Capture(ctx context.Context, dir, ref, message string) (Snapshot, e
 	defer os.Remove(index)
 	defer os.Remove(index + ".lock")
 	scratch := []string{"GIT_INDEX_FILE=" + index}
-	if snap.Head != "" {
-		if _, err := g.run(ctx, top, scratch, nil, "read-tree", snap.Head); err != nil {
+	// A copy of the real index keeps the stat data that lets `add` skip unchanged files; one read from HEAD hashes
+	// every file in the tree.
+	if !g.copyIndex(ctx, top, index) {
+		tree := []string{"read-tree", "--empty"}
+		if snap.Head != "" {
+			tree = []string{"read-tree", snap.Head}
+		}
+		if _, err := g.run(ctx, top, scratch, nil, tree...); err != nil {
 			return Snapshot{}, err
 		}
-	} else if _, err := g.run(ctx, top, scratch, nil, "read-tree", "--empty"); err != nil {
-		return Snapshot{}, err
 	}
 	if snap.Skipped, err = g.large(ctx, top); err != nil {
 		return Snapshot{}, err
@@ -214,6 +218,16 @@ var identity = []string{"GIT_AUTHOR_NAME=Zoes", "GIT_AUTHOR_EMAIL=checkpoint@zoe
 	"GIT_COMMITTER_NAME=Zoes", "GIT_COMMITTER_EMAIL=checkpoint@zoes.invalid"}
 
 // large are the untracked, unignored files over MaxFile, relative to top.
+// copyIndex puts a copy of the work tree's own index at to; false when it has none.
+func (g Git) copyIndex(ctx context.Context, top, to string) bool {
+	own, err := g.run(ctx, top, nil, nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return false
+	}
+	b, err := os.ReadFile(strings.TrimSpace(string(own)))
+	return err == nil && os.WriteFile(to, b, 0o600) == nil
+}
+
 func (g Git) large(ctx context.Context, top string) ([]string, error) {
 	out, err := g.run(ctx, top, nil, nil, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {
