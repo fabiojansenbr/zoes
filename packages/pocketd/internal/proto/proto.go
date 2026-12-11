@@ -278,15 +278,17 @@ type AgentSummary struct {
 	Status      string `json:"status"`
 	Failed      bool   `json:"failed,omitempty"`
 	// Error is the first line of the failed turn's error; only with Failed.
-	Error             string `json:"error,omitempty"`
-	Attached          bool   `json:"attached"`
-	Restore           string `json:"restore,omitempty"`
-	Compacting        bool   `json:"compacting,omitempty"`
-	Pinned            bool   `json:"pinned,omitempty"`
-	RemoteURL         string `json:"remoteUrl,omitempty"`
-	Epoch             int64  `json:"epoch"`
-	MaxSeq            int64  `json:"maxSeq"`
-	Resets            int64  `json:"resets,omitempty"` // timeline clears; when it moves, held items are stale
+	Error      string `json:"error,omitempty"`
+	Attached   bool   `json:"attached"`
+	Restore    string `json:"restore,omitempty"`
+	Compacting bool   `json:"compacting,omitempty"`
+	Pinned     bool   `json:"pinned,omitempty"`
+	RemoteURL  string `json:"remoteUrl,omitempty"`
+	Epoch      int64  `json:"epoch"`
+	MaxSeq     int64  `json:"maxSeq"`
+	Resets     int64  `json:"resets,omitempty"` // timeline clears; when it moves, held items are stale
+	// Cut is the last reset a rewind's cut, which drops only the items from the rewound prompt on; never sent.
+	Cut               bool   `json:"-"`
 	ProviderSessionID string `json:"providerSessionId,omitempty"`
 	CreatedAt         int64  `json:"createdAt"`
 	UpdatedAt         int64  `json:"updatedAt"`

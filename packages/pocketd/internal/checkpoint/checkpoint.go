@@ -98,7 +98,7 @@ func (f *Failed) Error() string {
 	return fmt.Sprintf("git exited %d: %s", f.Code, strings.TrimSpace(f.Stderr))
 }
 
-var locks sync.Map // git common dir → *sync.Mutex
+var locks sync.Map // git common dir → chan struct{}, holding one token while locked
 
 // lock serializes captures and restores per repository, worktrees of one repo included: they share objects and
 // refs.
@@ -107,10 +107,14 @@ func (g Git) lock(ctx context.Context, top string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	m, _ := locks.LoadOrStore(strings.TrimSpace(string(common)), &sync.Mutex{})
-	mu := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock, nil
+	m, _ := locks.LoadOrStore(strings.TrimSpace(string(common)), make(chan struct{}, 1))
+	held := m.(chan struct{})
+	select {
+	case held <- struct{}{}:
+		return func() { <-held }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (g Git) env(extra ...string) []string {
@@ -426,6 +430,9 @@ func (g Git) put(ctx context.Context, top, commit string, paths []string) (Resto
 			continue
 		}
 		full := filepath.Join(top, p)
+		if linked(top, filepath.Dir(full)) {
+			return r, fmt.Errorf("%s is behind a symlink now", p)
+		}
 		if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return r, err
 		}
@@ -433,6 +440,17 @@ func (g Git) put(ctx context.Context, top, commit string, paths []string) (Resto
 		removeEmptyParents(top, filepath.Dir(full))
 	}
 	return r, nil
+}
+
+// linked is whether dir, or a folder between top and it, is a symlink, which could lead out of the work tree.
+func linked(top, dir string) bool {
+	for dir != top && strings.HasPrefix(dir, top+string(filepath.Separator)) {
+		if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+		dir = filepath.Dir(dir)
+	}
+	return false
 }
 
 // removeEmptyParents removes dir and its parents up to top while they are empty, as git does for a deleted file.

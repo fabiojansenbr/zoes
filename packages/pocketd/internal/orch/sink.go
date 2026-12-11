@@ -288,7 +288,8 @@ func (k *Sink) putSummary(tx *Tx, s proto.AgentSummary) (*TurnChange, error) {
 	if err != nil {
 		return nil, err
 	}
-	if seen && s.Resets > before.Resets {
+	// A rewind's cut drops its own items, from the rewound prompt on (Store.CutItems).
+	if seen && s.Resets > before.Resets && !s.Cut {
 		// The conversation was cleared: what it held is gone for clients, so it goes here too.
 		if _, err := tx.Exec(`DELETE FROM items_fts WHERE rowid IN (SELECT rowid FROM items WHERE session_id = ?)`, s.ID); err != nil {
 			return nil, err

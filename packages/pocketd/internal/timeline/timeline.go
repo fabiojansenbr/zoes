@@ -53,6 +53,7 @@ type Timeline struct {
 	epoch    int64
 	seq      int64
 	resets   int64 // Clears so far, so a client knows to drop what it holds
+	cut      bool  // the last reset was a Cut, not a Clear
 	tools    map[string]int
 	openText int
 	folded   map[string]bool
@@ -126,6 +127,7 @@ func (t *Timeline) Clear() {
 	t.items = nil
 	t.epoch++
 	t.resets++
+	t.cut = false
 	t.reset()
 	t.forget()
 }
@@ -138,6 +140,7 @@ func (t *Timeline) Cut(seq int64) {
 	t.items = slices.DeleteFunc(t.items, func(it proto.Item) bool { return it.Seq >= seq })
 	t.epoch++
 	t.resets++
+	t.cut = true
 	t.reset()
 	t.forget()
 	for _, it := range t.items {
@@ -156,6 +159,13 @@ func (t *Timeline) Item(seq int64) (proto.Item, bool) {
 		return proto.Item{}, false
 	}
 	return t.items[i], true
+}
+
+// WasCut is whether the last reset was a Cut, which keeps the items before the rewound prompt.
+func (t *Timeline) WasCut() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cut
 }
 
 func (t *Timeline) Resets() int64 {

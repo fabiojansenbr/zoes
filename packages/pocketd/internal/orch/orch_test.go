@@ -258,6 +258,23 @@ func TestAClearedConversationDropsItsItems(t *testing.T) {
 	}
 }
 
+func TestARewindsCutKeepsTheItemsBeforeItsPrompt(t *testing.T) {
+	s := openTest(t)
+	k := NewSink(s)
+	k.Summary(proto.AgentSummary{ID: "a", Status: "idle"})
+	k.Item("a", 1, proto.Item{ID: "i0", Seq: 0, Kind: "user", Text: "kept"})
+	k.Item("a", 1, proto.Item{ID: "i1", Seq: 1, Kind: "user", Text: "dropped"})
+	k.Summary(proto.AgentSummary{ID: "a", Status: "idle", Resets: 1, Cut: true})
+	k.Close()
+	if err := s.CutItems("a", 1); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := s.Items("a")
+	if len(items) != 1 || items[0].Text != "kept" {
+		t.Fatalf("items after a rewind = %+v", items)
+	}
+}
+
 func TestADuplicateCommandIDCommitsOnce(t *testing.T) {
 	s := openTest(t)
 	putSession(t, s, Session{ID: "a", Agent: "claude", Status: "idle"})
