@@ -1,4 +1,5 @@
 use super::CONTEXT;
+use super::surface::{self, Surface, Typing};
 use crate::actions::{Back, FocusAddress, Forward, PageEdit, Reload};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
@@ -26,7 +27,7 @@ struct Look {
     picking: bool,
     can_pick: bool,
     /// Weak: the pane keeps its last look after the tab closes, and a page kept alive stays drawn over GPUI.
-    page: Option<Weak<web::Page>>,
+    page: Option<Weak<Surface>>,
     shot: Option<Arc<RenderImage>>,
     focus: Option<FocusHandle>,
     /// An open menu a page under it must make room for.
@@ -63,10 +64,12 @@ pub(crate) enum BrowserEvent {
     Pick,
 }
 
-/// One pane's browser tab: its toolbar and address bar over the page, which WebKit draws above GPUI.
+/// One pane's browser tab: its toolbar and address bar over the page, which WebKit draws above GPUI, or which the app
+/// draws itself ([`web::OFFSCREEN`]).
 pub(crate) struct BrowserPane {
     address: Entity<InputState>,
     look: Option<Look>,
+    typing: Typing,
     _sub: Subscription,
 }
 
@@ -83,7 +86,7 @@ impl BrowserPane {
                 cx.emit(BrowserEvent::Browse(text.to_string()));
             }
         });
-        Self { address, look: None, _sub: sub }
+        Self { address, look: None, typing: Typing::new(), _sub: sub }
     }
 
     pub(crate) fn focus_address(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -94,7 +97,7 @@ impl BrowserPane {
         });
     }
 
-    fn page(&self) -> Option<Rc<web::Page>> {
+    fn page(&self) -> Option<Rc<Surface>> {
         self.look.as_ref()?.page.as_ref()?.upgrade()
     }
 }
@@ -153,23 +156,42 @@ impl Render for BrowserPane {
         let (page, focus, focused, menu) = (look.page.clone(), look.focus.clone(), look.focus.is_some(), look.menu);
         let (shot, sim) = (look.shot.clone(), look.sim);
         self.look = Some(look);
-        let place = canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let covered = menu.is_some_and(|m| m.intersects(&bounds));
-                let bounds = window.unzoomed(bounds);
-                let rect =
-                    web::Rect { x: bounds.origin.x.into(), y: bounds.origin.y.into(), width: bounds.size.width.into(), height: bounds.size.height.into() };
-                let Some(page) = page.and_then(|p| p.upgrade()) else { return };
-                if covered {
-                    page.park();
-                } else if page.place(rect) && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
-                    page.take_keys();
-                }
-            },
-        )
-        .absolute()
-        .size_full();
+        let keys = web::OFFSCREEN.then(|| (page.clone(), focus.clone()));
+        let place = match page {
+            Some(page) if web::OFFSCREEN => {
+                let (entity, held, focus) = (cx.entity(), page.clone(), focus.filter(|_| focused));
+                surface::canvas(page, focus.clone(), move |bounds, window, cx| {
+                    let Some(page) = held.upgrade() else { return };
+                    match focus.filter(|f| f.is_focused(window)) {
+                        Some(focus) => {
+                            page.take_keys();
+                            window.handle_input(&focus, ElementInputHandler::new(bounds, entity), cx);
+                        }
+                        None => page.give_keys(),
+                    }
+                })
+                .into_any_element()
+            }
+            _ if web::OFFSCREEN => div().into_any_element(),
+            page => canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let covered = menu.is_some_and(|m| m.intersects(&bounds));
+                    let bounds = window.unzoomed(bounds);
+                    let rect =
+                        web::Rect { x: bounds.origin.x.into(), y: bounds.origin.y.into(), width: bounds.size.width.into(), height: bounds.size.height.into() };
+                    let Some(page) = page.and_then(|p| p.upgrade()) else { return };
+                    if covered {
+                        page.park();
+                    } else if page.place(rect) && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
+                        page.take_keys();
+                    }
+                },
+            )
+            .absolute()
+            .size_full()
+            .into_any_element(),
+        };
         div()
             .flex_1()
             .min_h_0()
@@ -182,6 +204,21 @@ impl Render for BrowserPane {
             .on_action(cx.listener(Self::back))
             .on_action(cx.listener(Self::forward))
             .on_action(cx.listener(Self::page_edit))
+            .when_some(keys, |d, (page, focus): (Option<Weak<Surface>>, Option<FocusHandle>)| {
+                // Keys the keymap leaves go to a page the app draws, while it holds them.
+                let (Some(page), Some(focus)) = (page, focus) else { return d };
+                let (up_page, up_focus) = (page.clone(), focus.clone());
+                d.on_key_down(move |e: &KeyDownEvent, window, _| {
+                    if focus.is_focused(window) {
+                        surface::key(&page, surface::key_down(e));
+                    }
+                })
+                .on_key_up(move |e: &KeyUpEvent, window, _| {
+                    if up_focus.is_focused(window) {
+                        surface::key(&up_page, surface::key_up(e));
+                    }
+                })
+            })
             .when(!sim, |d| d.child(bar))
             .child(div().flex_1().min_h_0().relative().child(place).when_some(shot, |d, shot| d.child(img(shot).absolute().inset_0().size_full().opacity(0.6))))
     }
@@ -221,6 +258,50 @@ impl BrowserPane {
     }
 }
 
+/// The window's text input, for a page the app draws while it holds the keys.
+impl EntityInputHandler for BrowserPane {
+    fn text_for_range(&mut self, _: std::ops::Range<usize>, _: &mut Option<std::ops::Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+        None
+    }
+
+    fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
+        Some(UTF16Selection { range: 0..0, reversed: false })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<std::ops::Range<usize>> {
+        self.typing.marked_range()
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.typing.unmark();
+    }
+
+    fn replace_text_in_range(&mut self, _: Option<std::ops::Range<usize>>, text: &str, _: &mut Window, _: &mut Context<Self>) {
+        let page = self.page();
+        self.typing.text(page, text);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _: Option<std::ops::Range<usize>>,
+        text: &str,
+        _: Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        let page = self.page();
+        self.typing.compose(page, text);
+    }
+
+    fn bounds_for_range(&mut self, _: std::ops::Range<usize>, _: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        None
+    }
+
+    fn character_index_for_point(&mut self, _: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+        None
+    }
+}
+
 impl Desktop {
     pub(crate) fn browser_view(&mut self, pane: PaneId, id: u64, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if !self.browsers.tabs.contains_key(&id) {
@@ -242,7 +323,7 @@ impl Desktop {
             page: b.page.as_ref().filter(|_| self.browsers.shown.contains(&id)).map(Rc::downgrade),
             shot: b.shot.clone(),
             focus: (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone()),
-            menu: (self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame()),
+            menu: (!web::OFFSCREEN && self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame()),
         };
         view.update(cx, |p, _| p.look = Some(look));
         div().flex_1().min_h_0().flex().flex_col().child(view)

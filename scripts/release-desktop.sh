@@ -30,8 +30,9 @@ build() {
   "$ROOT/scripts/build-ghostty.sh" "$PLATFORM"
   case "$PLATFORM" in
     linux-*)
-      (cd "$DESKTOP" && ANYWHERE_CHANNEL=release ANYWHERE_VERSION="$VERSION" cargo build --profile dist -p pocket)
+      (cd "$DESKTOP" && ANYWHERE_CHANNEL=release ANYWHERE_VERSION="$VERSION" cargo build --profile dist -p pocket --features cef)
       cp "$TARGET/dist/pocket-desktop" "$OUT/Zoes/"
+      chromium
       cc=cc
       exe=
       ;;
@@ -47,6 +48,22 @@ build() {
   esac
   (cd "$ROOT/packages/pocketd" && CGO_ENABLED=1 GOOS="${PLATFORM%-*}" GOARCH="${PLATFORM#*-}" CC="$cc" go build -trimpath \
     -ldflags "-s -w -X main.version=$VERSION -X pocketd/internal/config.channel=release -X pocketd/internal/crashreport.dsn=${ZOES_SENTRY_DSN:-}" -o "$OUT/Zoes/pocketd$exe" ./cmd/pocketd)
+}
+
+# The Chromium runtime the in-app browser loads (crates/web, the `cef` feature), into Zoes/cef/, where the binary's rpath
+# looks. CEF's build copies it into the target folder (build/ inside it since Cargo 1.100). Stripped, libcef.so is a fifth
+# of its size.
+chromium() {
+  lib="$(find "$TARGET/dist" -maxdepth 2 -name libcef.so | head -n 1)"
+  [ -n "$lib" ] || fail "no libcef.so under $TARGET/dist"
+  src="$(dirname "$lib")"
+  mkdir -p "$OUT/Zoes/cef"
+  for f in libcef.so libEGL.so libGLESv2.so libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json \
+    icudtl.dat v8_context_snapshot.bin chrome_100_percent.pak chrome_200_percent.pak resources.pak; do
+    if [ -e "$src/$f" ]; then cp "$src/$f" "$OUT/Zoes/cef/"; fi
+  done
+  cp -R "$src/locales" "$OUT/Zoes/cef/"
+  strip --strip-unneeded "$OUT/Zoes/cef/libcef.so"
 }
 
 pack() {

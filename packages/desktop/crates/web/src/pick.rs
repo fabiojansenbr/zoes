@@ -17,10 +17,10 @@ pub struct Element {
     pub height: u32,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(not(target_os = "linux"), feature = "cef"))]
 pub(crate) const SCRIPT: &str = include_str!("pick.js");
 
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(target_os = "linux"), feature = "cef"))]
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Message {
@@ -29,7 +29,7 @@ enum Message {
 }
 
 /// The event an ipc `body` from the picker means, if it is one.
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(target_os = "linux"), feature = "cef"))]
 pub(crate) fn event(body: &str) -> Option<crate::Event> {
     match serde_json::from_str(body).ok()? {
         Message::Picked(e) => Some(crate::Event::Picked(e)),

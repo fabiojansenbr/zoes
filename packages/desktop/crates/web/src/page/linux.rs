@@ -1,5 +1,5 @@
-//! wry's Linux webview is WebKitGTK, which needs GTK's loop run beside GPUI's and works on X11 only,
-//! so pages don't open here yet.
+//! wry's Linux webview is WebKitGTK, which needs GTK's loop run beside GPUI's and works on X11 only, so without the
+//! `cef` feature (`cef.rs`) pages don't open here.
 
 use super::{Edit, Event, Rect};
 use std::convert::Infallible;
@@ -90,6 +90,22 @@ impl Page {
     }
 
     pub fn reapply(&self) {
+        match self.0 {}
+    }
+
+    pub fn take_frame(&self) -> Option<crate::Frame> {
+        match self.0 {}
+    }
+
+    pub fn send(&self, _: crate::Input) {
+        match self.0 {}
+    }
+
+    pub fn cursor(&self) -> crate::Cursor {
+        match self.0 {}
+    }
+
+    pub fn set_scale(&self, _: f32) {
         match self.0 {}
     }
 }

@@ -1,7 +1,17 @@
 fn main() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+    let os = std::env::var("CARGO_CFG_TARGET_OS");
+    if os.as_deref() == Ok("windows") {
         windows_icon();
     }
+    if os.as_deref() == Ok("linux") && std::env::var_os("CARGO_FEATURE_CEF").is_some() {
+        chromium_rpath();
+    }
+}
+
+/// Where the binary finds Chromium's `libcef.so`: in `cef/` beside it, as a release ships it, or beside it, or in
+/// `build/` beside it, where CEF's build copies its runtime in the target folder (Cargo 1.100 and later).
+fn chromium_rpath() {
+    println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/cef:$ORIGIN:$ORIGIN/build");
 }
 
 /// Embeds the app icon as resource 1, which gpui loads for the window and Explorer shows for the exe.

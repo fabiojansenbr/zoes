@@ -67,6 +67,10 @@ use std::time::Duration;
 use store::Store;
 
 fn main() {
+    // Chromium runs its renderer and GPU processes as this same binary.
+    if let Some(code) = web::subprocess() {
+        std::process::exit(code);
+    }
     if channel::is_release() {
         std::thread::spawn(daemon::service::register_if_needed);
         #[cfg(not(target_os = "macos"))]
@@ -79,6 +83,7 @@ fn main() {
     let path = &own.path;
     let home = path.parent().unwrap_or(path).to_path_buf();
     let links = agents::LinkLog::open(&home.join("logs/desktop.log"));
+    web::set_profile(home.join("browser"));
     let (outbox, mut agent_rx) = agents::connect_with(path, own.token.clone(), agents::Peer::ThisMac, links.clone());
     let moves = std::env::home_dir().map(|user| daemon::home::moved(&user)).unwrap_or_default();
     let mut store = Store::load(&home, |path| daemon::home::rehome(&moves, path));
@@ -91,6 +96,9 @@ fn main() {
     let _ = crate::chat::composer::FOCUS_LOG.set(home.join("logs/focus.log")); // [DEBUG-focus]
     gpui_kit::application().with_assets(theme::Assets).run(move |cx| {
         gpui_kit::init(cx);
+        if web::OFFSCREEN {
+            browser::pump(cx);
+        }
         cx.set_global(privacy::Reports(reports));
         gpui_kit::gpui::hitch::enable(hitch_log, format!("version={} arch={}", channel::version(), std::env::consts::ARCH));
         let capturing = capture.is_some();

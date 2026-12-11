@@ -9,12 +9,16 @@ use wry::raw_window_handle::HasWindowHandle;
 #[cfg(not(target_os = "linux"))]
 use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "cef"))]
+mod chromium;
+#[cfg(all(target_os = "linux", not(feature = "cef")))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "cef"))]
+pub use chromium::{Page, Parent, pump, set_profile, set_waker, subprocess};
+#[cfg(all(target_os = "linux", not(feature = "cef")))]
 pub use linux::{Page, Parent};
 
 /// A rect in the parent window, in logical pixels from its top left.
@@ -44,6 +48,8 @@ pub enum Event {
     PickEnded,
     /// Any other message the page's script posted to `window.ipc`; any page may post one, so the tab decides what it trusts.
     Posted(String),
+    /// A page the app draws ([`crate::OFFSCREEN`]) has a new frame for [`Page::take_frame`].
+    Painted,
 }
 
 /// Edits WKWebView takes only as responder actions: without an Edit menu, ⌘C in the page copies nothing.
@@ -77,7 +83,7 @@ const MOVED: &str = "(() => {
     addEventListener('hashchange', moved);
 })();";
 
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(target_os = "linux"), feature = "cef"))]
 const SCHEMES: [&str; 7] = ["http:", "https:", "about:", "data:", "blob:", "file:", "javascript:"];
 
 #[cfg(not(target_os = "linux"))]
@@ -300,6 +306,20 @@ impl Page {
         let _ = self.view.evaluate_script(js);
     }
 
+    /// A native page draws itself, so it has no frames for the app to draw.
+    pub fn take_frame(&self) -> Option<crate::Frame> {
+        None
+    }
+
+    /// A native page takes its input from the OS.
+    pub fn send(&self, _: crate::Input) {}
+
+    pub fn cursor(&self) -> crate::Cursor {
+        crate::Cursor::Arrow
+    }
+
+    pub fn set_scale(&self, _: f32) {}
+
     /// wry's `set_bounds` and `focus` unwrap the page's window, gone once it closes.
     fn closed(&self) -> bool {
         #[cfg(target_os = "macos")]
@@ -317,12 +337,12 @@ impl Drop for Page {
     }
 }
 
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(target_os = "linux"), feature = "cef"))]
 fn opens_here(url: &str) -> bool {
     SCHEMES.iter().any(|s| url.starts_with(s))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(not(target_os = "linux"), feature = "cef"))]
 fn marks_json(marks: &[(usize, String)]) -> String {
     serde_json::to_string(marks).unwrap_or_else(|_| "[]".into())
 }

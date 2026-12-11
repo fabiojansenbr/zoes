@@ -10,6 +10,8 @@ path = "src/main.rs"
 
 [features]
 capture = ["gpui-kit/test-support"]
+# The in-app browser on Linux, in Chromium (CEF); see crates/web.
+cef = ["web/cef"]
 
 [dependencies]
 agents.workspace = true

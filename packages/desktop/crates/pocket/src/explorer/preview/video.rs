@@ -3,7 +3,7 @@ use std::rc::Rc;
 use workspace::tree::PaneId;
 
 /// The web pages panes play videos and draw HTML in, since GPUI draws neither. `P` is the page, so the rules test without a window.
-pub struct Videos<P = Rc<web::Page>> {
+pub struct Videos<P = Rc<crate::browser::Surface>> {
     players: HashMap<PaneId, (String, Option<Result<P, String>>)>,
     /// A page draws over GPUI, so it parks under any menu or sheet.
     pub(crate) parked: bool,

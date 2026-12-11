@@ -1,0 +1,330 @@
+//! A page in Chromium (CEF), rendered offscreen: CEF hands over each frame as BGRA, which the app draws where the page
+//! sits ([`Page::take_frame`]), and the app's input goes back through [`Page::send`]. Everything runs on the main thread:
+//! CEF's loop is pumped by the app's ([`pump`]).
+//!
+//! The runtime (`libcef.so`, its `.pak`s, `icudtl.dat`, `v8_context_snapshot.bin`, `locales/`) sits beside the binary
+//! or in `cef/` beside it, where the binary's rpath finds it.
+
+mod engine;
+mod handlers;
+mod input;
+
+use super::{Edit, Rect, marks_json};
+use crate::{Button, Cursor, Event, Input};
+use cef::{Browser, BrowserSettings, CefString, ImplBrowser, ImplBrowserHost, ImplFrame, KeyEvent, KeyEventType, MouseButtonType, MouseEvent, WindowInfo};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+pub use engine::{pump, set_profile, set_waker, subprocess};
+
+/// Pages draw offscreen, so they need no parent window.
+#[derive(Clone, Copy)]
+pub struct Parent;
+
+impl Parent {
+    pub fn of<W: ?Sized>(_: &W) -> Option<Self> {
+        Some(Self)
+    }
+}
+
+#[derive(Debug)]
+pub struct Error(String);
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// What CEF's handlers and the page share.
+struct Shared {
+    sink: Box<dyn Fn(Event)>,
+    /// The page's size in logical pixels, and the window's pixels per logical one.
+    size: Cell<(f32, f32)>,
+    scale: Cell<f32>,
+    placed: Cell<bool>,
+    focused: Cell<bool>,
+    cursor: Cell<Cursor>,
+    /// Whether the page can go back, and forward.
+    history: Cell<(bool, bool)>,
+    /// The newest picture not yet taken.
+    frame: RefCell<Option<crate::Frame>>,
+    /// The page's own picture, kept while a `<select>` popup is open to draw the popup over.
+    view: RefCell<Option<crate::Frame>>,
+    popup: RefCell<Option<crate::Frame>>,
+    /// Where the open popup sits, in logical pixels.
+    popup_at: Cell<Option<(i32, i32)>>,
+    /// What the picker script was last told, sent again to each new document.
+    picking: Cell<bool>,
+    marks: RefCell<Vec<(usize, String)>>,
+}
+
+impl Shared {
+    fn show(&self, frame: crate::Frame) {
+        // One event per frame taken: the app takes only the newest.
+        if self.frame.replace(Some(frame)).is_none() {
+            (self.sink)(Event::Painted);
+        }
+    }
+
+    /// The page's picture with the open popup over it.
+    fn show_with_popup(&self) {
+        let frame = {
+            let (view, popup) = (self.view.borrow(), self.popup.borrow());
+            let (Some(view), Some(popup), Some((x, y))) = (view.as_ref(), popup.as_ref(), self.popup_at.get()) else { return };
+            let mut bgra = view.bgra.clone();
+            let scale = self.scale.get() as f64;
+            let at = |v: i32| (v as f64 * scale).round() as i64;
+            input::composite(&mut bgra, view.width as usize, &popup.bgra, popup.width as usize, at(x), at(y));
+            crate::Frame { width: view.width, height: view.height, bgra }
+        };
+        self.show(frame);
+    }
+}
+
+/// A page in an offscreen Chromium browser.
+pub struct Page {
+    browser: Browser,
+    shared: Rc<Shared>,
+}
+
+impl Page {
+    /// `sink` runs on the main thread, from inside [`pump`].
+    pub fn new<P: ?Sized>(url: &str, _parent: &P, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
+        engine::start().map_err(Error)?;
+        let shared = Rc::new(Shared {
+            sink: Box::new(sink),
+            size: Cell::new((800., 600.)),
+            scale: Cell::new(1.),
+            placed: Cell::new(true),
+            focused: Cell::new(false),
+            cursor: Cell::new(Cursor::Arrow),
+            history: Cell::new((false, false)),
+            frame: RefCell::default(),
+            view: RefCell::default(),
+            popup: RefCell::default(),
+            popup_at: Cell::new(None),
+            picking: Cell::new(false),
+            marks: RefCell::default(),
+        });
+        let window = WindowInfo { windowless_rendering_enabled: 1, ..Default::default() };
+        let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
+        let mut client = handlers::client(shared.clone());
+        let browser = cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, None)
+            .ok_or_else(|| Error("Chromium didn't open the page".into()))?;
+        engine::PAGES.set(engine::PAGES.get() + 1);
+        Ok(Self { browser, shared })
+    }
+
+    fn host(&self) -> Option<cef::BrowserHost> {
+        self.browser.host()
+    }
+
+    /// Sizes the page to `rect` and shows it. True if it was parked, and so doesn't hold the keys.
+    pub fn place(&self, rect: Rect) -> bool {
+        let size = (rect.width.max(1.), rect.height.max(1.));
+        if self.shared.size.replace(size) != size
+            && let Some(host) = self.host()
+        {
+            host.was_resized();
+        }
+        let was = self.shared.placed.replace(true);
+        if !was && let Some(host) = self.host() {
+            host.was_hidden(0);
+        }
+        !was
+    }
+
+    /// Hides the page: it stops drawing until placed again.
+    pub fn park(&self) {
+        if self.shared.placed.replace(false) {
+            self.give_keys();
+            if let Some(host) = self.host() {
+                host.was_hidden(1);
+            }
+        }
+    }
+
+    /// The app draws the page itself, so nothing needs a picture to stand in for it.
+    pub fn snapshot(&self, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        done(None);
+    }
+
+    pub fn load(&self, url: &str) {
+        if let Some(frame) = self.browser.main_frame() {
+            frame.load_url(Some(&url.into()));
+        }
+    }
+
+    pub fn reload(&self) {
+        self.browser.reload();
+    }
+
+    pub fn back(&self) {
+        self.browser.go_back();
+    }
+
+    pub fn forward(&self) {
+        self.browser.go_forward();
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.shared.history.get().0
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        self.shared.history.get().1
+    }
+
+    pub fn url(&self) -> Option<String> {
+        let frame = self.browser.main_frame()?;
+        Some(CefString::from(&frame.url()).to_string())
+    }
+
+    pub fn take_keys(&self) {
+        if self.shared.placed.get()
+            && !self.shared.focused.replace(true)
+            && let Some(host) = self.host()
+        {
+            host.set_focus(1);
+        }
+    }
+
+    pub fn give_keys(&self) {
+        if self.shared.focused.replace(false)
+            && let Some(host) = self.host()
+        {
+            host.set_focus(0);
+        }
+    }
+
+    pub fn edit(&self, edit: Edit) {
+        let Some(frame) = self.browser.focused_frame().or_else(|| self.browser.main_frame()) else { return };
+        match edit {
+            Edit::Copy => frame.copy(),
+            Edit::Cut => frame.cut(),
+            Edit::Paste => frame.paste(),
+            Edit::SelectAll => frame.select_all(),
+            Edit::Undo => frame.undo(),
+            Edit::Redo => frame.redo(),
+        }
+    }
+
+    /// While on, a click on the page picks the element under it, posted as [`Event::Picked`], instead of pressing it.
+    pub fn set_picking(&self, on: bool) {
+        if self.shared.picking.replace(on) != on {
+            self.run(&format!("window.__anywherePick?.set({on})"));
+        }
+    }
+
+    /// Badges each element a selector finds with its number, in place of the last badges. Cheap when unchanged.
+    pub fn set_marks(&self, marks: &[(usize, String)]) {
+        if *self.shared.marks.borrow() != marks {
+            *self.shared.marks.borrow_mut() = marks.to_vec();
+            self.run(&format!("window.__anywherePick?.marks({})", marks_json(marks)));
+        }
+    }
+
+    /// A new document starts with the picker off and no badges; call once it loads.
+    pub fn reapply(&self) {
+        let marks = marks_json(&self.shared.marks.borrow());
+        self.run(&format!("window.__anywherePick?.set({});window.__anywherePick?.marks({marks})", self.shared.picking.get()));
+    }
+
+    fn run(&self, js: &str) {
+        if let Some(frame) = self.browser.main_frame() {
+            frame.execute_java_script(Some(&js.into()), None, 0);
+        }
+    }
+
+    /// The newest picture of the page, if it drew one since the last taken.
+    pub fn take_frame(&self) -> Option<crate::Frame> {
+        self.shared.frame.take()
+    }
+
+    pub fn cursor(&self) -> Cursor {
+        self.shared.cursor.get()
+    }
+
+    /// The window's pixels per logical pixel, which the page draws at.
+    pub fn set_scale(&self, scale: f32) {
+        if self.shared.scale.replace(scale) != scale
+            && let Some(host) = self.host()
+        {
+            host.notify_screen_info_changed();
+            host.was_resized();
+        }
+    }
+
+    pub fn send(&self, input: Input) {
+        let Some(host) = self.host() else { return };
+        let mouse = |x: f32, y: f32, flags: u32| MouseEvent { x: x.round() as _, y: y.round() as _, modifiers: flags };
+        let kind = |b: Button| match b {
+            Button::Left => MouseButtonType::LEFT,
+            Button::Middle => MouseButtonType::MIDDLE,
+            Button::Right => MouseButtonType::RIGHT,
+        };
+        match input {
+            Input::Move { x, y, held, mods } => host.send_mouse_move_event(Some(&mouse(x, y, input::flags(mods, held))), 0),
+            Input::Leave => host.send_mouse_move_event(Some(&mouse(0., 0., 0)), 1),
+            Input::Press { x, y, button, clicks, mods } => {
+                (self.shared.sink)(Event::Pressed);
+                host.send_mouse_click_event(Some(&mouse(x, y, input::flags(mods, Some(button)))), kind(button), 0, clicks.clamp(1, 3) as _);
+            }
+            Input::Release { x, y, button, clicks, mods } => {
+                host.send_mouse_click_event(Some(&mouse(x, y, input::flags(mods, None))), kind(button), 1, clicks.clamp(1, 3) as _);
+            }
+            Input::Wheel { x, y, dx, dy, mods } => host.send_mouse_wheel_event(Some(&mouse(x, y, input::flags(mods, None))), dx.round() as _, dy.round() as _),
+            Input::KeyDown { key, mods } => {
+                let code = input::vkey(&key);
+                let flags = input::flags(mods, None);
+                if code != 0 {
+                    host.send_key_event(Some(&KeyEvent { type_: KeyEventType::RAWKEYDOWN, modifiers: flags, windows_key_code: code, ..Default::default() }));
+                }
+                if let Some(c) = input::char_of(&key) {
+                    self.char(c, flags);
+                }
+            }
+            Input::KeyUp { key, mods } => {
+                let code = input::vkey(&key);
+                if code != 0 {
+                    host.send_key_event(Some(&KeyEvent {
+                        type_: KeyEventType::KEYUP,
+                        modifiers: input::flags(mods, None),
+                        windows_key_code: code,
+                        ..Default::default()
+                    }));
+                }
+            }
+            Input::Text(text) => match text.encode_utf16().collect::<Vec<_>>()[..] {
+                // A character typed goes as a key's char, as a keyboard sends it; more, or an input method's commit, as text.
+                [c] => self.char(c, 0),
+                _ => host.ime_commit_text(Some(&text.as_str().into()), None, 0),
+            },
+            Input::Compose(text) if text.is_empty() => host.ime_cancel_composition(),
+            Input::Compose(text) => host.ime_set_composition(Some(&text.as_str().into()), None, None, None),
+        }
+    }
+
+    fn char(&self, c: u16, flags: u32) {
+        if let Some(host) = self.host() {
+            host.send_key_event(Some(&KeyEvent {
+                type_: KeyEventType::CHAR,
+                modifiers: flags,
+                windows_key_code: c as _,
+                character: c,
+                unmodified_character: c,
+                ..Default::default()
+            }));
+        }
+    }
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        if let Some(host) = self.host() {
+            host.close_browser(1);
+        }
+        engine::PAGES.set(engine::PAGES.get().saturating_sub(1));
+    }
+}

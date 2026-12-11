@@ -285,7 +285,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev \
             libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxi-dev libxrandr-dev \
             libfontconfig-dev libfreetype-dev libvulkan-dev libssl-dev libasound2-dev libzstd-dev \
-            libdbus-1-dev libgbm-dev libegl-dev libdrm-dev
+            libdbus-1-dev libgbm-dev libegl-dev libdrm-dev ninja-build
           # draws_emoji_in_colour_rather_than_as_placeholder_boxes needs a colour emoji font.
           sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji
 
@@ -334,3 +334,11 @@ jobs:
       - name: Test
         working-directory: packages/desktop
         run: cargo test --workspace
+
+      # The in-app browser's Chromium backend, which only the Linux release builds (the `cef` feature). CEF's build
+      # downloads its runtime; cmake and ninja build its C++ wrapper.
+      - name: Chromium
+        working-directory: packages/desktop
+        run: |
+          cargo clippy -p web --features cef --all-targets -- -D warnings
+          cargo test -p web --features cef

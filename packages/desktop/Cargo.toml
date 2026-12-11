@@ -39,6 +39,8 @@ workspace = { path = "crates/workspace" }
 base64 = "0.22"
 block2 = "0.6"
 cc = "1"
+# Chromium for the in-app browser where the platform has no webview of its own (Linux); the version pins the CEF build it downloads.
+cef = { version = "=158.1.0", default-features = false }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 futures = "0.3"
 gpui-kit = { version = "0.9.0", features = [

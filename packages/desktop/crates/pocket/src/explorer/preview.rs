@@ -584,14 +584,35 @@ impl FileView {
         if wants {
             let (weak, path, parent) = (model.downgrade(), path.to_string(), web::Parent::of(&*window));
             // Opening a page runs the platform's message loop, which polls the app's queued tasks, so it must not happen while render holds the app.
-            cx.spawn(async move |_, cx| {
+            cx.spawn(async move |this, cx| {
                 if !weak.read_with(cx, |m, _| m.videos.opening(pane, &path)).unwrap_or(false) {
                     return;
                 }
+                // A page the app draws needs a redraw for each new frame.
+                let (painted, mut frames) = futures::channel::mpsc::unbounded::<()>();
+                let sink = move |ev| {
+                    if matches!(ev, web::Event::Painted) {
+                        let _ = painted.unbounded_send(());
+                    }
+                };
                 let page = match parent {
-                    Some(parent) => web::Page::new(&web::file_url(&path), &parent, |_| {}).map(Rc::new).map_err(|e| e.to_string()),
+                    Some(parent) => {
+                        web::Page::new(&web::file_url(&path), &parent, sink).map(|p| Rc::new(crate::browser::Surface::new(p))).map_err(|e| e.to_string())
+                    }
                     None => Err("the window has no handle".into()),
                 };
+                if web::OFFSCREEN {
+                    let this = this.clone();
+                    cx.spawn(async move |cx| {
+                        while futures::StreamExt::next(&mut frames).await.is_some() {
+                            while frames.try_recv().is_ok() {}
+                            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                }
                 _ = weak.update(cx, |m, cx| {
                     m.videos.opened(pane, &path, page);
                     cx.notify();
@@ -604,6 +625,10 @@ impl FileView {
             Some(Err(e)) => return empty(format!("{failed}: {e}")).into_any_element(),
             Some(Ok(page)) => Rc::downgrade(page),
         };
+        if web::OFFSCREEN {
+            let place = crate::browser::surface::canvas(page, None, |_, _, _| {});
+            return frame().relative().bg(crate::panels::pane_fill()).child(place).into_any_element();
+        }
         let place = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
