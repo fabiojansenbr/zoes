@@ -51,6 +51,16 @@ impl Surface {
         for old in self.retired.take().into_iter().chain(ORPHANS.take()) {
             window.drop_image(old).ok();
         }
+        #[cfg(all(target_os = "linux", feature = "cef"))]
+        if let Some((page, popup)) = self.page.textures() {
+            let texture = |t: web::Texture| Arc::new(gpui_wgpu::ExternalTexture { texture: t.texture, device: t.device });
+            window.paint_texture(bounds, texture(page));
+            if let Some((t, at)) = popup {
+                let origin = bounds.origin + point(px(at.x), px(at.y));
+                window.paint_texture(Bounds::new(origin, size(px(at.width), px(at.height))), texture(t));
+            }
+            return;
+        }
         if let Some(image) = self.latest() {
             self.drawn.set(Arc::as_ptr(&image) as usize);
             window.paint_image(bounds, bounds, Corners::default(), image, 0, false).ok();

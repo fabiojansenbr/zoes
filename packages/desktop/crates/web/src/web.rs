@@ -12,7 +12,7 @@ pub use link::link_at;
 pub use offscreen::{Button, Cursor, Frame, Input, Mods};
 pub use page::{Edit, Event, Page, Parent, Rect};
 #[cfg(all(target_os = "linux", feature = "cef"))]
-pub use page::{pump, set_profile, set_waker, subprocess};
+pub use page::{Gpu, Texture, pump, set_gpu, set_profile, set_waker, subprocess};
 pub use pick::Element;
 
 /// Whether pages open inside the app here. Linux has them only in Chromium (the `cef` feature); without it, its links

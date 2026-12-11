@@ -1,6 +1,8 @@
-//! A page in Chromium (CEF), rendered offscreen: CEF hands over each frame as BGRA, which the app draws where the page
-//! sits ([`Page::take_frame`]), and the app's input goes back through [`Page::send`]. Everything runs on the main thread:
-//! CEF's loop is pumped by the app's ([`pump`]).
+//! A page in Chromium (CEF), rendered offscreen: CEF hands over each frame, which the app draws where the page sits,
+//! and the app's input goes back through [`Page::send`]. Given the app's GPU ([`set_gpu`]), a frame stays on the GPU:
+//! Chromium shares it as a DMA-BUF, copied there into a texture on the app's device ([`Page::textures`]). Otherwise it
+//! comes as BGRA pixels ([`Page::take_frame`]). Everything runs on the main thread: CEF's loop is pumped by the app's
+//! ([`pump`]).
 //!
 //! The runtime (`libcef.so`, its `.pak`s, `icudtl.dat`, `v8_context_snapshot.bin`, `locales/`) sits beside the binary
 //! or in `cef/` beside it, where the binary's rpath finds it.
@@ -8,14 +10,24 @@
 mod engine;
 mod handlers;
 mod input;
+mod library;
 
 use super::{Edit, Rect, marks_json};
 use crate::{Button, Cursor, Event, Input};
 use cef::{Browser, BrowserSettings, CefString, ImplBrowser, ImplBrowserHost, ImplFrame, KeyEvent, KeyEventType, MouseButtonType, MouseEvent, WindowInfo};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
-pub use engine::{pump, set_profile, set_waker, subprocess};
+pub use engine::{Gpu, pump, set_gpu, set_profile, set_waker, subprocess};
+
+/// A frame of a page on the app's GPU.
+#[derive(Clone)]
+pub struct Texture {
+    pub texture: wgpu::Texture,
+    /// The device it is on: after the app's device was lost, it can't be drawn.
+    pub device: Arc<wgpu::Device>,
+}
 
 /// Pages draw offscreen, so they need no parent window.
 #[derive(Clone, Copy)]
@@ -57,12 +69,28 @@ struct Shared {
     /// What the picker script was last told, sent again to each new document.
     picking: Cell<bool>,
     marks: RefCell<Vec<(usize, String)>>,
+    /// The GPU frames go to as textures; none while they come as pixels.
+    gpu: RefCell<Option<Gpu>>,
+    /// The page's newest frame on the GPU, and the open popup's.
+    texture: RefCell<Option<Texture>>,
+    popup_texture: RefCell<Option<Texture>>,
+    /// Whether a texture came since the app last looked.
+    fresh: Cell<bool>,
+    /// A frame didn't import: the page opens again drawing through memory.
+    failed: Cell<bool>,
 }
 
 impl Shared {
     fn show(&self, frame: crate::Frame) {
         // One event per frame taken: the app takes only the newest.
         if self.frame.replace(Some(frame)).is_none() {
+            (self.sink)(Event::Painted);
+        }
+    }
+
+    fn show_texture(&self, popup: bool, texture: Texture) {
+        *if popup { &self.popup_texture } else { &self.texture }.borrow_mut() = Some(texture);
+        if !self.fresh.replace(true) {
             (self.sink)(Event::Painted);
         }
     }
@@ -84,8 +112,20 @@ impl Shared {
 
 /// A page in an offscreen Chromium browser.
 pub struct Page {
-    browser: Browser,
+    /// Replaced, at the same address, if its frames fail to reach the GPU.
+    browser: RefCell<Browser>,
     shared: Rc<Shared>,
+}
+
+/// Opens `url` in a browser whose frames go to `shared`, as textures if the app's GPU takes them.
+fn open(url: &str, shared: &Rc<Shared>) -> Result<Browser, Error> {
+    let gpu = engine::gpu();
+    let window = WindowInfo { windowless_rendering_enabled: 1, shared_texture_enabled: gpu.is_some() as _, ..Default::default() };
+    *shared.gpu.borrow_mut() = gpu;
+    let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
+    let mut client = handlers::client(shared.clone());
+    cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, None)
+        .ok_or_else(|| Error("Chromium didn't open the page".into()))
 }
 
 impl Page {
@@ -106,18 +146,54 @@ impl Page {
             popup_at: Cell::new(None),
             picking: Cell::new(false),
             marks: RefCell::default(),
+            gpu: RefCell::default(),
+            texture: RefCell::default(),
+            popup_texture: RefCell::default(),
+            fresh: Cell::new(false),
+            failed: Cell::new(false),
         });
-        let window = WindowInfo { windowless_rendering_enabled: 1, ..Default::default() };
-        let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
-        let mut client = handlers::client(shared.clone());
-        let browser = cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, None)
-            .ok_or_else(|| Error("Chromium didn't open the page".into()))?;
+        let browser = open(url, &shared)?;
         engine::PAGES.set(engine::PAGES.get() + 1);
-        Ok(Self { browser, shared })
+        Ok(Self { browser: RefCell::new(browser), shared })
+    }
+
+    fn browser(&self) -> Browser {
+        self.browser.borrow().clone()
     }
 
     fn host(&self) -> Option<cef::BrowserHost> {
-        self.browser.host()
+        self.browser().host()
+    }
+
+    /// The page's newest frame on the GPU, and the open popup's with where it sits; `None` while frames come as
+    /// pixels ([`Self::take_frame`]).
+    pub fn textures(&self) -> Option<(Texture, Option<(Texture, Rect)>)> {
+        if self.shared.failed.replace(false) {
+            self.reopen_without_textures();
+            return None;
+        }
+        self.shared.fresh.set(false);
+        let texture = self.shared.texture.borrow().clone()?;
+        let popup = self.shared.popup_texture.borrow().clone().zip(self.shared.popup_at.get()).map(|(t, (x, y))| {
+            let scale = self.shared.scale.get().max(1.);
+            let size = t.texture.size();
+            (t, Rect { x: x as f32, y: y as f32, width: size.width as f32 / scale, height: size.height as f32 / scale })
+        });
+        Some((texture, popup))
+    }
+
+    /// Opens the page again, where it was, in a browser that hands frames over as pixels.
+    fn reopen_without_textures(&self) {
+        let url = self.url().unwrap_or_default();
+        if let Some(host) = self.host() {
+            host.close_browser(1);
+        }
+        self.shared.texture.take();
+        self.shared.popup_texture.take();
+        match open(&url, &self.shared) {
+            Ok(browser) => *self.browser.borrow_mut() = browser,
+            Err(e) => eprintln!("chromium: {e}"),
+        }
     }
 
     /// Sizes the page to `rect` and shows it. True if it was parked, and so doesn't hold the keys.
@@ -151,21 +227,21 @@ impl Page {
     }
 
     pub fn load(&self, url: &str) {
-        if let Some(frame) = self.browser.main_frame() {
+        if let Some(frame) = self.browser().main_frame() {
             frame.load_url(Some(&url.into()));
         }
     }
 
     pub fn reload(&self) {
-        self.browser.reload();
+        self.browser().reload();
     }
 
     pub fn back(&self) {
-        self.browser.go_back();
+        self.browser().go_back();
     }
 
     pub fn forward(&self) {
-        self.browser.go_forward();
+        self.browser().go_forward();
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -177,7 +253,7 @@ impl Page {
     }
 
     pub fn url(&self) -> Option<String> {
-        let frame = self.browser.main_frame()?;
+        let frame = self.browser().main_frame()?;
         Some(CefString::from(&frame.url()).to_string())
     }
 
@@ -199,7 +275,7 @@ impl Page {
     }
 
     pub fn edit(&self, edit: Edit) {
-        let Some(frame) = self.browser.focused_frame().or_else(|| self.browser.main_frame()) else { return };
+        let Some(frame) = self.browser().focused_frame().or_else(|| self.browser().main_frame()) else { return };
         match edit {
             Edit::Copy => frame.copy(),
             Edit::Cut => frame.cut(),
@@ -232,7 +308,7 @@ impl Page {
     }
 
     fn run(&self, js: &str) {
-        if let Some(frame) = self.browser.main_frame() {
+        if let Some(frame) = self.browser().main_frame() {
             frame.execute_java_script(Some(&js.into()), None, 0);
         }
     }

@@ -4,10 +4,14 @@
 use cef::*;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 static PROFILE: OnceLock<PathBuf> = OnceLock::new();
+static GPU: OnceLock<fn() -> Option<Gpu>> = OnceLock::new();
+
+/// The app's GPU device and queue, which pages hand their frames to as textures.
+pub type Gpu = (Arc<wgpu::Device>, Arc<wgpu::Queue>);
 static WAKER: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 /// When CEF last asked to run next; it asks from any of its threads.
 static DUE: Mutex<Option<Instant>> = Mutex::new(None);
@@ -17,6 +21,8 @@ thread_local! {
     static STARTED: Cell<Option<bool>> = const { Cell::new(None) };
     /// Open pages; with none, CEF is pumped only as it asks.
     pub(super) static PAGES: Cell<usize> = const { Cell::new(0) };
+    /// Set once a frame failed to import, so pages since draw through memory.
+    pub(super) static NO_TEXTURES: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The prefix of a console message that is a post to `window.ipc`, which [`SCRIPT`] defines.
@@ -33,6 +39,20 @@ const IPC_SCRIPT: &str = "(() => {
 /// Where the engine keeps cookies, storage and its cache; unset, pages forget everything when the app quits.
 pub fn set_profile(dir: PathBuf) {
     let _ = PROFILE.set(dir);
+}
+
+/// Where pages find the app's GPU, to hand it their frames as textures without a copy through memory. Unset, or
+/// on a GPU that can't import them (Vulkan's DMA-BUF import), frames come as pixels.
+pub fn set_gpu(source: fn() -> Option<Gpu>) {
+    let _ = GPU.set(source);
+}
+
+/// The app's GPU, if pages can hand it their frames.
+pub(super) fn gpu() -> Option<Gpu> {
+    if NO_TEXTURES.get() {
+        return None;
+    }
+    GPU.get().and_then(|source| source()).filter(|(device, _)| device.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF))
 }
 
 /// What wakes the app's loop to call [`pump`] sooner than it said; it runs on any thread.
@@ -78,6 +98,10 @@ pub fn subprocess() -> Option<i32> {
     if !std::env::args().any(|a| a.starts_with("--type=")) {
         return None;
     }
+    if let Err(e) = super::library::load() {
+        eprintln!("chromium: couldn't load libcef.so: {e}");
+        return Some(1);
+    }
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let args = args::Args::new();
     let mut app = ZoesApp::new();
@@ -86,10 +110,15 @@ pub fn subprocess() -> Option<i32> {
 
 /// Starts CEF in this, the browser, process, once.
 pub(super) fn start() -> Result<(), String> {
+    let missing = |e| format!("Chromium isn't installed with the app ({e})");
     match STARTED.get() {
         Some(true) => return Ok(()),
-        Some(false) => return Err("Chromium didn't start".into()),
+        Some(false) => return Err(super::library::load().err().map_or_else(|| "Chromium didn't start".into(), missing)),
         None => {}
+    }
+    if let Err(e) = super::library::load() {
+        STARTED.set(Some(false));
+        return Err(missing(e));
     }
     let ok = initialize_here();
     STARTED.set(Some(ok));
@@ -103,7 +132,13 @@ pub(super) fn start() -> Result<(), String> {
 fn initialize_here() -> bool {
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let Some(runtime) = std::fs::read_to_string("/proc/self/maps").ok().and_then(|maps| library_dir(&maps)) else { return false };
-    let profile = PROFILE.get().cloned().unwrap_or_else(|| std::env::temp_dir().join(format!("anywhere-browser-{}", std::process::id())));
+    // Another copy of the app open on the same profile holds Chromium's lock on it, and Chromium wouldn't start here:
+    // this one's pages then keep nothing past the session.
+    let profile = PROFILE
+        .get()
+        .filter(|dir| !locked_elsewhere(dir))
+        .cloned()
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("anywhere-browser-{}", std::process::id())));
     let _ = std::fs::create_dir_all(&profile);
     let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
     let settings = Settings {
@@ -122,6 +157,20 @@ fn initialize_here() -> bool {
     let args = args::Args::new();
     let mut app = ZoesApp::new();
     initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), std::ptr::null_mut()) == 1
+}
+
+/// Whether another process on this machine, still running, holds Chromium's lock on the profile in `dir`.
+fn locked_elsewhere(dir: &Path) -> bool {
+    let Ok(link) = std::fs::read_link(dir.join("SingletonLock")) else { return false };
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    held_by_other(&link.to_string_lossy(), host.trim(), std::process::id(), |pid| Path::new(&format!("/proc/{pid}")).exists())
+}
+
+/// Whether Chromium's profile lock, a link to `<host>-<pid>`, is held by a running process other than `me` on `host`.
+fn held_by_other(lock: &str, host: &str, me: u32, running: impl Fn(u32) -> bool) -> bool {
+    let Some((holder, pid)) = lock.rsplit_once('-') else { return false };
+    let Ok(pid) = pid.parse() else { return false };
+    holder == host && pid != me && running(pid)
 }
 
 /// The folder of the `libcef.so` this process loaded, read from `/proc/self/maps`: its `.pak`s and `locales/` sit beside it.
@@ -192,7 +241,7 @@ wrap_render_process_handler! {
 
 #[cfg(test)]
 mod tests {
-    use super::library_dir;
+    use super::{held_by_other, library_dir};
     use std::path::PathBuf;
 
     #[test]
@@ -204,5 +253,16 @@ mod tests {
 ";
         assert_eq!(library_dir(maps), Some(PathBuf::from("/opt/Zoes/cef")));
         assert_eq!(library_dir("7f0-7f1 r--p 0 00:1f 1 /usr/lib/libcef.so.bak\n"), None);
+    }
+
+    #[test]
+    fn a_profile_is_taken_only_while_another_running_copy_on_this_machine_holds_it() {
+        let running = |pid| pid == 550919 || pid == 12;
+        assert!(held_by_other("omarchy-550919", "omarchy", 7, running));
+        assert!(held_by_other("my-box-12", "my-box", 7, running));
+        assert!(!held_by_other("omarchy-550919", "omarchy", 550919, running), "held by this process");
+        assert!(!held_by_other("omarchy-4242", "omarchy", 7, running), "its holder quit");
+        assert!(!held_by_other("other-550919", "omarchy", 7, running), "held on another machine");
+        assert!(!held_by_other("garbage", "omarchy", 7, running));
     }
 }

@@ -78,6 +78,9 @@ wrap_render_handler! {
             }
             self.shared.popup_at.set(None);
             self.shared.popup.take();
+            if self.shared.popup_texture.take().is_some() {
+                (self.shared.sink)(Event::Painted);
+            }
             if let Some(view) = self.shared.view.take() {
                 self.shared.show(view);
             }
@@ -85,6 +88,22 @@ wrap_render_handler! {
 
         fn on_popup_size(&self, _browser: Option<&mut Browser>, rect: Option<&Rect>) {
             self.shared.popup_at.set(rect.map(|r| (r.x, r.y)));
+        }
+
+        fn on_accelerated_paint(&self, _browser: Option<&mut Browser>, type_: PaintElementType, _dirty_rects: Option<&[Rect]>, info: Option<&AcceleratedPaintInfo>) {
+            let shared = &self.shared;
+            let (Some(info), Some((device, queue))) = (info, shared.gpu.borrow().clone()) else { return };
+            // SAFETY: called inside CEF's callback for this frame, which keeps the DMA-BUF valid until it returns; the
+            // device is the app's, and the import waits for its copy to finish.
+            match unsafe { osr_texture_import::SharedTextureHandle::new(info).import_texture(&device, &queue) } {
+                Ok(texture) => shared.show_texture(type_ == PaintElementType::POPUP, super::Texture { texture, device }),
+                Err(e) => {
+                    eprintln!("chromium: a frame didn't reach the app's GPU ({e}); pages draw through memory from now on");
+                    super::engine::NO_TEXTURES.set(true);
+                    shared.failed.set(true);
+                    (shared.sink)(Event::Painted);
+                }
+            }
         }
 
         fn on_paint(

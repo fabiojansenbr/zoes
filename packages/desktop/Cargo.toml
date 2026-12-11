@@ -41,6 +41,9 @@ block2 = "0.6"
 cc = "1"
 # Chromium for the in-app browser where the platform has no webview of its own (Linux); the version pins the CEF build it downloads.
 cef = { version = "=158.1.0", default-features = false }
+# GPUI's renderer's, for textures the app hands it.
+wgpu = { version = "30.0.1", default-features = false }
+gpui-pre-wgpu = "0.3.11"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 futures = "0.3"
 gpui-kit = { version = "0.9.0", features = [
@@ -123,6 +126,7 @@ zstd = "0.13"
 # It also adds `Window::set_traffic_lights_hidden`, so a collapsed sidebar can take the traffic lights with it; upstream has no equivalent.
 # It also adds `StyledImage::dithered`, using the polychrome sprite's padding word as a flag so other renderers keep the same layout.
 [patch.crates-io]
+# It also paints a texture the app made for the renderer (`Window::paint_texture`, a `PaintSurface` off Apple), for the in-app browser's frames; upstream has no equivalent.
 gpui-pre = { path = "vendor/gpui-pre" }
 # gpui-pre-macos 0.3.11 giving prompts the app icon explicitly, since macOS 26 sheet alerts drop the default one; drop once upstream does.
 # It also asks for the Badge permission, without which macOS hides the Dock badge; upstream has no equivalent.
@@ -151,6 +155,10 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # It also passes a right-click on a link to `on_link_click` while text is selected, so a link menu can open over a selection; upstream has no equivalent.
 # It also gives assistive technology no value for an input over 512 KB, since copying it out every render froze a 50 MB file; upstream has no equivalent.
 gpui-base = { path = "vendor/gpui-base" }
+# gpui-pre-wgpu 0.3.11 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux) and sharing its
+# device, which asks for Vulkan's DMA-BUF import where the GPU has it, so the in-app browser's Chromium frames stay on the
+# GPU; upstream has no equivalent.
+gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
 
 # macOS's default "unpacked" leaves every build's .o files in target/debug/deps, which Cargo never removes.
 [profile.dev]

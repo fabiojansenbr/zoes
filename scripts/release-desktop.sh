@@ -52,8 +52,11 @@ build() {
 
 # The Chromium runtime the in-app browser loads (crates/web, the `cef` feature), into Zoes/cef/, where the binary's rpath
 # looks. CEF's build copies it into the target folder (build/ inside it since Cargo 1.100). Stripped, libcef.so is a fifth
-# of its size.
+# of its size. The app loads it when the first page opens; linked, every launch would cost ~45 MB.
 chromium() {
+  if readelf -d "$OUT/Zoes/pocket-desktop" | grep -q 'NEEDED.*libcef'; then
+    fail "pocket-desktop links libcef.so; it should load it on demand (crates/web/src/page/chromium/library.rs)"
+  fi
   lib="$(find "$TARGET/dist" -maxdepth 2 -name libcef.so | head -n 1)"
   [ -n "$lib" ] || fail "no libcef.so under $TARGET/dist"
   src="$(dirname "$lib")"

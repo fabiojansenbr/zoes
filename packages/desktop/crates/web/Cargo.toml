@@ -9,14 +9,18 @@ path = "src/web.rs"
 
 [features]
 # Opens pages in Chromium (CEF), drawn offscreen by the app, on Linux. Its build downloads CEF (or takes CEF_PATH) and needs cmake and ninja.
-cef = ["dep:cef"]
+cef = ["dep:cef", "dep:libc", "dep:wgpu"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-cef = { workspace = true, optional = true }
+# accelerated_osr imports Chromium's frames, on the GPU, into the app's wgpu device.
+cef = { workspace = true, optional = true, features = ["accelerated_osr"] }
+wgpu = { workspace = true, optional = true }
+# Loads libcef.so when the first page opens (page/chromium/library.rs).
+libc = { workspace = true, optional = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 wry.workspace = true

@@ -5556,6 +5556,26 @@ impl Window {
         });
     }
 
+    /// Paints a texture the app made for the platform's renderer (on Linux, a `gpui_wgpu::ExternalTexture` on its
+    /// shared device) over `bounds`, at the current z-index. A renderer that doesn't know the texture's type draws nothing.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    pub fn paint_texture(&mut self, bounds: Bounds<Pixels>, texture: Arc<dyn std::any::Any + Send + Sync>) {
+        use crate::{PaintSurface, SurfaceTexture};
+
+        self.invalidator.debug_assert_paint();
+
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        self.next_frame.scene.insert_primitive(PaintSurface {
+            order: 0,
+            bounds,
+            content_mask,
+            texture: SurfaceTexture(texture),
+        });
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         for frame_index in 0..data.frame_count() {

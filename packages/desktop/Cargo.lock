@@ -991,9 +991,18 @@ version = "158.1.0+158.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a3b51d945d25a84637b352200f9f328059f8567f39911f650738b62958415ecb"
 dependencies = [
+ "ash",
  "cef-dll-sys",
+ "libc",
  "libloading 0.9.1",
  "objc2 0.6.4",
+ "objc2-foundation 0.3.2",
+ "objc2-io-surface",
+ "objc2-metal 0.3.2",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
 ]
 
@@ -3527,8 +3536,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "211cf352de1a0b0c9bea3f105df5572ce1d2c899389b924a888e5af36b50f93d"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5417,8 +5424,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
 dependencies = [
  "bitflags 2.13.2",
+ "libc",
  "objc2 0.6.4",
  "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -5443,7 +5452,9 @@ dependencies = [
  "block2 0.6.2",
  "dispatch2",
  "objc2 0.6.4",
+ "objc2-core-foundation",
  "objc2-foundation 0.3.2",
+ "objc2-io-surface",
 ]
 
 [[package]]
@@ -6028,6 +6039,7 @@ dependencies = [
  "futures",
  "git",
  "gpui-kit",
+ "gpui-pre-wgpu",
  "handoff",
  "hosts",
  "ignore",
@@ -9199,12 +9211,14 @@ version = "0.0.0"
 dependencies = [
  "block2 0.6.2",
  "cef",
+ "libc",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-web-kit",
  "serde",
  "serde_json",
+ "wgpu",
  "wry",
 ]
 

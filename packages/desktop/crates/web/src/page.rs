@@ -17,7 +17,7 @@ mod linux;
 mod macos;
 
 #[cfg(all(target_os = "linux", feature = "cef"))]
-pub use chromium::{Page, Parent, pump, set_profile, set_waker, subprocess};
+pub use chromium::{Gpu, Page, Parent, Texture, pump, set_gpu, set_profile, set_waker, subprocess};
 #[cfg(all(target_os = "linux", not(feature = "cef")))]
 pub use linux::{Page, Parent};
 

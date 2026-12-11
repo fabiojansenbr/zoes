@@ -804,6 +804,19 @@ pub struct PaintSurface {
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+    /// A texture the platform's renderer draws as is: with wgpu, a `gpui_wgpu::ExternalTexture`.
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    pub texture: SurfaceTexture,
+}
+
+/// A texture the app made for the platform's renderer, which knows its type; see `Window::paint_texture`.
+#[derive(Clone)]
+pub struct SurfaceTexture(pub std::sync::Arc<dyn std::any::Any + Send + Sync>);
+
+impl Debug for SurfaceTexture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SurfaceTexture")
+    }
 }
 
 impl From<PaintSurface> for Primitive {

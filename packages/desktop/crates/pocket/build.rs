@@ -8,7 +8,7 @@ fn main() {
     }
 }
 
-/// Where the binary finds Chromium's `libcef.so`: in `cef/` beside it, as a release ships it, or beside it, or in
+/// Where the binary finds Chromium's `libcef.so`, which it loads when the first page opens: in `cef/` beside it, as a release ships it, or beside it, or in
 /// `build/` beside it, where CEF's build copies its runtime in the target folder (Cargo 1.100 and later).
 fn chromium_rpath() {
     println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/cef:$ORIGIN:$ORIGIN/build");

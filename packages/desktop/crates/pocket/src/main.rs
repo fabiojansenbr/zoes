@@ -84,6 +84,9 @@ fn main() {
     let home = path.parent().unwrap_or(path).to_path_buf();
     let links = agents::LinkLog::open(&home.join("logs/desktop.log"));
     web::set_profile(home.join("browser"));
+    // Chromium's frames go straight to the GPU GPUI draws with.
+    #[cfg(all(target_os = "linux", feature = "cef"))]
+    web::set_gpu(gpui_wgpu::shared_device);
     let (outbox, mut agent_rx) = agents::connect_with(path, own.token.clone(), agents::Peer::ThisMac, links.clone());
     let moves = std::env::home_dir().map(|user| daemon::home::moved(&user)).unwrap_or_default();
     let mut store = Store::load(&home, |path| daemon::home::rehome(&moves, path));
