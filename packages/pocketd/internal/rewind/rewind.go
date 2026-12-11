@@ -48,6 +48,8 @@ type Tracker struct {
 	pending map[string]started
 	// ending are the sessions whose end capture runs.
 	ending map[string]bool
+	// rewinding are the sessions a rewind takes back now.
+	rewinding map[string]bool
 }
 
 // started is a turn whose start is captured and whose end isn't yet.
@@ -366,6 +368,9 @@ func (t *Tracker) plan(ctx context.Context, session string, seq int64) (plan, er
 		}
 		pv.Skipped = union(pv.Skipped, c.Skipped)
 	}
+	// A file kept out of some capture for its size reads as added or removed there; it stays as it is.
+	pv.Skipped = union(pv.Skipped, now.Skipped)
+	p.paths = slices.DeleteFunc(p.paths, func(path string) bool { return slices.Contains(pv.Skipped, path) })
 	byCommit := map[string][]string{}
 	for _, path := range p.paths {
 		byCommit[wrote[path]] = append(byCommit[wrote[path]], path)
@@ -464,6 +469,21 @@ func (t *Tracker) Rewind(ctx context.Context, session string, seq int64, files b
 	if !ok || prompt.Kind != "user" {
 		return Rewound{}, refuse("That message isn't in the conversation")
 	}
+	t.mu.Lock()
+	if t.rewinding[session] {
+		t.mu.Unlock()
+		return Rewound{}, refuse("This chat is already going back")
+	}
+	if t.rewinding == nil {
+		t.rewinding = map[string]bool{}
+	}
+	t.rewinding[session] = true
+	t.mu.Unlock()
+	defer func() {
+		t.mu.Lock()
+		delete(t.rewinding, session)
+		t.mu.Unlock()
+	}()
 	if err := t.stop(ctx, a); err != nil {
 		return Rewound{}, err
 	}
@@ -509,6 +529,10 @@ func (t *Tracker) Rewind(ctx context.Context, session string, seq int64, files b
 		log.Printf("checkpoint: drop turns of %.8s: %v", session, err)
 	}
 	t.deleteRefs(ctx, dropped)
+	// Every client drops the turns gone, not only the one that asked.
+	if turns, err := t.List(session); err == nil && t.Publish != nil {
+		t.Publish(proto.NewCheckpointList("", session, turns))
+	}
 	done.Prompt = prompt.Text
 	return done, nil
 }
