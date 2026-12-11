@@ -77,6 +77,7 @@ var serverGolden = map[string]any{
 		{Name: "skill-creator:skill-creator", ArgumentHint: "<skill>"},
 	}),
 	"agent_btw":                NewAgentBtw("b1", "a1", "It reads the config once at start."),
+	"agent_suggestion":         NewAgentSuggestion("s1", "a1", "Commit it and open a PR."),
 	"agent_remote_control":     NewAgentRemoteControl("r1", "a1", "https://claude.ai/code/session_01La8mPYSeyy7PpSsj7a8Yjq"),
 	"agent_remote_control_off": NewAgentRemoteControl("r2", "a1", ""),
 	"agent_mcp": NewAgentMcp("m1", "a1", []McpServer{

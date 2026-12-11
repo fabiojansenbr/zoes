@@ -863,6 +863,19 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 			c.send(proto.NewAgentBtw(m.ID, a.ID(), answer))
 		}()
 		return nil
+	case "agent.suggest":
+		if c.s.Launch == nil {
+			return errors.New("Suggestions are off")
+		}
+		go func() {
+			text, err := c.s.Launch.Suggest(a)
+			if err != nil {
+				c.send(errorReply(m.ID, err))
+				return
+			}
+			c.send(proto.NewAgentSuggestion(m.ID, a.ID(), text))
+		}()
+		return nil
 	case "agent.remote_control":
 		// Turning it on registers the session with claude.ai; the conn's other messages don't wait.
 		go func() {

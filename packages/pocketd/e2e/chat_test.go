@@ -50,6 +50,20 @@ func TestAChatAgentAnswersInItsTranscriptAndEndsItsTurn(t *testing.T) {
 	)
 }
 
+func TestASettledChatGuessesTheUsersNextMessageFromItsLastReply(t *testing.T) {
+	_, phone, _, id := chatClaude(t)
+	phone.Send(map[string]any{"type": "agent.suggest", "id": "g0", "agentId": id})
+	phone.WaitFor("no guess before any reply", func(m Message) bool {
+		return m.Type == "agent.suggestion" && m.ID == "g0" && strings.Contains(m.Raw, `"text":""`)
+	})
+	phone.Prompt(id, "hello")
+	phone.WaitAll("the reply and the turn's end", streamOf(id, "assistant", "echo: hello"), statusOf(id, "done"))
+	phone.Send(map[string]any{"type": "agent.suggest", "id": "g1", "agentId": id})
+	phone.WaitFor("the guess", func(m Message) bool {
+		return m.Type == "agent.suggestion" && m.ID == "g1" && m.AgentID == id && strings.Contains(m.Raw, `"text":"Ship echo: hello"`)
+	})
+}
+
 func TestAChatsModelSwitchShowsNoPromptInIt(t *testing.T) {
 	_, phone, _, id := chatClaude(t)
 	phone.Send(map[string]any{"type": "agent.settings", "id": "s1", "agentId": id, "model": "fake-claude-opus"})

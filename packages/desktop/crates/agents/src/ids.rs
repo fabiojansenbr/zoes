@@ -18,6 +18,7 @@ pub(super) const TEAM: &str = "teamreq-";
 pub(super) const PROMPT: &str = "prompt-";
 pub(super) const COMMANDS: &str = "commands-";
 pub(super) const BTW: &str = "btw-";
+pub(super) const SUGGEST: &str = "suggest-";
 pub(super) const RETITLE: &str = "retitle-";
 pub(super) const SIM: &str = "sim-";
 pub(super) const REMOTE_CONTROL: &str = "remotecontrol-";

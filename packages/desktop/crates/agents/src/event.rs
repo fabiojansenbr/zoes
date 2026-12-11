@@ -1,7 +1,7 @@
 use crate::automations::{self, Automation, Run};
 use crate::delegations::Delegation;
 use crate::hosts;
-use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, RETITLE, SETTINGS, TEAM};
+use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, TEAM};
 use crate::locals::Local;
 use crate::providers::ProviderInfo;
 use crate::queue::Entry;
@@ -54,6 +54,8 @@ pub(super) struct Frame {
     pub(super) servers: Vec<McpServer>,
     pub(super) auth_url: String,
     pub(super) answer: String,
+    #[serde(deserialize_with = "text_or_empty")]
+    pub(super) text: String,
     pub(super) version: String,
     #[serde(deserialize_with = "automations::known")]
     pub(super) automations: Vec<Automation>,
@@ -254,6 +256,11 @@ pub enum Event {
         request: String,
         answer: Result<String, String>,
     },
+    /// The message the user would likely send next, as guessed for `request`; none when there's no guess or it failed.
+    Suggestion {
+        request: String,
+        text: Option<String>,
+    },
     /// Remote Control turned on, with the link the agent's session continues at, off with none, or why it didn't.
     RemoteControl {
         agent: String,
@@ -349,6 +356,8 @@ pub(super) fn names_event(f: &Frame) -> Option<Event> {
         }
         "agent.btw" => Some(Event::Btw { request: f.id.clone(), answer: Ok(f.answer.clone()) }),
         "error" if f.id.starts_with(RETITLE) => Some(Event::RetitleFailed(readable(&f.message))),
+        "agent.suggestion" => Some(Event::Suggestion { request: f.id.clone(), text: Some(f.text.clone()).filter(|t| !t.is_empty()) }),
+        "error" if f.id.starts_with(SUGGEST) => Some(Event::Suggestion { request: f.id.clone(), text: None }),
         "error" if f.id.starts_with(BTW) => Some(Event::Btw { request: f.id.clone(), answer: Err(readable(&f.message)) }),
         "agent.remote_control" => Some(Event::RemoteControl { agent: f.agent_id.clone(), url: Ok(f.url.clone()) }),
         "error" if f.id.starts_with(REMOTE_CONTROL) => {
@@ -648,6 +657,16 @@ mod tests {
         assert!(matches!(names_event(&f), Some(Event::Mcp { acted: true, .. })), "an action's reply says it is one");
         let f: Frame = serde_json::from_str(r#"{"type":"error","id":"mcpact-a1","message":"Server not found: x"}"#).unwrap();
         assert!(matches!(names_event(&f), Some(Event::McpActFailed { agent, reason }) if agent == "a1" && reason == "Server not found: x"));
+    }
+
+    #[test]
+    fn a_guess_reaches_its_request_and_an_empty_or_refused_one_is_none() {
+        let f: Frame = serde_json::from_value(golden!("server/agent_suggestion.json")).unwrap();
+        assert!(matches!(names_event(&f), Some(Event::Suggestion { request, text: Some(t) }) if request == "s1" && t == "Commit it and open a PR."));
+        let f: Frame = serde_json::from_str(r#"{"type":"agent.suggestion","id":"s2","agentId":"a1","text":""}"#).unwrap();
+        assert!(matches!(names_event(&f), Some(Event::Suggestion { text: None, .. })));
+        let f: Frame = serde_json::from_str(r#"{"type":"error","id":"suggest-4","message":"The agent is still working"}"#).unwrap();
+        assert!(matches!(names_event(&f), Some(Event::Suggestion { request, text: None }) if request == "suggest-4"));
     }
 
     #[test]

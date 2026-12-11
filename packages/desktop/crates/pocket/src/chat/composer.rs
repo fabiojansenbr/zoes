@@ -4,6 +4,7 @@ pub(crate) mod attachments;
 pub(crate) mod background;
 pub(crate) mod btw;
 mod goal;
+mod guess;
 pub(crate) mod host_chip;
 pub(crate) mod model_pill;
 pub(crate) mod prompt_box;
@@ -39,6 +40,7 @@ pub(crate) static FOCUS_LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync
 pub(crate) const PLACEHOLDER: &str = "Ask, build, / for commands, @ for files";
 const BUSY_PLACEHOLDER: &str = "Send a follow-up into this turn…";
 const STOPPING_PLACEHOLDER: &str = "Queue a follow-up…";
+const GHOST_HINT: &str = "Tab to use the suggestion";
 pub(super) const MAX_WIDTH: f32 = 904.;
 pub(crate) const RADIUS: f32 = 16.;
 pub(crate) const INPUT_TEXT_SIZE: f32 = 14.5;
@@ -161,6 +163,7 @@ pub(crate) struct ComposerState {
     pub(crate) background_folded: bool,
     /// Each chat's side question, by agent.
     pub(crate) btw: HashMap<String, btw::Btw>,
+    guesses: guess::Guesses,
     /// The agent and time of the last send clicked on the box's button, until the pointer leaves it.
     clicked_send: Option<(String, i64)>,
     /// Whether the box's button is held down.
@@ -287,6 +290,7 @@ impl ComposerState {
                 InputEvent::Change => {
                     this.pill_typed_command(Prompt::Chat, window, cx);
                     this.draft_changed(Prompt::Chat, cx);
+                    this.chat_guess(cx);
                 }
                 _ => {}
             }),
@@ -311,6 +315,7 @@ impl ComposerState {
             suggest: Default::default(),
             background_folded: true,
             btw: HashMap::new(),
+            guesses: Default::default(),
             clicked_send: None,
             pressing_send: false,
         };
@@ -408,11 +413,12 @@ pub(crate) struct Frame {
     said: Option<(&'static str, String)>,
     branch: Option<Div>,
     host: Option<host_chip::HostChip>,
+    settled: Option<String>,
 }
 
 impl ComposerState {
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host } = frame;
+        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host, settled } = frame;
         let agent = &agent;
         let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
         let input = self.input.read(cx).focus_handle(cx);
@@ -431,7 +437,12 @@ impl ComposerState {
             _ => None,
         };
         let can_queue = caps.send_while_working;
-        let placeholder = placeholder(busy, stopping, can_queue);
+        let empty = self.empty_for(&agent.id, cx);
+        let ghost = (mode == Mode::Prompt && !busy && empty && self.draft.menu.is_none() && self.holds(&agent.id))
+            .then(|| settled.as_deref().and_then(|turn| self.guesses.ready(&agent.id, turn)))
+            .flatten()
+            .map(str::to_string);
+        let placeholder = if ghost.is_some() { "" } else { placeholder(busy, stopping, can_queue) };
         if self.placeholder.replace(placeholder) != placeholder {
             self.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         }
@@ -446,7 +457,7 @@ impl ComposerState {
                 let panel = self.question_panel(&asked, answerable, cx);
                 fade_in(id(format!("chat-ask:{request}")), panel).into_any_element()
             }
-            (_, _, Some(face)) => self.prompt_box(agent, face, window, cx).into_any_element(),
+            (_, _, Some(face)) => self.prompt_box(agent, face, ghost.as_deref(), window, cx).into_any_element(),
             (_, _, None) => div().into_any_element(),
         };
         let tray = tray.and_then(|t| self.queue_tray(&t, cx));
@@ -456,12 +467,10 @@ impl ComposerState {
             matches!(mode, Mode::Prompt | Mode::ViewOnly).then(|| transcript.as_ref().and_then(|t| self.background_tray(&agent.id, t, stop, cx))).flatten();
         let background = background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), t));
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
-        let (typed, draft) = self.draft_of(&agent.id, cx);
-        let empty = typed.trim().is_empty() && !draft.is_some_and(Draft::sends_without_text);
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let account = chip.map(|chip| self.account_chip(&chip, cx));
         let host = host.map(|h| self.host_chip(&h, cx));
-        let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue), said, asking);
+        let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT)), said, asking);
         let column = div()
             .w_full()
             .max_w(px(MAX_WIDTH))
@@ -1067,6 +1076,13 @@ impl Desktop {
             said,
             branch,
             host: (mode != Mode::ViewOnly || mark.is_some()).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            settled: self
+                .store
+                .agents
+                .suggest_next
+                .then(|| self.agents.timelines.get(&agent.id).and_then(|items| guess::settled_turn(items)))
+                .flatten()
+                .map(str::to_string),
         };
         composer.update(cx, |c, cx| c.view(frame, window, cx))
     }

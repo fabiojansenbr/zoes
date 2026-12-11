@@ -1,12 +1,13 @@
 use super::access_pill::Shown;
 use super::model_pill::Pill;
 use super::{
-    ChatBoxEvent, ComposerState, INPUT_LINE_HEIGHT, INPUT_TEXT_SIZE, MIN_ROWS, attachments, frame_on, marks_overlay, pointer_left, send_button, shows_button,
+    ChatBoxEvent, ComposerState, INPUT_LINE_HEIGHT, INPUT_TEXT_SIZE, MIN_ROWS, attachments, frame_on, guess, marks_overlay, pointer_left, send_button,
+    shows_button,
 };
 use crate::desktop::Desktop;
 use crate::desktop::chrome::id;
 use agents::Summary;
-use gpui_kit::component::input::Textarea;
+use gpui_kit::component::input::{IndentInline, MoveRight, Textarea};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -49,7 +50,7 @@ impl Desktop {
 }
 
 impl ComposerState {
-    pub(super) fn prompt_box(&self, agent: &Summary, face: Face, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn prompt_box(&self, agent: &Summary, face: Face, ghost: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Face { terminal, locked, busy, stopping, caps, pill, access, map, listed, suggestions, attachments: dir } = face;
         let view_only = locked.is_some();
         let held = self.holds(&agent.id);
@@ -117,9 +118,20 @@ impl ComposerState {
                 .text_size(px(INPUT_TEXT_SIZE))
                 .line_height(px(INPUT_LINE_HEIGHT))
                 .on_paste(move |item, window, cx| crate::composer::paste_in(&this, &input, &dir, item, window, cx));
-            div().child(textarea).child(marks_overlay(self.input.clone())).into_any_element()
+            let field = div().child(textarea).child(marks_overlay(self.input.clone()));
+            match ghost {
+                // The guess sets the box's height, which an empty input's two rows would cut short; the input lies over it.
+                Some(text) => div().relative().child(guess::ghost(text)).child(field.absolute().top_0().left_0().right_0()).into_any_element(),
+                None => field.into_any_element(),
+            }
         };
-        let (t, a) = (terminal.clone(), agent.id.clone());
+        let (t, a, g) = (terminal.clone(), agent.id.clone(), agent.id.clone());
+        let accept = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            if this.take_guess(&g, window, cx) {
+                cx.stop_propagation();
+            }
+        };
+        let accept_right = accept.clone();
         let text = crate::composer::prompt_text().child(input);
         let bar = crate::composer::prompt_bar()
             .children(self.goal_pill(agent, view_only, cx))
@@ -146,6 +158,10 @@ impl ComposerState {
                     cx.emit(ChatBoxEvent::Escape(t.clone()));
                 }
             }))
+            .when(ghost.is_some(), |d| {
+                d.capture_action(cx.listener(move |this, _: &IndentInline, window, cx| accept(this, window, cx)))
+                    .capture_action(cx.listener(move |this, _: &MoveRight, window, cx| accept_right(this, window, cx)))
+            })
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 if held && e.keystroke.key == "backspace" && !this.draft.quotes.is_empty() && this.input.read(cx).value().is_empty() {
                     this.draft.quotes.pop();

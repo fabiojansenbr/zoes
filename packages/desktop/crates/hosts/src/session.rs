@@ -190,7 +190,12 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
                 refusal.path = crate::place(host, &refusal.path);
             }
         }
-        Event::Connected { .. } | Event::SettingsFailed(_) | Event::RetitleFailed(_) | Event::Btw { .. } | Event::RegistryFailed(_) => {}
+        Event::Connected { .. }
+        | Event::SettingsFailed(_)
+        | Event::RetitleFailed(_)
+        | Event::Btw { .. }
+        | Event::Suggestion { .. }
+        | Event::RegistryFailed(_) => {}
         Event::Host(_)
         | Event::Cloud(_)
         | Event::Boat(_)
@@ -396,6 +401,11 @@ impl Outboxes {
     pub fn btw(&self, agent_id: &str, question: &str) -> Option<String> {
         let (host, theirs) = untag(agent_id);
         self.to(host).map(|out| out.btw(theirs, question))
+    }
+
+    pub fn suggest(&self, agent_id: &str) -> Option<String> {
+        let (host, theirs) = untag(agent_id);
+        self.to(host).map(|out| out.suggest(theirs))
     }
 
     pub fn resolve(&self, request_id: &str, decision: Decision) {

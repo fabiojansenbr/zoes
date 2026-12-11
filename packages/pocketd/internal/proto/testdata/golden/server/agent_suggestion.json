@@ -1,0 +1,6 @@
+{
+  "type": "agent.suggestion",
+  "id": "s1",
+  "agentId": "a1",
+  "text": "Commit it and open a PR."
+}

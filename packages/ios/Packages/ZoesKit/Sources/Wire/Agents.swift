@@ -264,6 +264,16 @@ public struct AgentBtwAnswer: Codable, Hashable, Sendable {
     }
 }
 
+/// The message the user would likely send next; empty for none.
+public struct AgentSuggestion: Codable, Hashable, Sendable {
+    public var agentId: String
+    public var text: String
+    public init(agentId: String, text: String) {
+        self.agentId = agentId
+        self.text = text
+    }
+}
+
 /// The link a session continues at in the Claude app or claude.ai; absent once Remote Control is off.
 public struct AgentRemoteLink: Codable, Hashable, Sendable {
     public var agentId: String

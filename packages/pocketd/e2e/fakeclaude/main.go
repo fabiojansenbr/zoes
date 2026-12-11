@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -197,6 +198,22 @@ func plan(s *session, id string) {
 	fmt.Println("planned")
 }
 
+// nextMessage answers a request to guess the user's next message, read on stdin, with one built from the session's last reply.
+func nextMessage() (string, bool) {
+	in, _ := io.ReadAll(os.Stdin)
+	_, session, ok := strings.Cut(string(in), "<session>")
+	if !ok {
+		return "", false
+	}
+	i := strings.LastIndex(session, "Agent: ")
+	if i < 0 {
+		return `{"message": null}`, true
+	}
+	reply, _, _ := strings.Cut(session[i+len("Agent: "):], "\n")
+	b, _ := json.Marshal(map[string]string{"message": "Ship " + reply})
+	return string(b), true
+}
+
 func main() {
 	if slices.Contains(os.Args, "--input-format") {
 		chat()
@@ -210,6 +227,10 @@ func main() {
 		if _, err := os.Stat(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "limited")); err == nil {
 			fmt.Println("You've hit your weekly limit · resets Nov 19 at 3pm (Asia/Saigon)")
 			os.Exit(1)
+		}
+		if guess, ok := nextMessage(); ok {
+			fmt.Println(guess)
+			return
 		}
 		fmt.Println(`{"title":"Say hello","branchName":"say-hello","vague":false}`)
 		return

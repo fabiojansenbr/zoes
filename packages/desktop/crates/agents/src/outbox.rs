@@ -2,8 +2,8 @@ use crate::McpAction;
 use crate::automations::AutomationDraft;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, auto_id, board_id, boat_id, cloud_id,
-    delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id, boat_id,
+    cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -138,6 +138,13 @@ impl Outbox {
     pub fn btw(&self, agent_id: &str, question: &str) -> String {
         let id = format!("{BTW}{}", NEXT.fetch_add(1, Ordering::Relaxed));
         self.send(json!({"type": "agent.btw", "id": id, "agentId": agent_id, "text": question}));
+        id
+    }
+
+    /// Asks for the message the user would likely send next; returns the request id its `Suggestion` event names.
+    pub fn suggest(&self, agent_id: &str) -> String {
+        let id = format!("{SUGGEST}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        self.send(json!({"type": "agent.suggest", "id": id, "agentId": agent_id}));
         id
     }
 
@@ -758,6 +765,11 @@ mod tests {
     #[test]
     fn retitle_sends_the_golden_agent_retitle_frame_but_its_id() {
         assert_eq!(sent_but_id(|o| o.retitle("a1")), without_id(golden!("client/agent_retitle.json")));
+    }
+
+    #[test]
+    fn suggest_sends_the_golden_agent_suggest_frame_but_its_id() {
+        assert_eq!(sent_but_id(|o| _ = o.suggest("a1")), without_id(golden!("client/agent_suggest.json")));
     }
 
     #[test]

@@ -26,6 +26,7 @@ pub(super) const CLOUD_CAP: &str = "cloud.v1";
 pub(super) const PORTS_CAP: &str = "ports.v1";
 pub(super) const SIM_CAP: &str = "sim.v1";
 pub(super) const BOAT_CAP: &str = "boat.v1";
+pub(super) const SUGGEST_CAP: &str = "suggest.v1";
 
 /// What this client understands beyond protocol 3.
 pub(super) const CAPS: [&str; 33] = [
