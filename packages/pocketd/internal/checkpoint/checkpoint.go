@@ -407,6 +407,12 @@ func (g Git) put(ctx context.Context, top, commit string, paths []string) (Resto
 			spec = append(spec, p+"\x00"...)
 		}
 	}
+	for _, p := range r.Written {
+		// restore would take the folder, and whatever the user keeps in it, to put the file back.
+		if info, err := os.Lstat(filepath.Join(top, p)); err == nil && info.IsDir() {
+			return Restored{}, fmt.Errorf("%s is a folder now", p)
+		}
+	}
 	if len(r.Written) > 0 {
 		// restore runs the repo's smudge filters (it is the user's own action in gitcmd), so LFS and git-crypt
 		// files come back as they were checked out, not as their blobs.

@@ -50,6 +50,8 @@ type Tracker struct {
 	ending map[string]bool
 	// rewinding are the sessions a rewind takes back now.
 	rewinding map[string]bool
+	// early counts the turn ends a next prompt captured before the turn change came: End skips that many.
+	early map[string]int
 }
 
 // started is a turn whose start is captured and whose end isn't yet.
@@ -63,6 +65,8 @@ type started struct {
 	after int64
 	point string
 	at    int64
+	// starts is the agent's count of turns begun before the prompt went out.
+	starts int
 }
 
 func (t *Tracker) now() time.Time {
@@ -93,6 +97,22 @@ func (t *Tracker) Start(ctx context.Context, a *agent.Agent) {
 		return
 	}
 	s := a.Summary()
+	// A prompt sent before its chat's last turn change came: that turn's end is the tree as it stands now.
+	t.mu.Lock()
+	last, open := t.pending[s.ID]
+	turned := open && a.Starts() > last.starts
+	if turned {
+		delete(t.pending, s.ID)
+		if t.early == nil {
+			t.early = map[string]int{}
+		}
+		t.early[s.ID]++
+		t.markEnding(s.ID)
+	}
+	t.mu.Unlock()
+	if turned {
+		t.finish(ctx, s.ID, last)
+	}
 	ctx, cancel := context.WithTimeout(ctx, CaptureWait)
 	defer cancel()
 	top, err := t.Git.Top(ctx, s.Cwd)
@@ -126,7 +146,7 @@ func (t *Tracker) Start(ctx context.Context, a *agent.Agent) {
 	if old, ok := t.pending[s.ID]; ok {
 		t.Git.Delete(context.WithoutCancel(ctx), old.top, old.ref) // a prompt whose turn never ended, as a command's
 	}
-	t.pending[s.ID] = started{snap: snap, ref: ref, top: top, gitDir: gitDir, after: after, point: point, at: t.now().UnixMilli()}
+	t.pending[s.ID] = started{snap: snap, ref: ref, top: top, gitDir: gitDir, after: after, point: point, at: t.now().UnixMilli(), starts: a.Starts()}
 }
 
 // Forget drops the start of session's prompt that didn't go out.
@@ -151,18 +171,32 @@ func (t *Tracker) End(ctx context.Context, session string) {
 		return
 	}
 	t.mu.Lock()
+	if t.early[session] > 0 {
+		t.early[session]--
+		t.mu.Unlock()
+		return
+	}
 	p, ok := t.pending[session]
 	delete(t.pending, session)
 	if ok {
-		if t.ending == nil {
-			t.ending = map[string]bool{}
-		}
-		t.ending[session] = true
+		t.markEnding(session)
 	}
 	t.mu.Unlock()
-	if !ok {
-		return
+	if ok {
+		t.finish(ctx, session, p)
 	}
+}
+
+// markEnding notes that session's end capture runs; under mu.
+func (t *Tracker) markEnding(session string) {
+	if t.ending == nil {
+		t.ending = map[string]bool{}
+	}
+	t.ending[session] = true
+}
+
+// finish captures the end of the turn p began and records it.
+func (t *Tracker) finish(ctx context.Context, session string, p started) {
 	ctx, cancel := context.WithTimeout(ctx, EndWait)
 	end, err := t.Git.Capture(ctx, p.top, p.ref+"end", "Zoes checkpoint: after a turn")
 	cancel()
