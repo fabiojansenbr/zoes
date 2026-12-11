@@ -15,6 +15,7 @@ import { GhClient, GhServer } from "./gh.js";
 import { FsClient, FsServer } from "./fs.js";
 import { PushClient } from "./push.js";
 import { HostsClient, HostsServer } from "./hosts.js";
+import { BoatClient, BoatServer } from "./boat.js";
 import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
 import { TeamClient, TeamServer } from "./teams.js";
@@ -192,6 +193,7 @@ export const ClientMessage = Schema.Union(
   ...FsClient,
   ...PushClient,
   ...HostsClient,
+  ...BoatClient,
   ...TeamClient,
   ...CloudClient,
 );
@@ -332,6 +334,7 @@ export const ServerMessage = Schema.Union(
   ...GhServer,
   ...FsServer,
   ...HostsServer,
+  ...BoatServer,
   ...TeamServer,
   ...CloudServer,
 );

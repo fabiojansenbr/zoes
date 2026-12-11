@@ -173,6 +173,17 @@ impl ConfirmText {
         }
     }
 
+    fn delete_boat_host(name: &str) -> Self {
+        Self {
+            title: format!("Delete {name}?"),
+            action: "Delete",
+            facts: vec!["Deletes the Boat machine and everything on it".into(), "Its projects leave the list".into()],
+            dirty: 0,
+            lost: 0,
+            danger: true,
+        }
+    }
+
     fn remove_account(name: &str, provider: &str, machine: &str) -> Self {
         Self {
             title: format!("Remove {name}?"),
@@ -539,6 +550,7 @@ impl Desktop {
             Confirm::DeleteCloudAccount(_) | Confirm::CloudSignedOut { .. } | Confirm::RemoveHost { .. } | Confirm::UpdateHost { .. } => {
                 return Some(Sheet::Own);
             }
+            Confirm::DeleteBoatHost { name, .. } => ConfirmText::delete_boat_host(name),
             Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SignOutAccount { key, name } => ConfirmText::sign_out_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SwitchAgent { agent, provider, .. } => {
@@ -614,6 +626,7 @@ impl Desktop {
             Confirm::DeleteCloudAccount(_) => self.cloud_ask(agents::cloud::Verb::DeleteAccount, cx),
             Confirm::CloudSignedOut { .. } => {}
             Confirm::RemoveHost { id, uninstall, .. } => self.remove_host(&id, uninstall, cx),
+            Confirm::DeleteBoatHost { id, .. } => self.delete_boat_host(&id),
             Confirm::UpdateHost { id, .. } => self.install_host(&id, true, cx),
             Confirm::RemoveAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.remove"), cx),
             Confirm::SignOutAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.signout"), cx),

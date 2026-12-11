@@ -351,3 +351,24 @@ func TestSwitchingClaudeTypesItsCommandsAndKeepsThemForAResume(t *testing.T) {
 		t.Fatalf("summary %s %s, launch %+v", s.Model, s.Effort, launch)
 	}
 }
+
+func TestACommandInATerminalCountsAsWorkButAnAgentThereDoesNot(t *testing.T) {
+	d := newDaemon(t)
+	agentTerm, _ := claudeIn(t, d)
+	agentTerm.SetForeground("claude")
+	if d.Commanding() {
+		t.Fatal("an agent's terminal counted as a command")
+	}
+	shell, err := d.Terminals.Spawn(terminal.Spec{Cmd: "/bin/sh", Env: []string{"PATH=/bin:/usr/bin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(shell.Close)
+	if d.Commanding() {
+		t.Fatal("an idle shell counted as a command")
+	}
+	shell.SetForeground("cargo build")
+	if !d.Commanding() {
+		t.Fatal("a running build didn't count")
+	}
+}

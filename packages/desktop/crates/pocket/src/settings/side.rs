@@ -29,6 +29,7 @@ pub(crate) struct Side {
     pub(crate) machines: Vec<Machine>,
     pub(crate) models: Models,
     pub(crate) hosts: HostsSide,
+    pub(crate) boat: Option<BoatSide>,
     pub(crate) accounts: AccountsSide,
     pub(crate) automations: Arc<agents::automations::Automations>,
     pub(crate) can_open_automations: bool,
@@ -55,6 +56,7 @@ impl Default for Side {
             machines: Vec::new(),
             models: Models::default(),
             hosts: HostsSide::default(),
+            boat: None,
             accounts: AccountsSide::default(),
             automations: Arc::default(),
             can_open_automations: false,
@@ -119,6 +121,9 @@ pub(crate) struct HostRow {
     pub(crate) notice: Option<String>,
     /// Its update can't run from here.
     pub(crate) stuck: bool,
+    /// The sessions on it, and whether one works; only a Boat machine's row says so.
+    pub(crate) sessions: usize,
+    pub(crate) working: bool,
 }
 
 pub(crate) struct AddFormSide {
@@ -144,6 +149,11 @@ pub(crate) struct PasswordSide {
     pub(crate) input: Entity<InputState>,
     pub(crate) error: Option<String>,
     pub(crate) signing_in: bool,
+}
+
+/// The Boat account row: offered only by a pocketd that makes Boat machines.
+pub(crate) struct BoatSide {
+    pub(crate) account: Option<agents::boat::Account>,
 }
 
 #[derive(Default)]
@@ -212,6 +222,7 @@ impl Desktop {
             machines: if on(Section::Projects) || on(Section::Git) || on(Section::Accounts) { self.machines(&projects) } else { Vec::new() },
             models: self.models.clone(),
             hosts: if on(Section::Hosts) { self.hosts_side() } else { HostsSide::default() },
+            boat: (on(Section::Hosts) && self.agents.boat_offered()).then(|| self.boat_side()),
             cloud_hosts: if on(Section::Hosts) { self.fleet.cloud.plan.rows() } else { Vec::new() },
             accounts: if on(Section::Accounts) { self.accounts_side(cx) } else { AccountsSide::default() },
             automations: self.agents.automations.clone(),
@@ -288,6 +299,10 @@ impl Desktop {
         GhSide { status: self.prs.gh.clone(), terminal: self.cwd(cx).is_some(), rows, remotes: self.repo(cx).map(|r| r.remotes.clone()).unwrap_or_default() }
     }
 
+    fn boat_side(&self) -> BoatSide {
+        BoatSide { account: self.fleet.boat.state.account.clone() }
+    }
+
     fn hosts_side(&self) -> HostsSide {
         let rows = self
             .fleet
@@ -296,7 +311,10 @@ impl Desktop {
             .iter()
             .map(|h| {
                 let space = crate::spaces::Space::Host(h.id.clone());
+                let (sessions, working) = crate::boat::activity(&self.agents.list, &h.id);
                 HostRow {
+                    sessions,
+                    working,
                     link: self.fleet.hosts.links.get(&h.id).cloned(),
                     shown: self.host_name(&h.id),
                     glyph: self.space_glyph(&space),

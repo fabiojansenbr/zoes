@@ -74,9 +74,23 @@ pub(crate) fn resolve(saved: &Space, order: &[Space]) -> Space {
     if order.contains(saved) { saved.clone() } else { Space::Local }
 }
 
-/// How many of the sessions waiting on the user, each named by its project, are in `space`.
-pub(crate) fn waiting<'a>(projects: impl IntoIterator<Item = &'a str>, space: &Space) -> usize {
-    projects.into_iter().filter(|p| space_of(p) == *space).count()
+/// How many of the sessions waiting on the user, each named by its space, are in `space`.
+pub(crate) fn waiting(spaces: impl IntoIterator<Item = Space>, space: &Space) -> usize {
+    spaces.into_iter().filter(|s| s == space).count()
+}
+
+/// `projects` the sidebar lists in `space`. A project on a Boat machine is no Space's own: it shows as a copy under its twin on this Mac, and by itself in this Mac's list when it has none.
+pub(crate) fn shown_in(projects: &[String], space: &Space, is_boat: impl Fn(&str) -> bool) -> Vec<String> {
+    let listed = |p: &&String| match hosts::split(p).0 {
+        Some(host) if is_boat(host) => *space == Space::Local && twin(p, &Space::Local, projects).is_none(),
+        _ => space_of(p) == *space,
+    };
+    projects.iter().filter(listed).cloned().collect()
+}
+
+/// The projects on Boat machines that are copies of `project`, which is on this Mac.
+pub(crate) fn boat_copies<'a>(project: &str, projects: &'a [String], is_boat: impl Fn(&str) -> bool) -> Vec<&'a String> {
+    projects.iter().filter(|p| hosts::split(p).0.is_some_and(&is_boat) && twin(p, &Space::Local, projects).is_some_and(|t| t == project)).collect()
 }
 
 /// The space `by` places from `current`; none past either end.
@@ -164,7 +178,7 @@ pub(crate) fn reach(space: &Space, link: Option<&Link>) -> Reach {
     }
     match link {
         Some(Link::Online { .. }) => Reach::Online,
-        Some(Link::Connecting) => Reach::Connecting,
+        Some(Link::Connecting | Link::Waking) => Reach::Connecting,
         _ => Reach::Offline,
     }
 }
@@ -178,6 +192,8 @@ pub(crate) fn offline_title(reach: Reach, name: &str) -> String {
 pub(crate) fn offline_note(link: Option<&Link>, name: &str) -> String {
     match link {
         Some(Link::Connecting) => "Signing in over SSH.".into(),
+        Some(Link::Asleep) => "It sleeps when idle. Wake it to carry on.".into(),
+        Some(Link::Waking) => "Waking the cloud machine.".into(),
         Some(Link::Failed(f)) => format!("{} Agents there keep going.", hosts::failure_message(*f, name)),
         _ => "Lost the connection. Agents there keep going.".into(),
     }
@@ -394,7 +410,20 @@ pub(crate) const SLIDE_MS: u64 = SLIDE.as_millis() as u64;
 
 impl Desktop {
     pub(crate) fn space_order(&self) -> Vec<Space> {
-        order(arranged(self.fleet.hosts.list.iter().map(|h| h.id.as_str()), &self.store.host_order))
+        order(arranged(self.fleet.hosts.list.iter().filter(|h| h.boat.is_none()).map(|h| h.id.as_str()), &self.store.host_order))
+    }
+
+    /// `space`, or This Mac when it is a Boat machine's: those hold sessions in the spaces they were in, never a space of their own.
+    pub(crate) fn home_space(&self, space: Space) -> Space {
+        match space {
+            Space::Host(id) if self.is_boat(&id) => Space::Local,
+            space => space,
+        }
+    }
+
+    /// The space whose sidebar lists `project`'s sessions.
+    pub(crate) fn project_space(&self, project: &str) -> Space {
+        self.home_space(space_of(project))
     }
 
     pub(crate) fn space(&self) -> Space {
@@ -427,20 +456,21 @@ impl Desktop {
 
     /// The projects the sidebar lists in `space`: not its Scratch folders.
     pub(crate) fn space_projects(&self, space: &Space) -> Vec<String> {
-        in_space(&self.store.without_scratch(self.store.projects.clone()), space)
+        shown_in(&self.store.without_scratch(self.store.projects.clone()), space, |h| self.is_boat(h))
     }
 
     pub(crate) fn loose_folders(&self, space: &Space, cx: &App) -> Vec<String> {
         in_space(&unadded(self.projects(cx), &self.store.projects), space)
     }
 
-    /// The projects of the sessions waiting on the user, one entry each.
-    pub(crate) fn waiting_projects(&self, cx: &App) -> Vec<String> {
+    /// The spaces of the sessions waiting on the user, one entry each.
+    pub(crate) fn waiting_spaces(&self, cx: &App) -> Vec<Space> {
         let projects = self.projects(cx);
         status::listed(&self.agents.list)
             .into_iter()
             .filter(|a| Status::of(a) == Some(Status::NeedsYou))
-            .filter_map(|a| self.agent_project(a, &self.terminals.read(cx).sessions.get(&a.terminal_id)?.info.cwd, &projects).cloned())
+            .filter_map(|a| self.agent_project(a, &self.terminals.read(cx).sessions.get(&a.terminal_id)?.info.cwd, &projects))
+            .map(|p| self.project_space(p))
             .collect()
     }
 
@@ -455,12 +485,16 @@ impl Desktop {
     }
 
     fn enter_space(&mut self, to: Space, back_to_session: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let to = self.home_space(to);
         let screen = screen_after_switch(self.screen);
         self.screen = screen;
         if !self.go_space(&to, cx) {
             return cx.notify();
         }
         self.remember_space(&to, cx);
+        if let Space::Host(id) = &to {
+            self.wake_if_asleep(id);
+        }
         if self.space_reach(&to) == Reach::Online {
             self.land(&to, back_to_session, window, cx);
         }
@@ -489,7 +523,7 @@ impl Desktop {
 
     /// Keeps the sidebar in the space of the project now shown, as a palette pick or a notification can show one anywhere.
     pub(crate) fn follow_space(&mut self, project: &str, cx: &mut Context<Self>) {
-        let to = space_of(project);
+        let to = self.project_space(project);
         if self.go_space(&to, cx) {
             self.remember_space(&to, cx);
         }
@@ -569,6 +603,7 @@ mod tests {
         kept_name, labelled, nth, offline_note, offline_title, on_host, order, reach, resolve, screen_after_switch, shows_session, space_of, step, twin,
         unadded, waiting,
     };
+    use super::{boat_copies, shown_in};
     use crate::desktop::chrome::Screen;
     use agents::hosts::{Failure, Link};
     use gpui_kit::{Point, point, px};
@@ -622,7 +657,24 @@ mod tests {
     #[test]
     fn waiting_counts_the_sessions_of_each_space_alone() {
         let projects = ["/Users/me/code/app-ios", "//devbox/home/dev/code/api", "//devbox/home/dev/code/api", "//build/src/app-ios"];
-        assert_eq!([Space::Local, host("devbox"), host("build"), host("none")].map(|s| waiting(projects, &s)), [1, 2, 1, 0]);
+        assert_eq!([Space::Local, host("devbox"), host("build"), host("none")].map(|s| waiting(projects.map(space_of), &s)), [1, 2, 1, 0]);
+    }
+
+    fn boat(h: &str) -> bool {
+        h == "cloud-1"
+    }
+
+    #[test]
+    fn a_projects_copy_on_a_boat_machine_shows_under_its_twin_and_alone_when_it_has_none() {
+        let all: Vec<String> =
+            ["/Users/me/code/zoes", "/Users/me/code/pushrelay", "//cloud-1/home/user/zoes", "//cloud-1/home/user/scratchpad", "//devbox/code/zoes"]
+                .map(String::from)
+                .to_vec();
+        assert_eq!(shown_in(&all, &Space::Local, boat), ["/Users/me/code/zoes", "/Users/me/code/pushrelay", "//cloud-1/home/user/scratchpad"]);
+        assert_eq!(shown_in(&all, &host("devbox"), boat), ["//devbox/code/zoes"]);
+        assert!(shown_in(&all, &host("cloud-1"), boat).is_empty(), "a Boat machine is no space");
+        assert_eq!(boat_copies("/Users/me/code/zoes", &all, boat), ["//cloud-1/home/user/zoes"]);
+        assert!(boat_copies("/Users/me/code/pushrelay", &all, boat).is_empty());
     }
 
     #[test]
@@ -699,11 +751,13 @@ mod tests {
         let got = [
             reach(&host("a"), Some(&online)),
             reach(&host("a"), Some(&Link::Connecting)),
+            reach(&host("a"), Some(&Link::Asleep)),
+            reach(&host("a"), Some(&Link::Waking)),
             reach(&host("a"), Some(&Link::Retrying(Failure::Dropped))),
             reach(&host("a"), None),
             reach(&Space::Local, None),
         ];
-        assert_eq!(got, [Reach::Online, Reach::Connecting, Reach::Offline, Reach::Offline, Reach::Online]);
+        assert_eq!(got, [Reach::Online, Reach::Connecting, Reach::Offline, Reach::Connecting, Reach::Offline, Reach::Offline, Reach::Online]);
     }
 
     #[test]
@@ -713,6 +767,7 @@ mod tests {
             ["devbox is offline", "devbox is connecting\u{2026}"]
         );
         assert_eq!(offline_note(Some(&Link::Connecting), "devbox"), "Signing in over SSH.");
+        assert_eq!(offline_note(Some(&Link::Waking), "cloud-1"), "Waking the cloud machine.");
         assert!(offline_note(Some(&Link::Retrying(Failure::TimedOut)), "devbox").starts_with("Lost the connection."));
         assert!(offline_note(Some(&Link::Failed(Failure::Auth)), "devbox").ends_with("Agents there keep going."));
     }

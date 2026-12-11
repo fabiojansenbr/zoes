@@ -611,3 +611,16 @@ func (c termDriver) inForeground() bool {
 	_, procs, _ := foreground(c.t)
 	return slices.ContainsFunc(procs, func(p proc.Proc) bool { return p.Pid == c.pid })
 }
+
+// Commanding reports whether a terminal runs a command other than an agent, as a build or a dev server does.
+func (d *Daemon) Commanding() bool {
+	var running []string
+	for _, t := range d.Terminals.All() {
+		if info := t.Info(); info.Foreground != "" {
+			running = append(running, info.ID)
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.ContainsFunc(running, func(id string) bool { return d.present[id] == nil })
+}

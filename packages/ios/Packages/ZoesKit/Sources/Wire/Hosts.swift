@@ -68,6 +68,10 @@ public struct HostLinkState: Codable, Hashable, Sendable {
         public static let online: Self = "online"
         public static let retrying: Self = "retrying"
         public static let failed: Self = "failed"
+        /// A Boat machine that is stopped.
+        public static let asleep: Self = "asleep"
+        /// A Boat machine that is starting.
+        public static let waking: Self = "waking"
     }
 
     public var state: State
@@ -91,15 +95,18 @@ public struct Host: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     public var target: HostTarget
     public var windows: Bool?
+    /// The Boat sandbox id, for a Boat machine.
+    public var boat: String?
     /// The local end of the tunnel to the host's pocketd.
     public var socket: String
     public var link: HostLinkState
 
-    public init(id: String, name: String, target: HostTarget, windows: Bool? = nil, socket: String, link: HostLinkState) {
+    public init(id: String, name: String, target: HostTarget, windows: Bool? = nil, boat: String? = nil, socket: String, link: HostLinkState) {
         self.id = id
         self.name = name
         self.target = target
         self.windows = windows
+        self.boat = boat
         self.socket = socket
         self.link = link
     }
@@ -202,6 +209,26 @@ extension ClientMessage {
         public init(hostId: String) { self.hostId = hostId }
     }
 
+    /// `provider` is claude or codex.
+    public struct HostAgentLogin: Codable, Hashable, Sendable {
+        public var hostId: String
+        public var provider: String
+        public init(hostId: String, provider: String) {
+            self.hostId = hostId
+            self.provider = provider
+        }
+    }
+
+    /// `size` is small, default, large or xlarge; the bigger two need a bigger Boat plan.
+    public struct BoatCreate: Codable, Hashable, Sendable {
+        public var name: String
+        public var size: String?
+        public init(name: String, size: String? = nil) {
+            self.name = name
+            self.size = size
+        }
+    }
+
     public struct HostRemove: Codable, Hashable, Sendable {
         public var hostId: String
         public var uninstall: Bool?
@@ -229,5 +256,54 @@ extension ClientMessage {
             self.hostId = hostId
             self.password = password
         }
+    }
+}
+
+/// `boat.account`: the Boat account; `plan`, `balance` (dollars) and `account` (its name) are set while connected,
+/// and `trial` is Boat's free trial.
+public struct BoatAccount: Codable, Hashable, Sendable {
+    public var connected: Bool
+    public var plan: String?
+    public var balance: Double?
+    public var account: String?
+    public var trial: Bool?
+    public init(connected: Bool, plan: String? = nil, balance: Double? = nil, account: String? = nil, trial: Bool? = nil) {
+        self.connected = connected
+        self.plan = plan
+        self.balance = balance
+        self.account = account
+        self.trial = trial
+    }
+}
+
+/// `boat.signin`: the address to open in a browser to sign in with Boat.
+public struct BoatSignin: Codable, Hashable, Sendable {
+    public var url: String
+    public init(url: String) { self.url = url }
+}
+
+/// `host.agent_login`: the address that signs the provider in on the host.
+public struct HostAgentLoginLink: Codable, Hashable, Sendable {
+    public var hostId: String
+    public var provider: String
+    public var url: String
+    public init(hostId: String, provider: String, url: String) {
+        self.hostId = hostId
+        self.provider = provider
+        self.url = url
+    }
+}
+
+/// `host.agent_login.done`: the login on a host ended; `message` says why when it didn't work.
+public struct HostAgentLoginDone: Codable, Hashable, Sendable {
+    public var hostId: String
+    public var provider: String
+    public var ok: Bool
+    public var message: String?
+    public init(hostId: String, provider: String, ok: Bool, message: String? = nil) {
+        self.hostId = hostId
+        self.provider = provider
+        self.ok = ok
+        self.message = message
     }
 }

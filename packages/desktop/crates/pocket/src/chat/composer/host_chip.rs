@@ -16,6 +16,23 @@ pub(crate) struct HostChip {
     mode: &'static str,
     status: Option<ui::Notice>,
     hosts: Vec<Dest>,
+    /// The Boat group, while this Mac's pocketd makes Boat machines.
+    boat: Option<BoatMenu>,
+    /// The glyph of the machine the session is on.
+    lead: &'static str,
+}
+
+struct BoatMenu {
+    connected: bool,
+    machines: Vec<BoatDest>,
+}
+
+struct BoatDest {
+    id: String,
+    name: String,
+    state: &'static str,
+    asleep: bool,
+    reachable: bool,
 }
 
 struct Dest {
@@ -29,8 +46,10 @@ struct Dest {
 #[derive(Clone)]
 pub(crate) enum Move {
     To(String),
+    ToBoat(String),
     Show,
     AddHost,
+    AddBoat,
 }
 
 fn mode(tree: Option<&git::Worktree>) -> &'static str {
@@ -46,6 +65,7 @@ impl Desktop {
         let hosts = self
             .destinations(source)
             .into_iter()
+            .filter(|id| !self.is_boat(id))
             .map(|id| {
                 let space = Space::on(crate::handoff::host_of(&id));
                 Dest {
@@ -63,14 +83,60 @@ impl Desktop {
             mode: mode(self.worktree_of(&agent.cwd)),
             status: self.handoff_notice(&agent.id, cx),
             hosts,
+            boat: self.boat_menu(source),
+            lead: self.machine_glyph(source),
         })
+    }
+
+    /// The Boat machines a session on `source` can move to, and whether Boat is signed in; none while pocketd doesn't make them.
+    fn boat_menu(&self, source: &str) -> Option<BoatMenu> {
+        if !self.agents.boat_offered() {
+            return None;
+        }
+        let connected = self.fleet.boat.state.account.as_ref().is_some_and(|a| a.connected);
+        let machines = self
+            .fleet
+            .hosts
+            .list
+            .iter()
+            .filter(|h| h.boat.is_some() && h.id != source)
+            .map(|h| {
+                let link = self.fleet.hosts.links.get(&h.id);
+                let (_, working) = crate::boat::activity(&self.agents.list, &h.id);
+                BoatDest {
+                    id: h.id.clone(),
+                    name: self.host_name(&h.id),
+                    state: crate::boat::machine_state(link, working),
+                    asleep: link == Some(&agents::hosts::Link::Asleep),
+                    reachable: !matches!(link, Some(agents::hosts::Link::Retrying(_) | agents::hosts::Link::Failed(_) | agents::hosts::Link::Unknown) | None),
+                }
+            })
+            .collect();
+        Some(BoatMenu { connected, machines })
+    }
+
+    /// The glyph of the machine `id` names: a Boat machine's boat, or its moon while it sleeps, else a laptop.
+    fn machine_glyph(&self, id: &str) -> &'static str {
+        match crate::handoff::host_of(id) {
+            Some(host) if self.is_boat(host) => {
+                if self.fleet.hosts.links.get(host) == Some(&agents::hosts::Link::Asleep) {
+                    "moon"
+                } else {
+                    "boat"
+                }
+            }
+            Some(_) => "server",
+            None => "laptop",
+        }
     }
 
     pub(super) fn on_move(&mut self, agent: &str, m: &Move, window: &mut Window, cx: &mut Context<Self>) {
         match m {
             Move::To(host) => self.open_handoff(agent, Some(host.clone()), window, cx),
+            Move::ToBoat(host) => self.move_to_boat(agent, host, window, cx),
             Move::Show => self.open_handoff(agent, None, window, cx),
             Move::AddHost => self.show_hosts(window, cx),
+            Move::AddBoat => self.open_boat(Some(agent.to_string()), window, cx),
         }
     }
 }
@@ -82,7 +148,7 @@ impl ComposerState {
             Some(n) => {
                 (icon(n.icon.unwrap_or("server"), 13., if n.warn { WAITING } else { TEXT_3 }), n.text.clone(), if n.warn { WAITING_TEXT } else { TEXT_2 })
             }
-            None => (icon("laptop", 13., TEXT_3), chip.here.clone().into(), TEXT_2),
+            None => (icon(chip.lead, 13., TEXT_3), chip.here.clone().into(), TEXT_2),
         };
         let trigger = ui::popover_trigger(
             div()
@@ -150,13 +216,28 @@ impl ComposerState {
                             .flex()
                             .flex_col()
                             .child(div().truncate().text_size(px(13.5)).text_color(TEXT).child(h.name.clone()))
-                            .child(div().truncate().text_size(px(12.)).text_color(TEXT_3).child(h.address.clone())),
+                            .when(!h.address.is_empty(), |d| d.child(div().truncate().text_size(px(12.)).text_color(TEXT_3).child(h.address.clone()))),
                     );
                 rows.push(act(row, Move::To(h.id.clone()), cx).into_any_element());
             }
-            if !chip.hosts.is_empty() {
-                rows.push(ui::menu_divider().into_any_element());
+            if let Some(boat) = &chip.boat {
+                if !chip.hosts.is_empty() {
+                    rows.push(ui::menu_divider().into_any_element());
+                }
+                rows.push(ui::menu_label("Boat").into_any_element());
+                for m in &boat.machines {
+                    let row = if m.reachable { act(boat_row(m), Move::ToBoat(m.id.clone()), cx) } else { boat_row(m) };
+                    rows.push(row.into_any_element());
+                }
+                rows.push(
+                    match boat.connected {
+                        true => act(ui::menu_row("chat-host-boat-new", "plus", "New Boat machine…", None), Move::AddBoat, cx),
+                        false => act(boat_row_sign_in(), Move::AddBoat, cx),
+                    }
+                    .into_any_element(),
+                );
             }
+            rows.push(ui::menu_divider().into_any_element());
             rows.push(act(ui::menu_row("chat-host-add", "plus", "Add a host…", None), Move::AddHost, cx).into_any_element());
         }
         let pop = ui::pop(div().id("chat-host-menu")).w(px(WIDTH)).p(px(6.)).flex().flex_col().occlude().children(rows).on_mouse_down_out(cx.listener(
@@ -168,6 +249,57 @@ impl ComposerState {
             deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(ui::menu_in("chat-host-menu-in", pop))).with_priority(1),
         )
     }
+}
+
+/// A Boat machine's row: its name over how it is, and Move here at the end; one that can't connect can't be moved to.
+fn boat_row(m: &BoatDest) -> Stateful<Div> {
+    let row = div()
+        .id(SharedString::from(format!("chat-host-to-{}", m.id)))
+        .px(px(8.))
+        .py(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .rounded(px(8.))
+        .child(tile(if m.asleep { "moon" } else { "boat" }, None, 26.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().truncate().text_size(px(13.5)).text_color(TEXT).child(m.name.clone()))
+                .child(div().truncate().text_size(px(12.)).text_color(TEXT_3).child(m.state)),
+        );
+    if m.reachable {
+        row.cursor_pointer().hover(|d| d.bg(FILL_2)).child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child("Move here"))
+    } else {
+        row.opacity(0.5)
+    }
+}
+
+/// The Boat group while signed out: one row that opens the sign-in.
+fn boat_row_sign_in() -> Stateful<Div> {
+    div()
+        .id("chat-host-boat-sign-in")
+        .px(px(8.))
+        .py(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .hover(|d| d.bg(FILL_2))
+        .child(tile("boat", None, 26.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().truncate().text_size(px(13.5)).text_color(TEXT).child("Sign in with Boat\u{2026}"))
+                .child(div().truncate().text_size(px(12.)).text_color(TEXT_3).child("Machines that sleep when idle \u{b7} from $0.018/h")),
+        )
 }
 
 #[cfg(test)]

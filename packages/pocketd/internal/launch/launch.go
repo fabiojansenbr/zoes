@@ -196,7 +196,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		return Result{Err: fl}
 	}
 	// Before trust, the spawn and naming, so each reads the account's folder.
-	env = slices.Concat(env, account)
+	env = BoatEnv(slices.Concat(env, account), s.Provider)
 	exe, ok := l.find(s.Provider, env)
 	if !ok {
 		return Result{Err: fail("provider_unavailable", command(s.Provider)+" isn't installed on your "+machine.Word)}

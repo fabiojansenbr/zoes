@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"pocketd/internal/boat"
 	"pocketd/internal/hosts"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
@@ -97,8 +98,9 @@ func (c *conn) host(m proto.ClientMessage) error {
 	case m.Type == "host.sign_in":
 		go func() { c.hostReply(m, hs.SignIn(m.HostID, m.Password)) }()
 		return nil
-	case m.Type == "host.remove" && m.Uninstall:
-		go func() { c.hostReply(m, hs.Remove(m.HostID, true)) }()
+	case m.Type == "host.remove":
+		// Removing a Boat host deletes its sandbox, a call to Boat the conn's reader mustn't wait on.
+		go func() { c.hostReply(m, hs.Remove(m.HostID, m.Uninstall)) }()
 		return nil
 	case m.Type == "host.add":
 		c.hosts.mu.Lock()
@@ -125,8 +127,6 @@ func (c *conn) host(m proto.ClientMessage) error {
 	defer c.hosts.mu.Unlock()
 	var err error
 	switch m.Type {
-	case "host.remove":
-		err = hs.Remove(m.HostID, false)
 	case "host.retry":
 		err = hs.Retry(m.HostID)
 	case "host.install":
@@ -152,18 +152,24 @@ func (c *conn) reply(m proto.ClientMessage, err error) {
 
 func (hs *Hosts) progress(id string, update bool) func(hosts.Progress) {
 	return func(p hosts.Progress) {
-		msg := proto.NewHostProgress(id, update, proto.InstallProgress{Kind: string(p.Kind), Step: string(p.Step), Text: p.Text, Final: p.Final})
-		hs.mu.Lock()
-		var feeds []*conn
-		for c := range hs.feeds {
+		hs.broadcast(proto.NewHostProgress(id, update, proto.InstallProgress{Kind: string(p.Kind), Step: string(p.Step), Text: p.Text, Final: p.Final}), "")
+	}
+}
+
+// broadcast sends msg to every owner conn with the hosts feed, only those with cap when it isn't empty.
+func (hs *Hosts) broadcast(msg any, cap string) {
+	hs.mu.Lock()
+	var feeds []*conn
+	for c := range hs.feeds {
+		if cap == "" || slices.Contains(c.caps, cap) {
 			feeds = append(feeds, c)
 		}
-		hs.mu.Unlock()
-		for _, c := range feeds {
-			c.hosts.mu.Lock()
-			c.send(msg)
-			c.hosts.mu.Unlock()
-		}
+	}
+	hs.mu.Unlock()
+	for _, c := range feeds {
+		c.hosts.mu.Lock()
+		c.send(msg)
+		c.hosts.mu.Unlock()
 	}
 }
 
@@ -186,6 +192,10 @@ func hostError(m proto.ClientMessage, hs *Hosts, err error) proto.Error {
 		return proto.NewCodedError(m.ID, proto.CodeInvalidHost, err.Error(), "")
 	case errors.Is(err, hosts.ErrBusy):
 		return proto.NewCodedError(m.ID, proto.CodeHostBusy, err.Error(), "")
+	case errors.Is(err, hosts.ErrNoBoat), boat.Unauthorized(err):
+		return proto.NewCodedError(m.ID, proto.CodeNoBoat, hosts.ErrNoBoat.Error(), "")
+	case boat.Forbidden(err):
+		return proto.NewCodedError(m.ID, proto.CodeBoatScope, "Boat didn't allow that. Sign in with Boat again and leave every permission ticked.", "")
 	case errors.As(err, &ssh) && m.Type == "host.sign_in" && ssh.Failure == hosts.FailAuth:
 		return proto.NewCodedError(m.ID, proto.CodeHostSSH, "Wrong password.", string(ssh.Failure))
 	case errors.As(err, &ssh):
@@ -203,6 +213,6 @@ func wireHosts(entries []hosts.Entry) []proto.Host {
 }
 
 func wireHost(e hosts.Entry) proto.Host {
-	return proto.Host{ID: e.ID, Name: e.Name, Target: proto.HostTarget(e.Target), Windows: e.Windows, Socket: e.Socket,
+	return proto.Host{ID: e.ID, Name: e.Name, Target: proto.HostTarget(e.Target), Windows: e.Windows, Boat: e.Boat, Socket: e.Socket,
 		Link: proto.HostLinkState{State: string(e.Link.State), Version: e.Link.Version, Uptime: e.Link.Uptime, Failure: string(e.Link.Failure)}}
 }

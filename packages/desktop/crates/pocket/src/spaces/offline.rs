@@ -1,10 +1,12 @@
 //! The page a host's space shows while it can't be reached: the mascot, what the link is doing, Reconnect and Edit host.
 
-use super::{Reach, Space, Tracked, offline_note, offline_title, shows_session, space_of};
+use super::{Reach, Space, Tracked, offline_note, offline_title, shows_session};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::mascot::{BEAT, DOWN, Look, STILL, mascot, waiting};
+use agents::hosts::Link;
 use agents::locals::is_local;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
 use theme::*;
@@ -46,7 +48,7 @@ impl Desktop {
 
     /// Whether the session in `tree` may show: only the space on screen's machine's, and not while it's locked.
     pub(crate) fn shows_session(&self, tree: &str) -> bool {
-        let machine = if is_local(tree) { self.agents.local(tree).map(|l| space_of(&l.project)) } else { Some(space_of(tree)) };
+        let machine = if is_local(tree) { self.agents.local(tree).map(|l| self.project_space(&l.project)) } else { Some(self.project_space(tree)) };
         shows_session(machine.as_ref(), &self.space(), self.locked_space().is_some())
     }
 
@@ -56,6 +58,8 @@ impl Desktop {
         let (reach, name) = (self.space_reach(space), self.space_name(space));
         let connecting = reach == Reach::Connecting;
         let added = self.added_name(&id);
+        // Boat picks a Boat machine's address afresh each time it wakes.
+        let boat = self.fleet.hosts.list.iter().any(|h| h.id == id && h.boat.is_some());
         let note = offline_note(self.fleet.hosts.links.get(&id), &added);
         let command = format!("ssh {added}");
         let code = HighlightStyle { color: Some(TEXT_2.into()), background_color: Some(FILL_2.into()), ..Default::default() };
@@ -77,10 +81,17 @@ impl Desktop {
             .opacity(0.6)
             .cursor_default()
         } else {
-            ui::button("offline-reconnect", Variant::Primary, None, "Reconnect").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.retry_host(&id);
-                cx.notify();
-            }))
+            let asleep = self.fleet.hosts.links.get(&id) == Some(&Link::Asleep);
+            ui::button("offline-reconnect", Variant::Primary, None, if asleep { "Wake" } else { "Reconnect" }).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    if asleep {
+                        this.wake_host(&id)
+                    } else {
+                        this.retry_host(&id)
+                    }
+                    cx.notify();
+                },
+            ))
         };
         let edit = ui::button("offline-edit-host", Variant::Ghost, None, "Edit host\u{2026}").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.show_hosts(window, cx);
@@ -108,7 +119,7 @@ impl Desktop {
                     .text_color(TEXT_3)
                     .child(StyledText::new(note).with_highlights(code)),
             )
-            .child(div().mt(px(14.)).flex().gap(px(6.)).child(reconnect).child(edit));
+            .child(div().mt(px(14.)).flex().gap(px(6.)).child(reconnect).when(!boat, |d| d.child(edit)));
         div().flex_1().flex().flex_col().child(self.page_bar(vec![name], Vec::new(), div(), cx)).child(body)
     }
 }

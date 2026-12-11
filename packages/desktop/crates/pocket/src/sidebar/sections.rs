@@ -6,9 +6,10 @@ use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
 use crate::sidebar::rename::rename_field;
 use crate::sidebar::{ProjectRow, Sidebar, rolled, tree_label, tree_place};
-use crate::spaces::{Space, space_of};
+use crate::spaces::{Space, boat_copies, space_of};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
+use std::collections::HashMap;
 use std::time::Instant;
 use store::sections::{Pin, Sort};
 
@@ -270,6 +271,34 @@ impl Desktop {
         Some(self.tree_frame(p, &row, current.as_deref(), &self.creates.read(cx).setups(&self.terminals.read(cx).setups), Some(self.repo_name(p)), cx))
     }
 
+    /// The keys of the rows under `p`, in their order, its copies' on Boat machines among them.
+    pub(crate) fn row_keys(&self, p: &str, cx: &App) -> Vec<String> {
+        let trees = self.trees_shown(p, cx).unwrap_or_default();
+        let own = self.tree_rows(p, &trees, cx).into_iter().filter(|r| !self.tree_pinned(p, &r.key)).map(|r| r.key).collect();
+        let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
+        let away = self.boat_rows(p, None, &setups, cx).into_iter().map(|r| r.key).collect();
+        self.store.sections.stand_in(own, away, String::as_str)
+    }
+
+    /// The rows of `p`'s copies on Boat machines, which sit under it with their machine's boat, or moon while it sleeps.
+    fn boat_rows(&self, p: &str, only: Option<&[String]>, setups: &HashMap<String, String>, cx: &App) -> Vec<TreeFrame> {
+        let mut rows = Vec::new();
+        if hosts::split(p).0.is_some() || !self.fleet.hosts.list.iter().any(|h| h.boat.is_some()) {
+            return rows;
+        }
+        for copy in boat_copies(p, &self.store.projects, |h| self.is_boat(h)) {
+            let host = hosts::split(copy).0.unwrap_or_default();
+            let (name, asleep) = (self.host_name(host), self.fleet.hosts.links.get(host) == Some(&agents::hosts::Link::Asleep));
+            let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(copy.as_str()));
+            let trees = self.trees_shown(copy, cx).unwrap_or_default();
+            for row in self.tree_rows(copy, &trees, cx).iter().filter(|r| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(copy, &r.key)) {
+                let frame = self.tree_frame(copy, row, current.as_deref(), setups, Some(name.clone()), cx);
+                rows.push(TreeFrame { glyph: Some(if asleep { "moon" } else { "boat" }), ..frame });
+            }
+        }
+        rows
+    }
+
     /// A project's row, then while it is open its checkout's and worktrees' rows, less those pinned.
     /// `only` holds the trees the filter lets through, unfolding it; `section` is where it sits, so where a project dropped on it goes.
     fn project_frame(&self, ix: usize, p: &str, only: Option<&[String]>, section: Section, cx: &App) -> ProjectFrame {
@@ -283,11 +312,13 @@ impl Desktop {
         let name = self.repo_name(p);
         let offline = hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h));
         let rows = if self.sidebar.read(cx).closing.drawn(&Fold::Project(p.to_string()), open) {
-            self.tree_rows(p, trees.as_deref().unwrap_or_default(), cx)
+            let own: Vec<TreeFrame> = self
+                .tree_rows(p, trees.as_deref().unwrap_or_default(), cx)
                 .iter()
                 .filter(|r| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(p, &r.key))
                 .map(|row| self.tree_frame(p, row, current.as_deref(), &setups, None, cx))
-                .collect()
+                .collect();
+            self.store.sections.stand_in(own, self.boat_rows(p, only, &setups, cx), |r| r.key.as_str())
         } else {
             vec![]
         };

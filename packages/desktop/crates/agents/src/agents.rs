@@ -2,7 +2,9 @@
 #[macro_use]
 mod golden;
 
+pub mod agent_login;
 pub mod automations;
+pub mod boat;
 pub mod catalogs;
 pub mod cloud;
 pub mod delegations;
@@ -45,7 +47,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOAT_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
     REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, SIM_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
@@ -273,7 +275,7 @@ impl Agents {
             | Event::PortStopped { .. }
             | Event::SimOpened(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
-            Event::Cloud(_) | Event::Reach(_) => {}
+            Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) => {}
         }
         if lineage {
             self.adopt_children();
@@ -503,6 +505,11 @@ impl Agents {
     /// pocketd keeps Software house teams and takes their messages.
     pub fn bots_offered(&self) -> bool {
         self.caps.iter().any(|c| c == BOTS_CAP)
+    }
+
+    /// pocketd makes Boat cloud machines and links them as hosts.
+    pub fn boat_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == BOAT_CAP)
     }
 
     pub fn cloud_offered(&self) -> bool {

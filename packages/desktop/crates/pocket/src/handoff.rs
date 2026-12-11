@@ -6,6 +6,7 @@ mod view;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, Overlay};
+use crate::removal::Removal;
 use crate::spaces::Space;
 use crate::util::basename;
 use futures::StreamExt;
@@ -16,6 +17,7 @@ use handoff::Step;
 use handoff::checks::{Probe, Problem, Wanted};
 use handoff::pack::Pack;
 use handoff::place::Placed;
+use handoff::prepare::Cloned;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,6 +25,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use store::LaunchPick;
 
+/// How often, and how many times, a session moved in place is looked for before it is shown.
+const FOCUS_EVERY: Duration = Duration::from_millis(200);
+const FOCUS_TRIES: usize = 50;
 /// How long the agent's turn may take to stop.
 const STOP: Duration = Duration::from_secs(20);
 /// How long the host's agent may take to show up, then to name its conversation.
@@ -49,6 +54,8 @@ pub(crate) struct Source {
     pub working: bool,
     /// The project's folder name on its machine.
     pub repo: String,
+    /// The project's checkout on its machine.
+    pub project: String,
     pub branch: String,
     pub files: usize,
     pub added: usize,
@@ -84,10 +91,11 @@ pub(crate) enum Tag {
     SummaryOnly,
 }
 
-pub(crate) fn tag(probe: Option<&Probe>, conversation: bool) -> Tag {
+/// `prepares`: the host is a Boat machine, whose Prepare step fixes what it can.
+pub(crate) fn tag(probe: Option<&Probe>, conversation: bool, prepares: bool) -> Tag {
     match probe {
         None => Tag::Checking,
-        Some(p) if !p.ready() => Tag::NotReady,
+        Some(p) if !p.ready_for(prepares) => Tag::NotReady,
         Some(_) if conversation => Tag::Ready,
         Some(_) => Tag::SummaryOnly,
     }
@@ -157,10 +165,28 @@ pub(crate) enum Landed {
     Packed(Pack),
     Sent(String),
     Placed(Placed),
-    Carried,
+    Cloned(Cloned),
+    /// A Prepare step that had something to do, and did it.
+    Prepared,
+    /// A Prepare step with nothing to do: its line leaves the card.
+    Nothing,
+    /// The agent isn't signed in on the machine; the step waits for the user.
+    LoginNeeded,
+    /// The conversation carried, by id.
+    Carried(String),
     /// The host's agent, by id.
     Started(String),
     Checked,
+}
+
+/// Where the sign-in step is: it checks first, and asks the user only when the machine has no login.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) enum Login {
+    #[default]
+    Checking,
+    Needed,
+    /// The user asked; the request's id.
+    Asked(String),
 }
 
 /// A handoff underway, or stopped at a failed step.
@@ -173,34 +199,67 @@ pub(crate) struct Run {
     pub bundle: Option<String>,
     pub placed: Option<Placed>,
     pub started: Option<String>,
+    /// The conversation carried to the host, which the started agent forks.
+    pub carried: Option<String>,
     /// Bytes of the conversation on the host, of its whole.
     pub sent: Option<(usize, usize)>,
+    /// The project cloned or seeded on the machine by this run.
+    pub project: Option<String>,
+    /// The machine has the project but can't push to its origin.
+    pub cant_push: bool,
+    pub login: Login,
 }
 
 impl Run {
-    pub fn new(working: bool, conversation: bool) -> Self {
-        Self { steps: handoff::steps(working, conversation), at: 0, failed: None, pack: None, bundle: None, placed: None, started: None, sent: None }
+    pub fn new(prepare: &[Step], in_worktree: &[Step], working: bool, conversation: bool) -> Self {
+        Self {
+            steps: handoff::steps(prepare, in_worktree, working, conversation),
+            at: 0,
+            failed: None,
+            pack: None,
+            bundle: None,
+            placed: None,
+            started: None,
+            carried: None,
+            sent: None,
+            project: None,
+            cant_push: false,
+            login: Login::default(),
+        }
     }
 
     pub fn step(&self) -> Option<Step> {
         self.steps.get(self.at).copied()
     }
 
-    pub fn land(&mut self, l: Landed) {
+    /// Takes a step's result; `false` when the run stays at the step, waiting on the user.
+    pub fn land(&mut self, l: Landed) -> bool {
         match l {
             Landed::Packed(p) => self.pack = Some(p),
             Landed::Sent(b) => self.bundle = Some(b),
             Landed::Placed(p) => self.placed = Some(p),
             Landed::Started(id) => self.started = Some(id),
-            Landed::Stopped | Landed::Carried | Landed::Checked => {}
+            Landed::Carried(id) => self.carried = Some(id),
+            Landed::Cloned(c) => (self.project, self.cant_push) = (Some(c.path), !c.pushes),
+            Landed::Nothing => {
+                self.steps.remove(self.at);
+                return true;
+            }
+            Landed::LoginNeeded => {
+                self.login = Login::Needed;
+                return false;
+            }
+            Landed::Stopped | Landed::Prepared | Landed::Checked => {}
         }
         self.at += 1;
+        true
     }
 
     /// A retry starts again at the failed step; making the worktree uses up the bundle, so it is sent again first.
     pub fn retry(&mut self) {
         self.failed = None;
         self.sent = None;
+        self.login = Login::Checking;
         if self.step() == Some(Step::Worktree) {
             self.at -= 1;
         }
@@ -208,12 +267,12 @@ impl Run {
 
     /// Whether the run already stopped the agent's turn on the source.
     pub fn stopped_turn(&self) -> bool {
-        self.steps.first() == Some(&Step::Stop) && self.at > 0
+        self.steps.iter().position(|s| *s == Step::Stop).is_some_and(|stop| self.at > stop)
     }
 
     /// Whether the step it's at runs on the source, so the source going offline stops it.
     pub fn uses_source(&self) -> bool {
-        matches!(self.step(), Some(Step::Stop | Step::Pack | Step::Conversation))
+        matches!(self.step(), Some(Step::CloneProject | Step::CopyFiles | Step::Stop | Step::Pack | Step::Conversation))
     }
 
     /// Cancelling is offered until the host's agent starts.
@@ -334,11 +393,14 @@ pub(crate) enum HandoffEvent {
     UpdateHost(String),
     Cancel,
     Retry,
+    SignIn,
     OpenHandedOff,
 }
 
 pub(crate) struct HostRow {
     pub id: String,
+    /// A Boat machine, which the handoff prepares itself.
+    pub boat: bool,
     pub name: String,
     pub address: String,
     pub glyph: &'static str,
@@ -402,7 +464,10 @@ struct Now {
     bundle: Option<String>,
     placed: Option<Placed>,
     started: Option<String>,
+    carried: Option<String>,
     project: Option<String>,
+    /// Where the missing project goes on the host, and the origin the source had.
+    missing: Option<(String, Option<String>)>,
     host: String,
 }
 
@@ -437,6 +502,16 @@ fn machine(id: &str) -> Option<Arc<dyn handoff::Host>> {
     hosts::remote::connected(id).map(|c| c as Arc<dyn handoff::Host>)
 }
 
+/// The worktree a session in `cwd` leaves when it moves away, unless it is project `project`'s own checkout.
+fn left_tree<'a>(cwd: &'a str, project: &str) -> Option<&'a str> {
+    (cwd != project).then_some(cwd)
+}
+
+/// Whether a move from machine `from` to `to` leaves one session in place rather than a second beside the first.
+fn in_place(from: &str, to: &str, is_boat: impl Fn(&str) -> bool) -> bool {
+    is_boat(from) || is_boat(to)
+}
+
 /// This machine first, then the hosts in `online`; never `source`, the machine the session is on.
 fn destinations(source: &str, online: Vec<String>) -> Vec<String> {
     std::iter::once(THIS_MAC.to_string()).chain(online).filter(|id| id != source).collect()
@@ -458,6 +533,10 @@ impl Desktop {
         destinations(source, online)
     }
 
+    pub(crate) fn is_boat(&self, id: &str) -> bool {
+        self.fleet.hosts.list.iter().any(|h| h.id == id && h.boat.is_some())
+    }
+
     pub(crate) fn machine_label(&self, id: &str) -> String {
         self.space_name(&Space::on(host_of(id)))
     }
@@ -465,7 +544,15 @@ impl Desktop {
     pub(crate) fn handoff_view(&mut self, cx: &mut Context<Self>) -> Div {
         let row = |id: &str, address: String, online: bool| {
             let space = Space::on(host_of(id));
-            HostRow { id: id.to_string(), name: self.machine_label(id), address, glyph: self.space_glyph(&space), colour: self.space_colour(&space), online }
+            HostRow {
+                id: id.to_string(),
+                boat: self.is_boat(id),
+                name: self.machine_label(id),
+                address,
+                glyph: self.space_glyph(&space),
+                colour: self.space_colour(&space),
+                online,
+            }
         };
         let mut hosts = vec![row(THIS_MAC, String::new(), true)];
         hosts.extend(self.fleet.hosts.list.iter().map(|h| row(&h.id, h.address(), self.fleet.hosts.links.online(&h.id))));
@@ -487,6 +574,7 @@ impl Desktop {
             HandoffEvent::UpdateHost(id) => self.update_from_handoff(id, cx),
             HandoffEvent::Cancel => self.cancel_handoff(window, cx),
             HandoffEvent::Retry => self.retry_handoff(cx),
+            HandoffEvent::SignIn => self.sign_in_on_host(cx),
             HandoffEvent::OpenHandedOff => self.open_handed_off(window, cx),
         }
     }
@@ -533,6 +621,7 @@ impl Desktop {
             effort: s.effort.clone().unwrap_or_default(),
             working: s.status == "working",
             repo: basename(self.agent_project(s, &s.cwd, &projects).map_or(&s.cwd, |p| p)),
+            project: machine_of(self.agent_project(s, &s.cwd, &projects).map_or(&s.cwd, |p| p)).1.to_string(),
             branch: repo.map(|r| r.branch.clone()).unwrap_or_default(),
             files: repo.map_or(0, |r| r.files.len()),
             added,
@@ -634,9 +723,12 @@ impl Desktop {
     }
 
     pub(crate) fn start_handoff(&mut self, cx: &mut Context<Self>) {
+        let boat = self.handoff.read(cx).open.as_ref().and_then(|h| h.host.as_deref()).is_some_and(|h| self.is_boat(h));
         let started = self.handoff.update(cx, |h, _| {
             let h = h.open.as_mut()?;
-            h.run = Some(Run::new(h.source.working, h.source.conversation()));
+            let prepare = h.probe().filter(|_| boat).map(handoff::prepare::plan).unwrap_or_default();
+            let in_worktree = if boat { &handoff::prepare::IN_WORKTREE[..] } else { &[] };
+            h.run = Some(Run::new(&prepare, in_worktree, h.source.working, h.source.conversation()));
             h.stage = Stage::Moving;
             Some(())
         });
@@ -664,7 +756,14 @@ impl Desktop {
                 bundle: run.bundle.clone(),
                 placed: run.placed.clone(),
                 started: run.started.clone(),
-                project: h.probe().and_then(|p| p.project.clone()),
+                carried: run.carried.clone(),
+                project: run.project.clone().or_else(|| h.probe().and_then(|p| p.project.clone())),
+                missing: h.probe().and_then(|p| {
+                    p.problems.iter().find_map(|q| match q {
+                        Problem::NoProject { into, origin, .. } => Some((into.clone(), origin.clone())),
+                        _ => None,
+                    })
+                }),
                 host,
             };
             if step.is_none() {
@@ -672,8 +771,11 @@ impl Desktop {
             }
             Some(now)
         });
-        let Some(Now { step, generation, source, caps, pack, bundle, placed, started, project, host }) = now else { return };
+        let Some(Now { step, generation, source, caps, pack, bundle, placed, started, carried, project, missing, host }) = now else { return };
         let Some(step) = step else {
+            if self.settle_in_place(&source, &host, placed.as_ref(), started.as_deref(), cx) {
+                return cx.notify();
+            }
             if self.overlay.is_none() {
                 self.overlay = Some(Overlay::Handoff);
             }
@@ -686,11 +788,50 @@ impl Desktop {
         };
         let (from, path) = machine_of(&source.cwd);
         let (origin, path) = (machine(from), path.to_string());
-        if origin.is_none() && matches!(step, Step::Stop | Step::Pack | Step::Conversation) {
+        if origin.is_none() && matches!(step, Step::CloneProject | Step::CopyFiles | Step::Stop | Step::Pack | Step::Conversation) {
             let name = self.machine_label(from);
             return self.step_failed(generation, format!("{name} went offline"), cx);
         }
         match step {
+            Step::CloneProject => {
+                let (Some(origin), Some((into, from_origin))) = (origin, missing) else { return };
+                self.in_background(
+                    generation,
+                    move || {
+                        let p = handoff::prepare::Project { origin: from_origin.as_deref(), into: &into, branch: &source.branch };
+                        handoff::prepare::clone_project(&*origin, &path, &*client, &p, &id).map(Landed::Cloned)
+                    },
+                    cx,
+                );
+            }
+            Step::CopyFiles => {
+                let (Some(origin), Some(placed)) = (origin, placed) else { return };
+                let root = source.project.clone();
+                self.in_background(
+                    generation,
+                    move || {
+                        let copied = handoff::prepare::copy_files(&*origin, &root, &*client, &placed.path)?;
+                        Ok(if copied.copied.is_empty() { Landed::Nothing } else { Landed::Prepared })
+                    },
+                    cx,
+                );
+            }
+            Step::Setup => {
+                let Some(placed) = placed else { return };
+                self.in_background(
+                    generation,
+                    move || handoff::prepare::setup(&*client, &placed.project, &placed.path).map(|ran| if ran { Landed::Prepared } else { Landed::Nothing }),
+                    cx,
+                );
+            }
+            Step::SignIn => {
+                let provider = source.provider.clone();
+                self.in_background(
+                    generation,
+                    move || Ok(if handoff::checks::signed_in_login(&*client, &provider) { Landed::Nothing } else { Landed::LoginNeeded }),
+                    cx,
+                );
+            }
             Step::Stop => {
                 self.outbox.interrupt(&source.agent);
                 let agent = source.agent.clone();
@@ -754,11 +895,13 @@ impl Desktop {
                 self.in_background(
                     generation,
                     move || {
-                        let t = handoff::transcript::find(&*origin, &source.provider, &session).ok_or(missing)?;
+                        let t = handoff::transcript::find(&*origin, &source.provider, &session)
+                            .or_else(|| handoff::transcript::latest(&*origin, &source.provider, &path))
+                            .ok_or(missing)?;
                         let from = handoff::transcript::paths(&*origin, &path);
                         let from: Vec<&str> = from.iter().map(String::as_str).collect();
                         let mut sent = |done, of| _ = tx.unbounded_send((done, of));
-                        handoff::transcript::carry(&*origin, &*client, &t, &from, &placed.path, &mut sent).map(|_| Landed::Carried)
+                        handoff::transcript::carry(&*origin, &*client, &t, &from, &placed.path, &mut sent).map(|_| Landed::Carried(t.id.clone()))
                     },
                     cx,
                 );
@@ -780,7 +923,7 @@ impl Desktop {
                 };
                 let mut spec = pick.spec(&key_on(&host, &placed.project), json!({"worktree": cwd}), &prompt);
                 self.store.agents.launch(&mut spec, &self.agents, &self.efforts_on(&source.provider, &source.model));
-                if let Some(session) = source.session.clone().filter(|_| source.conversation()) {
+                if let Some(session) = carried.or(source.session.clone()).filter(|_| source.conversation()) {
                     spec["fork"] = session.into();
                     // A moved conversation carries on rather than plans anew; pocketd refuses a Codex fork that plans first.
                     spec["plan"] = false.into();
@@ -818,6 +961,65 @@ impl Desktop {
             }
         }
         cx.notify();
+    }
+
+    /// A move to or from a Boat machine ends as one session: the new one takes the old one's row and is shown, the
+    /// old one closes, and the worktree it left is deleted. Whether it ended so.
+    fn settle_in_place(&mut self, source: &Source, host: &str, placed: Option<&Placed>, started: Option<&str>, cx: &mut Context<Self>) -> bool {
+        let (Some(placed), Some(started)) = (placed, started) else { return false };
+        if !in_place(source.machine(), host, |h| self.is_boat(h)) {
+            return false;
+        }
+        let home = if source.machine() == THIS_MAC { &source.project } else { &placed.project };
+        let at = self.row_keys(home, cx).iter().position(|k| *k == source.cwd).unwrap_or(usize::MAX);
+        self.store.sections.move_session(&source.cwd, &key_on(host, &placed.path), at);
+        self.save_soon(cx);
+        let term = self.agents.get(&source.agent).map(|a| a.terminal_id.clone());
+        let project = key_on(source.machine(), &source.project);
+        let tree = left_tree(&source.cwd, &project).map(str::to_string);
+        self.handoff.update(cx, |s, _| s.open = None);
+        if self.overlay == Some(Overlay::Handoff) {
+            self.overlay = None;
+        }
+        // The old session goes only once the new one shows, so its pane never falls back to the empty one between.
+        self.focus_when_ready(
+            started.to_string(),
+            move |d, cx| {
+                if let Some(term) = term {
+                    d.close_pane(&term, cx);
+                }
+                if let Some(tree) = tree {
+                    d.delete_worktree(Removal { project, tree, branch: None, delete_branch: false, teardown: true }, cx);
+                }
+            },
+            cx,
+        );
+        true
+    }
+
+    /// Shows session `id` once its terminal is known, which for a session just started on a host can take a moment, then
+    /// runs `then`.
+    fn focus_when_ready(&mut self, id: String, then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            for _ in 0..FOCUS_TRIES {
+                let ready = this.update(cx, |d, cx| d.focusable(&id, cx));
+                match ready {
+                    Ok(true) => break,
+                    Ok(false) => cx.background_executor().timer(FOCUS_EVERY).await,
+                    Err(_) => return,
+                }
+            }
+            if let Some(window) = cx.update(|cx| cx.windows().first().copied()) {
+                _ = window.update(cx, |_, window, cx| this.update(cx, |d, cx| d.focus_agent(&id, window, cx)));
+            }
+            _ = this.update(cx, then);
+        })
+        .detach();
+    }
+
+    fn focusable(&self, id: &str, cx: &App) -> bool {
+        let terms = self.terminals.read(cx);
+        self.agents.get(id).and_then(|a| terms.sessions.get(&a.terminal_id)).and_then(|s| self.place_of(&s.info, cx)).is_some()
     }
 
     fn in_background(&mut self, generation: u64, work: impl FnOnce() -> Result<Landed, String> + Send + 'static, cx: &mut Context<Self>) {
@@ -869,13 +1071,15 @@ impl Desktop {
     }
 
     fn step_landed(&mut self, generation: u64, l: Landed, cx: &mut Context<Self>) {
-        let landed = self.handoff.update(cx, |s, _| {
+        let moved = self.handoff.update(cx, |s, _| {
             let run = s.open.as_mut().filter(|h| h.generation == generation).and_then(|h| h.run.as_mut())?;
-            run.land(l);
-            Some(())
+            Some(run.land(l))
         });
-        if landed.is_some() {
-            self.next_step(cx);
+        match moved {
+            Some(true) => self.next_step(cx),
+            // The move waits on the user, so its sheet comes back if it was hidden.
+            Some(false) => self.show_handoff(cx),
+            None => {}
         }
     }
 
@@ -885,9 +1089,12 @@ impl Desktop {
             run.failed = Some(message);
             Some(())
         });
-        if failed.is_none() {
-            return;
+        if failed.is_some() {
+            self.show_handoff(cx);
         }
+    }
+
+    fn show_handoff(&mut self, cx: &mut Context<Self>) {
         if self.overlay.is_none() {
             self.overlay = Some(Overlay::Handoff);
         }
@@ -901,6 +1108,48 @@ impl Desktop {
         });
         if retried.is_some() {
             self.next_step(cx);
+        }
+    }
+
+    /// The sign-in step's button: has the machine's pocketd run the agent's own login there.
+    fn sign_in_on_host(&mut self, cx: &mut Context<Self>) {
+        let Some((host, provider)) = self.handoff.read(cx).open.as_ref().and_then(|h| Some((h.host.clone()?, h.source.provider.clone()))) else { return };
+        let request = self.outbox.local.host_agent_login(&host, &provider);
+        self.handoff.update(cx, |s, cx| {
+            if let Some(run) = s.open.as_mut().and_then(|h| h.run.as_mut()).filter(|r| r.step() == Some(Step::SignIn)) {
+                run.login = Login::Asked(request);
+                cx.notify();
+            }
+        });
+    }
+
+    /// Answers from the machine's login: its authorize URL opens in the browser, and when it ends the sign-in is
+    /// checked again before the move goes on.
+    pub(crate) fn on_agent_login(&mut self, reply: agents::agent_login::Reply, cx: &mut Context<Self>) {
+        use agents::agent_login::Reply;
+        let waiting = self.handoff.read(cx).open.as_ref().and_then(|h| {
+            let run = h.run.as_ref().filter(|r| r.step() == Some(Step::SignIn) && r.failed.is_none())?;
+            let Login::Asked(request) = &run.login else { return None };
+            Some((h.generation, request.clone(), h.host.clone()?, h.source.provider.clone()))
+        });
+        let Some((generation, asked, host, provider)) = waiting else { return };
+        match reply {
+            Reply::Url { request, url, .. } if request == asked => self.open_link(&url, cx),
+            Reply::Done { host: on, ok, message, .. } if on == host => {
+                if !ok {
+                    let failure = message.unwrap_or_else(|| format!("{} wasn’t signed in", self.agent_name(&provider)));
+                    return self.step_failed(generation, failure, cx);
+                }
+                let Some(client) = machine(&host) else { return self.step_failed(generation, format!("{} went offline", self.machine_label(&host)), cx) };
+                let still = format!("{} still isn’t signed in on {}", self.agent_name(&provider), self.machine_label(&host));
+                self.in_background(
+                    generation,
+                    move || if handoff::checks::signed_in_login(&*client, &provider) { Ok(Landed::Prepared) } else { Err(still) },
+                    cx,
+                );
+            }
+            Reply::Failed { request, message } if request == asked => self.step_failed(generation, message, cx),
+            _ => {}
         }
     }
 
@@ -932,6 +1181,12 @@ impl Desktop {
     /// Stops the handoff and takes back the worktree it made on the host, unless the host's agent started in it.
     pub(crate) fn cancel_handoff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(h) = self.handoff.update(cx, |s, _| s.open.take()) {
+            if let (Some(host), Some(run)) = (&h.host, &h.run)
+                && matches!(run.login, Login::Asked(_))
+                && run.step() == Some(Step::SignIn)
+            {
+                self.outbox.local.host_agent_login_cancel(host);
+            }
             self.undo_handoff(h, cx);
         }
         self.close_overlay(window, cx);
@@ -1008,11 +1263,26 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Awaiting, FORK_HISTORY_CAP, Handoff, Landed, Mark, Primary, Run, Source, Stage, THIS_MAC, Tag, destinations, free_to_close, gone, key_on, machine_of,
-        mark, primary, shows_conversation, tag, up_to_date,
+        Awaiting, FORK_HISTORY_CAP, Handoff, Landed, Login, Mark, Primary, Run, Source, Stage, THIS_MAC, Tag, destinations, free_to_close, gone, in_place,
+        key_on, left_tree, machine_of, mark, primary, shows_conversation, tag, up_to_date,
     };
     use handoff::Step;
     use handoff::checks::{Probe, Problem};
+
+    #[test]
+    fn a_move_deletes_the_worktree_it_left_but_never_the_projects_own_checkout() {
+        assert_eq!(left_tree("/src/app-feat", "/src/app"), Some("/src/app-feat"));
+        assert_eq!(left_tree("//cloud-1/home/user/app-feat", "//cloud-1/home/user/app"), Some("//cloud-1/home/user/app-feat"));
+        assert_eq!(left_tree("/src/app", "/src/app"), None);
+    }
+
+    #[test]
+    fn a_move_to_or_from_boat_stays_one_session_and_one_between_other_machines_leaves_two() {
+        let boat = |h: &str| h == "cloud-1";
+        assert!(in_place(THIS_MAC, "cloud-1", boat));
+        assert!(in_place("cloud-1", THIS_MAC, boat));
+        assert!(!in_place(THIS_MAC, "devbox", boat));
+    }
 
     #[test]
     fn a_handoff_of_a_chat_not_loaded_waits_for_its_page_and_proceeds_when_it_comes() {
@@ -1060,11 +1330,66 @@ mod tests {
 
     #[test]
     fn a_host_reads_ready_only_when_it_has_everything_and_the_conversation_can_move() {
-        assert_eq!(tag(None, true), Tag::Checking);
-        assert_eq!(tag(Some(&ready()), true), Tag::Ready);
-        assert_eq!(tag(Some(&ready()), false), Tag::SummaryOnly);
+        assert_eq!(tag(None, true, false), Tag::Checking);
+        assert_eq!(tag(Some(&ready()), true, false), Tag::Ready);
+        assert_eq!(tag(Some(&ready()), false, false), Tag::SummaryOnly);
         let missing = Probe { project: None, problems: vec![Problem::NoProject { repo: "app".into(), origin: None, into: "/home/dev/code/app".into() }] };
-        assert_eq!(tag(Some(&missing), true), Tag::NotReady);
+        assert_eq!(tag(Some(&missing), true, false), Tag::NotReady);
+    }
+
+    #[test]
+    fn a_boat_machine_missing_only_what_prepare_fixes_is_ready_but_a_taken_branch_or_an_outdated_pocketd_is_not() {
+        let missing = Probe {
+            project: None,
+            problems: vec![
+                Problem::NoProject { repo: "app".into(), origin: None, into: "/home/boat/code/app".into() },
+                Problem::NotSignedIn { provider: "claude".into() },
+            ],
+        };
+        assert_eq!(tag(Some(&missing), true, true), Tag::Ready);
+        assert_eq!(tag(Some(&missing), true, false), Tag::NotReady, "a host's user fixes these by hand");
+        let taken = Probe { project: Some("/p".into()), problems: vec![Problem::BranchTaken { branch: "feat".into() }] };
+        assert_eq!(tag(Some(&taken), true, true), Tag::NotReady);
+        let outdated = Probe { project: None, problems: vec![Problem::Outdated { id: "cloud-1".into(), name: "cloud-1".into() }] };
+        assert_eq!(tag(Some(&outdated), true, true), Tag::NotReady);
+    }
+
+    #[test]
+    fn a_prepare_step_with_nothing_to_do_leaves_the_card_and_the_clone_notes_what_it_could_not_do() {
+        let mut run = Run::new(&[Step::CloneProject, Step::SignIn], &handoff::prepare::IN_WORKTREE, true, false);
+        assert!(!run.stopped_turn());
+        run.land(Landed::Cloned(handoff::prepare::Cloned { path: "/home/boat/code/app".into(), pushes: false }));
+        assert_eq!((run.project.as_deref(), run.cant_push), (Some("/home/boat/code/app"), true));
+        assert_eq!(run.step(), Some(Step::SignIn));
+        assert!(!run.land(Landed::LoginNeeded), "the run stays and nothing runs again");
+        assert_eq!((run.step(), &run.login), (Some(Step::SignIn), &Login::Needed), "the step waits for the user");
+        run.failed = Some("Denied".into());
+        run.retry();
+        assert_eq!(run.login, Login::Checking);
+        run.land(Landed::Prepared);
+        assert_eq!(run.step(), Some(Step::Stop));
+        assert!(!run.stopped_turn());
+        run.land(Landed::Stopped);
+        assert!(run.stopped_turn());
+    }
+
+    #[test]
+    fn the_copy_and_setup_come_after_the_worktree_and_leave_the_card_when_there_is_nothing_to_do() {
+        let mut run = Run::new(&[], &handoff::prepare::IN_WORKTREE, false, false);
+        assert_eq!(run.steps, vec![Step::Pack, Step::Send, Step::Worktree, Step::CopyFiles, Step::Setup, Step::Start]);
+        run.at = 3;
+        run.land(Landed::Nothing);
+        assert_eq!((run.step(), run.at), (Some(Step::Setup), 3));
+        run.land(Landed::Nothing);
+        assert_eq!(run.step(), Some(Step::Start));
+        assert_eq!(run.steps, vec![Step::Pack, Step::Send, Step::Worktree, Step::Start]);
+    }
+
+    #[test]
+    fn the_clone_and_the_copy_run_on_the_source_too_so_it_going_offline_stops_them() {
+        let steps = [Step::CloneProject, Step::SignIn, Step::CopyFiles, Step::Setup];
+        let uses: Vec<bool> = steps.iter().map(|s| Run { steps: vec![*s], ..Run::new(&[], &[], false, false) }.uses_source()).collect();
+        assert_eq!(uses, vec![true, false, true, false]);
     }
 
     #[test]
@@ -1078,7 +1403,7 @@ mod tests {
 
     #[test]
     fn each_step_keeps_its_result_for_the_next() {
-        let mut run = Run::new(false, true);
+        let mut run = Run::new(&[], &[], false, true);
         assert_eq!(run.step(), Some(Step::Pack));
         run.at = 1;
         run.land(Landed::Sent("/b".into()));
@@ -1093,7 +1418,7 @@ mod tests {
 
     #[test]
     fn a_failed_worktree_retries_from_sending_the_bundle_again() {
-        let mut run = Run::new(true, true);
+        let mut run = Run::new(&[], &[], true, true);
         run.at = 3;
         assert_eq!(run.step(), Some(Step::Worktree));
         run.failed = Some("no space".into());
@@ -1110,7 +1435,7 @@ mod tests {
 
     #[test]
     fn cancelling_stops_being_offered_once_the_host_agent_starts() {
-        let mut run = Run::new(false, false);
+        let mut run = Run::new(&[], &[], false, false);
         assert!(run.cancellable());
         run.at = 3;
         assert_eq!(run.step(), Some(Step::Start));
@@ -1138,7 +1463,7 @@ mod tests {
         h.host = Some("devbox".into());
         assert_eq!(mark(Some(&h), "a1"), None, "picking a host moves nothing yet");
         h.stage = Stage::Moving;
-        h.run = Some(Run::new(false, true));
+        h.run = Some(Run::new(&[], &[], false, true));
         assert_eq!(mark(Some(&h), "a1"), Some(Mark::Moving("devbox".into())));
         assert_eq!(mark(Some(&h), "a2"), None);
         h.run.as_mut().unwrap().failed = Some("offline".into());
@@ -1153,7 +1478,7 @@ mod tests {
     fn a_stopped_run_goes_on_only_when_its_own_host_is_back() {
         let mut h = Handoff::new(Source::default(), None);
         h.host = Some("devbox".into());
-        h.run = Some(Run::new(false, true));
+        h.run = Some(Run::new(&[], &[], false, true));
         assert!(!h.stopped_on("devbox"), "a run still going needs no retry");
         h.run.as_mut().unwrap().failed = Some("devbox went offline".into());
         assert!(h.stopped_on("devbox"));
@@ -1180,11 +1505,11 @@ mod tests {
 
     #[test]
     fn a_failure_says_the_turn_stopped_only_once_the_run_stopped_it() {
-        let mut run = Run::new(true, true);
+        let mut run = Run::new(&[], &[], true, true);
         assert!(!run.stopped_turn());
         run.land(Landed::Stopped);
         assert!(run.stopped_turn());
-        assert!(!Run { at: 2, ..Run::new(false, true) }.stopped_turn());
+        assert!(!Run { at: 2, ..Run::new(&[], &[], false, true) }.stopped_turn());
     }
 
     #[test]
@@ -1212,7 +1537,7 @@ mod tests {
     #[test]
     fn a_stopped_run_goes_on_when_its_destination_comes_back_and_its_source_too_while_at_a_source_step() {
         let mut h = Handoff::new(Source { cwd: "//devbox/home/dev/app".into(), ..Source::default() }, Some("mini".into()));
-        h.run = Some(Run::new(false, true));
+        h.run = Some(Run::new(&[], &[], false, true));
         assert!(!h.stopped_on("devbox"), "a run still going waits for nothing");
         h.run.as_mut().unwrap().failed = Some("devbox went offline".into());
         assert!(h.stopped_on("devbox"), "Pack runs on the source");
@@ -1237,7 +1562,7 @@ mod tests {
         assert!(!up_to_date(&caps(&["exec.v1", "fs.append.v1"])));
         assert!(!up_to_date(&caps(&["host.portable.v1"])));
         let outdated = Probe { project: None, problems: vec![Problem::Outdated { id: "winbox".into(), name: "PC".into() }] };
-        assert_eq!(tag(Some(&outdated), true), Tag::NotReady);
+        assert_eq!(tag(Some(&outdated), true, false), Tag::NotReady);
         assert_eq!(primary(Tag::NotReady, true), Primary::CheckAgain);
         assert_eq!(outdated.problems[0].title("mini", "Claude Code"), "Zoes on PC needs an update");
         let mut h = Handoff::new(Source::default(), Some("winbox".into()));

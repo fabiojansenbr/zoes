@@ -1,0 +1,6 @@
+{
+  "type": "error",
+  "id": "s1",
+  "message": "Zoes isn't registered with Boat yet",
+  "code": "boat_signin"
+}

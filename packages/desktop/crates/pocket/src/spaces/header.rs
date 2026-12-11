@@ -334,7 +334,9 @@ impl Desktop {
             }
             HeaderEvent::EditTheme => self.open_theme_card(cx),
             HeaderEvent::Remove { id, name } => {
-                self.ask(Confirm::RemoveHost { id: id.clone(), name: name.clone(), uninstall: false }, cx);
+                let (id, name) = (id.clone(), name.clone());
+                let boat = self.fleet.hosts.list.iter().any(|h| h.id == id && h.boat.is_some());
+                self.ask(if boat { Confirm::DeleteBoatHost { id, name } } else { Confirm::RemoveHost { id, name, uninstall: false } }, cx);
             }
         }
         cx.notify();

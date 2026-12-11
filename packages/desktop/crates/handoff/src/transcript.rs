@@ -41,6 +41,19 @@ pub fn find(host: &dyn Host, provider: &str, id: &str) -> Option<Transcript> {
     Some(Transcript { provider: provider.into(), id: id.into(), file, rel })
 }
 
+/// Claude's newest conversation in `cwd` on `host`: what a session forked there carries on from until its first turn
+/// writes its own.
+pub fn latest(host: &dyn Host, provider: &str, cwd: &str) -> Option<Transcript> {
+    if provider != "claude" {
+        return None;
+    }
+    let home = host.home().ok()?;
+    let dir = format!("{home}/.claude/projects/{}", claude_slug(cwd));
+    let newest = host.list(&dir).ok()?.into_iter().filter(|e| !e.dir && e.name.ends_with(".jsonl")).max_by_key(|e| e.mtime)?;
+    let id = newest.name.strip_suffix(".jsonl")?.to_string();
+    find(host, provider, &id)
+}
+
 /// Codex's folder on `host`: `CODEX_HOME`, else `.codex` in the home.
 fn codex_home(host: &dyn Host) -> Result<String, String> {
     match host.env("CODEX_HOME").map_err(|e| e.to_string())? {
@@ -167,7 +180,7 @@ pub fn carry(source: &dyn Host, host: &dyn Host, t: &Transcript, from: &[&str], 
     }
 }
 
-fn frame(piece: &[u8]) -> std::io::Result<Vec<u8>> {
+pub(crate) fn frame(piece: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut zstd = zstd::bulk::Compressor::new(1)?;
     zstd.set_parameter(zstd::zstd_safe::CParameter::WindowLog(FRAME.ilog2()))?;
     zstd.set_parameter(zstd::zstd_safe::CParameter::EnableLongDistanceMatching(true))?;

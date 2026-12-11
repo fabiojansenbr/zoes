@@ -42,6 +42,9 @@ pub struct Entry {
     /// Its pocketd is reached on its owner TCP port with a token, not on its socket.
     #[serde(default)]
     pub windows: bool,
+    /// The Boat sandbox behind a Boat machine.
+    #[serde(default)]
+    pub boat: Option<String>,
     pub socket: String,
     pub link: Link,
 }
@@ -51,6 +54,10 @@ pub struct Entry {
 #[serde(from = "LinkWire")]
 pub enum Link {
     Connecting,
+    /// A Boat machine that is stopped; using it wakes it.
+    Asleep,
+    /// A Boat machine that is starting.
+    Waking,
     Online {
         version: String,
         uptime: u64,
@@ -75,6 +82,8 @@ impl From<LinkWire> for Link {
     fn from(w: LinkWire) -> Self {
         match (w.state.as_str(), w.failure) {
             ("connecting", _) => Link::Connecting,
+            ("asleep", _) => Link::Asleep,
+            ("waking", _) => Link::Waking,
             ("online", _) => Link::Online { version: w.version, uptime: w.uptime },
             ("retrying", Some(f)) => Link::Retrying(f),
             ("failed", Some(f)) => Link::Failed(f),
@@ -229,6 +238,10 @@ mod tests {
         assert_eq!((request.as_str(), host.link), ("h2", Link::Connecting));
         let Some(Event::HostUpdate { request, host }) = event(golden_text!("server/host_update_failed.json")) else { panic!("no update") };
         assert_eq!((request.as_str(), host.windows, host.link), ("", true, Link::Failed(Failure::Auth)));
+        let Some(Event::HostUpdate { host, .. }) = event(golden_text!("server/host_update_asleep.json")) else { panic!("no asleep") };
+        assert_eq!((host.boat.as_deref(), host.link), (Some("bx_k7m2p9qa"), Link::Asleep));
+        let Some(Event::HostUpdate { host, .. }) = event(golden_text!("server/host_update_waking.json")) else { panic!("no waking") };
+        assert_eq!(host.link, Link::Waking);
         let Some(Event::HostProgress { host, update, progress }) = event(golden_text!("server/host_progress_step.json")) else { panic!("no step") };
         assert_eq!((host.as_str(), update, progress), ("devbox", true, Progress::Step(Step::Download)));
         let Some(Event::HostProgress { progress, .. }) = event(golden_text!("server/host_progress_error.json")) else { panic!("no error") };

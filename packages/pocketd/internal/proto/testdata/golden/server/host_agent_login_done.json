@@ -1,0 +1,6 @@
+{
+  "type": "host.agent_login.done",
+  "hostId": "cloud-1",
+  "provider": "claude",
+  "ok": true
+}

@@ -1,4 +1,4 @@
-use super::{HandoffEvent, HandoffState, HostRow, Primary, Run, Stage, Tag, primary, tag};
+use super::{HandoffEvent, HandoffState, HostRow, Login, Primary, Run, Stage, Tag, primary, tag};
 use crate::spaces::header::tile;
 use crate::util::plural;
 use gpui_kit::component::input::Textarea;
@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use handoff::Step;
 use handoff::checks::Problem;
+use handoff::prepare::{IN_WORKTREE, plan};
 use theme::*;
 use ui::{self, Variant};
 
@@ -167,9 +168,11 @@ impl HandoffState {
         let conversation = s.conversation();
         let drafted = !self.summary.read(cx).value().trim().is_empty();
         let picked = h.host.clone().unwrap_or_default();
+        let last = online.len().saturating_sub(1);
         let rows = online
             .iter()
-            .map(|row| {
+            .enumerate()
+            .map(|(i, row)| {
                 let id = &row.id;
                 let dot = div().absolute().right(px(-2.)).bottom(px(-2.)).size(px(9.)).rounded(px(5.)).bg(SUCCESS).shadow(vec![ui::ring(SURFACE, 1.5)]);
                 let pick = id.clone();
@@ -181,6 +184,9 @@ impl HandoffState {
                     .items_center()
                     .gap(px(11.))
                     .cursor_pointer()
+                    // The box's clip is square, so a row's fill rounds its own corners at the box's ends.
+                    .when(i == 0, |d| d.rounded_t(px(12.)))
+                    .when(i == last, |d| d.rounded_b(px(12.)))
                     .when(*id == picked, |d| d.bg(FILL_2))
                     .when(*id != picked, |d| d.hover(|s| s.bg(FILL_1)))
                     .child(ui::radio(*id == picked))
@@ -195,7 +201,7 @@ impl HandoffState {
                             .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(row.name.clone()))
                             .child(div().truncate().text_size(px(12.)).text_color(TEXT_3).child(row.address.clone())),
                     )
-                    .child(tag_view(tag(h.probes.get(id), conversation)))
+                    .child(tag_view(tag(h.probes.get(id), conversation, row.boat)))
                     .on_click(cx.listener(move |d, _: &ClickEvent, _, cx| {
                         if let Some(h) = d.open.as_mut() {
                             h.host = Some(pick.clone());
@@ -206,11 +212,30 @@ impl HandoffState {
             })
             .collect();
         let host_name = self.name(&picked);
-        let t = tag(h.probe(), conversation);
+        let boat = self.hosts.iter().any(|row| row.id == picked && row.boat);
+        let t = tag(h.probe(), conversation, boat);
         let mut body = vec![title, sub(format!("“{}” · {}", s.title, s.agent_name)), label("Host".into()), boxed(rows)];
-        if let Some(p) = h.probe().filter(|p| !p.problems.is_empty()) {
+        let by_hand: Vec<&Problem> = h.probe().map(|p| p.problems.iter().filter(|q| !(boat && q.prepare_fixes())).collect()).unwrap_or_default();
+        let prepare: Vec<Step> =
+            h.probe().filter(|_| boat).map(plan).unwrap_or_default().into_iter().chain(boat.then_some(IN_WORKTREE).into_iter().flatten()).collect();
+        if !prepare.is_empty() {
+            body.push(label(format!("Zoes sets up {host_name} first")));
+            let glyph = |step: Step| match step {
+                Step::CloneProject => "branch",
+                Step::CopyFiles => "file",
+                Step::Setup => "terminal",
+                _ => "sparkle",
+            };
+            body.push(boxed(
+                prepare
+                    .iter()
+                    .map(|step| moves_row(glyph(*step), div().child(step.label(&host_name, &s.agent_name, &s.repo)).into_any_element(), meta(String::new())))
+                    .collect(),
+            ));
+        }
+        if !by_hand.is_empty() {
             body.push(label(format!("Fix on {host_name}, then check again")));
-            body.push(boxed(p.problems.iter().enumerate().map(|(i, problem)| self.fix_row(i, problem, &picked, &host_name, &s.agent_name, cx)).collect()));
+            body.push(boxed(by_hand.iter().enumerate().map(|(i, problem)| self.fix_row(i, problem, &picked, &host_name, &s.agent_name, cx)).collect()));
         } else if let Some(why) = &s.why_not {
             body.push(
                 div()
@@ -384,71 +409,82 @@ impl HandoffState {
         ])
     }
 
-    fn steps_box(&self) -> AnyElement {
+    fn steps_box(&self, cx: &mut Context<Self>) -> AnyElement {
         let h = self.open.as_ref().expect("open");
         let Some(run) = h.run.as_ref() else { return div().into_any_element() };
         let host = self.name(h.host.as_deref().unwrap_or_default());
         let s = &h.source;
         let done = h.stage == Stage::Done;
         let online = self.online(h.host.as_deref().unwrap_or_default());
-        let rows = run
-            .steps
-            .iter()
-            .enumerate()
-            .map(|(i, step)| {
-                let failed = run.failed.as_ref().filter(|_| i == run.at);
-                let (now, todo) = (i == run.at && !done && failed.is_none(), i > run.at && !done);
-                let sending = run.sent.filter(|_| now && *step == Step::Conversation);
-                let detail = match (failed, step) {
-                    (Some(_), _) if !online => Some(format!("{host} went offline")),
-                    (Some(e), _) => Some(e.clone()),
-                    (_, Step::Pack) => Some(format!("{} · {}", plural(s.files, "file", "files"), plural(s.commits, "commit", "commits"))),
-                    (_, Step::Send) => run.pack.as_ref().map(|p| megabytes(p.bundle.len())),
-                    (_, Step::Conversation) if sending.is_some() => sending.map(|(done, of)| sent(done, of)),
-                    (_, Step::Conversation) if s.messages > 0 => Some(plural(s.messages, "message", "messages")),
-                    _ => None,
-                };
-                let bar = sending.map(|(done, of)| {
-                    let fill = div().h_full().w(relative(done as f32 / of.max(1) as f32)).rounded(px(2.)).bg(TEXT_2);
-                    div().mt(px(4.)).w_full().h(px(4.)).rounded(px(2.)).bg(FILL_4).overflow_hidden().child(fill)
-                });
-                let mark = if failed.is_some() {
-                    icon("x", 13., FAILED).into_any_element()
-                } else if now {
-                    spinner(SharedString::from(format!("handoff-step-{i}")), 12., TEXT_2).into_any_element()
-                } else if todo {
-                    div().size(px(12.)).rounded(px(6.)).border(px(1.5)).border_color(TEXT_5).into_any_element()
-                } else {
-                    ui::seal(14.).into_any_element()
-                };
-                div()
-                    .px(px(12.))
-                    .py(px(7.))
-                    .flex()
-                    .items_start()
-                    .gap(px(11.))
-                    .text_size(px(13.))
-                    .text_color(if todo { TEXT_4 } else { TEXT })
-                    .child(div().w(px(16.)).h(px(18.)).flex().flex_none().items_center().justify_center().child(mark))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .when(now, |d| d.font_weight(FontWeight::MEDIUM))
-                                    .when(failed.is_some(), |d| d.text_color(FAILED_TEXT))
-                                    .child(step.label(&host, &s.agent_name)),
-                            )
-                            .children(detail.map(|t| div().text_size(px(12.)).text_color(if todo { TEXT_5 } else { TEXT_3 }).child(t)))
-                            .children(bar),
-                    )
-                    .into_any_element()
-            })
-            .collect::<Vec<_>>();
+        let rows =
+            run.steps
+                .iter()
+                .enumerate()
+                .map(|(i, step)| {
+                    let failed = run.failed.as_ref().filter(|_| i == run.at);
+                    let (now, todo) = (i == run.at && !done && failed.is_none(), i > run.at && !done);
+                    let sending = run.sent.filter(|_| now && *step == Step::Conversation);
+                    let asking = now.then_some(run.login.clone()).filter(|_| *step == Step::SignIn);
+                    let detail = match (failed, step) {
+                        (Some(_), _) if !online => Some(format!("{host} went offline")),
+                        (Some(e), _) => Some(e.clone()),
+                        (_, Step::SignIn) if asking == Some(Login::Needed) => Some(format!("{} has no login on {host}", s.agent_name)),
+                        (_, Step::SignIn) if matches!(asking, Some(Login::Asked(_))) => Some("Authorize in your browser, then come back".into()),
+                        (_, Step::Pack) => Some(format!("{} · {}", plural(s.files, "file", "files"), plural(s.commits, "commit", "commits"))),
+                        (_, Step::Send) => run.pack.as_ref().map(|p| megabytes(p.bundle.len())),
+                        (_, Step::Conversation) if sending.is_some() => sending.map(|(done, of)| sent(done, of)),
+                        (_, Step::Conversation) if s.messages > 0 => Some(plural(s.messages, "message", "messages")),
+                        _ => None,
+                    };
+                    let cant_push = (*step == Step::CloneProject && run.cant_push && failed.is_none() && i < run.at).then(|| cant_push_line(&host));
+                    let sign_in = (asking == Some(Login::Needed)).then(|| {
+                        ui::button("handoff-sign-in", Variant::Secondary, None, format!("Sign in {}", s.agent_name))
+                            .mt(px(6.))
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HandoffEvent::SignIn)))
+                    });
+                    let bar = sending.map(|(done, of)| {
+                        let fill = div().h_full().w(relative(done as f32 / of.max(1) as f32)).rounded(px(2.)).bg(TEXT_2);
+                        div().mt(px(4.)).w_full().h(px(4.)).rounded(px(2.)).bg(FILL_4).overflow_hidden().child(fill)
+                    });
+                    let mark = if failed.is_some() {
+                        icon("x", 13., FAILED).into_any_element()
+                    } else if now {
+                        spinner(SharedString::from(format!("handoff-step-{i}")), 12., TEXT_2).into_any_element()
+                    } else if todo {
+                        div().size(px(12.)).rounded(px(6.)).border(px(1.5)).border_color(TEXT_5).into_any_element()
+                    } else {
+                        ui::seal(14.).into_any_element()
+                    };
+                    div()
+                        .px(px(12.))
+                        .py(px(7.))
+                        .flex()
+                        .items_start()
+                        .gap(px(11.))
+                        .text_size(px(13.))
+                        .text_color(if todo { TEXT_4 } else { TEXT })
+                        .child(div().w(px(16.)).h(px(18.)).flex().flex_none().items_center().justify_center().child(mark))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .when(now, |d| d.font_weight(FontWeight::MEDIUM))
+                                        .when(failed.is_some(), |d| d.text_color(FAILED_TEXT))
+                                        .child(step.label(&host, &s.agent_name, &s.repo)),
+                                )
+                                .children(detail.map(|t| div().text_size(px(12.)).text_color(if todo { TEXT_5 } else { TEXT_3 }).child(t)))
+                                .children(cant_push)
+                                .children(sign_in.map(|b| div().flex().child(b.h(px(26.)).text_size(px(12.)))))
+                                .children(bar),
+                        )
+                        .into_any_element()
+                })
+                .collect::<Vec<_>>();
         boxed(vec![div().py(px(4.)).flex().flex_col().children(rows).into_any_element()])
     }
 
@@ -470,7 +506,7 @@ impl HandoffState {
         buttons.push(button("handoff-hide", Variant::Secondary, "Hide").on_click(cx.listener(hide)));
         sheet([
             header(format!("Moving to {host}"), x_button("handoff-close", "x").on_click(cx.listener(hide))),
-            self.steps_box(),
+            self.steps_box(cx),
             safe.into_any_element(),
             foot(buttons),
         ])
@@ -494,12 +530,14 @@ impl HandoffState {
             (format!("{gone} went offline"), format!("{mac} It retries when {gone} is back."))
         } else if step == Some(Step::Check) {
             (format!("The conversation didn’t open on {host}"), format!("{agent} opened empty there. {mac}"))
+        } else if matches!(step, Some(Step::CloneProject | Step::CopyFiles | Step::Setup | Step::SignIn)) {
+            (format!("The move to {host} stopped"), format!("{host} keeps what was set up so far. {mac}"))
         } else {
             (format!("The move to {host} stopped"), mac)
         };
         sheet([
             header(title, self.close_button(cx)),
-            self.steps_box(),
+            self.steps_box(cx),
             div().text_size(px(13.5)).line_height(px(20.)).text_color(TEXT_2).child(body).into_any_element(),
             foot(vec![
                 button("handoff-cancel", Variant::Ghost, "Close").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HandoffEvent::Close))),
@@ -539,7 +577,8 @@ impl HandoffState {
                 cx.notify();
             })))
             .child(div().mt(px(4.)).text_size(px(20.)).line_height(px(26.)).font_weight(FontWeight::BOLD).child(title))
-            .child(div().max_w(px(380.)).text_size(px(13.5)).line_height(px(20.)).text_color(TEXT_2).child(lede));
+            .child(div().max_w(px(380.)).text_size(px(13.5)).line_height(px(20.)).text_color(TEXT_2).child(lede))
+            .children(h.run.as_ref().is_some_and(|r| r.cant_push).then(|| cant_push_line(&host)));
         sheet([
             div().mb(px(-14.)).flex().justify_end().child(self.close_button(cx).mr(px(-4.))).into_any_element(),
             cheer.into_any_element(),
@@ -550,6 +589,22 @@ impl HandoffState {
             ]),
         ])
     }
+}
+
+/// The line that says a machine holds the project but can't push it.
+fn cant_push_line(host: &str) -> AnyElement {
+    div()
+        .id("handoff-cant-push")
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .cursor_pointer()
+        .text_size(px(12.))
+        .text_color(WAITING_TEXT)
+        .hover(|s| s.underline())
+        .child(format!("{host} can’t push: connect GitHub in Boat"))
+        .on_click(|_, _, cx| cx.open_url("https://boat.dev"))
+        .into_any_element()
 }
 
 fn back_to_pick(d: &mut HandoffState, _: &ClickEvent, _: &mut Window, cx: &mut Context<HandoffState>) {

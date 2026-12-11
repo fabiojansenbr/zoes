@@ -9,25 +9,27 @@ import (
 )
 
 type ClientMessage struct {
-	Type              string
-	ID                string
-	Token             string
-	OwnerToken        string
-	ClientID          string
-	ProtocolVersion   float64
-	AgentID           string
-	Text              string
-	SinceSeq          *float64
-	Limit             *float64
-	RequestID         string
-	Decision          string
-	Option            string
-	Message           string
-	Answers           map[string]string
-	AgentIDs          []string
-	Pinned            bool
-	Spec              *LaunchSpec
-	Key               string
+	Type            string
+	ID              string
+	Token           string
+	OwnerToken      string
+	ClientID        string
+	ProtocolVersion float64
+	AgentID         string
+	Text            string
+	SinceSeq        *float64
+	Limit           *float64
+	RequestID       string
+	Decision        string
+	Option          string
+	Message         string
+	Answers         map[string]string
+	AgentIDs        []string
+	Pinned          bool
+	Spec            *LaunchSpec
+	Key             string
+	// Size is boat.create's machine size; empty is Boat's default.
+	Size              string
 	Value             string
 	Caps              []string
 	Protocol          *Range
@@ -312,6 +314,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if decode := cloudVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
+		if decode := boatVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}

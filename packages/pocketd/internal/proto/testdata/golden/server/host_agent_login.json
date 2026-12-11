@@ -1,0 +1,7 @@
+{
+  "type": "host.agent_login",
+  "id": "l1",
+  "hostId": "cloud-1",
+  "provider": "claude",
+  "url": "https://claude.com/cai/oauth/authorize?code=true\u0026redirect_uri=http%3A%2F%2Flocalhost%3A52114%2Fcallback"
+}

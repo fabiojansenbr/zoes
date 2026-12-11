@@ -1,5 +1,6 @@
 //! What a host must already have before anything is sent to it. Anything missing is fixed by hand on the host.
 
+use crate::prepare::https_url;
 use crate::transcript::drive_path;
 use crate::{Host, quoted, run};
 
@@ -50,6 +51,11 @@ impl Problem {
         }
     }
 
+    /// Whether a Boat machine's Prepare step fixes it.
+    pub fn prepare_fixes(&self) -> bool {
+        matches!(self, Problem::NoProject { .. } | Problem::NotSignedIn { .. })
+    }
+
     pub fn why(&self) -> Option<&'static str> {
         match self {
             Problem::BranchTaken { .. } => Some("It has commits the session’s branch doesn’t."),
@@ -91,11 +97,17 @@ impl Probe {
     pub fn ready(&self) -> bool {
         self.problems.is_empty() && self.project.is_some()
     }
+
+    /// Whether the move can start, on a machine that `prepares` what its Prepare step fixes.
+    pub fn ready_for(&self, prepares: bool) -> bool {
+        if prepares { self.problems.iter().all(Problem::prepare_fixes) } else { self.ready() }
+    }
 }
 
-/// The origin URL without what differs between two clones of one repository: a trailing `.git` or `/`.
-fn same_origin(a: &str, b: &str) -> bool {
-    let norm = |u: &str| u.trim().trim_end_matches('/').trim_end_matches(".git").to_lowercase();
+/// The origin URL without what differs between two clones of one repository: a trailing `.git` or `/`, and GitHub's
+/// SSH form against its HTTPS one, which is how a Boat machine clones what this Mac cloned over SSH.
+pub(crate) fn same_origin(a: &str, b: &str) -> bool {
+    let norm = |u: &str| https_url(u).trim_end_matches('/').trim_end_matches(".git").to_lowercase();
     norm(a) == norm(b)
 }
 
@@ -122,14 +134,22 @@ fn find_project(host: &dyn Host, projects: &[String], w: &Wanted) -> Option<Stri
     }
 }
 
+fn status_argv(provider: &str) -> Option<&'static [&'static str]> {
+    match provider {
+        "claude" => Some(&["claude", "auth", "status"]),
+        "codex" => Some(&["codex", "login", "status"]),
+        _ => None,
+    }
+}
+
 /// Whether `provider` is signed in on the host. Agents with no status command pass.
 fn signed_in(host: &dyn Host, provider: &str) -> bool {
-    let argv: &[&str] = match provider {
-        "claude" => &["claude", "auth", "status"],
-        "codex" => &["codex", "login", "status"],
-        _ => return true,
-    };
-    run(host, "", argv).is_ok()
+    status_argv(provider).is_none_or(|argv| run(host, "", argv).is_ok())
+}
+
+/// `signed_in` in a login shell, which is where a Boat machine keeps the credential it gives `provider`.
+pub fn signed_in_login(host: &dyn Host, provider: &str) -> bool {
+    status_argv(provider).is_none_or(|argv| run(host, "", &["bash", "-lc", &argv.join(" ")]).is_ok())
 }
 
 /// The branch's commit on the host and whether a worktree there has it checked out; `None` when it isn't there.

@@ -68,6 +68,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case hostList(HostList)
     case hostUpdate(HostUpdate)
     case hostProgress(HostProgress)
+    case boatAccount(BoatAccount)
+    case boatSignin(BoatSignin)
+    case hostAgentLogin(HostAgentLoginLink)
+    case hostAgentLoginDone(HostAgentLoginDone)
     case cloudStatus(CloudStatus)
     case cloudLogin(CloudPending)
     case cloudMachines(DaemonCloudMachines)
@@ -144,6 +148,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "host.list": self = .hostList(try HostList(from: decoder))
         case "host.update": self = .hostUpdate(try HostUpdate(from: decoder))
         case "host.progress": self = .hostProgress(try HostProgress(from: decoder))
+        case "boat.account": self = .boatAccount(try BoatAccount(from: decoder))
+        case "boat.signin": self = .boatSignin(try BoatSignin(from: decoder))
+        case "host.agent_login": self = .hostAgentLogin(try HostAgentLoginLink(from: decoder))
+        case "host.agent_login.done": self = .hostAgentLoginDone(try HostAgentLoginDone(from: decoder))
         case "cloud.status": self = .cloudStatus(try CloudStatus(from: decoder))
         case "cloud.login": self = .cloudLogin(try CloudPending(from: decoder))
         case "cloud.machines": self = .cloudMachines(try DaemonCloudMachines(from: decoder))
@@ -222,6 +230,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .hostList(let m): try m.encode(to: encoder)
         case .hostUpdate(let m): try m.encode(to: encoder)
         case .hostProgress(let m): try m.encode(to: encoder)
+        case .boatAccount(let m): try m.encode(to: encoder)
+        case .boatSignin(let m): try m.encode(to: encoder)
+        case .hostAgentLogin(let m): try m.encode(to: encoder)
+        case .hostAgentLoginDone(let m): try m.encode(to: encoder)
         case .cloudStatus(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudMachines(let m): try m.encode(to: encoder)
@@ -299,6 +311,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .hostList: "host.list"
         case .hostUpdate: "host.update"
         case .hostProgress: "host.progress"
+        case .boatAccount: "boat.account"
+        case .boatSignin: "boat.signin"
+        case .hostAgentLogin: "host.agent_login"
+        case .hostAgentLoginDone: "host.agent_login.done"
         case .cloudStatus: "cloud.status"
         case .cloudLogin: "cloud.login"
         case .cloudMachines: "cloud.machines"
