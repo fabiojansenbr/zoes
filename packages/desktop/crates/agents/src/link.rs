@@ -1,4 +1,4 @@
-use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
+use crate::caps::{BOAT_CAP, CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
 use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event, team_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
@@ -74,6 +74,9 @@ pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
     let mut caps = CAPS.to_vec();
     if peer != Peer::Host {
         caps.push(CLOUD_CAP);
+    }
+    if peer == Peer::ThisMac {
+        caps.push(BOAT_CAP);
     }
     let mut hello = json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": caps});
     if let Some(token) = token {
@@ -252,6 +255,8 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
             .or_else(|| crate::ports::decode(&f.kind, &raw))
             .or_else(|| crate::sim::decode(&f.kind, &raw))
+            .or_else(|| crate::boat::decode(&f.kind, &raw))
+            .or_else(|| crate::agent_login::decode(&f.kind, &raw))
             .or_else(|| hosts::decode(&f.kind, &raw))
             .or_else(|| cloud::decode(&f.kind, &raw))
             .or_else(|| delegation_event(&f.kind, &raw))
@@ -445,6 +450,14 @@ mod tests {
     }
 
     #[test]
+    fn only_this_macs_pocketd_is_asked_for_the_boat_account() {
+        let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == BOAT_CAP);
+        assert!(speaks(Peer::ThisMac));
+        assert!(!speaks(Peer::Host));
+        assert!(!speaks(Peer::Cloud));
+    }
+
+    #[test]
     fn a_pocketd_that_never_answers_the_handshake_is_given_up_on() {
         let (_server, sock) = pocketd("silent");
         let (tx, _events) = unbounded();
@@ -464,7 +477,7 @@ mod tests {
 
         assert_eq!(
             read(&mut ws),
-            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "ports.v1", "sim.v1", "checkpoint.v1", "cloud.v1"]})
+            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "ports.v1", "sim.v1", "checkpoint.v1", "cloud.v1", "boat.v1"]})
         );
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));

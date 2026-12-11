@@ -219,7 +219,7 @@ func TestANotificationGetsAcceptedWithNoBody(t *testing.T) {
 func TestTheDirectServerListsOnlyTheBlockingTools(t *testing.T) {
 	f := newFixture(t)
 	_, out := f.rpc(t, "/mcp", f.token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-	if got := strings.Join(toolNames(t, out), ","); got != "delegate_task,orchestrator_capabilities,task_status,tool_search" {
+	if got := strings.Join(toolNames(t, out), ","); got != "delegate_task,html_render,orchestrator_capabilities,task_status,tool_search" {
 		t.Fatalf("tools = %s", got)
 	}
 	_, out = f.rpc(t, "/mcp?direct=1", f.token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)

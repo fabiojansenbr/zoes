@@ -9,25 +9,27 @@ import (
 )
 
 type ClientMessage struct {
-	Type              string
-	ID                string
-	Token             string
-	OwnerToken        string
-	ClientID          string
-	ProtocolVersion   float64
-	AgentID           string
-	Text              string
-	SinceSeq          *float64
-	Limit             *float64
-	RequestID         string
-	Decision          string
-	Option            string
-	Message           string
-	Answers           map[string]string
-	AgentIDs          []string
-	Pinned            bool
-	Spec              *LaunchSpec
-	Key               string
+	Type            string
+	ID              string
+	Token           string
+	OwnerToken      string
+	ClientID        string
+	ProtocolVersion float64
+	AgentID         string
+	Text            string
+	SinceSeq        *float64
+	Limit           *float64
+	RequestID       string
+	Decision        string
+	Option          string
+	Message         string
+	Answers         map[string]string
+	AgentIDs        []string
+	Pinned          bool
+	Spec            *LaunchSpec
+	Key             string
+	// Size is boat.create's machine size; empty is Boat's default.
+	Size              string
 	Value             string
 	Caps              []string
 	Protocol          *Range
@@ -234,7 +236,7 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue)
 	case m.Type == "agent.btw":
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && strings.TrimSpace(m.Text) != ""
-	case m.Type == "agent.interrupt", m.Type == "agent.send_now", m.Type == "agent.compact", m.Type == "agent.close", m.Type == "agent.commands", m.Type == "agent.retitle":
+	case m.Type == "agent.interrupt", m.Type == "agent.send_now", m.Type == "agent.compact", m.Type == "agent.close", m.Type == "agent.commands", m.Type == "agent.retitle", m.Type == "agent.suggest":
 		ok = get("agentId", &m.AgentID)
 	case m.Type == "agent.remote_control":
 		ok = get("agentId", &m.AgentID) && get("enabled", &m.Enabled)
@@ -320,6 +322,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if decode := cloudVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
+		if decode := boatVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}
@@ -459,6 +465,21 @@ type AgentBtw struct {
 
 func NewAgentBtw(id, agentID, answer string) AgentBtw {
 	return AgentBtw{"agent.btw", id, agentID, answer}
+}
+
+// CapSuggest gates agent.suggest.
+const CapSuggest = "suggest.v1"
+
+// AgentSuggestion answers agent.suggest: the message the user would likely send next, or "" for none.
+type AgentSuggestion struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	AgentID string `json:"agentId"`
+	Text    string `json:"text"`
+}
+
+func NewAgentSuggestion(id, agentID, text string) AgentSuggestion {
+	return AgentSuggestion{"agent.suggestion", id, agentID, text}
 }
 
 // AgentRemoteControl answers agent.remote_control: the link the session continues at in

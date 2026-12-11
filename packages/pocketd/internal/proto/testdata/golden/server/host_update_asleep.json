@@ -1,0 +1,18 @@
+{
+  "type": "host.update",
+  "host": {
+    "id": "cloud-1",
+    "name": "cloud-1",
+    "target": {
+      "kind": "address",
+      "addr": "2a01:4f8::9",
+      "port": 22,
+      "user": "user"
+    },
+    "boat": "bx_k7m2p9qa",
+    "socket": "/Users/me/.zoes/hosts/cloud-1.sock",
+    "link": {
+      "state": "asleep"
+    }
+  }
+}

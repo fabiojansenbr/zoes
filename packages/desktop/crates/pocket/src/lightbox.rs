@@ -85,6 +85,17 @@ pub(crate) struct Picture {
     pub(crate) url: String,
 }
 
+/// Reads the files, so call it off the UI thread.
+pub(crate) fn sizes_of(paths: Vec<PathBuf>) -> Vec<(PathBuf, Option<(f32, f32)>)> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let size = image::image_dimensions(&path).ok().map(|(w, h)| (w as f32, h as f32));
+            (path, size)
+        })
+        .collect()
+}
+
 /// Where a picture stands: still loading, saved at a path with its size in pixels, or never coming.
 pub(crate) enum Loaded {
     Waiting,

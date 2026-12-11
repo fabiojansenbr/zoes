@@ -5,6 +5,7 @@
 pub mod checks;
 pub mod pack;
 pub mod place;
+pub mod prepare;
 pub mod summary;
 pub mod transcript;
 
@@ -272,6 +273,14 @@ pub const TIMEOUT: Duration = Duration::from_secs(120);
 /// The handoff's steps in the order they run, as the progress sheet lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
+    /// Clone the project on a Boat machine, or seed it from the source's history when the clone is refused.
+    CloneProject,
+    /// Write the files git ignores that the project's copy set names into the worktree.
+    CopyFiles,
+    /// Run the repo's own setup in the worktree.
+    Setup,
+    /// Wait for the agent to be signed in on the machine.
+    SignIn,
     /// Interrupt the agent's turn.
     Stop,
     Pack,
@@ -283,13 +292,16 @@ pub enum Step {
     Check,
 }
 
-/// `working`: the agent is mid-turn; `conversation`: its conversation moves, else a new session starts from a summary.
-pub fn steps(working: bool, conversation: bool) -> Vec<Step> {
-    let mut list = Vec::new();
+/// `prepare`: what a Boat machine needs first, from `prepare::plan`; `in_worktree`: what it does once the worktree is
+/// there, `prepare::IN_WORKTREE` for a Boat machine; `working`: the agent is mid-turn; `conversation`: its conversation
+/// moves, else a new session starts from a summary.
+pub fn steps(prepare: &[Step], in_worktree: &[Step], working: bool, conversation: bool) -> Vec<Step> {
+    let mut list = prepare.to_vec();
     if working {
         list.push(Step::Stop);
     }
     list.extend([Step::Pack, Step::Send, Step::Worktree]);
+    list.extend_from_slice(in_worktree);
     if conversation {
         list.push(Step::Conversation);
     }
@@ -301,8 +313,12 @@ pub fn steps(working: bool, conversation: bool) -> Vec<Step> {
 }
 
 impl Step {
-    pub fn label(self, host: &str, agent: &str) -> String {
+    pub fn label(self, host: &str, agent: &str, repo: &str) -> String {
         match self {
+            Step::CloneProject => format!("Clone {repo} on {host}"),
+            Step::CopyFiles => "Copy .env files".into(),
+            Step::Setup => "Run setup".into(),
+            Step::SignIn => format!("Sign in {agent} on {host}"),
             Step::Stop => "Stop this turn".into(),
             Step::Pack => "Pack the code".into(),
             Step::Send => format!("Send to {host}"),
@@ -339,6 +355,11 @@ pub(crate) fn run(host: &dyn Host, cwd: &str, argv: &[&str]) -> Result<String, S
 
 /// `run` with `env` set for the command.
 pub(crate) fn run_with(host: &dyn Host, cwd: &str, env: &[(&str, &str)], argv: &[&str]) -> Result<String, String> {
+    run_for(host, cwd, env, argv, TIMEOUT)
+}
+
+/// `run_with`, for a command that may take longer than `TIMEOUT`.
+pub(crate) fn run_for(host: &dyn Host, cwd: &str, env: &[(&str, &str)], argv: &[&str], timeout: Duration) -> Result<String, String> {
     let home;
     let cwd = if cwd.is_empty() {
         home = host.home().map_err(|e| e.to_string())?;
@@ -346,7 +367,7 @@ pub(crate) fn run_with(host: &dyn Host, cwd: &str, env: &[(&str, &str)], argv: &
     } else {
         cwd
     };
-    let out = host.exec(cwd, argv, env, TIMEOUT).map_err(|e| e.to_string())?;
+    let out = host.exec(cwd, argv, env, timeout).map_err(|e| e.to_string())?;
     if out.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
@@ -460,8 +481,17 @@ mod tests {
 
     #[test]
     fn a_working_agent_is_stopped_first_and_only_a_moved_conversation_is_checked() {
-        assert_eq!(steps(true, true), vec![Step::Stop, Step::Pack, Step::Send, Step::Worktree, Step::Conversation, Step::Start, Step::Check]);
-        assert_eq!(steps(false, false), vec![Step::Pack, Step::Send, Step::Worktree, Step::Start]);
+        assert_eq!(steps(&[], &[], true, true), vec![Step::Stop, Step::Pack, Step::Send, Step::Worktree, Step::Conversation, Step::Start, Step::Check]);
+        assert_eq!(steps(&[], &[], false, false), vec![Step::Pack, Step::Send, Step::Worktree, Step::Start]);
+    }
+
+    #[test]
+    fn a_boat_machines_preparing_comes_before_the_turn_is_stopped() {
+        let prepare = [Step::CloneProject, Step::SignIn];
+        assert_eq!(
+            steps(&prepare, &[Step::CopyFiles, Step::Setup], true, false),
+            vec![Step::CloneProject, Step::SignIn, Step::Stop, Step::Pack, Step::Send, Step::Worktree, Step::CopyFiles, Step::Setup, Step::Start]
+        );
     }
 
     #[test]

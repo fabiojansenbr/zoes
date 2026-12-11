@@ -86,8 +86,21 @@ func Env(env []string) []string {
 	})
 }
 
-// Generate runs argv in the temp dir with prompt on stdin, and parses what it prints. A timeout kills its process group.
+// Generate runs argv with prompt on stdin and parses the names it prints.
 func Generate(ctx context.Context, argv []string, prompt string, env []string) (Result, error) {
+	out, err := Run(ctx, argv, prompt, env)
+	if err != nil {
+		return Result{}, err
+	}
+	n, ok := Parse(out)
+	if !ok {
+		return Result{}, errors.New("naming: no names in the reply")
+	}
+	return n, nil
+}
+
+// Run runs argv in the temp dir with prompt on stdin, and returns what it prints. A timeout kills its process group.
+func Run(ctx context.Context, argv []string, prompt string, env []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -97,15 +110,11 @@ func Generate(ctx context.Context, argv []string, prompt string, env []string) (
 	out, err := cmd.Output()
 	if err != nil {
 		if limited(string(out)) {
-			return Result{}, ErrLimit
+			return "", ErrLimit
 		}
-		return Result{}, err
+		return "", err
 	}
-	n, ok := Parse(string(out))
-	if !ok {
-		return Result{}, errors.New("naming: no names in the reply")
-	}
-	return n, nil
+	return string(out), nil
 }
 
 // limited is whether out is Claude's refusal at a usage limit: "You've hit your weekly limit · resets …".

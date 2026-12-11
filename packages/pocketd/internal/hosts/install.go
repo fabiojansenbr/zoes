@@ -257,6 +257,11 @@ func installPlan(h Host, platform Platform, version, dist string) (Host, Source,
 }
 
 func (m *Manager) install(ctx context.Context, h Host, update bool, dist string, on func(Progress)) error {
+	if h.Boat != "" {
+		if err := m.writeBoatJSON(ctx, h); err != nil {
+			return err
+		}
+	}
 	platform, err := m.platform(ctx, h)
 	if err != nil {
 		return err

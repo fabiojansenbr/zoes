@@ -27,7 +27,7 @@ pub(super) fn linked(hint: &str, list: &[Host], links: &Links) -> Linked {
     match links.get(&host.id) {
         Some(Link::Online { .. }) => Linked::Online(name),
         Some(Link::Failed(_) | Link::Unknown) => Linked::Trouble(name),
-        Some(Link::Connecting | Link::Retrying(_)) | None => Linked::Connecting(name),
+        Some(Link::Connecting | Link::Retrying(_) | Link::Asleep | Link::Waking) | None => Linked::Connecting(name),
     }
 }
 
@@ -86,7 +86,7 @@ mod tests {
     use hosts::Host;
 
     fn host(id: &str, name: &str, target: Target) -> Host {
-        Host { id: id.into(), name: name.into(), target, windows: false, socket: Default::default() }
+        Host { id: id.into(), name: name.into(), target, windows: false, boat: None, socket: Default::default() }
     }
 
     fn alias(name: &str) -> Target {

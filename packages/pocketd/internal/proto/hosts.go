@@ -22,6 +22,9 @@ const (
 	LinkOnline     = "online"
 	LinkRetrying   = "retrying"
 	LinkFailed     = "failed"
+	// LinkAsleep is a Boat machine that is stopped, and LinkWaking one starting.
+	LinkAsleep = "asleep"
+	LinkWaking = "waking"
 )
 
 var HostFailures = []string{"auth", "unknown_key", "key_changed", "no_such_host", "refused", "timed_out", "dropped", "throttled", "not_running", "unpaired", "path_too_long", "other"}
@@ -47,7 +50,7 @@ type HostLinkState struct {
 
 func (l HostLinkState) MarshalJSON() ([]byte, error) {
 	switch l.State {
-	case LinkConnecting:
+	case LinkConnecting, LinkAsleep, LinkWaking:
 		return json.Marshal(struct {
 			State string `json:"state"`
 		}{l.State})
@@ -74,6 +77,8 @@ type Host struct {
 	Name    string     `json:"name"`
 	Target  HostTarget `json:"target"`
 	Windows bool       `json:"windows,omitempty"`
+	// Boat is the Boat sandbox id of a host that is a Boat machine.
+	Boat string `json:"boat,omitempty"`
 	// Socket is the local end of the tunnel to the host's pocketd.
 	Socket string        `json:"socket"`
 	Link   HostLinkState `json:"link"`

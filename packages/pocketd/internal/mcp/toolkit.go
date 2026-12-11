@@ -80,6 +80,7 @@ type Call struct {
 	Grant  Grant
 	Caller proto.AgentSummary
 	Args   json.RawMessage
+	Pages  string
 }
 
 func (c *Call) args(v any) error {
@@ -101,7 +102,7 @@ type Tool struct {
 }
 
 // Direct tools are listed from the start; tool_search loads the others.
-var Direct = []string{"orchestrator_capabilities", "delegate_task", "task_status", "tool_search"}
+var Direct = []string{"orchestrator_capabilities", "delegate_task", "task_status", "tool_search", "html_render"}
 
 // DirectOnly are the blocking tools on Codex's second server.
 var DirectOnly = []string{"anywhere_thread_wait", "delegate_task"}
@@ -110,6 +111,8 @@ var DirectOnly = []string{"anywhere_thread_wait", "delegate_task"}
 type Toolkit struct {
 	Host  Host
 	tools map[string]Tool
+	// Pages is where html_render keeps the pages it writes.
+	Pages string
 
 	mu     sync.Mutex
 	loaded map[string]map[string]bool // by terminal
@@ -190,7 +193,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 	if !ok {
 		return failure(&orch.Failure{Code: orch.CodeNotFound, Message: "Unknown tool " + name}), false
 	}
-	out, err := t.Run(ctx, &Call{Host: k.Host, Grant: g, Caller: caller, Args: args})
+	out, err := t.Run(ctx, &Call{Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages})
 	if err != nil {
 		return failure(err), false
 	}

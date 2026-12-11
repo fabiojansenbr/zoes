@@ -26,6 +26,7 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
+	"pocketd/internal/boat"
 	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
@@ -257,7 +258,11 @@ func serve(sock, handed string) error {
 	if err := d.WritePlugin(); err != nil {
 		return err
 	}
-	d.Terminals.OnInput = d.Input
+	used := watchIdle(ctx, home, func() bool { return d.Agents.Busy() || d.Commanding() }, d.LoginEnv)
+	d.Terminals.OnInput = func(id string, b []byte) {
+		used()
+		d.Input(id, b)
+	}
 	d.Terminals.OnReport = d.Report
 	hostID, err := state.HostID(db)
 	if err != nil {
@@ -346,6 +351,7 @@ func serve(sock, handed string) error {
 	d.OnPrompt = l.Prompted
 	if settings.ResumeAgents() {
 		d.Resume = l.ResumeCmd
+		d.AgentEnv = func(provider string, env []string) []string { return launch.BoatEnv(env, provider) }
 	}
 	d.Relaunch = l.ResumeCmd
 	d.AgentTab = l.AgentTab
@@ -414,7 +420,8 @@ func serve(sock, handed string) error {
 	lan.Handler = ws
 	ws.LAN = lan.Bound
 	ws.Pin = lanPin
-	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
+	ws.Boat = wsserver.NewBoat(boat.NewStore(db), boatAPI(), boatOAuth())
+	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}, ws.Boat.Client); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry}
 	}

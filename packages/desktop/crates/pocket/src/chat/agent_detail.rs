@@ -132,7 +132,7 @@ fn step_row(b: &Block, start: i64, tools: &Entity<Tools>, cx: &App) -> Div {
         .gap(px(8.))
         .text_size(px(13.))
         .child(dot)
-        .child(div().flex_1().min_w_0().child(tool_row::row(c, false, tools, cx)))
+        .child(div().flex_1().min_w_0().child(tool_row::row(c, false, None, tools, cx)))
         .child(div().flex_none().pt(px(6.)).text_size(px(11.)).text_color(TEXT_5).child(format_elapsed((c.at - start).max(0) / 1000)))
 }
 

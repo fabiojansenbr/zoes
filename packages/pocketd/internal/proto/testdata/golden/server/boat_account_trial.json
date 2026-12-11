@@ -1,0 +1,8 @@
+{
+  "type": "boat.account",
+  "connected": true,
+  "plan": "trial",
+  "balance": 14.8,
+  "account": "mingo",
+  "trial": true
+}

@@ -1,0 +1,8 @@
+ALTER TABLE hosts ADD COLUMN boat TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE boat (
+	id      INTEGER PRIMARY KEY CHECK (id = 1),
+	api_key TEXT NOT NULL DEFAULT ''
+);
+
+INSERT INTO boat (id) VALUES (1);

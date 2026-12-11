@@ -1,4 +1,5 @@
 use super::composer::{RADIUS, block_shade, code_shade};
+use super::images::{self, Opener};
 use super::mention::{hidden, paint_icons, tint};
 use super::selectable::selectable;
 use crate::add_to_chat::{Body, split_quotes};
@@ -302,6 +303,7 @@ pub(super) fn bubble(
     open_quote: impl Fn(&str, &mut Window, &mut App) + 'static,
     quote_colours: Vec<Option<super::markdown::Styles>>,
     found: Vec<(Range<usize>, Hsla)>,
+    pictures: &Opener,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
@@ -322,6 +324,8 @@ pub(super) fn bubble(
         .collect();
     let Sent { text, files, images, elements } = split_attachments(rest);
     let text = text.to_string();
+    let shown: Vec<PathBuf> = images.iter().map(|path| image_source(path, here, window, cx)).collect();
+    let (group, opens) = (SharedString::from(format!("{id}-images")), images::pictures(&shown));
     let attached = (!images.is_empty() || !files.is_empty() || !elements.is_empty()).then(|| {
         let fit = IMAGE_MAX_W.min(width * WIDTH - 2.);
         let card = |(i, path): (usize, &str)| file_card(SharedString::from(format!("{id}-file-{i}")), Path::new(path));
@@ -336,7 +340,7 @@ pub(super) fn bubble(
             .justify_end()
             .items_end()
             .gap(px(8.))
-            .children(images.into_iter().map(|path| sent_image(image_source(path, here, window, cx), fit)))
+            .children(shown.iter().enumerate().map(|(i, path)| pictures.wrap(&group, &opens, i, sent_image(path.clone(), fit)).flex_none()))
             .children(files.into_iter().enumerate().map(card))
             .children(elements.into_iter().enumerate().map(element))
     });

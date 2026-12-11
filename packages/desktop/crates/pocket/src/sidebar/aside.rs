@@ -64,6 +64,8 @@ pub(crate) struct TreeFrame {
     pub(crate) kind: Kind,
     pub(crate) ix: usize,
     pub(crate) sub: Option<String>,
+    /// A Boat machine's boat, or its moon while it sleeps, for a row of a session that runs there.
+    pub(crate) glyph: Option<&'static str>,
     pub(crate) selected: bool,
     pub(crate) state: Option<ui::State>,
     pub(crate) mark: RowMark,
@@ -335,7 +337,9 @@ impl Sidebar {
         } else {
             f.menus.then(|| ui::row_trail(None, vec![button], open))
         };
-        let glyph = if worktree {
+        let glyph = if let Some(glyph) = f.glyph {
+            glyph
+        } else if worktree {
             WORKTREE_ICON
         } else if hosts::split(&f.project).0.is_some() {
             "globe"
@@ -356,7 +360,7 @@ impl Sidebar {
                 let tree = (kind != Kind::Own).then(|| path.clone());
                 cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree, progress: kind == Kind::Worktree });
             }))
-            .when(f.sub.is_some(), |row| row.pl(px(6.)))
+            .when(f.sub.is_some() && at.is_none(), |row| row.pl(px(6.)))
             .when(f.lit, |row| row.bg(FILL_3))
             .when(f.menus, |row| row.on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx)));
         let row = match at.filter(|_| f.sub.is_none() && !self.renaming(key)) {

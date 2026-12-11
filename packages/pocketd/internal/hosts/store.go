@@ -13,7 +13,7 @@ import (
 
 // The db may be read-only.
 func Load(db *sql.DB) ([]Host, error) {
-	rows, err := db.Query(`SELECT id, name, target, windows FROM hosts ORDER BY position`)
+	rows, err := db.Query(`SELECT id, name, target, windows, boat FROM hosts ORDER BY position`)
 	if err != nil {
 		return nil, err
 	}
@@ -22,7 +22,7 @@ func Load(db *sql.DB) ([]Host, error) {
 	for rows.Next() {
 		var h Host
 		var target string
-		if err := rows.Scan(&h.ID, &h.Name, &target, &h.Windows); err != nil {
+		if err := rows.Scan(&h.ID, &h.Name, &target, &h.Windows, &h.Boat); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(target), &h.Target); err != nil {
@@ -52,9 +52,9 @@ func Save(db *sql.DB, prev, next []Host) error {
 			continue
 		}
 		target, _ := json.Marshal(h.Target)
-		if _, err := tx.Exec(`INSERT INTO hosts (id, name, target, windows, position) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET name = excluded.name, target = excluded.target, windows = excluded.windows, position = excluded.position`,
-			h.ID, h.Name, string(target), h.Windows, i); err != nil {
+		if _, err := tx.Exec(`INSERT INTO hosts (id, name, target, windows, boat, position) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET name = excluded.name, target = excluded.target, windows = excluded.windows, boat = excluded.boat, position = excluded.position`,
+			h.ID, h.Name, string(target), h.Windows, h.Boat, i); err != nil {
 			return err
 		}
 	}

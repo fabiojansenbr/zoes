@@ -141,6 +141,7 @@ type Server struct {
 	Checkpoints *rewind.Tracker
 	// Hosts serves the owner's host verbs and feed; nil serves none.
 	Hosts *Hosts
+	Boat  *Boat
 	// Cloud serves the owner's cloud verbs and feed; nil serves none.
 	Cloud  *cloud.Service
 	Tokens *cloud.Verifier
@@ -743,6 +744,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	case "host.list", "host.add", "host.edit", "host.remove", "host.retry", "host.install", "host.sign_in":
 		return c.host(m)
+	case "boat.status", "boat.signin", "boat.signin.cancel", "boat.disconnect", "boat.create", "host.wake", "host.sleep", "host.agent_login", "host.agent_login.cancel":
+		return c.boatVerb(m)
 	case "cloud.status", "cloud.login", "cloud.cancel", "cloud.logout", "cloud.machines", "cloud.route", "cloud.deleteAccount", "cloud.devices", "cloud.revoke", "cloud.token":
 		return c.cloudVerb(m)
 	case "automation.save", "automation.enable", "automation.delete", "automation.run":
@@ -864,6 +867,19 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 				return
 			}
 			c.send(proto.NewAgentBtw(m.ID, a.ID(), answer))
+		}()
+		return nil
+	case "agent.suggest":
+		if c.s.Launch == nil {
+			return errors.New("Suggestions are off")
+		}
+		go func() {
+			text, err := c.s.Launch.Suggest(a)
+			if err != nil {
+				c.send(errorReply(m.ID, err))
+				return
+			}
+			c.send(proto.NewAgentSuggestion(m.ID, a.ID(), text))
 		}()
 		return nil
 	case "agent.remote_control":

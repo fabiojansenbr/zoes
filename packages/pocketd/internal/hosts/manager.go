@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/boat"
 	"pocketd/internal/hostop"
 	"pocketd/internal/proto"
 	"pocketd/internal/terminal"
@@ -42,6 +43,8 @@ type Manager struct {
 	name string
 	// Mirror, set before Start, keeps here the sessions this Mac starts on its hosts.
 	Mirror Mirror
+	// Boat, set before Start, is the Boat account's client, or nil while no key is saved.
+	Boat func() *boat.Client
 
 	mu sync.Mutex
 	// ctx is nil until Start, and no link runs before.
@@ -50,6 +53,10 @@ type Manager struct {
 	links    map[string]Link
 	sups     map[string]*supervisor
 	installs map[string]bool
+	// dist is where a dev build's pocketd archives are, as the desktop last said; installs pocketd starts by itself use it.
+	dist string
+	// creating holds Boat hosts whose create still waits to install, which then owns that install.
+	creating map[string]bool
 	// work is what runs ssh to each host: its installs and sign-ins, and its removal until the tunnel is down.
 	work    map[string]*work
 	changed chan struct{}
@@ -59,6 +66,11 @@ type Manager struct {
 	last      map[string]*remote
 	summaries map[string]proto.AgentSummary
 	refusals  map[string]*refusal
+	// awake is the Boat hosts asked to wake, until their sandbox runs.
+	awake    map[string]bool
+	boatPoll time.Duration
+	// logins is each host's vendor sign-in under way.
+	logins map[string]*login
 }
 
 func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*Manager, error) {
@@ -67,8 +79,8 @@ func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*
 		return nil, err
 	}
 	m := &Manager{db: db, paths: paths, env: env, version: version, name: name, hosts: saved,
-		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
-		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}}
+		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, creating: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
+		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}, awake: map[string]bool{}, boatPoll: 3 * time.Second, logins: map[string]*login{}}
 	for _, h := range saved {
 		m.links[h.ID] = Link{State: StateConnecting}
 	}
@@ -207,14 +219,7 @@ func (m *Manager) Changed() <-chan struct{} {
 func (m *Manager) Add(t Target, name string) (Entry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	taken := slices.Clone(m.hosts)
-	for id, w := range m.work {
-		if w.removed {
-			// Its files go once its work ends, and mustn't be another host's by then.
-			taken = append(taken, Host{ID: id})
-		}
-	}
-	h, err := Add(taken, t)
+	h, err := Add(m.taken(), t)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -271,7 +276,11 @@ func (m *Manager) Remove(id string, uninstall bool) error {
 	if !ok {
 		return ErrUnknown
 	}
-	if uninstall {
+	// The sandbox goes first: a host kept after a failed delete still says where the user's machine is.
+	if err := m.deleteSandbox(context.Background(), h); err != nil {
+		return err
+	}
+	if uninstall && h.Boat == "" {
 		if err := m.uninstall(context.Background(), h); err != nil {
 			return err
 		}
@@ -291,6 +300,7 @@ func (m *Manager) Remove(id string, uninstall bool) error {
 	m.hosts = list
 	delete(m.sups, id)
 	delete(m.links, id)
+	delete(m.awake, id)
 	m.forgetRefusals(id)
 	_, done := m.begin(id)
 	m.work[id].removed = true
@@ -361,6 +371,9 @@ func (m *Manager) Install(id string, update bool, archiveDir string, on func(Pro
 	m.mu.Lock()
 	h, ok := m.hostLocked(id)
 	busy := m.installs[id]
+	if archiveDir != "" {
+		m.dist = archiveDir
+	}
 	var ctx context.Context
 	var done func()
 	if ok && !busy {
@@ -454,6 +467,18 @@ func (m *Manager) setWindows(id string, windows bool) {
 func (m *Manager) notify() {
 	close(m.changed)
 	m.changed = make(chan struct{})
+}
+
+// taken is the ids a new host can't have. m.mu is held.
+func (m *Manager) taken() []Host {
+	taken := slices.Clone(m.hosts)
+	for id, w := range m.work {
+		if w.removed {
+			// Its files go once its work ends, and mustn't be another host's by then.
+			taken = append(taken, Host{ID: id})
+		}
+	}
+	return taken
 }
 
 func (m *Manager) entry(h Host) Entry { return Entry{h, m.paths.Socket(h.ID), m.links[h.ID]} }

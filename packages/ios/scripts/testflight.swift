@@ -34,8 +34,7 @@ func token() throws -> String {
     return signed + "." + base64URL(try key.signature(for: Data(signed.utf8)).rawRepresentation)
 }
 
-@discardableResult
-func api(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+func send(_ method: String, _ path: String, _ body: [String: Any]?) async throws -> (status: Int, data: Data) {
     var request = URLRequest(url: URL(string: "https://api.appstoreconnect.apple.com/v1/" + path)!)
     request.httpMethod = method
     request.setValue("Bearer \(try token())", forHTTPHeaderField: "Authorization")
@@ -44,9 +43,26 @@ func api(_ method: String, _ path: String, _ body: [String: Any]? = nil) async t
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
     }
     let (data, response) = try await URLSession.shared.data(for: request)
-    let status = (response as! HTTPURLResponse).statusCode
+    return ((response as! HTTPURLResponse).statusCode, data)
+}
+
+@discardableResult
+func api(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+    let (status, data) = try await send(method, path, body)
     guard (200..<300).contains(status) else { fail("\(method) \(path): \(status) \(String(decoding: data, as: UTF8.self))") }
     return data.isEmpty ? [:] : (try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:])
+}
+
+// A group answers 404 for a build for minutes after the builds list shows it VALID.
+func add(build: String, toGroup group: String) async throws {
+    let path = "betaGroups/\(group)/relationships/builds"
+    let attempts = 20
+    for attempt in 1...attempts {
+        let (status, data) = try await send("POST", path, ["data": [["type": "builds", "id": build]]])
+        if (200..<300).contains(status) { return }
+        guard status == 404, attempt < attempts else { fail("POST \(path): \(status) \(String(decoding: data, as: UTF8.self))") }
+        try await Task.sleep(for: .seconds(30))
+    }
 }
 
 func list(_ path: String) async throws -> [[String: Any]] {
@@ -107,12 +123,12 @@ let groupAttributes = existing?["attributes"] as? [String: Any]
 if groupAttributes?["isInternalGroup"] as? Bool == true {
     // A group with automatic distribution already has every build; adding one again is refused.
     if groupAttributes?["hasAccessToAllBuilds"] as? Bool != true {
-        try await api("POST", "betaGroups/\(group)/relationships/builds", ["data": [["type": "builds", "id": buildID]]])
+        try await add(build: buildID, toGroup: group)
     }
     print("testflight: \(version) (\(build)) is in \(groupName)")
     exit(0)
 }
-try await api("POST", "betaGroups/\(group)/relationships/builds", ["data": [["type": "builds", "id": buildID]]])
+try await add(build: buildID, toGroup: group)
 try await api("POST", "betaAppReviewSubmissions", [
     "data": ["type": "betaAppReviewSubmissions", "relationships": ["build": buildRef]],
 ])

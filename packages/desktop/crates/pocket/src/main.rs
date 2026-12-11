@@ -8,6 +8,7 @@ mod add_to_chat;
 mod agent_cli;
 mod automations;
 mod board;
+mod boat;
 mod bots;
 mod browser;
 mod capture;

@@ -36,6 +36,8 @@ type Host struct {
 	Target Target `json:"target"`
 	// Windows hosts are reached on pocketd's owner TCP port with a token, not on its socket.
 	Windows bool `json:"windows,omitempty"`
+	// Boat is the id of the Boat sandbox the host is, whose address changes each time it wakes.
+	Boat string `json:"boat,omitempty"`
 }
 
 // InvalidError is a target ssh could take for an option or can't use; it says what to fix.

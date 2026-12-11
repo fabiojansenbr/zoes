@@ -28,12 +28,16 @@ fn git(host: &dyn Host, cwd: &str, index: Option<&str>, args: &[&str]) -> Result
     run_with(host, cwd, &env, &argv)
 }
 
+fn current_branch(host: &dyn Host, cwd: &str) -> Result<String, String> {
+    // `-q` keeps a detached HEAD silent, so `run` says only that the command failed; any other error is the host's.
+    git(host, cwd, None, &["symbolic-ref", "-q", "--short", "HEAD"])
+        .map_err(|e| if e.ends_with(" failed") { "This worktree isn’t on a branch".to_string() } else { e })
+}
+
 /// The branch `cwd` is on, its commit, and the commit of its uncommitted changes, made through the scratch index at
 /// `index` so the worktree and its own index stay as they are.
 fn snapshot(host: &dyn Host, cwd: &str, index: &str) -> Result<(String, String, Option<String>), String> {
-    // `-q` keeps a detached HEAD silent, so `run` says only that the command failed; any other error is the host's.
-    let branch = git(host, cwd, None, &["symbolic-ref", "-q", "--short", "HEAD"])
-        .map_err(|e| if e.ends_with(" failed") { "This worktree isn’t on a branch".to_string() } else { e })?;
+    let branch = current_branch(host, cwd)?;
     let tip = git(host, cwd, None, &["rev-parse", "HEAD"])?;
     git(host, cwd, Some(index), &["read-tree", "HEAD"])?;
     git(host, cwd, Some(index), &["add", "-A"])?;
@@ -89,6 +93,19 @@ fn bundle(host: &dyn Host, cwd: &str, id: &str, index: &str, file: &str) -> Resu
     made?;
     let bundle = host.read(file).map_err(|e| e.to_string())?;
     Ok(Pack { branch, tip, wip, carry, bundle })
+}
+
+/// The branch `cwd` is on with its whole history in one bundle, for a host that has no origin to fetch the rest from.
+/// Nothing it makes stays on `host`.
+pub fn history(host: &dyn Host, cwd: &str, id: &str) -> Result<(String, Vec<u8>), String> {
+    let branch = current_branch(host, cwd)?;
+    let dir = format!("{}/handoff", host.shared().map_err(|e| e.to_string())?);
+    host.mkdir(&dir).map_err(|e| e.to_string())?;
+    let file = format!("{dir}/{id}.history.pack");
+    let made =
+        git(host, cwd, None, &["bundle", "create", "-q", &file, &format!("refs/heads/{branch}")]).and_then(|_| host.read(&file).map_err(|e| e.to_string()));
+    _ = host.remove(&file);
+    Ok((branch, made?))
 }
 
 /// Whether `oid` is a commit `cwd`'s HEAD already holds, so moving the branch there to HEAD loses nothing.

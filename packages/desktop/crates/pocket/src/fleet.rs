@@ -142,6 +142,8 @@ enum Asked {
     Uninstall(String),
     SignIn(String),
     Edit(String),
+    /// A Boat machine, which stays listed until pocketd has deleted its sandbox.
+    Delete(String),
 }
 
 #[derive(Debug, PartialEq)]
@@ -307,6 +309,7 @@ pub(crate) struct Fleet {
     /// Each host's next `status` ask after one failed; a newer one replaces it, so one runs per host.
     status_retries: HashMap<String, Task<()>>,
     pub cloud: cloud::CloudHosts,
+    pub boat: crate::boat::Boat,
 }
 
 impl Fleet {
@@ -341,6 +344,8 @@ impl Fleet {
         }));
         let form = AddForm { open: false, address, port, user, password: add_password, key_file: None, error: None, suggestions: Vec::new() };
         let password = PasswordForm { host: None, input: password, error: None, signing_in: false, tries: Tries::default() };
+        let (boat, boat_subs) = crate::boat::Boat::new(window, cx);
+        subs.extend(boat_subs);
         let fleet = Self {
             hosts: Hosts::default(),
             sessions: HashMap::new(),
@@ -356,6 +361,7 @@ impl Fleet {
             asked: HashMap::new(),
             status_retries: HashMap::new(),
             cloud: cloud::CloudHosts::default(),
+            boat,
         };
         (fleet, subs)
     }
@@ -433,6 +439,7 @@ impl Desktop {
             }
             Event::HostUpdate { request, host } => {
                 let id = host.id.clone();
+                self.boat_created(&request, &id, window, cx);
                 if self.fleet.retarget(std::slice::from_ref(&host)) {
                     self.relink_cloud(cx);
                 }
@@ -470,13 +477,17 @@ impl Desktop {
                     Some(Asked::Uninstall(id)) => _ = self.fleet.notices.insert(id, message),
                     Some(Asked::SignIn(id)) => self.signed_in(&id, Some((detail, message))),
                     Some(Asked::Edit(id)) if self.fleet.edit.host.as_ref() == Some(&id) => self.fleet.edit.error = Some(message),
+                    Some(Asked::Delete(id)) => {
+                        self.fleet.notices.remove(&id);
+                        self.fail(message, cx);
+                    }
                     Some(Asked::Edit(_)) | None => {}
                 }
                 Vec::new()
             }
             Event::HostDone(request) => {
                 match self.fleet.asked.remove(&request) {
-                    Some(Asked::Uninstall(id)) => self.leave_host(&id, Leave::Uninstalled, cx),
+                    Some(Asked::Uninstall(id) | Asked::Delete(id)) => self.leave_host(&id, Leave::Uninstalled, cx),
                     Some(Asked::SignIn(id)) => self.signed_in(&id, None),
                     _ => {}
                 }
@@ -486,7 +497,10 @@ impl Desktop {
         };
         for turn in turns {
             match turn {
-                Turn::Online(id) => self.host_online(&id, window, cx),
+                Turn::Online(id) => {
+                    self.host_online(&id, window, cx);
+                    self.boat_online(&id, window, cx);
+                }
                 Turn::Offline(id) => {
                     hosts::remote::forget(&id);
                     self.forget_removals(Some(&id), cx);
@@ -737,6 +751,13 @@ impl Desktop {
         self.outbox.local.host_retry(id);
     }
 
+    /// Asks pocketd to delete Boat machine `id`; its row and projects go once it has.
+    pub(crate) fn delete_boat_host(&mut self, id: &str) {
+        let request = self.outbox.local.host_remove(id, false);
+        self.fleet.asked.insert(request, Asked::Delete(id.into()));
+        self.fleet.notices.insert(id.into(), "Deleting\u{2026}".into());
+    }
+
     pub(crate) fn remove_host(&mut self, id: &str, uninstall: bool, cx: &mut Context<Self>) {
         self.leave_host(id, if uninstall { Leave::Uninstall } else { Leave::Keep }, cx);
     }
@@ -862,7 +883,7 @@ mod tests {
     }
 
     fn entry(id: &str, link: Link) -> Entry {
-        Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, socket: format!("/h/{id}.sock"), link }
+        Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, boat: None, socket: format!("/h/{id}.sock"), link }
     }
 
     fn online() -> Link {

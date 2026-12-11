@@ -1,0 +1,5 @@
+{
+  "type": "boat.signin",
+  "id": "s1",
+  "url": "https://boat.dev/api/boat/oauth2/authorize?response_type=code\u0026client_id=boatapp_x\u0026redirect_uri=http%3A%2F%2F127.0.0.1%3A52113%2Fcallback\u0026scope=account.read+ssh\u0026state=st\u0026code_challenge=ch\u0026code_challenge_method=S256"
+}

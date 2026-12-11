@@ -18,6 +18,7 @@ pub(super) const TEAM: &str = "teamreq-";
 pub(super) const PROMPT: &str = "prompt-";
 pub(super) const COMMANDS: &str = "commands-";
 pub(super) const BTW: &str = "btw-";
+pub(super) const SUGGEST: &str = "suggest-";
 pub(super) const RETITLE: &str = "retitle-";
 pub(super) const SIM: &str = "sim-";
 pub(super) const REMOTE_CONTROL: &str = "remotecontrol-";
@@ -58,6 +59,14 @@ pub(super) fn token_id() -> String {
 
 pub(super) fn auto_id() -> String {
     format!("{AUTO}{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+pub(super) fn boat_id() -> String {
+    format!("{}{}", crate::boat::BOAT, NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+pub(super) fn login_id() -> String {
+    format!("{}{}", crate::agent_login::LOGIN, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 pub(super) fn host_id() -> String {

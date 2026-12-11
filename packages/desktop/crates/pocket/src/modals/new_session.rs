@@ -532,6 +532,11 @@ impl NewForm {
         self.shown
     }
 
+    /// Whether a create it sent waits on pocketd's answer.
+    pub(crate) fn waiting(&self) -> bool {
+        self.draft.reply.waiting()
+    }
+
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown != shown {
             self.shown = shown;
@@ -1123,7 +1128,11 @@ impl Desktop {
         }
         self.close_menus(cx);
         self.screen = Screen::Sessions;
-        self.new_form.update(cx, |f, cx| f.set_shown(true, cx));
+        self.new_form.update(cx, |f, cx| {
+            f.set_shown(true, cx);
+            // A page already up for a tree keeps it otherwise; only `start_here_action` sets it.
+            f.here = None;
+        });
         self.reset_new_form(prompt, worktree, window, cx);
         cx.notify();
     }
@@ -1211,7 +1220,7 @@ impl Desktop {
             project: repo.as_deref().map(project),
             projects,
             opens: self.agents.opens(),
-            idle: self.idle_main(cx),
+            idle: self.idle_page(cx),
             background: self.store.appearance.background.clone(),
             chips: self.composer_chips(&f.composer, &pick, repo, cx),
             attachments: self.store.home().join("attachments"),

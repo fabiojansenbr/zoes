@@ -174,6 +174,9 @@ impl Desktop {
             self.pair.update(cx, |p, _| p.lost());
             self.outbox.local.providers();
         }
+        if connected {
+            self.chat_reconnected(cx);
+        }
         if let (Event::Connected { .. }, Some(ids)) = (&ev, &self.alerts.viewing) {
             self.outbox.view(ids);
             self.outbox.timelines(ids);
@@ -193,6 +196,10 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        // The hello's caps say whether pocketd makes Boat machines, so this waits for them.
+        if connected && host.is_none() {
+            self.boat_status();
+        }
         if let (Some(before), Some(project)) = (&listed, &self.project)
             && turn_changed(before, &self.agents.list, |cwd| self.project_of(cwd, &self.projects(cx)) == Some(project))
         {
@@ -231,6 +238,7 @@ impl Desktop {
         self.hand_off_creates(cx);
         self.focus_arrived_chat(window, cx);
         self.refresh_chats(cx);
+        self.chat_guess(cx);
         if let Some(term) = exited.filter(|t| self.workspaces.read(cx).values().any(|w| w.holds_term(t))) {
             self.close_pane(&term, cx);
         }
@@ -270,6 +278,8 @@ impl Desktop {
         match ev {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
+            Event::Boat(reply) => self.on_boat(reply, window, cx),
+            Event::AgentLogin(reply) => self.on_agent_login(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }
@@ -379,6 +389,7 @@ impl Desktop {
                 cx.notify();
                 return Some(Event::Rewound { agent, rewound });
             }
+            Event::Suggestion { request, text } => self.chat_guessed(&request, text, cx),
             Event::RemoteControl { agent, url } => self.chat_remote_controlled(agent, url, cx),
             Event::NamingFailed(_) => {
                 self.fail("Couldn't name the session from its prompt", cx);

@@ -150,7 +150,7 @@ impl Desktop {
                     _ => state(c.status, added, removed),
                 };
                 let branch = self.repos.get(&c.cwd).map(|r| r.branch.clone()).filter(|_| details.branch);
-                let notice = self.handoff_notice(&c.id, cx).or(c.notice.map(ui::Notice::from));
+                let notice = self.handoff_notice(&c.id, cx).or(c.notice.map(ui::Notice::from)).or_else(|| self.boat_notice(&c.id));
                 let label = if c.pinned {
                     String::new()
                 } else {

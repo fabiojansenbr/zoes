@@ -547,6 +547,7 @@ impl Desktop {
             kind: row.kind,
             ix: row.ix,
             sub: None,
+            glyph: None,
             selected,
             state,
             mark,

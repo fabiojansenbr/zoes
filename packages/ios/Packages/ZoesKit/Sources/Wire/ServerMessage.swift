@@ -12,6 +12,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case skillsList(SkillsList)
     case agentMcp(AgentMcp)
     case agentBtw(AgentBtwAnswer)
+    case agentSuggestion(AgentSuggestion)
     case agentRemoteControl(AgentRemoteLink)
     case agentStream(AgentStream)
     case agentTimeline(AgentTimeline)
@@ -72,6 +73,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case hostList(HostList)
     case hostUpdate(HostUpdate)
     case hostProgress(HostProgress)
+    case boatAccount(BoatAccount)
+    case boatSignin(BoatSignin)
+    case hostAgentLogin(HostAgentLoginLink)
+    case hostAgentLoginDone(HostAgentLoginDone)
     case cloudStatus(CloudStatus)
     case cloudLogin(CloudPending)
     case cloudMachines(DaemonCloudMachines)
@@ -92,6 +97,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "skills.list": self = .skillsList(try SkillsList(from: decoder))
         case "agent.mcp": self = .agentMcp(try AgentMcp(from: decoder))
         case "agent.btw": self = .agentBtw(try AgentBtwAnswer(from: decoder))
+        case "agent.suggestion": self = .agentSuggestion(try AgentSuggestion(from: decoder))
         case "agent.remote_control": self = .agentRemoteControl(try AgentRemoteLink(from: decoder))
         case "agent.stream": self = .agentStream(try AgentStream(from: decoder))
         case "agent.timeline": self = .agentTimeline(try AgentTimeline(from: decoder))
@@ -152,6 +158,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "host.list": self = .hostList(try HostList(from: decoder))
         case "host.update": self = .hostUpdate(try HostUpdate(from: decoder))
         case "host.progress": self = .hostProgress(try HostProgress(from: decoder))
+        case "boat.account": self = .boatAccount(try BoatAccount(from: decoder))
+        case "boat.signin": self = .boatSignin(try BoatSignin(from: decoder))
+        case "host.agent_login": self = .hostAgentLogin(try HostAgentLoginLink(from: decoder))
+        case "host.agent_login.done": self = .hostAgentLoginDone(try HostAgentLoginDone(from: decoder))
         case "cloud.status": self = .cloudStatus(try CloudStatus(from: decoder))
         case "cloud.login": self = .cloudLogin(try CloudPending(from: decoder))
         case "cloud.machines": self = .cloudMachines(try DaemonCloudMachines(from: decoder))
@@ -175,6 +185,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .skillsList(let m): try m.encode(to: encoder)
         case .agentMcp(let m): try m.encode(to: encoder)
         case .agentBtw(let m): try m.encode(to: encoder)
+        case .agentSuggestion(let m): try m.encode(to: encoder)
         case .agentRemoteControl(let m): try m.encode(to: encoder)
         case .agentStream(let m): try m.encode(to: encoder)
         case .agentTimeline(let m): try m.encode(to: encoder)
@@ -234,6 +245,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .hostList(let m): try m.encode(to: encoder)
         case .hostUpdate(let m): try m.encode(to: encoder)
         case .hostProgress(let m): try m.encode(to: encoder)
+        case .boatAccount(let m): try m.encode(to: encoder)
+        case .boatSignin(let m): try m.encode(to: encoder)
+        case .hostAgentLogin(let m): try m.encode(to: encoder)
+        case .hostAgentLoginDone(let m): try m.encode(to: encoder)
         case .cloudStatus(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudMachines(let m): try m.encode(to: encoder)
@@ -255,6 +270,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .skillsList: "skills.list"
         case .agentMcp: "agent.mcp"
         case .agentBtw: "agent.btw"
+        case .agentSuggestion: "agent.suggestion"
         case .agentRemoteControl: "agent.remote_control"
         case .agentStream: "agent.stream"
         case .agentTimeline: "agent.timeline"
@@ -315,6 +331,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .hostList: "host.list"
         case .hostUpdate: "host.update"
         case .hostProgress: "host.progress"
+        case .boatAccount: "boat.account"
+        case .boatSignin: "boat.signin"
+        case .hostAgentLogin: "host.agent_login"
+        case .hostAgentLoginDone: "host.agent_login.done"
         case .cloudStatus: "cloud.status"
         case .cloudLogin: "cloud.login"
         case .cloudMachines: "cloud.machines"

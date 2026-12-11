@@ -1,0 +1,7 @@
+{
+  "type": "host.agent_login.done",
+  "hostId": "cloud-1",
+  "provider": "codex",
+  "ok": false,
+  "message": "codex login ended before it signed in"
+}

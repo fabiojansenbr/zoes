@@ -1,0 +1,57 @@
+[
+ {
+  "id": "u1",
+  "kind": "user",
+  "text": "Look at the rocket and pizza icons, then chart Q3 sales.\n\n# Attached images\n\n- {repo}/packages/desktop/crates/theme/assets/pixel/rocket.png\n- {repo}/packages/desktop/crates/theme/assets/pixel/pizza.png"
+ },
+ {
+  "id": "t1",
+  "kind": "tool",
+  "call": {
+   "toolUseId": "tu-t1",
+   "name": "Read",
+   "detail": {
+    "kind": "read",
+    "path": "{repo}/packages/desktop/crates/theme/assets/pixel/rocket.png"
+   },
+   "status": "ok",
+   "output": "[image]",
+   "durationMs": 12
+  }
+ },
+ {
+  "id": "a1",
+  "kind": "assistant",
+  "text": "The rocket reads well at small sizes. Here is the pizza next to it:\n\n![pizza]({repo}/packages/desktop/crates/theme/assets/pixel/pizza.png) ![books]({repo}/packages/desktop/crates/theme/assets/pixel/books.png)\n\nI'll chart the sales as a page."
+ },
+ {
+  "id": "t2",
+  "kind": "tool",
+  "call": {
+   "toolUseId": "tu-t2",
+   "name": "mcp__anywhere__html_render",
+   "detail": {
+    "kind": "other",
+    "name": "mcp__anywhere__html_render",
+    "input": {
+     "title": "Q3 sales by region",
+     "html": "<h1>Q3</h1>"
+    }
+   },
+   "status": "ok",
+   "output": "{\"path\": \"{repo}/.ui-review/fixture/pages/q3-sales.html\", \"title\": \"Q3 sales by region\"}",
+   "durationMs": 30
+  }
+ },
+ {
+  "id": "a2",
+  "kind": "assistant",
+  "text": "Done: the page above charts Q3 sales by region."
+ },
+ {
+  "id": "r1",
+  "kind": "result",
+  "ok": true,
+  "durationMs": 4200
+ }
+]

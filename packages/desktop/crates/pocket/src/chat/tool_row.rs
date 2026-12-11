@@ -1,4 +1,5 @@
 use super::diff::{self, Highlights};
+use super::images::{self, Opener};
 use super::markdown::Docs;
 use super::selectable::selectable;
 use super::shimmer::shimmer;
@@ -7,6 +8,7 @@ use super::user_bubble::{grow, tween};
 use chat::{Diff, ToolCall, ToolKind, ToolStatus};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use theme::*;
 
@@ -60,6 +62,47 @@ fn edit(call: &ToolCall) -> Option<(&String, &Diff)> {
     }
 }
 
+fn page_card(id: &str, title: &str, path: &str, opener: &Opener) -> Div {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
+    let (opener, at) = (opener.clone(), path.to_string());
+    let card = div()
+        .id(SharedString::from(format!("page-{id}")))
+        .my(px(4.))
+        .max_w(px(420.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(10.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(SEPARATOR)
+        .bg(FILL_2)
+        .cursor_pointer()
+        .hover(|s| s.bg(FILL_3))
+        .child(icon("globe", 16., TEXT_3))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().text_size(px(14.)).line_height(px(20.)).text_color(TEXT_BODY).truncate().child(title.to_string()))
+                .child(div().font_family(code_font()).text_size(px(11.5)).line_height(px(16.)).text_color(TEXT_3).truncate().child(name)),
+        )
+        .child(icon("external", 13., TEXT_3))
+        .on_click(move |_, _, cx| opener.open_link(&at, cx));
+    div().flex().child(card)
+}
+
+const VIEWED_H: f32 = 140.;
+
+/// The image a call read; only an absolute path, as a relative one has no folder to read from.
+fn viewed_image(call: &ToolCall) -> Option<&str> {
+    match &call.kind {
+        ToolKind::Read { path } if call.status == ToolStatus::Ok && Path::new(path).is_absolute() && crate::composer::is_image(Path::new(path)) => Some(path),
+        _ => None,
+    }
+}
+
 /// What a tool row reads after its verb.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Arg {
@@ -88,6 +131,7 @@ pub(crate) fn line(call: &ToolCall) -> (&'static str, Arg) {
         ToolKind::Other { .. } => ("", Arg::Raw(mcp(&call.name).unwrap_or_else(|| call.name.clone()))),
         ToolKind::Agent(a) => ("", Arg::Raw(one(&a.description))),
         ToolKind::Workflow(w) => ("Workflow", Arg::Text(w.name.clone())),
+        ToolKind::Page { title, .. } => ("Page", Arg::Text(one(title))),
         ToolKind::Question(_) => ("", Arg::Raw(call.name.clone())),
     }
 }
@@ -238,7 +282,12 @@ fn file_chip(path: &str, failed: bool) -> Div {
 
 /// One tool call: dim and shut when it went well, red with its error a click away when it failed.
 /// An edit's chip opens its diff, a command's row the command whole and what it printed. `settled` says the work around it is over, so a call still running runs in the background.
-pub(crate) fn row(call: &ToolCall, settled: bool, tools: &Entity<Tools>, cx: &App) -> Div {
+pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, tools: &Entity<Tools>, cx: &App) -> Div {
+    if let (ToolKind::Page { title, path }, ToolStatus::Ok, Some(opener)) = (&call.kind, call.status, pictures.filter(|o| o.local))
+        && !path.is_empty()
+    {
+        return page_card(&call.id, title, path, opener);
+    }
     let state = tools.read(cx);
     let background = settled && call.status == ToolStatus::Running;
     let (running, failed) = (call.status == ToolStatus::Running && !background, call.status == ToolStatus::Failed);
@@ -342,12 +391,19 @@ pub(crate) fn row(call: &ToolCall, settled: bool, tools: &Entity<Tools>, cx: &Ap
         }
         _ => None,
     };
-    div().w_full().min_w_0().flex().flex_col().child(head).children(body)
+    let viewed = viewed_image(call).zip(pictures.filter(|p| p.local)).map(|(path, pictures)| {
+        let path = PathBuf::from(path);
+        let none = || div().into_any_element();
+        let shot = img(path.clone()).h(px(VIEWED_H)).max_w(px(320.)).rounded(px(8.)).object_fit(ObjectFit::Contain).with_loading(none).with_fallback(none);
+        let group = SharedString::from(format!("{}-viewed", call.id));
+        div().pt(px(2.)).pb(px(6.)).flex().child(pictures.wrap(&group, &images::pictures(&[path]), 0, shot))
+    });
+    div().w_full().min_w_0().flex().flex_col().child(head).children(body).children(viewed)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Arg, LINE, badge, line, run};
+    use super::{Arg, LINE, badge, line, run, viewed_image};
     use chat::{ToolCall, ToolKind, ToolStatus};
 
     fn call(name: &str, kind: ToolKind) -> ToolCall {
@@ -429,6 +485,17 @@ mod tests {
     #[test]
     fn only_a_command_opens_onto_a_run() {
         assert!(run(&call("Read", ToolKind::Read { path: "a.rs".into() })).is_none());
+    }
+
+    #[test]
+    fn a_row_shows_the_image_a_call_read_by_its_absolute_path_once_read() {
+        let read = |path: &str, status| ToolCall { status, ..call("Read", ToolKind::Read { path: path.into() }) };
+        assert_eq!(viewed_image(&read("/r/shots/a.PNG", ToolStatus::Ok)), Some("/r/shots/a.PNG"));
+        assert_eq!(viewed_image(&read("shots/a.png", ToolStatus::Ok)), None, "a relative path has no folder to read from");
+        assert_eq!(viewed_image(&read("/r/a.png", ToolStatus::Running)), None);
+        assert_eq!(viewed_image(&read("/r/a.png", ToolStatus::Failed)), None);
+        assert_eq!(viewed_image(&read("/r/a.rs", ToolStatus::Ok)), None);
+        assert_eq!(viewed_image(&call("Edit", ToolKind::Edit { path: "/r/a.png".into(), diff: None })), None);
     }
 
     #[test]

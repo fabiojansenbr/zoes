@@ -20,6 +20,9 @@ const (
 	StateOnline     LinkState = "online"
 	StateRetrying   LinkState = "retrying"
 	StateFailed     LinkState = "failed"
+	// StateAsleep is a Boat host whose sandbox is stopped; it waits for Wake.
+	StateAsleep LinkState = "asleep"
+	StateWaking LinkState = "waking"
 )
 
 // Link is a host's connection.
@@ -113,6 +116,10 @@ const (
 	endUnpaired
 	// endExited is ssh exiting; its stderr says why.
 	endExited
+	// endAsleep is a Boat host's sandbox stopped with nobody asking it to wake.
+	endAsleep
+	// endReached is a Boat host's sandbox running, with its address saved; the connect goes on.
+	endReached
 )
 
 func ended(e event) end {
@@ -159,14 +166,25 @@ func (s *supervisor) run(ctx context.Context) {
 	defer close(s.done)
 	defer os.Remove(s.m.paths.Socket(s.id))
 	var backoff Backoff
-	tunnel, repaired := 0, false
+	tunnel, repaired, asleep := 0, false, false
 	for {
-		s.m.report(s, Link{State: StateConnecting})
+		// An asleep host looks again each minute; saying connecting each time would flicker it.
+		if !asleep {
+			s.m.report(s, Link{State: StateConnecting})
+		}
 		tunnel++
 		e, failure := s.connect(ctx, tunnel, &backoff)
+		asleep = e == endAsleep
 		switch {
 		case e == endStop || ctx.Err() != nil:
 			return
+		case e == endAsleep:
+			backoff.Reset()
+			s.m.report(s, Link{State: StateAsleep})
+			if e, _ := next(ctx, s.events, 0, asleepCheck); e.kind == evStop {
+				return
+			}
+			continue
 		case e == endRetry:
 			backoff.Reset()
 			repaired = false
@@ -201,6 +219,13 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 	if !ok {
 		return endStop, ""
 	}
+	if h.Boat != "" {
+		var e end
+		var failure Failure
+		if h, e, failure = s.boatAwake(ctx, h); e != endReached {
+			return e, failure
+		}
+	}
 	probe := func(command string) (string, Failure) {
 		stdout, _, _, err := m.run(ctx, h, command, nil)
 		return string(stdout), failureOf(err)
@@ -225,6 +250,9 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 		windows = true
 	}
 	if !found.Running {
+		if h.Boat != "" {
+			m.reinstallBoat(s.id)
+		}
 		return endFailed, FailNotRunning
 	}
 	local := m.paths.Socket(s.id)

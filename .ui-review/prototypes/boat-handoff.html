@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Boat machines · move a session (prototype)</title>
+<style>
+:root{
+  /* Graphite Dark, crates/theme/src/theme.rs, sampled against a capture of the dark app */
+  --window:#0f0f0f;--surface:#161616;--composer:#161616;--raised:#252525;--sel:#2a2a2a;--row-hi:#272727;--card:#1a1a1a;--popover:#232323;
+  --text:#ebebeb;--body:#bcbcbc;--md:#cacaca;--t2:#a1a1a1;--t3:#818181;--t4:#6c6c6c;--t5:#616161;--t6:#414141;
+  --hair:#ebebeb12;--sep:#ebebeb14;--sep2:#ebebeb24;--accent-bg:#ebebeb33;
+  --ok:#30a46c;--ok-t:#3dd68c;--ok-bg:#30a46c21;--wait:#ffb224;--wait-t:#ffca16;--wait-bg:#ffb2242e;--fail:#e5484d;--fail-t:#ff9592;
+  --goal:#70b8ff;--goal-bg:#3e8ef724;--claude:#d97757;--add:#3dd68c;--del:#ff9592;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#000;color:var(--text);font:13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+.mono{font-family:"SF Mono",ui-monospace,Menlo,monospace}
+svg{flex:none;display:block}
+
+/* harness: step strip (chrome) */
+.steps{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:20;display:flex;gap:2px;padding:4px;border-radius:999px;background:rgba(10,10,10,.82);box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 8px 24px rgba(0,0,0,.24);font-size:12px}
+.steps button{height:26px;padding:0 11px;border-radius:999px;color:rgba(255,255,255,.55);text-align:center}
+.steps button:hover{color:rgba(255,255,255,.85)}
+.steps button.on{background:rgba(255,255,255,.12);color:#fff}
+.why{position:fixed;left:50%;transform:translateX(-50%);top:52px;z-index:20;max-width:900px;text-align:center;color:rgba(255,255,255,.6);font-size:12px}
+#fit{position:fixed;inset:76px 0 72px 0;display:grid;place-items:center}
+#stage{width:1440px;height:900px;transform-origin:center;flex:none}
+
+/* window */
+.win{width:1440px;height:900px;background:var(--window);border-radius:12px;overflow:hidden;position:relative;display:grid;grid-template-columns:48px 281px 1fr;grid-template-rows:44px 1fr;box-shadow:0 0 0 .5px #ffffff26,0 30px 80px #000}
+.top{grid-column:2;display:flex;align-items:center;gap:8px;padding:0 10px 0 36px}
+.top .host{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600}
+.tile{width:20px;height:20px;border-radius:5px;background:var(--raised);display:grid;place-items:center;color:var(--t2)}
+.ib{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--t3)}
+.ib:hover{background:var(--raised);color:var(--text)}
+.tabs{grid-column:3;display:flex;align-items:center;gap:6px;padding:0 12px 0 0}
+.tab{height:30px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:8px;background:var(--raised);color:var(--text);font-size:13px}
+.rail{grid-row:1/3;display:flex;flex-direction:column;align-items:center;gap:6px;padding:56px 0 12px}
+.rb{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:var(--t3);position:relative}
+.rb.on{background:var(--raised);color:var(--text)}
+.rb.on::before{content:"";position:absolute;left:-6px;top:9px;width:3px;height:18px;border-radius:2px;background:var(--text)}
+.rb .d{position:absolute;right:5px;bottom:5px;width:7px;height:7px;border-radius:50%;box-shadow:0 0 0 2px var(--window)}
+.rdiv{width:20px;height:1px;background:var(--sep);margin:4px 0}
+.rail .sp{flex:1}
+
+.side{grid-row:2;padding:4px 10px 10px 8px;overflow:hidden}
+.search{height:33px;border-radius:9px;background:var(--raised);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--t3);font-size:13px;margin:0 0 14px}
+.search kbd{margin-left:auto;font:inherit;font-size:11px;color:var(--t4)}
+.sh{display:flex;align-items:center;gap:10px;height:28px;padding:0 6px;font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--t3)}
+.sh span{flex:1}
+.row{height:32px;display:flex;align-items:center;gap:9px;padding:0 8px;border-radius:8px;color:var(--body);font-size:13px;white-space:nowrap}
+.row.p{color:var(--text)}
+.row.c{padding-left:20px}
+.row.on{background:var(--sel);color:var(--text)}
+.row .n{flex:1;overflow:hidden;text-overflow:ellipsis}
+.row .m{font-size:11.5px;color:var(--t4);display:flex;align-items:center;gap:4px}
+.lt{width:20px;height:20px;border-radius:5px;box-shadow:inset 0 0 0 .5px var(--sep2);display:grid;place-items:center;font-size:10px;font-weight:600;color:var(--t2)}
+.stat{display:grid;grid-template-columns:repeat(3,3px);gap:2px}
+.stat i{width:3px;height:3px;border-radius:1px;background:var(--t5)}
+.stat.y i{background:var(--wait)}
+.stat.b i{background:var(--goal)}
+
+.pane{grid-row:2;grid-column:3;margin:0 8px 8px 0;border-radius:12px;box-shadow:0 0 0 1px var(--sep);display:flex;flex-direction:column;position:relative;overflow:hidden}
+.ptabs{height:40px;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--hair)}
+.ptab{height:28px;display:flex;align-items:center;gap:7px;padding:0 10px;border-radius:7px;background:var(--raised);font-size:13px}
+.ptabs .sp{flex:1}
+.zoom{height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:7px;background:var(--surface);color:var(--t2);font-size:12px}
+.chat{flex:1;overflow:hidden;padding:72px 0 0}
+.col{width:880px;margin:0 auto}
+.bubble{display:flex;flex-direction:column;align-items:flex-end;margin-bottom:22px}
+.bubble span{background:var(--raised);border-radius:14px;padding:10px 16px;font-size:14px;color:var(--text);max-width:640px}
+.bubble small{margin-top:8px;color:var(--t4);font-size:12px}
+.worked{display:flex;align-items:center;gap:8px;color:var(--t3);font-size:14px;margin-bottom:14px}
+.md{color:var(--md);font-size:14px;line-height:1.6;margin-bottom:12px}
+.md code,.code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:12.5px;background:var(--sel);border-radius:5px;padding:2px 6px;color:var(--text)}
+.meta{display:flex;align-items:center;gap:12px;color:var(--t4);font-size:12px;margin:4px 0 22px}
+.sys{display:flex;align-items:center;gap:8px;justify-content:center;color:var(--t3);font-size:12.5px;margin:0 0 22px}
+.sys::before,.sys::after{content:"";flex:1;height:1px;background:var(--hair)}
+
+/* handoff card, as Move to a host… */
+.hcard{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--sep);padding:14px 16px;margin-bottom:20px}
+.hcard h4{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;margin-bottom:12px}
+.hcard h4 .sp{flex:1}
+.st{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--t3);height:24px}
+.st.done{color:var(--body)}.st.now{color:var(--text)}
+.st .k{width:16px;display:grid;place-items:center}
+.hcard .foot{color:var(--t4);font-size:12px;margin-top:10px}
+.spin{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--t5);border-top-color:var(--text);animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+.comp-wrap{width:904px;margin:0 auto 10px}
+.comp{background:var(--composer);border-radius:18px;box-shadow:0 0 0 1px var(--sep2);padding:16px 18px 12px;position:relative}
+.comp .ph{color:var(--t4);font-size:14px;height:44px}
+.comp .ph.typed{color:var(--text)}
+.comp .bar{display:flex;align-items:center;gap:6px}
+.comp .bar .sp{flex:1}
+.pill{height:28px;display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:8px;color:var(--text);font-size:13px}
+.pill:hover,.pill.open{background:var(--raised)}
+.pill .dim{color:var(--t3)}
+.send{width:34px;height:34px;border-radius:50%;background:var(--text);color:#171717;display:grid;place-items:center}
+.send.off{background:var(--raised);color:var(--t4)}
+.notice{display:flex;align-items:center;gap:8px;color:var(--t2);font-size:12.5px;margin:-4px 0 10px}
+.under{display:flex;align-items:center;gap:4px;padding:8px 6px 0;color:var(--t3);font-size:12.5px}
+.ch{height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:7px;color:var(--t2)}
+.ch:hover,.ch.open{background:var(--raised);color:var(--text)}
+.ch.boat{color:var(--goal)}
+
+/* menus: ui popover */
+.menu{position:absolute;z-index:8;background:var(--popover);border-radius:12px;box-shadow:0 0 0 .5px #ffffff1f,0 12px 40px #0009;padding:5px;min-width:280px;animation:pop .16s cubic-bezier(.23,1,.32,1);transform-origin:var(--o,bottom left)}
+@keyframes pop{from{opacity:0;transform:scale(.97)}}
+.mh{display:flex;justify-content:space-between;align-items:center;padding:8px 10px 4px;color:var(--t3);font-size:11.5px}
+.mi{display:flex;align-items:center;gap:10px;width:100%;min-height:32px;padding:5px 10px;border-radius:7px;color:var(--text);font-size:13px}
+.mi:hover,.mi.hl{background:#ffffff12}
+.mi .sub{color:var(--t3);font-size:11.5px}
+.mi .r{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--t3);font-size:12px}
+.mi .ic{width:16px;color:var(--t2);display:grid;place-items:center}
+.msep{height:1px;background:var(--sep);margin:5px 6px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.dot.ok{background:var(--ok)}.dot.wait{background:var(--wait)}.dot.blue{background:var(--goal)}.dot.off{box-shadow:inset 0 0 0 1.5px var(--t4)}
+
+/* sheet: modal */
+.scrim{position:absolute;inset:0;background:#0000008c;z-index:9;display:grid;place-items:center;animation:fade .18s ease-out}
+@keyframes fade{from{opacity:0}}
+.sheet{width:500px;background:var(--surface);border-radius:16px;box-shadow:0 0 0 .5px #ffffff1f,0 24px 70px #000;padding:22px 24px 20px;animation:pop .2s cubic-bezier(.23,1,.32,1);--o:center}
+.sheet h3{font-size:17px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:10px}
+.sheet .lead{color:var(--t2);font-size:13px;margin-bottom:16px;line-height:1.5}
+.lab{display:flex;justify-content:space-between;color:var(--t3);font-size:12px;margin:14px 0 6px}
+.lab a{color:var(--t2);text-decoration:none}
+.field{height:34px;border-radius:9px;background:var(--window);box-shadow:inset 0 0 0 1px var(--sep2);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--text);font-size:13px}
+.field.good{box-shadow:inset 0 0 0 1px #30a46c80}
+.acct{color:var(--t3);font-size:12px;margin-top:6px;display:flex;align-items:center;gap:6px}
+.tagx{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--raised);color:var(--t2)}
+.tagx.trial{background:var(--wait-bg);color:var(--wait-t)}
+.sizes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.size{border-radius:10px;box-shadow:inset 0 0 0 1px var(--sep2);padding:9px 11px}
+.size.on{box-shadow:inset 0 0 0 1.5px var(--text);background:var(--raised)}
+.size b{display:block;font-weight:500;font-size:13px}.size span{color:var(--t3);font-size:11.5px}
+.size.no{opacity:.45}
+.moves{border-radius:10px;box-shadow:inset 0 0 0 1px var(--sep);padding:10px 12px;display:grid;gap:7px;font-size:12.5px;color:var(--body)}
+.moves div{display:flex;align-items:center;gap:8px}
+.warn{display:flex;gap:8px;align-items:flex-start;background:var(--wait-bg);color:var(--wait-t);border-radius:9px;padding:9px 11px;font-size:12px;margin-top:12px;line-height:1.45}
+.acts{display:flex;align-items:center;gap:8px;margin-top:18px}
+.acts .l{margin-right:auto;color:var(--t4);font-size:12px}
+.btn{height:32px;padding:0 14px;border-radius:999px;background:var(--text);color:#171717;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.btn.g{background:none;color:var(--t2)}
+.btn.g:hover{background:var(--raised);color:var(--text)}
+.btn.o{background:none;box-shadow:inset 0 0 0 1px var(--sep2);color:var(--text)}
+.btn.s{height:28px;padding:0 12px;font-size:12.5px}
+
+/* settings */
+.set{position:absolute;inset:0;background:var(--window);display:grid;grid-template-columns:234px 1fr;z-index:5}
+.snav{padding:62px 8px 10px 12px;font-size:13.5px}
+.snav .back{display:flex;align-items:center;gap:8px;padding:0 10px;height:30px;color:var(--text);margin:-30px 0 6px}
+.snav .g{color:var(--t3);font-size:11.5px;padding:10px 10px 4px}
+.snav .it{display:flex;align-items:center;gap:10px;height:30px;padding:0 10px;border-radius:8px;color:var(--text)}
+.snav .it svg{color:var(--t2)}
+.snav .it.on{background:var(--sel)}
+.smain{padding:22px 0 0;overflow:hidden}
+.shead{display:flex;align-items:flex-start;padding:0 98px 14px 90px;border-bottom:1px solid var(--hair)}
+.shead h2{font-size:14px;font-weight:600}
+.shead p{color:var(--t3);font-size:12.5px;margin-top:3px}
+.shead .sp{flex:1}
+.addm{height:32px;padding:0 16px;border-radius:999px;background:var(--text);color:#171717;font-weight:500;display:flex;align-items:center;gap:6px}
+.tbl{margin:16px 98px 0 86px;background:var(--surface);border-radius:14px;box-shadow:0 0 0 1px var(--sep);overflow:hidden}
+.tr{display:grid;grid-template-columns:1fr 112px 144px 230px 40px;align-items:center;min-height:53px;padding:0 12px;border-top:1px solid var(--hair);font-size:13px}
+.tr.h{min-height:30px;border-top:0;color:var(--t3);font-size:12px;padding-top:4px}
+.tr.hi{background:var(--row-hi)}
+.mc{display:flex;align-items:center;gap:14px}
+.mc svg{color:var(--t2)}
+.mc .s{color:var(--t3);font-size:12px;display:flex;align-items:center;gap:6px;margin-top:2px}
+.tg{display:inline-flex;height:22px;align-items:center;padding:0 9px;border-radius:999px;background:#ebebeb1f;color:#c2c2c2;font-size:12px}
+.acc{display:flex;align-items:center;gap:10px;color:var(--t2)}
+.bar2{height:3px;border-radius:2px;background:var(--sep2);margin-top:5px;width:110px}
+.bar2 i{display:block;height:3px;border-radius:2px;background:var(--t3)}
+.sub2{padding:14px 12px 6px;color:var(--t2);font-weight:500;font-size:13px;border-top:1px solid var(--hair);display:flex;align-items:center;gap:10px}
+.sub2 .sp{flex:1}
+.more{color:var(--t3);text-align:center;letter-spacing:1px}
+.okc{width:13px;height:13px;border-radius:50%;background:var(--ok);display:grid;place-items:center;color:#0f0f0f}
+.boatlogo{width:20px;height:20px;border-radius:5px;background:#e8eefc;display:grid;place-items:center;font-size:11px}
+
+/* picker (PICKER.md, verbatim) */
+.proto-picker{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px;background:rgba(10,10,10,.82);-webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 8px 24px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.12);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px;line-height:1;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+.proto-picker-highlight{position:absolute;top:4px;left:0;height:28px;border-radius:999px;background:rgba(255,255,255,.12);will-change:transform}
+.proto-picker[data-ready] .proto-picker-highlight{transition:transform 250ms cubic-bezier(.23,1,.32,1),width 250ms cubic-bezier(.23,1,.32,1)}
+@media (prefers-reduced-motion:reduce){.proto-picker[data-ready] .proto-picker-highlight{transition:none}}
+.proto-picker-item{position:relative;display:flex;align-items:center;height:28px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:rgba(255,255,255,.55);font:inherit;cursor:pointer;transition:color 150ms ease-out}
+.proto-picker-item:hover{color:rgba(255,255,255,.85)}
+.proto-picker-item:active{transform:scale(.97)}
+.proto-picker-item:focus-visible{outline:2px solid rgba(255,255,255,.4);outline-offset:2px}
+.proto-picker-item[data-active]{color:#fff}
+.proto-picker-divider{width:1px;height:16px;margin:0 4px;background:rgba(255,255,255,.12)}
+.proto-picker-replay{padding:0 10px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="steps" id="steps"></div>
+<div class="why" id="why"></div>
+<div id="fit"><div id="stage"></div></div>
+<nav class="proto-picker" aria-label="Prototype variants">
+  <span class="proto-picker-highlight" aria-hidden="true"></span>
+  <button class="proto-picker-item" data-active aria-current="true">Footer menu</button>
+  <button class="proto-picker-item">Send on Boat</button>
+  <button class="proto-picker-item">Move sheet</button>
+  <span class="proto-picker-divider" aria-hidden="true"></span>
+  <button class="proto-picker-item proto-picker-replay" aria-label="Replay animation (R)">↻</button>
+</nav>
+<script>
+const sv=(d,w=16,sw=1.5)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I={
+ mac:w=>sv('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2.5 19h19"/>',w),
+ server:w=>sv('<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01M10 7.5h.01M10 16.5h.01"/>',w),
+ boat:w=>sv('<path d="M3 16.5h18l-2.2 3.2a1.5 1.5 0 0 1-1.2.6H6.4a1.5 1.5 0 0 1-1.2-.6z"/><path d="M12 3v11.5M12 4.5 18 14h-6"/><path d="M12 7 7.5 14H12"/>',w),
+ plus:w=>sv('<path d="M12 5v14M5 12h14"/>',w),
+ chev:w=>sv('<path d="m6 9 6 6 6-6"/>',w||12,2),
+ right:w=>sv('<path d="m9 6 6 6-6 6"/>',w||12,2),
+ check:w=>sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>',w||14,2),
+ up:w=>sv('<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>',w||16,2),
+ branch:w=>sv('<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 8v8M18 9c0 5-6 4-11 7.5"/>',w),
+ search:w=>sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',w),
+ sidebar:w=>sv('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9 4.5v15M6.5 10l-1.5 2 1.5 2"/>',w),
+ inbox:w=>sv('<path d="M4 13h4l1.5 2.5h5L16 13h4"/><path d="M5.5 6h13L20 13v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18v-5z"/>',w),
+ radar:w=>sv('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="m12 12 6-6"/>',w),
+ apps:w=>sv('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/><circle cx="16.5" cy="7.5" r="3"/>',w),
+ bolt:w=>sv('<path d="M13 3 5 13.5h6.5L10.5 21 19 10.5h-6.5z"/>',w),
+ gear:w=>sv('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M4.2 6.5l2 1.2M17.8 16.3l2 1.2M4.2 17.5l2-1.2M17.8 7.7l2-1.2"/><circle cx="12" cy="12" r="7"/>',w),
+ split:w=>sv('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14 4.5v15"/>',w),
+ grid:w=>sv('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',w),
+ sort:w=>sv('<path d="M7 5v14M4 16l3 3 3-3M13 6h7M13 11h5M13 16h3"/>',w),
+ folderp:w=>sv('<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5V17A1.5 1.5 0 0 1 19 18.5H5A1.5 1.5 0 0 1 3.5 17z"/><path d="M15 11v5M12.5 13.5h5"/>',w),
+ copy:w=>sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',w),
+ retry:w=>sv('<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4.5h-4.5"/>',w),
+ moon:w=>sv('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',w),
+ key:w=>sv('<circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16.5 6.5l3 3"/>',w),
+ back:w=>sv('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',w),
+ chat:w=>sv('<path d="M5 18.5 3.5 21V6A2 2 0 0 1 5.5 4h13a2 2 0 0 1 2 2v10.5a2 2 0 0 1-2 2z"/>',w),
+ lock:w=>sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',w),
+ shield:w=>sv('<path d="M12 3.5 5 6v5.5c0 4.2 3 7.6 7 9 4-1.4 7-4.8 7-9V6z"/>',w),
+ wifi:w=>sv('<path d="M3.5 9a12.5 12.5 0 0 1 17 0M6.5 12.3a8 8 0 0 1 11 0M9.5 15.5a3.5 3.5 0 0 1 5 0M12 19h.01"/>',w),
+ cloud:w=>sv('<path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 10 4.3 4.3 0 0 0 7 18.5z"/>',w),
+ sliders:w=>sv('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',w),
+ bell:w=>sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5h4"/>',w),
+ kb:w=>sv('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',w),
+ user:w=>sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',w),
+ phone:w=>sv('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/>',w),
+ folder:w=>sv('<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5V17A1.5 1.5 0 0 1 19 18.5H5A1.5 1.5 0 0 1 3.5 17z"/>',w),
+ term:w=>sv('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 15h4"/>',w),
+};
+const claude=w=>`<svg width="${w||16}" height="${w||16}" viewBox="0 0 24 24"><g stroke="#d97757" stroke-width="2.2" stroke-linecap="round">${[0,30,60,90,120,150].map(a=>`<path transform="rotate(${a} 12 12)" d="M12 3.5v17"/>`).join('')}</g></svg>`;
+const stat=(c='')=>`<span class="stat ${c}">${'<i></i>'.repeat(9)}</span>`;
+
+const STEPS=[
+ {k:'here',t:'1 This Mac'},
+ {k:'none',t:'2 Not connected'},
+ {k:'signin',t:'3 Sign in'},
+ {k:'browser',t:'4 Browser'},
+ {k:'signed',t:'5 Signed in'},
+ {k:'pick',t:'6 Choose machine'},
+ {k:'moving',t:'7 Moving'},
+ {k:'on',t:'8 On Boat'},
+ {k:'asleep',t:'9 Asleep'},
+ {k:'set',t:'10 Settings'},
+ {k:'setOff',t:'11 Settings, no Boat'},
+];
+const WHY={
+ 0:{here:'The machine line under the composer says where this session runs. It is the only entry point; the rail and sidebar stay as they are.',
+    none:'Boat not connected yet: the footer menu\'s Boat group is one row, Sign in with Boat, with what it is and what it costs.',
+    pick:'The footer\'s machine menu gains a Boat group: your Boat machines with their state, and New Boat machine. Picking one moves this session there.',
+    moving:'The existing Move to a host… handoff runs, with Create and Install in front the first time. Its card sits in the chat; prompts wait until it lands.',
+    on:'Same session, same sidebar row. The footer and the tab say cloud-1; nothing new in the rail or the sidebar.',
+    asleep:'After 3 idle minutes cloud-1 sleeps. The conversation stays readable; sending wakes it and says so first.',
+    set:'Boat machines live in Settings › Machines under their own Boat group, never among Other machines.'},
+ 1:{here:'Same footer, plus a “Run on” switch in the composer bar. Nothing moves until you send.',
+    none:'Boat not connected yet: flipping the switch to Boat asks to sign in, right above the composer.',
+    pick:'Flip the switch to Boat: the composer says the next prompt moves this session to cloud-1. No menu, no dialog.',
+    moving:'Send moves the session and hands your prompt to Claude on cloud-1 once it lands. The prompt shows as queued.',
+    on:'The switch stays on Boat; flipping back to This Mac queues a move home with the next prompt.',
+    asleep:'Asleep: the switch shows the moon; sending wakes it, same as any prompt.',
+    set:'Boat machines live in Settings › Machines under their own Boat group.'},
+ 2:{here:'A Move button in the session\'s tab bar, next to the pane controls.',
+    none:'Boat not connected yet: the Move sheet\'s Boat group offers Sign in with Boat.',
+    pick:'Move opens a sheet listing every destination: this Mac, your hosts, Boat machines with state and price, and what will move.',
+    moving:'The sheet closes into the chat\'s move card, as today\'s handoff does.',
+    on:'The tab and footer say cloud-1. Move again for anything else, including back home.',
+    asleep:'Asleep: the tab shows the moon; sending wakes it.',
+    set:'Boat machines live in Settings › Machines under their own Boat group.'},
+};
+const SHARED={
+ signin:'One sheet, one button. No API key to make: Zoes uses Boat\'s OAuth (“Sign in with boat”, PKCE, redirect to localhost). New to Boat? The same page signs up, and Boat runs its own 7-day trial checkout.',
+ browser:'boat.dev opens in your browser: sign in with GitHub, Google or an email code, then allow Zoes. The sheet waits, with Open again and Cancel. pocketd keeps the token and refreshes it; nobody copies anything.',
+ signed:'Back in Zoes with the account line filled in. The trial limit shows here, before anything is created. One click creates cloud-1 and moves the session.',
+ setOff:'Settings › Machines without Boat: one row under your machines, with Sign in with Boat in place of today\'s API key field.',
+};
+let V=0,S=0;
+
+function rail(){return `<div class="rail">
+  <div class="rb">${I.radar(19)}</div><div class="rb">${I.apps(19)}</div><div class="rb">${I.bolt(19)}</div><div class="rdiv"></div>
+  <div class="rb on">${I.mac(19)}</div><div class="rb">${I.server(19)}<span class="d" style="background:var(--ok)"></span></div><div class="rb">${I.server(19)}<span class="d" style="background:var(--wait)"></span></div><div class="rb">${I.plus(18)}</div>
+  <div class="sp"></div><div class="rb">${I.gear(18)}</div></div>`}
+function topBar(tabTitle,tabIcon){return `<div class="top"><span class="ib">${I.sidebar(17)}</span><span class="host"><span class="tile">${I.mac(13)}</span>This Mac</span><span style="flex:1"></span><span class="ib">${I.inbox(17)}</span></div>
+ <div class="tabs"><span class="tab">${tabIcon}${tabTitle}</span><span class="ib">${I.plus(15)}</span><span style="flex:1"></span><span class="ib">${I.split(17)}</span></div>`}
+function side(k){
+  let m='';
+  if(k==='moving')m=`<span class="m"><span class="spin" style="width:10px;height:10px"></span>Moving</span>`;
+  else if(k==='on')m=`<span class="m" style="color:var(--goal)">${I.boat(12)}cloud-1</span>`;
+  else if(k==='asleep')m=`<span class="m">${I.moon(11)}cloud-1</span>`;
+  const icon=k==='on'?stat('b'):k==='moving'?stat('y'):I.branch(15);
+  return `<div class="side">
+  <div class="search">${I.search(15)}Search all machines<kbd>⌘K</kbd></div>
+  <div class="sh"><span>THREADS</span>${I.plus(15)}</div>
+  <div class="sh" style="margin-top:8px"><span>PROJECTS</span>${I.search(15)}${I.sort(15)}${I.folderp(15)}</div>
+  <div class="row p"><span class="lt">Z</span><span class="n">zoes</span></div>
+  <div class="row c on"><span style="color:var(--t2)">${icon}</span><span class="n">feat/boat-trial</span>${m}</div>
+  <div class="row c">${stat('y')}<span class="n">fix/restore-handoff</span><span class="m"><span style="color:var(--add)">+42</span> <span style="color:var(--del)">−17</span></span></div>
+  <div class="row c"><span style="color:var(--t3)">${I.branch(15)}</span><span class="n">feat/haptics</span><span class="m"><span style="color:var(--add)">+84</span> <span style="color:var(--del)">−51</span></span></div>
+  <div class="row p" style="margin-top:6px"><span class="lt">I</span><span class="n">app-ios</span></div>
+  <div class="row c">${stat()}<span class="n">Local</span></div>
+  <div class="row p" style="margin-top:6px"><span class="lt">H</span><span class="n">pushrelay</span></div>
+  <div class="row c">${stat()}<span class="n">Local</span></div>
+  <div class="row p" style="margin-top:6px"><span class="lt">M</span><span class="n">marketing</span></div>
+  <div class="row c">${stat()}<span class="n">Local</span></div></div>`}
+
+function chatBody(k){
+  let h=`<div class="col">
+   <div class="bubble"><span>Boat answers trial_auto_stop_required when I create a machine. Fix it?</span><small>14:24</small></div>
+   <div class="worked">${claude(15)}Claude worked for 1m 4s ${I.right(12)}</div>
+   <div class="md">Trial accounts can't turn auto-stop off, so <code>Create</code> now retries with <code>ttlSeconds: 7200</code> when Boat answers <code>trial_auto_stop_required</code>. Tests pass; run <code>go test ./internal/boat/...</code> to check.</div>
+   <div class="meta">${I.copy(15)}${I.retry(15)}<span>· 1m 4s · 14:26</span></div>`;
+  if(k==='moving')h+=moveCard();
+  if(k==='on'||k==='asleep')h+=`<div class="sys">${I.boat(14)} Moved to cloud-1 · Claude goes on there with this conversation</div>
+   <div class="bubble"><span>Run the full suite on the big box, then open a PR</span><small>14:31</small></div>
+   <div class="worked">${claude(15)}Claude worked for 6m 12s ${I.right(12)}</div>
+   <div class="md">All green: <code>go test ./...</code>, <code>cargo test --workspace</code>. Opened <b style="color:var(--text)">#731</b>. ${k==='asleep'?'':'cloud-1 sleeps 3 minutes after this turn.'}</div>`;
+  return h+'</div>';
+}
+function moveCard(){
+  return `<div class="hcard"><h4>${I.boat(15)} Moving to cloud-1 <span class="tagx trial">Boat trial</span><span class="sp"></span><button class="btn g s">Cancel</button></h4>
+   <div class="st done"><span class="k" style="color:var(--ok-t)">${I.check()}</span>Create cloud-1 on Boat · Small</div>
+   <div class="st done"><span class="k" style="color:var(--ok-t)">${I.check()}</span>Install Zoes on cloud-1</div>
+   <div class="st done"><span class="k" style="color:var(--ok-t)">${I.check()}</span>Pack feat/boat-trial · 3 commits · 4 changed files</div>
+   <div class="st now"><span class="k"><span class="spin"></span></span>Send to cloud-1 · clone zoes, apply changes, copy .env</div>
+   <div class="st"><span class="k">·</span>Start Claude with this conversation</div>
+   <div class="foot">Nothing changed on this Mac. Keep it awake until it's sent.</div></div>`;
+}
+
+/* composer + footer, per variant */
+function composer(k){
+  const onB=['on','asleep'].includes(k), mv=k==='moving';
+  let notice='',typed='',sendOff=false,barExtra='',under='';
+  const where=onB||mv?`${I.boat(14)}cloud-1`:`${I.mac(14)}This Mac`;
+  if(mv){notice=`<div class="notice"><span class="spin"></span>Prompts wait until the move finishes</div>`;sendOff=true}
+  if(k==='asleep')notice=`<div class="notice">${I.moon(14)}cloud-1 is asleep · sending wakes it, about 10 s</div>`;
+
+  if(V===0){
+    const open=k==='pick'||k==='none';
+    under=`<div class="under"><span class="ch ${open?'open':''} ${onB||mv?'boat':''}" onclick="go(1)">${where} ${I.chev()}</span><span class="ch mono">${I.branch(14)}feat/boat-trial</span></div>`;
+  }
+  if(V===1){
+    const boatSide=['none','pick','moving','on','asleep'].includes(k);
+    const seg=`<span style="display:flex;background:var(--window);border-radius:8px;padding:2px;box-shadow:inset 0 0 0 1px var(--sep)">
+      <span class="pill" style="height:24px;${!boatSide?'background:var(--raised)':'color:var(--t3)'}" onclick="go(0)">${I.mac(13)}This Mac</span>
+      <span class="pill" style="height:24px;${boatSide?'background:var(--raised);color:var(--goal)':'color:var(--t3)'}" onclick="go(1)">${k==='asleep'?I.moon(13):I.boat(13)}Boat</span></span>`;
+    barExtra=seg;
+    if(k==='pick'){notice=`<div class="notice" style="color:var(--goal)">${I.boat(14)}Next prompt moves this session to <b>cloud-1</b> · Small · idle&nbsp;<span style="color:var(--t3)">· <u style="cursor:pointer">change</u></span></div>`;typed='Run the full suite on the big box, then open a PR'}
+    if(k==='none')notice=`<div style="display:flex;align-items:center;gap:10px;margin:-4px 0 12px;font-size:12.5px;color:var(--t2)"><span class="boatlogo">⛵</span><span style="flex:1">Run on a Boat machine that sleeps when idle. You pay Boat by the minute.</span><button class="btn s" onclick="go(2)">Sign in with Boat</button></div>`;
+    if(k==='moving')notice=`<div class="notice"><span class="spin"></span>Moving to cloud-1 · your prompt goes up when Claude is there</div>`;
+    under=`<div class="under"><span class="ch ${onB||mv?'boat':''}">${where}</span><span class="ch mono">${I.branch(14)}feat/boat-trial</span></div>`;
+  }
+  if(V===2){
+    under=`<div class="under"><span class="ch ${onB||mv?'boat':''}">${where}</span><span class="ch mono">${I.branch(14)}feat/boat-trial</span></div>`;
+  }
+  const ph=typed?`<div class="ph typed">${typed}</div>`:mv?`<div class="ph" style="color:var(--t3)">Run the full suite on the big box, then open a PR · queued</div>`:`<div class="ph">Ask, build, / for commands, @ for files</div>`;
+  const send=typed||V===1&&k==='moving'?`<span class="send">${I.up()}</span>`:sendOff?`<span class="send off">${I.up()}</span>`:`<span class="ib" style="width:30px;height:30px">${I.plus(17)}</span>`;
+  return `<div class="comp-wrap"><div class="comp">${notice}${ph}<div class="bar"><span class="pill">${claude(16)}Opus <span class="dim">High</span> ${I.chev()}</span>${barExtra}<span class="sp"></span>${send}</div></div>${under}</div>`;
+}
+
+/* overlays per variant */
+function footerMenu(k){
+  if(k==='none')return `<div class="menu" style="left:458px;bottom:58px;width:340px">
+   <div class="mh"><span>Run on</span></div>
+   <button class="mi hl">${I.mac(15)}This Mac<span class="r">${I.check()}</span></button>
+   <button class="mi">${I.server(15)}devbox<span class="r"><span class="dot ok"></span>Move here</span></button>
+   <button class="mi">${I.server(15)}10.0.4.12<span class="r"><span class="dot wait"></span>Can't connect</span></button>
+   <div class="msep"></div>
+   <div class="mh"><span>Boat</span></div>
+   <button class="mi hl" onclick="go(2)">${I.boat(15)}<span><div>Sign in with Boat…</div><div class="sub">Machines that sleep when idle · from $0.018/h</div></span></button></div>`;
+  return `<div class="menu" style="left:458px;bottom:58px;width:340px">
+   <div class="mh"><span>Run on</span></div>
+   <button class="mi">${I.mac(15)}This Mac<span class="r">${I.check()}</span></button>
+   <button class="mi">${I.server(15)}devbox<span class="r"><span class="dot ok"></span>Move here</span></button>
+   <button class="mi">${I.server(15)}10.0.4.12<span class="r"><span class="dot wait"></span>Can't connect</span></button>
+   <div class="msep"></div>
+   <div class="mh"><span>Boat</span><span>$0.42 today</span></div>
+   <button class="mi hl" onclick="go(6)">${I.boat(15)}<span><div>cloud-1</div><div class="sub">Small · idle · sleeps when you stop</div></span><span class="r">Move here</span></button>
+   <button class="mi">${I.boat(15)}<span><div>big-builds</div><div class="sub">Large · asleep · $0.14/h</div></span><span class="r">${I.moon(12)}Move here</span></button>
+   <button class="mi">${I.plus(15)}New Boat machine…</button></div>`;
+}
+const what=`<div class="moves"><div>${I.branch(14)}feat/boat-trial · 3 commits · 4 uncommitted files</div><div>${I.chat(14)}This Claude conversation, continued there</div><div>${I.lock(14)}.env files of zoes</div></div>`;
+function signSheet(k){
+  const head=`<h3><span class="boatlogo" style="width:26px;height:26px;font-size:14px">⛵</span>Run on Boat</h3>
+   <p class="lead">A machine that sleeps when idle and wakes when you send. You pay Boat directly, by the minute.</p>`;
+  if(k==='signin'||k==='browser'){
+    const waiting=k==='browser';
+    return `<div class="scrim"><div class="sheet">${head}
+     <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 0 6px">
+      ${waiting?`<div style="display:flex;align-items:center;gap:10px;font-size:13.5px"><span class="spin"></span>Waiting for boat.dev in your browser…</div>
+        <div style="color:var(--t3);font-size:12px">Allow Zoes there, then come back. The link works for 15 minutes.</div>
+        <div style="display:flex;gap:8px;margin-top:4px"><button class="btn o s">Open again</button><button class="btn g s" onclick="go(1)">Cancel</button></div>`
+      :`<button class="btn" style="height:38px;padding:0 20px;font-size:14px" onclick="go(3)"><span class="boatlogo" style="width:18px;height:18px;font-size:10px">⛵</span>Sign in with Boat</button>
+        <div style="color:var(--t3);font-size:12px">Opens boat.dev in your browser. GitHub, Google or an email code.</div>`}
+     </div>
+     <div class="lab"><span>What Zoes may do on your Boat account</span></div>
+     <div class="moves"><div>${I.server(14)}Create, wake, stop and delete machines it made</div><div>${I.term(14)}Run Zoes and your agents on them over SSH</div><div>${I.user(14)}Read your plan and balance</div></div>
+     <div class="acts"><span class="l">New to Boat? Signing in starts a 7-day trial; Boat asks for a card.</span>${waiting?'':`<button class="btn g" onclick="go(1)">Cancel</button>`}</div></div></div>`;
+  }
+  const btn=V===1?`<button class="btn" onclick="go(5)">Create cloud-1</button>`:`<button class="btn" onclick="go(6)">Create cloud-1 &amp; move</button>`;
+  return `<div class="scrim"><div class="sheet">${head}
+   <div class="field good">${I.check()}<span>Signed in as <b>mingo</b></span><span class="tagx trial" style="margin-left:6px">Free trial</span><span style="margin-left:auto;color:var(--t3);font-size:12px">$14.80 left</span></div>
+   <div class="lab"><span>Machine</span><span>cloud-1</span></div>
+   <div class="sizes"><div class="size on"><b>Small</b><span>2 vCPU · 4 GB · $0.018/h</span></div><div class="size"><b>Default</b><span>4 vCPU · 8 GB · $0.036/h</span></div><div class="size no"><b>Large</b><span>Not on the trial</span></div></div>
+   <div class="lab"><span>What moves</span></div>${what}
+   <div class="warn">⚠︎<span>On Boat's free trial a machine stops 2 hours after each wake, even mid-task. Ending the trial lifts this.</span></div>
+   <div class="acts"><span class="l">Zoes keeps the sign-in on this Mac</span><button class="btn g" onclick="go(1)">Cancel</button>${btn}</div></div></div>`;
+}
+function browser(){
+  return `<div style="position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:#00000066">
+   <div style="width:760px;height:560px;border-radius:12px;background:#f6f6f7;color:#111;box-shadow:0 30px 90px #000;overflow:hidden;animation:pop .2s cubic-bezier(.23,1,.32,1);--o:center">
+    <div style="height:40px;background:#e8e8ea;display:flex;align-items:center;gap:8px;padding:0 14px"><span style="display:flex;gap:7px"><i style="width:11px;height:11px;border-radius:50%;background:#ff5f57"></i><i style="width:11px;height:11px;border-radius:50%;background:#febc2e"></i><i style="width:11px;height:11px;border-radius:50%;background:#28c840"></i></span>
+     <span style="margin:0 auto;background:#fff;border-radius:7px;padding:4px 14px;font-size:12px;color:#555;display:flex;align-items:center;gap:6px">${I.lock(11)}boat.dev/api/boat/oauth2/authorize</span></div>
+    <div style="padding:56px 0;display:flex;flex-direction:column;align-items:center">
+     <div style="display:flex;align-items:center;gap:14px;margin-bottom:22px"><span style="width:44px;height:44px;border-radius:11px;background:#111;color:#fff;display:grid;place-items:center;font-weight:700">Z</span><span style="color:#999">⇄</span><span style="width:44px;height:44px;border-radius:11px;background:#e8eefc;display:grid;place-items:center;font-size:22px">⛵</span></div>
+     <div style="font-size:20px;font-weight:600;margin-bottom:6px">Zoes wants to use your boat account</div>
+     <div style="color:#666;font-size:13px;margin-bottom:22px">Signed in as mingo · <u>not you?</u></div>
+     <div style="width:420px;border:1px solid #e2e2e5;border-radius:10px;background:#fff;padding:6px 0;font-size:13px">
+      ${['Read your account and plan','Create, resume, stop and delete sandboxes','Run commands and SSH into sandboxes'].map(t=>`<label style="display:flex;gap:10px;align-items:center;padding:8px 14px"><input type="checkbox" checked>${t}</label>`).join('')}
+     </div>
+     <div style="display:flex;gap:10px;margin-top:22px"><button style="height:34px;padding:0 18px;border-radius:8px;background:#e8e8ea;color:#111">Cancel</button><button onclick="go(4)" style="height:34px;padding:0 18px;border-radius:8px;background:#111;color:#fff">Allow</button></div>
+     <div style="color:#999;font-size:11.5px;margin-top:16px">Boat's page, sketched. Its real look is Boat's.</div>
+    </div></div></div>`;
+}
+function moveSheet(k){
+  const dest=(ic,n,sub,r,on)=>`<button class="mi ${on?'hl':''}" style="min-height:44px">${ic}<span><div>${n}</div><div class="sub">${sub}</div></span><span class="r">${r}</span></button>`;
+  const boat=k==='none'?`<button class="mi hl" style="min-height:44px" onclick="go(2)">${I.boat(15)}<span><div>Sign in with Boat…</div><div class="sub">Machines that sleep when idle · from $0.018/h</div></span></button>`
+   :dest(I.boat(15),'cloud-1','Small · idle · $0.018/h','<span class="dot ok"></span>',true)+dest(I.boat(15),'big-builds','Large · asleep · wakes in ~10 s',I.moon(12))+dest(I.plus(15),'New Boat machine…','','');
+  return `<div class="scrim"><div class="sheet" style="width:540px">
+   <h3>Move this session</h3>
+   <p class="lead">Moves the branch, its changes and this conversation. The session stays here in the sidebar.</p>
+   <div class="mh" style="padding-left:0"><span>Your machines</span></div>
+   ${dest(I.mac(15),'This Mac','Here now','Current')}
+   ${dest(I.server(15),'devbox','Ubuntu 22.04 · connected','<span class="dot ok"></span>')}
+   <div class="mh" style="padding-left:0;margin-top:6px"><span style="display:flex;align-items:center;gap:6px"><span class="boatlogo">⛵</span>Boat · sleeps when idle</span><span>${k==='none'?'':'$0.42 today'}</span></div>
+   ${boat}
+   <div class="lab"><span>What moves</span></div>
+   <div class="moves"><div>${I.branch(14)}feat/boat-trial · 3 commits · 4 uncommitted files</div><div>${I.chat(14)}This Claude conversation · ${I.lock(13)} .env files</div></div>
+   <div class="acts"><span class="l">You can close this Mac once it's sent</span><button class="btn g" onclick="go(0)">Cancel</button>${k==='none'?'<button class="btn" style="opacity:.4;cursor:default">Move</button>':'<button class="btn" onclick="go(6)">Move to cloud-1</button>'}</div></div></div>`;
+}
+
+function settings(off){
+  const nav=(ic,t,on)=>`<div class="it ${on?'on':''}">${ic}${t}</div>`;
+  const row=(ic,name,sub,cpu,mem,acc,more,hi)=>`<div class="tr ${hi?'hi':''}"><div class="mc">${ic}<div><div>${name}</div><div class="s">${sub}</div></div></div><div>${cpu}</div><div>${mem}</div><div class="acc">${acc}</div><div class="more">${more}</div></div>`;
+  const okc=`<span class="okc">${I.check(9)}</span>`;
+  const bar=(v,c)=>`<div class="bar2"><i style="width:${v}%;${c?'background:'+c:''}"></i></div>`;
+  return `<div class="set"><div class="snav">
+   <div class="back">${I.right(14).replace('m9 6','m15 6').replace('6 6-6 6','-6 6 6 6')}Back</div>
+   <div class="search" style="margin:0 0 6px">${I.search(15)}Search<kbd>⌘F</kbd></div>
+   <div class="g">App</div>${nav(I.sliders(17),'General')}${nav(I.user(17),'Appearance')}${nav(I.bell(17),'Notifications &amp; Sounds')}${nav(I.kb(17),'Keyboard')}${nav(I.shield(17),'Privacy')}
+   <div class="g">Agents</div>${nav(I.user(17),'Agents')}${nav(I.shield(17),'Accounts')}
+   <div class="g">Machines</div>${nav(I.cloud(17),'Zoes Cloud')}${nav(I.server(17),'Machines',true)}${nav(I.phone(17),'Phone &amp; Remote')}
+   <div class="g">Projects</div>${nav(I.folder(17),'Projects')}${nav(I.term(17),'Terminal')}
+  </div><div class="smain">
+   <div class="shead"><div><h2>Machines</h2><p>${off?'2 ready · 1 can\'t connect':'2 ready · 1 can\'t connect · 2 on Boat, 1 asleep'}</p></div><span class="sp"></span><span class="addm">${I.plus(15)}Add machine</span></div>
+   <div class="tbl">
+    <div class="tr h"><div style="padding-left:2px">Machine</div><div>CPU</div><div>Memory</div><div>Access</div><div></div></div>
+    ${row(I.mac(18),'This Mac',okc+'Connected · Apple M3 Pro','57%'+bar(57),'<span style="color:var(--wait-t)">30.7</span> <span style="color:var(--t3)">/ 36 GB</span>'+bar(85,'var(--wait)'),'<span class="tg">Here</span>'+I.wifi(15)+'On your network','',true)}
+    <div class="sub2">Other machines</div>
+    ${row(I.server(18),'devbox',okc+'Connected · Ubuntu 22.04.4 LTS · up 41d','<span style="color:var(--wait-t)">86%</span>'+bar(86,'var(--wait)'),'110 <span style="color:var(--t3)">/ 128 GB</span>'+bar(86,'var(--wait)'),'<span class="tg">SSH</span>','···')}
+    ${row(I.server(18),'134.185.86.47','<span style="color:var(--wait-t)">ⓘ</span> ubuntu@134.185.86.47 · Zoes is stopped','','','<span class="tg">SSH</span>','···')}
+    ${off?`<div class="tr" style="grid-template-columns:1fr auto"><div class="mc"><span class="boatlogo" style="width:22px;height:22px">⛵</span><div><div>Boat</div><div class="s">Run sessions on machines that sleep when idle. You pay Boat directly.</div></div></div><button class="btn s">Sign in with Boat</button></div>`:`    <div class="sub2"><span class="boatlogo">⛵</span>Boat<span style="color:var(--t3);font-weight:400;font-size:12.5px">mingo · <span class="tagx trial">Free trial</span> · $14.80 left · $0.42 today</span><span class="sp"></span><button class="btn o s">${I.plus(13)}New machine</button><button class="btn g s">Disconnect</button></div>
+    ${row(I.boat(18),'cloud-1',okc+'Idle · sleeps in 2m · 1 session','12%'+bar(12),'1.1 <span style="color:var(--t3)">/ 4 GB</span>'+bar(27),'<span class="tg">Boat · Small</span><span style="color:var(--t3)">$0.31 today</span>','···')}
+    ${row(I.boat(18),'big-builds','<span class="dot off"></span>Asleep since 09:12 · wakes on use','<span style="color:var(--t4)">—</span>','<span style="color:var(--t4)">—</span>','<span class="tg">Boat · Large</span><span style="color:var(--t3)">$0.11 today</span>','···')}
+`}
+   </div>
+   ${off?'':`<div class="menu" style="right:100px;top:418px;width:200px;--o:top right">
+    <button class="mi">Wake</button><button class="mi">Keep awake…</button><button class="mi">Resize…</button><button class="mi">Open its session</button><div class="msep"></div><button class="mi" style="color:var(--fail-t)">Delete…</button></div>`}
+  </div></div>`;
+}
+
+function app(){
+  const k=STEPS[S].k;
+  const onB=['on','asleep'].includes(k),mv=k==='moving';
+  const tabIcon=onB?(k==='asleep'?`<span style="color:var(--t3)">${I.moon(14)}</span>`:`<span style="color:var(--goal)">${I.boat(14)}</span>`):mv?'<span class="spin"></span>':claude(15);
+  let ptabRight=`<span class="zoom">38% ${I.chev(10)}</span><span class="ib">${I.grid(15)}</span>`;
+  if(V===2)ptabRight=`<button class="pill ${['pick','none'].includes(k)?'open':''}" style="color:var(--t2)" onclick="go(1)">${onB?I.boat(14)+'cloud-1':I.mac(14)+'This Mac'} · Move… </button>`+ptabRight;
+  let overlay='';
+  if(k==='set'||k==='setOff')overlay=settings(k==='setOff');
+  else if(['signin','browser','signed'].includes(k))overlay=signSheet(k)+(k==='browser'?browser():'');
+  else if(V===0&&(k==='pick'||k==='none'))overlay=footerMenu(k);
+  else if(V===2&&(k==='pick'||k==='none'))overlay=moveSheet(k);
+  return `<div class="win">${rail()}${topBar('Boat trial auto-stop',tabIcon)}${side(k)}
+   <div class="pane"><div class="ptabs"><span class="ptab">${tabIcon}Boat trial auto-stop</span><span class="ib">${I.plus(15)}</span><span class="sp"></span>${ptabRight}</div>
+   <div class="chat">${chatBody(k)}</div>${composer(k)}</div>${overlay}</div>`;
+}
+
+/* harness */
+const stage=document.getElementById('stage');
+function fit(){const f=document.getElementById('fit');const s=Math.min(f.clientWidth/1440,f.clientHeight/900,1);stage.style.transform=`scale(${s})`}
+function stepsUI(){
+  document.getElementById('steps').innerHTML=STEPS.map((s,i)=>`<button class="${i===S?'on':''}" onclick="go(${i})">${s.t}</button>`).join('');
+  document.getElementById('why').textContent=SHARED[STEPS[S].k]||WHY[V][STEPS[S].k];
+}
+function go(i){S=i;stepsUI();mount(current)}
+const variants=[0,1,2].map(v=>()=>{V=v;stepsUI();return app()});
+window.addEventListener('resize',fit);fit();
+
+const picker=document.querySelector('.proto-picker');
+const highlight=picker.querySelector('.proto-picker-highlight');
+const items=[...picker.querySelectorAll('.proto-picker-item:not(.proto-picker-replay)')];
+const replay=picker.querySelector('.proto-picker-replay');
+let current=0;
+function moveHighlight(){const el=items[current];highlight.style.width=el.offsetWidth+'px';highlight.style.transform=`translateX(${el.offsetLeft}px)`}
+function mount(i){stage.innerHTML='';requestAnimationFrame(()=>{stage.innerHTML=variants[i]()})}
+function setActive(i){
+  if(i<0||i>=variants.length)return;
+  current=i;
+  items.forEach((el,j)=>{el.toggleAttribute('data-active',j===i);if(j===i)el.setAttribute('aria-current','true');else el.removeAttribute('aria-current')});
+  moveHighlight();
+  const url=new URL(location);url.searchParams.set('v',i+1);history.replaceState(null,'',url);
+  mount(i);
+}
+items.forEach((el,i)=>el.addEventListener('click',()=>setActive(i)));
+replay?.addEventListener('click',()=>mount(current));
+window.addEventListener('resize',moveHighlight);
+document.addEventListener('keydown',e=>{
+  if(/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.isContentEditable)return;
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const num=parseInt(e.key,10);
+  if(num>=1&&num<=variants.length)setActive(num-1);
+  else if(e.key==='ArrowRight')setActive((current+1)%variants.length);
+  else if(e.key==='ArrowLeft')setActive((current-1+variants.length)%variants.length);
+  else if(e.key==='r'||e.key==='R')mount(current);
+  else if(e.key==='j')go(Math.min(S+1,STEPS.length-1));
+  else if(e.key==='k')go(Math.max(S-1,0));
+});
+setActive((parseInt(new URLSearchParams(location.search).get('v'),10)||1)-1);
+requestAnimationFrame(()=>requestAnimationFrame(()=>picker.setAttribute('data-ready','')));
+</script>
+</body>
+</html>

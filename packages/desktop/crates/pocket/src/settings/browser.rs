@@ -60,7 +60,8 @@ pub(super) const ROWS: &[Setting] = &[
         |s| s.terminal.system_browser as usize,
         |s, i| s.terminal.system_browser = i == 1,
     )
-    .hint("Links clicked in terminals and chats"),
+    .hint("Links clicked in terminals and chats")
+    .under(|_| web::IN_APP),
     Setting::custom("dev-servers", "Dev servers", "Dev servers", |d, _, _| d.dev_servers()).resets(dev_urls, |s, from| {
         for (path, repo) in &mut s.repos {
             repo.dev_url = from.repos.get(path).map(|r| r.dev_url.clone()).unwrap_or_default();

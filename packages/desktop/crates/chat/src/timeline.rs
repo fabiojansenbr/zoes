@@ -268,15 +268,11 @@ fn tool(id: &str, item: &Item, call: &Call) -> ToolCall {
         "error" => ToolStatus::Failed,
         _ => ToolStatus::Running,
     };
-    ToolCall {
-        id: id.into(),
-        name: name.clone(),
-        kind: kind(name, &call.detail),
-        status,
-        output: call.output.clone(),
-        duration_ms: call.duration_ms,
-        at: item.ts,
+    let mut kind = kind(name, &call.detail);
+    if let ToolKind::Page { path, .. } = &mut kind {
+        *path = page_path(call.output.as_deref());
     }
+    ToolCall { id: id.into(), name: name.clone(), kind, status, output: call.output.clone(), duration_ms: call.duration_ms, at: item.ts }
 }
 
 fn kind(name: &str, d: &Detail) -> ToolKind {
@@ -298,9 +294,19 @@ fn kind(name: &str, d: &Detail) -> ToolKind {
         _ if name == "WebFetch" => ToolKind::Fetch { url: input_text(&d.input, "url") },
         _ if name == "WebSearch" => ToolKind::Search { query: input_text(&d.input, "query") },
         _ if name == "Workflow" => ToolKind::Workflow(Workflow::from_input(&d.input)),
+        _ if renders_html(name) => ToolKind::Page { title: input_text(&d.input, "title"), path: String::new() },
         _ if d.input.is_null() => ToolKind::Other { input: String::new(), description: d.description.clone() },
         _ => ToolKind::Other { input: serde_json::to_string_pretty(&d.input).unwrap_or_default(), description: d.description.clone() },
     }
+}
+
+/// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server.
+fn renders_html(name: &str) -> bool {
+    matches!(name, "mcp__anywhere__html_render" | "anywhere.html_render")
+}
+
+fn page_path(output: Option<&str>) -> String {
+    output.and_then(|o| serde_json::from_str::<Value>(o).ok()).map_or_else(String::new, |v| input_text(&v, "path"))
 }
 
 fn input_text(input: &Value, key: &str) -> String {
@@ -524,6 +530,26 @@ mod tests {
         assert_eq!(kinds[1], ToolKind::Search { query: "gpui list".into() });
         assert_eq!(kinds[2], ToolKind::Search { query: "fn group in src".into() });
         assert_eq!(kinds[3], ToolKind::Other { input: "{\n  \"team\": \"Desktop\"\n}".into(), description: String::new() });
+    }
+
+    #[test]
+    fn zoes_html_render_becomes_a_page_with_the_file_it_kept_once_done() {
+        let page = |id: &str, name: &str, status: &str, output: Option<&str>| {
+            let mut t = tool(id, name, json!({"kind": "other", "name": name, "input": {"title": "Q3 sales", "html": "<h1>"}}), status);
+            if let Some(o) = output {
+                t["call"]["output"] = json!(o);
+            }
+            t
+        };
+        let t = fold(&items(json!([
+            page("c", "mcp__anywhere__html_render", "ok", Some(r#"{"path":"/s/pages/a1.html","title":"Q3 sales"}"#)),
+            page("x", "anywhere.html_render", "running", None),
+            page("o", "mcp__other__html_render", "ok", Some(r#"{"path":"/a.html"}"#)),
+        ])));
+        let kinds: Vec<_> = t.turns[0].blocks.iter().map(|b| if let Block::Tool(c) = b { c.kind.clone() } else { panic!("{b:?}") }).collect();
+        assert_eq!(kinds[0], ToolKind::Page { title: "Q3 sales".into(), path: "/s/pages/a1.html".into() });
+        assert_eq!(kinds[1], ToolKind::Page { title: "Q3 sales".into(), path: String::new() });
+        assert!(matches!(kinds[2], ToolKind::Other { .. }), "only Zoes's own server renders pages");
     }
 
     #[test]

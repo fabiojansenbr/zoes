@@ -205,9 +205,10 @@ pub(crate) enum Item {
     AddToChat,
 }
 
-/// The browser a link may also open in: the one the "Open links in" setting doesn't pick, for a web page only.
-fn other_browser(web: bool, system_browser: bool) -> Option<Browser> {
-    web.then_some(if system_browser { Browser::InApp } else { Browser::System })
+/// The browser a link may also open in: the one the "Open links in" setting doesn't pick, for a web page only, and
+/// none where pages can't open in the app.
+fn other_browser(web: bool, system_browser: bool, in_app: bool) -> Option<Browser> {
+    (web && in_app).then_some(if system_browser { Browser::InApp } else { Browser::System })
 }
 
 /// `link` is None without a link under the pointer, else the browser it may also open in.
@@ -243,7 +244,7 @@ impl Desktop {
         match press {
             Press::Menu => {
                 let web = matches!(markdown::target(link, cwd, &self.host_agents.home_of(cwd)), markdown::Target::Web(_));
-                let other_browser = other_browser(web, self.store.terminal.system_browser);
+                let other_browser = other_browser(web, self.store.terminal.system_browser, web::IN_APP);
                 self.offer_menu(agent.to_string(), window.mouse_position(), Some(Link { url: link.to_string(), other_browser }), window, cx)
             }
             Press::Follow => self.chat_open(agent, link, cwd, window, cx),
@@ -312,9 +313,15 @@ mod tests {
 
     #[test]
     fn a_web_link_offers_the_browser_the_setting_doesnt_pick_and_another_link_offers_none() {
-        assert_eq!(other_browser(true, false), Some(Browser::System));
-        assert_eq!(other_browser(true, true), Some(Browser::InApp));
-        assert_eq!(other_browser(false, true), None);
+        assert_eq!(other_browser(true, false, true), Some(Browser::System));
+        assert_eq!(other_browser(true, true, true), Some(Browser::InApp));
+        assert_eq!(other_browser(false, true, true), None);
+    }
+
+    #[test]
+    fn a_web_link_offers_no_other_browser_where_pages_cant_open_in_the_app() {
+        assert_eq!(other_browser(true, false, false), None);
+        assert_eq!(other_browser(true, true, false), None);
     }
 
     #[test]

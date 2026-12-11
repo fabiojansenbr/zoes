@@ -157,6 +157,11 @@ pub enum ToolKind {
     Question(Vec<Question>),
     Agent(SubAgent),
     Workflow(workflow::Workflow),
+    /// An HTML page the agent shows through Zoes's `html_render`: what it's titled, and the file holding it once kept.
+    Page {
+        title: String,
+        path: String,
+    },
     /// Any other tool; `input` is its JSON input, pretty-printed, and `description` what it is about in words, when known.
     Other {
         input: String,

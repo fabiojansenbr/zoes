@@ -19,13 +19,15 @@ pub struct Host {
     pub target: Target,
     /// Its pocketd is reached on its owner TCP port with a token, not on its socket.
     pub windows: bool,
+    /// The Boat sandbox behind a Boat machine.
+    pub boat: Option<String>,
     /// Where this Mac's end of the tunnel to the host's pocketd listens, as pocketd says.
     pub socket: PathBuf,
 }
 
 impl From<&Entry> for Host {
     fn from(e: &Entry) -> Self {
-        Self { id: e.id.clone(), name: e.name.clone(), target: e.target.clone(), windows: e.windows, socket: e.socket.clone().into() }
+        Self { id: e.id.clone(), name: e.name.clone(), target: e.target.clone(), windows: e.windows, boat: e.boat.clone(), socket: e.socket.clone().into() }
     }
 }
 
@@ -189,14 +191,14 @@ mod tests {
 
     #[test]
     fn the_address_leaves_out_the_default_port_and_an_empty_user() {
-        let host = |target| Host { id: "h".into(), name: "h".into(), target, windows: false, socket: PathBuf::new() };
+        let host = |target| Host { id: "h".into(), name: "h".into(), target, windows: false, boat: None, socket: PathBuf::new() };
         assert_eq!(host(Target::Address { addr: "10.0.4.12".into(), port: 2222, user: "dev".into(), key_file: None }).address(), "dev@10.0.4.12:2222");
         assert_eq!(host(address("devbox")).address(), "devbox");
     }
 
     #[test]
     fn an_alias_shows_the_user_and_port_given_over_its_config() {
-        let host = |target| Host { id: "h".into(), name: "h".into(), target, windows: false, socket: PathBuf::new() };
+        let host = |target| Host { id: "h".into(), name: "h".into(), target, windows: false, boat: None, socket: PathBuf::new() };
         assert_eq!(host(Target::alias("devbox")).address(), "devbox");
         assert_eq!(host(Target::Alias { name: "devbox".into(), port: Some(22), user: Some("ops".into()) }).address(), "ops@devbox:22");
     }
@@ -258,10 +260,14 @@ mod tests {
             name: "build box".into(),
             target: target.clone(),
             windows: true,
+            boat: None,
             socket: "/h/10-0-4-12.sock".into(),
             link: agents::hosts::Link::Connecting,
         };
-        assert_eq!(Host::from(&entry), Host { id: "10-0-4-12".into(), name: "build box".into(), target, windows: true, socket: "/h/10-0-4-12.sock".into() });
+        assert_eq!(
+            Host::from(&entry),
+            Host { id: "10-0-4-12".into(), name: "build box".into(), target, windows: true, boat: None, socket: "/h/10-0-4-12.sock".into() }
+        );
     }
 
     #[test]
@@ -274,6 +280,7 @@ mod tests {
             name: id.into(),
             target: address("10.0.4.12"),
             windows: true,
+            boat: None,
             socket: dir.join(format!("{id}.sock")).to_string_lossy().into_owned(),
             link: agents::hosts::Link::Connecting,
         };

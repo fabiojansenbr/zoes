@@ -182,7 +182,7 @@ fn selected_pill(tint: Option<u32>) -> Div {
 
 impl Desktop {
     pub(crate) fn hand_spaces(&self, switcher: &Entity<Switcher>, order: &[Space], current: &Space, cx: &mut Context<Self>) {
-        let waiting_in = self.waiting_projects(cx);
+        let waiting_in = self.waiting_spaces(cx);
         let now = Instant::now();
         let buttons = order
             .iter()
@@ -195,7 +195,7 @@ impl Desktop {
                     space: space.clone(),
                     glyph: self.space_glyph(space),
                     dot: space.host().map(|_| link_color(link)),
-                    count: waiting(waiting_in.iter().map(String::as_str), space),
+                    count: waiting(waiting_in.iter().cloned(), space),
                     tint: self.space_colour(space),
                     tip: format!("{}{off}{keys}", self.space_name(space)),
                     flashed: self.spaces.flashed(&flash_key(space), now),

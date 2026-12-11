@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.91
+
+- feat: run sessions on Boat cloud machines (#728): (d23f2b03c)
+- fix(desktop): open links in the system browser on Linux, where pages can't open in the app (#727): (221599382)
+- feat: chat shows images in a lightbox and html_render pages as cards (#730): (d01dc2a5c)
+- fix(desktop): closing a worktree's last tab opens the New session page (#729): (d37e52313)
+- The landing page shows how agents work across machines (#726): (c4c8d9aa3)
+- feat: show and drive the Mac's iOS Simulator from Zoes desktop and iOS (#725): (cbf765ae6)
+- fix(desktop): Focus pane leaves GNOME's workspace keys, and Keyboard settings warn about desktop keys on Linux (#723): (6e440da11)
+
 ## 0.1.90
 
 - feat(desktop): add Zoes to the Linux app menu and Windows Start menu (#721): (740562cc)

@@ -152,6 +152,7 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 	}()
 	o.sink.OnTurn = func(c orch.TurnChange) { turns <- c }
 	o.tools = mcp.NewToolkit(o.host)
+	o.tools.Pages = filepath.Join(home, "state", "pages")
 	e.OnClosed = func(session string) {
 		o.host.Closed(session)
 		if a, err := reg.Get(session); err == nil {

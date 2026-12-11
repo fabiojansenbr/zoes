@@ -89,6 +89,12 @@ type item struct {
 	AgentThreadID string `json:"agentThreadId"`
 	AgentPath     string `json:"agentPath"`
 	Model         string `json:"model"`
+	Result        *struct {
+		Content []struct{ Text string } `json:"content"`
+	} `json:"result"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 }
 
 type turn struct {
@@ -488,13 +494,31 @@ func (s *Session) completed(it item, parent string) {
 			return
 		}
 		ok := it.Status == "completed" && (it.ExitCode == nil || *it.ExitCode == 0)
-		e := timeline.Event{Kind: "tool_end", ToolUseID: it.ID, OK: ok, Output: it.AggregatedOutput}
+		e := timeline.Event{Kind: "tool_end", ToolUseID: it.ID, OK: ok, Output: output(it)}
 		if it.DurationMs != nil {
 			e.DurationMs = *it.DurationMs
 		}
 		s.apply(parent, e)
 		delete(s.details, it.ID)
 	}
+}
+
+// output is what a tool printed, or the text an MCP tool replied with.
+func output(it item) *string {
+	if it.Error != nil {
+		return &it.Error.Message
+	}
+	if it.Result == nil {
+		return it.AggregatedOutput
+	}
+	var parts []string
+	for _, c := range it.Result.Content {
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
+	}
+	text := strings.Join(parts, "\n")
+	return &text
 }
 
 // turnDone ends turn t, live when it ended just now rather than in a replay.

@@ -55,6 +55,7 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
+    Boat,
 }
 
 #[derive(Clone)]
@@ -115,6 +116,11 @@ pub enum Confirm {
         id: String,
         name: String,
         uninstall: bool,
+    },
+    /// Removing a Boat machine deletes its sandbox and what's on it.
+    DeleteBoatHost {
+        id: String,
+        name: String,
     },
     /// Windows' pocketd restarts to update, closing its terminals.
     UpdateHost {

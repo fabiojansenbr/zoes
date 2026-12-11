@@ -106,9 +106,9 @@ impl MachineState {
 pub(crate) fn machine_state(link: Option<&Link>) -> MachineState {
     match link {
         Some(Link::Online { .. }) => MachineState::Connected,
-        Some(Link::Connecting) => MachineState::Connecting,
+        Some(Link::Connecting | Link::Waking) => MachineState::Connecting,
         // pocketd keeps trying, but until a try lands nothing there answers.
-        Some(Link::Retrying(_) | Link::Failed(_) | Link::Unknown) | None => MachineState::Offline,
+        Some(Link::Retrying(_) | Link::Failed(_) | Link::Asleep | Link::Unknown) | None => MachineState::Offline,
     }
 }
 

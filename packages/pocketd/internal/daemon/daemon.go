@@ -38,6 +38,8 @@ type Daemon struct {
 	// Relaunch is Resume whatever restore.resumeAgents says: a rewind restarts a running agent on its own
 	// conversation, which that setting doesn't cover.
 	Relaunch func(saved state.Terminal) (cmd string, args []string, reason string)
+	// AgentEnv, when set, gives the env a resumed provider's Agent starts with, from the login env it would start in.
+	AgentEnv func(provider string, env []string) []string
 	// OnRestore hears how each saved Agent came back.
 	OnRestore func(agentID string, ok bool, ms int64, outcome, reason string)
 	Registry  *registry.Registry // the Projects an agent is placed in

@@ -15,6 +15,7 @@ import { GhClient, GhServer } from "./gh.js";
 import { FsClient, FsServer } from "./fs.js";
 import { PushClient } from "./push.js";
 import { HostsClient, HostsServer } from "./hosts.js";
+import { BoatClient, BoatServer } from "./boat.js";
 import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
 import { TeamClient, TeamServer } from "./teams.js";
@@ -111,6 +112,7 @@ export const ClientMessage = Schema.Union(
     server: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("agent.btw"), id: Schema.String, agentId: Schema.String, text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("agent.suggest"), id: Schema.String, agentId: Schema.String }),
   Schema.Struct({ type: Schema.Literal("agent.remote_control"), id: Schema.String, agentId: Schema.String, enabled: Schema.Boolean }),
   Schema.Struct({
     type: Schema.Literal("agent.settings"),
@@ -193,6 +195,7 @@ export const ClientMessage = Schema.Union(
   ...FsClient,
   ...PushClient,
   ...HostsClient,
+  ...BoatClient,
   ...TeamClient,
   ...CloudClient,
   ...CheckpointClient,
@@ -262,6 +265,7 @@ export const ServerMessage = Schema.Union(
     authUrl: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("agent.btw"), id: Schema.String, agentId: Schema.String, answer: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("agent.suggestion"), id: Schema.String, agentId: Schema.String, text: Schema.String }),
   Schema.Struct({ type: Schema.Literal("agent.remote_control"), id: Schema.String, agentId: Schema.String, url: Schema.optional(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("agent.stream"), agentId: Schema.String, epoch: Schema.Number, item: TimelineItem }),
   Schema.Struct({
@@ -334,6 +338,7 @@ export const ServerMessage = Schema.Union(
   ...GhServer,
   ...FsServer,
   ...HostsServer,
+  ...BoatServer,
   ...TeamServer,
   ...CloudServer,
   ...CheckpointServer,

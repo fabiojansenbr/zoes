@@ -86,6 +86,8 @@ pub struct Agents {
     pub tabs_open_agent: bool,
     /// "Add to chat" presses Return after the quote.
     pub send_now: bool,
+    /// The chat composer offers the message pocketd guesses the user would send next.
+    pub suggest_next: bool,
     /// One of `CHAT_TO`.
     pub chat_to: String,
     /// A tab closes when its agent exits, instead of returning to the shell.
@@ -110,6 +112,7 @@ impl Default for Agents {
             new_worktree: false,
             tabs_open_agent: false,
             send_now: false,
+            suggest_next: true,
             chat_to: "focused".into(),
             close_on_exit: false,
             start_as_chat: true,

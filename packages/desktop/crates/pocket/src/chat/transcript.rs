@@ -1,4 +1,5 @@
 use super::fold::{self, Live};
+use super::images::{self, Images, Opener};
 use super::jump::{self, Glide, Seek};
 use super::markdown::{self, Docs, Highlights};
 use super::pin::{self, Pin};
@@ -8,6 +9,7 @@ use super::working::{self, format_elapsed};
 use super::{end_row, meta, phase, pr_link, question_marker, sticky, sub_agent, timeline, todos, user_bubble};
 use crate::creating::{self, Creates};
 use crate::explorer::mermaid::{self, Diagrams, Resized};
+use crate::lightbox::Gallery as _;
 use crate::util::now_ms;
 use agents::delegations::Delegation;
 use chat::{Block, Command, Delivered, Delivery, End, Message, Row, Session, ToolKind, ToolStatus, Transcript, Turn};
@@ -135,6 +137,7 @@ pub(crate) struct View {
     has_host_link: bool,
     /// The find bar's search, while it's open.
     finding: Option<finding::Finding>,
+    pub(super) images: Images,
 }
 
 impl View {
@@ -208,6 +211,7 @@ impl View {
             links_pr: false,
             has_host_link: false,
             finding: None,
+            images: Images::default(),
         }
     }
 
@@ -621,6 +625,7 @@ fn prompt_bubble(
     width: f32,
     here: &std::path::Path,
     quote_colours: Vec<Option<markdown::Styles>>,
+    pictures: &Opener,
     window: &mut Window,
     cx: &mut Context<View>,
 ) -> Div {
@@ -646,6 +651,7 @@ fn prompt_bubble(
         open,
         quote_colours,
         found,
+        pictures,
         window,
         cx,
     );
@@ -684,7 +690,8 @@ fn toggle(id: &str, default: bool, cx: &mut Context<View>) -> impl Fn(&ClickEven
 
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().flex_col().child(self.body(window, cx)).text_selection_group(cx.entity_id())
+        let lightbox = self.lightbox_view(window, cx);
+        div().size_full().flex().flex_col().child(self.body(window, cx)).children(lightbox).text_selection_group(cx.entity_id())
     }
 }
 
@@ -932,6 +939,8 @@ impl View {
         let creates = self.creates.clone();
         let this = cx.weak_entity();
         let diagrams = self.diagrams.clone();
+        let local = hosts::split(&side.agent.cwd).0.is_none();
+        let pictures = Opener::new(cx, self.images.drawn.clone(), local);
         let view = &mut *self;
         // Field by field, so the code highlights stay free to borrow mutably.
         let s = &view.session;
@@ -982,7 +991,7 @@ impl View {
                         Some(edit) => edit,
                         None => {
                             let under = user_bubble::actions(&id, view.copied(&key), copy(key, p.text.clone(), cx), edits, Some(p.at));
-                            prompt_bubble(view, &id, &p.text, p.at, false, Some(under), found, width, &here, colours, window, cx)
+                            prompt_bubble(view, &id, &p.text, p.at, false, Some(under), found, width, &here, colours, &pictures, window, cx)
                         }
                     };
                     match delegated_by.filter(|_| *turn == 0) {
@@ -1024,7 +1033,18 @@ impl View {
             Row::Phase { turn, blocks: range } => {
                 let blocks = &t.turns[*turn].blocks[range.clone()];
                 let on_toggle = toggle(&id, false, cx);
-                phase::phase(&id, blocks, next_at(t, *turn, range.end), phase_live(t, *turn, range), s.open(&id, false), on_toggle, &picks, &view.tools, cx)
+                phase::phase(
+                    &id,
+                    blocks,
+                    next_at(t, *turn, range.end),
+                    phase_live(t, *turn, range),
+                    s.open(&id, false),
+                    on_toggle,
+                    &picks,
+                    &pictures,
+                    &view.tools,
+                    cx,
+                )
             }
             Row::Notice { turn } => {
                 let calls = chat::reported(t, *turn);
@@ -1115,11 +1135,16 @@ impl View {
                         };
                         let doc = view.docs.get(&id, text, reveal.is_some() || live(t, *turn), cx);
                         finding::paint(&mut view.finding, ix, &id, false, &doc, window, cx);
-                        div().child(markdown::block(TextView::new(&doc), open.clone()).plugin(pr_link::PrLinks {
-                            peeks,
-                            open: open.clone(),
-                            view: this.clone(),
-                        }))
+                        let reply =
+                            markdown::block(TextView::new(&doc), open.clone()).plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() });
+                        div().child(match local {
+                            true => reply.plugin(images::ReplyImages {
+                                cwd: side.agent.cwd.clone().into(),
+                                group: SharedString::from(format!("{id}-reply")),
+                                view: this.clone(),
+                            }),
+                            false => reply,
+                        })
                     }
                 };
                 let plan = range.start == 0
@@ -1258,7 +1283,7 @@ impl View {
                     });
                     let dim = p.delivery == Delivery::Failed || under.is_some();
                     let colours = quote_colours(&mut view.code, &id, &p.text, &mut highlight);
-                    prompt_bubble(view, &id, &p.text, p.sent_at, dim, under, Vec::new(), width, &here, colours, window, cx).children(retry)
+                    prompt_bubble(view, &id, &p.text, p.sent_at, dim, under, Vec::new(), width, &here, colours, &pictures, window, cx).children(retry)
                 }
                 None => div(),
             },

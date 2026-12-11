@@ -3,8 +3,8 @@ use crate::automations::AutomationDraft;
 use crate::checkpoints;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, auto_id, board_id, cloud_id, delete_id,
-    host_id, inspect_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id, boat_id,
+    cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -156,6 +156,13 @@ impl Outbox {
     pub fn btw(&self, agent_id: &str, question: &str) -> String {
         let id = format!("{BTW}{}", NEXT.fetch_add(1, Ordering::Relaxed));
         self.send(json!({"type": "agent.btw", "id": id, "agentId": agent_id, "text": question}));
+        id
+    }
+
+    /// Asks for the message the user would likely send next; returns the request id its `Suggestion` event names.
+    pub fn suggest(&self, agent_id: &str) -> String {
+        let id = format!("{SUGGEST}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        self.send(json!({"type": "agent.suggest", "id": id, "agentId": agent_id}));
         id
     }
 
@@ -452,6 +459,61 @@ impl Outbox {
         id
     }
 
+    pub fn boat_status(&self) -> String {
+        self.boat(json!({"type": "boat.status"}))
+    }
+
+    /// Answered with the authorize URL to open in the browser; `boat.account` follows when the sign-in ends.
+    pub fn boat_signin(&self) -> String {
+        self.boat(json!({"type": "boat.signin"}))
+    }
+
+    pub fn boat_signin_cancel(&self) -> String {
+        self.boat(json!({"type": "boat.signin.cancel"}))
+    }
+
+    pub fn boat_disconnect(&self) -> String {
+        self.boat(json!({"type": "boat.disconnect"}))
+    }
+
+    /// Answered with the new host's `host.update`; it installs and connects by itself, a dev build's pocketd from
+    /// `archive_dir`.
+    pub fn boat_create(&self, name: &str, size: &str, archive_dir: Option<&str>) -> String {
+        let mut msg = json!({"type": "boat.create", "name": name, "size": size});
+        if let Some(dir) = archive_dir {
+            msg["archiveDir"] = dir.into();
+        }
+        self.boat(msg)
+    }
+
+    pub fn host_wake(&self, host_id: &str) -> String {
+        self.boat(json!({"type": "host.wake", "hostId": host_id}))
+    }
+
+    pub fn host_sleep(&self, host_id: &str) -> String {
+        self.boat(json!({"type": "host.sleep", "hostId": host_id}))
+    }
+
+    /// Answered with the URL to authorize `provider`'s own login on `host_id`.
+    pub fn host_agent_login(&self, host_id: &str, provider: &str) -> String {
+        let id = login_id();
+        self.send(json!({"type": "host.agent_login", "id": id, "hostId": host_id, "provider": provider}));
+        id
+    }
+
+    pub fn host_agent_login_cancel(&self, host_id: &str) -> String {
+        let id = login_id();
+        self.send(json!({"type": "host.agent_login.cancel", "id": id, "hostId": host_id}));
+        id
+    }
+
+    fn boat(&self, mut m: Value) -> String {
+        let id = boat_id();
+        m["id"] = id.clone().into();
+        self.send(m);
+        id
+    }
+
     pub fn cloud(&self, verb: crate::cloud::Verb) -> String {
         let id = cloud_id(verb);
         self.send(json!({"type": verb.wire(), "id": id}));
@@ -721,6 +783,11 @@ mod tests {
     #[test]
     fn retitle_sends_the_golden_agent_retitle_frame_but_its_id() {
         assert_eq!(sent_but_id(|o| o.retitle("a1")), without_id(golden!("client/agent_retitle.json")));
+    }
+
+    #[test]
+    fn suggest_sends_the_golden_agent_suggest_frame_but_its_id() {
+        assert_eq!(sent_but_id(|o| _ = o.suggest("a1")), without_id(golden!("client/agent_suggest.json")));
     }
 
     #[test]
