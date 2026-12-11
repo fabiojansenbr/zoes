@@ -41,6 +41,37 @@ const branches = (api) => {
 
 // ---- Page --------------------------------------------------------------------------------------------------
 
+// The composer's contour field follows field.rs, with the centre cleared for the prompt.
+function composerField() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1152;
+  canvas.height = 800;
+  const ctx = canvas.getContext('2d');
+  const smooth = t => t * t * (3 - 2 * t);
+  const mix = (a, b, t) => a + (b - a) * t;
+  function hash(x, y) {
+    const h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+    const n = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  }
+  function noise(x, y) {
+    const i = Math.floor(x), j = Math.floor(y);
+    const u = smooth(x - i), v = smooth(y - j);
+    return mix(mix(hash(i, j), hash(i + 1, j), u), mix(hash(i, j + 1), hash(i + 1, j + 1), u), v);
+  }
+  for (let y = 4; y < canvas.height; y += 7) {
+    for (let x = 4; x < canvas.width; x += 7) {
+      const a = x / 225, b = y / 210;
+      const height = (noise(a,b) * .55 + noise(a*2.1,b*2.1) * .3 + noise(a*4.3,b*4.3) * .15) * 7;
+      const ridge = Math.max(0, 1 - Math.abs(height - Math.round(height)) * 4.5);
+      const edge = Math.min(1, Math.hypot(Math.max(0, Math.abs(x - 576) - 285), Math.max(0, Math.abs(y - 400) - 100)) / 140);
+      ctx.fillStyle = `rgba(220,220,220,${edge * (.045 + ridge * .30)})`;
+      ctx.fillRect(x, y, 1.3 + ridge * .9, 1.3 + ridge * .9);
+    }
+  }
+  return `url(${canvas.toDataURL()})`;
+}
+
 const check = (on) => (on ? ic('check', 14) : '');
 const pop = (body, cls = '') => `<div class="wt-pop ${cls}">${body}</div>`;
 const mrow = (act, v, lead, label, hint, on) => `<button class="wt-row" data-act="${act}" data-v="${esc(String(v))}"><span class="lead">${lead}</span><span class="tx"><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</span><span class="ck">${check(on)}</span></button>`;
@@ -96,7 +127,7 @@ function page(api) {
           <button class="chip">${ic('shield', 15)}Agent's settings${ic('chevron-down', 12)}</button>
           <span class="sp"></span>${pill}${pr ? '' : rel('pr', `<button class="ib wt-prb" data-menu data-act="menu" data-v="pr" aria-label="Link a pull request">${ic('pull-request', 17)}</button>`)}
           <button class="ib" aria-label="Attach">${ic('plus', 17)}</button><button class="send" data-act="send" aria-label="Start">${ic('arrow-up', 16)}</button></div></div>
-      <div class="where-row">${rel('project', `<button class="chip ghost" data-menu data-act="menu" data-v="project"><span class="mini">${api.letter(p.name)}</span>${esc(p.name)}${ic('chevron-down', 12)}</button>`)}
+      <div class="where-row"><span class="wt-machine">${ic('laptop', 14)} This Mac</span><span class="wt-dot">·</span>${rel('project', `<button class="chip ghost" data-menu data-act="menu" data-v="project"><span class="mini">${api.letter(p.name)}</span>${esc(p.name)}${ic('chevron-down', 12)}</button>`)}
         <span class="wt-dot">·</span>${rel('checkout', `<button class="chip ghost" data-menu data-act="menu" data-v="checkout">${ic(form.target === 'worktree' ? 'worktree' : 'laptop', 14)}${form.target === 'worktree' ? 'Worktree' : 'Local'}${ic('chevron-down', 12)}</button>`)}${branchChip}</div>
     </div></div>`;
 }
@@ -200,7 +231,7 @@ D.register('worktrees', {
     form.search = '';
     form.prText = '';
     // The landing page's tour types the prompt itself; the harness (#demo=) keeps the sample.
-    form.prompt = document.documentElement.classList.contains('demo-only') ? SAMPLE : '';
+    form.prompt = document.documentElement.classList.contains('demo-only') || matchMedia('(prefers-reduced-motion: reduce)').matches ? SAMPLE : '';
     form.project = null;
     form.target = 'worktree';
     form.base = 'main';
@@ -212,6 +243,7 @@ D.register('worktrees', {
     return (make ? progress(api) : page(api)) + api.rail(null, {});
   },
   mount(root) {
+    if (root.closest('.showcase') && !root.style.getPropertyValue('--composer-field')) root.style.setProperty('--composer-field', composerField());
     if (menu === 'branch' || menu === 'pr') root.querySelector('.wt-pop input')?.focus();
     if (!root._wt) {
       root._wt = true;

@@ -24,8 +24,15 @@ const find = (q) => app()?.querySelector(q);
 // The pointer sits in the window's own points, so it lands where the scaled element is.
 function aim(el) {
   const a = app().getBoundingClientRect();
-  const r = el.getBoundingClientRect();
   const k = a.width / app().offsetWidth;
+  for (let parent = el.parentElement; parent && parent !== app(); parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    const view = parent.getBoundingClientRect();
+    const target = el.getBoundingClientRect();
+    if (style.overflowX === 'auto') parent.scrollLeft += (Math.min(0, target.left - view.left) + Math.max(0, target.right - view.right)) / k;
+    if (style.overflowY === 'auto') parent.scrollTop += (Math.min(0, target.top - view.top) + Math.max(0, target.bottom - view.bottom)) / k;
+  }
+  const r = el.getBoundingClientRect();
   const s = win.clientWidth / app().offsetWidth;
   const x = (r.left + Math.min(r.width / 2, 40) - a.left) / k;
   const y = (r.top + r.height / 2 - a.top) / k;

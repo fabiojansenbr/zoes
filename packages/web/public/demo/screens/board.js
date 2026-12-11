@@ -41,7 +41,8 @@ let query = '';
 let menu = null;
 let page = null;
 let wantFocus = false;
-let colsLeft = 0;
+let colsLeft = null;
+const cardScroll = new Map();
 const filters = { status: new Set(), agent: new Set(), project: new Set(), priority: new Set(), label: new Set() };
 const props = { id: true, priority: true, labels: true, project: true, agent: true };
 const tucked = new Set();
@@ -159,7 +160,8 @@ function reset() {
   menu = null;
   page = null;
   wantFocus = false;
-  colsLeft = 0;
+  colsLeft = null;
+  cardScroll.clear();
 }
 
 // Rendering
@@ -372,8 +374,11 @@ function ticketPage(t) {
 }
 
 function render() {
-  const left = document.querySelector('.app[data-screen="board"] .cols')?.scrollLeft;
-  if (left != null) colsLeft = left;
+  const cols = api().$('.cols');
+  if (cols && colsLeft !== null) {
+    colsLeft = cols.scrollLeft;
+    for (const cards of cols.querySelectorAll('.bcards')) cardScroll.set(cards.parentElement.dataset.col, cards.scrollTop);
+  }
   if (page != null) {
     const t = tickets.find((x) => x.n === page);
     if (t && ['todo', 'queued'].includes(column(t))) return ticketPage(t);
@@ -387,7 +392,11 @@ function render() {
 
 function mount(root) {
   const cols = root.querySelector('.cols');
-  if (cols) cols.scrollLeft = colsLeft;
+  if (cols) {
+    colsLeft ??= 0;
+    cols.scrollLeft = colsLeft;
+    for (const cards of cols.querySelectorAll('.bcards')) cards.scrollTop = cardScroll.get(cards.parentElement.dataset.col) || 0;
+  }
   const ta = root.querySelector('.compose textarea');
   if (ta) grow(ta);
   const q = root.querySelector('[data-f="query"]');

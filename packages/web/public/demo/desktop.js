@@ -64,6 +64,25 @@ const diffstat = (r) => (r.add || r.del ? `<span class="stat"><b class="add">+${
 
 const PAGES = [['activity', 'Activity', 'activity'], ['board', 'Board', 'blocks'], ['automations', 'Automations', 'bolt']];
 
+function workspaceChrome() {
+  const labels = { worktrees: 'New session', board: 'Board', machines: 'Machines', handoff: 'Move to a host', fork: 'Switch agents' };
+  const label = labels[state.screen] || state.sel.title;
+  const symbols = ['activity', 'blocks', 'bolt', 'laptop', 'server', 'plus'];
+  return `<div class="workspace-title"><span>${ic('sidebar', 14)} ${ic('laptop', 15)} This Mac</span>
+    <b>${ic(state.screen === 'board' ? 'blocks' : 'sessions', 14)} ${esc(label)}</b>${ic('plus', 14)}<i>${ic('split-right', 15)}</i></div>
+    <div class="workspace-spaces">${symbols.map(icon => `<i class="${icon === (state.screen === 'board' ? 'blocks' : 'laptop') ? 'selected' : ''}">${ic(icon, 18)}</i>`).join('')}<i>${ic('settings', 17)}</i></div>`;
+}
+
+function workspaceSidebar() {
+  return `<div class="field">${ic('search', 14)}<span>Search all machines</span><kbd>⌘K</kbd></div>
+    <div class="label">Threads ${ic('plus', 14)}</div>
+    <div class="row">${ic('folder', 13)}Release checklist</div><div class="row">${ic('folder', 13)}Review queue</div>
+    <div class="label">Projects<span class="tools">${ic('search', 13)} ${ic('folder-plus', 13)}</span></div>
+    <div class="row space-pin">${ic('pin', 14)} Pinned</div>
+    <div class="projects">${PROJECTS.map(p => `<div class="row proj"><span class="tile">${letter(p.name)}</span>${esc(p.name)}</div>
+      ${p.open ? p.rows.map(r => `<div class="row wt${r === state.sel ? ' on' : ''}"><span class="glyph">${glyph(r)}</span><span class="name">${esc(r.title || r.label)}</span>${diffstat(r)}</div>`).join('') : ''}`).join('')}</div>`;
+}
+
 function sidebar() {
   const n = api.alerts();
   const page = screens[state.screen]?.page;
@@ -132,7 +151,8 @@ function draw() {
   const body = s.render(api);
   app.classList.toggle('full', !!s.full);
   app.dataset.screen = state.screen;
-  app.innerHTML = s.full ? body : `<div class="side">${sidebar()}</div><div class="area">${body}</div>`;
+  const showcase = win.closest('.showcase') && !document.documentElement.classList.contains('demo-only');
+  app.innerHTML = s.full ? body : `${showcase ? workspaceChrome() : ''}<div class="side">${showcase ? workspaceSidebar() : sidebar()}</div><div class="area">${body}</div>`;
   if (keep != null && s.keepScroll && $('.area .scroll')) $('.area .scroll').scrollTop = keep;
   s.mount?.(app, api);
   const field = typing && atPath(typing.path);
@@ -151,6 +171,9 @@ function go(id) {
   state.screen = id;
   screens[id].enter?.(api);
   draw();
+  if (before !== id && win.closest('.showcase') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    app.querySelector('.area')?.animate([{ opacity: .4, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
+  }
   if (before !== id) document.dispatchEvent(new CustomEvent('desktop:screen', { detail: screens[id].tour ?? id }));
 }
 

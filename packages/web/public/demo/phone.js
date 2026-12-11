@@ -2,9 +2,8 @@
 // Four screens (sessions, chat, diff, pairing) share one store, so approving a command in the chat also moves the
 // session in the list. Layout, type sizes and colours follow the app's own renders (DesignSystem/Palette.swift).
 
-(() => {
-const figure = document.querySelector('figure.phone');
-if (!figure) return;
+document.querySelectorAll('figure.phone').forEach(figure => {
+const featured = figure.closest('.showcase') !== null;
 const { ic, esc, fileIcon } = AW;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -33,11 +32,7 @@ const SESSIONS = [
     log: [['you', 'Add a light haptic when you long-press a plant'], ['tool', 'Update', 'components/PlantCard.tsx'], ['say', 'Added. Want the same on the watering button?']] },
 ];
 const BY = Object.fromEntries(SESSIONS.map((s) => [s.id, s]));
-const PROJECTS = [
-  { name: 'orbit-web', open: true, trees: [['local', 'Local', 'main', []], ['wt', 'dark-mode', null, ['dark']], ['wt', 'flaky-checkout', null, ['flaky']], ['wt', 'react-19', null, ['react']]] },
-  { name: 'fox-api', open: true, trees: [['local', 'Local', 'main', []], ['wt', 'upload-limit', null, ['upload']], ['wt', 'invoice-cache', null, ['invoice']], ['wt', 'pg-bump', null, ['pg']]] },
-  { name: 'garden-mobile', open: false, trees: [['local', 'Local', 'main', []], ['wt', 'resume-crash', null, ['crash']], ['wt', 'haptics', null, ['haptics']]] },
-];
+const PROJECTS = { 'orbit-web': 'rocket', 'fox-api': 'coffee', 'garden-mobile': 'lightning' };
 const AGENT = { claude: ['Claude', 'claude', '#d97757'], codex: ['Codex', 'openai', '#ebebeb'] };
 
 // What the Changes screen lists for the checkout fix. Hunks: ' ' context, '-' removed, '+' added, ⟦…⟧ a changed word.
@@ -93,7 +88,7 @@ const FILES = [
 -The checkout spec fails about one run in five. Re-run it.` },
 ];
 
-const state = { stack: [], pair: { addr: '', code: '' }, pairing: false, nav: 0 };
+const state = { stack: [], scope: 'All', query: '', pair: { addr: '', code: '' }, pairing: false, nav: 0 };
 const later = (fn, ms) => setTimeout(fn, ms);
 const fmt = (sec) => (sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`);
 const agentOf = (s) => AGENT[s.agent ?? 'claude'];
@@ -145,52 +140,64 @@ const upNext = () => {
   return SESSIONS.filter((s) => s.status in rank).sort((a, b) => rank[a.status] - rank[b.status]);
 };
 const needing = () => SESSIONS.filter((s) => s.status === 'needs');
-const roll = (list) => ['needs', 'failed', 'working', 'done'].find((st) => list.some((s) => s.status === st));
 const elapsed = (s) => fmt(Math.max(0, Math.round((Date.now() - s.since) / 1000)));
 
-// Sessions
+function sessionRow(s) {
+  const answer = s.inline && s.status === 'needs'
+    ? `<div class="ph-answer"><button class="ph-pill" data-act="deny" data-id="${s.id}">Deny</button><button class="ph-pill primary" data-act="approve" data-id="${s.id}">Approve</button></div>` : '';
+  let status = glyph(s.status);
+  if (s.status === 'needs') status = '<span class="ph-needs">Needs you</span>';
+  if (s.status === 'idle') status = `<span class="ph-ago">${s.ago}</span>`;
+  return `<button class="ph-row" data-act="open" data-id="${s.id}"><span class="ph-agent-tile">${markOf(s, 20)}</span><span class="ph-rt"><b>${esc(s.title)}</b><small>${esc(place(s))}</small></span>${status}</button>${answer}`;
+}
+function group(title, content, count = '') {
+  return `<h2 class="ph-sec">${title}<small>${count}</small></h2><div class="ph-card">${content}</div>`;
+}
+function homeContent() {
+  const query = state.query.trim().toLowerCase();
+  if (query) {
+    const matches = SESSIONS.filter((s) => `${s.title} ${place(s)}`.toLowerCase().includes(query));
+    return group('Sessions', matches.map(sessionRow).join('') || '<p>No matching sessions</p>', matches.length);
+  }
+  if (state.scope === 'Threads') return group('Threads', '<p>No threads yet</p>', 0);
+  const all = state.scope === 'All';
+  const list = all ? SESSIONS : SESSIONS.filter((s) => s.project === state.scope);
+  const next = upNext().filter((s) => list.includes(s));
+  const sections = [];
+  if (!all) sections.push(`<h2 class="ph-project-name">${state.scope}</h2>`);
+  if (next.length) {
+    const asks = next.filter((s) => s.status === 'needs').length;
+    sections.push(group('Up next', next.map(sessionRow).join(''), all && asks ? `${asks} need${asks === 1 ? 's' : ''} you` : next.length));
+  }
+  if (all) {
+    const working = list.filter((s) => s.status === 'working');
+    if (working.length) sections.push(group('Working', working.map(sessionRow).join(''), working.length));
+    const recent = list.filter((s) => s.status === 'idle');
+    if (recent.length) sections.push(group('Recent', recent.map(sessionRow).join('')));
+  } else {
+    const tree = (label) => `<div class="ph-tree-line">${ic('worktree', 16)} ${label}</div>`;
+    sections.push(group('Worktrees and Locals', tree('Local · main') + list.map((s) => tree(esc(s.tree)) + sessionRow(s)).join(''), list.length + 1));
+  }
+  return sections.join('');
+}
+function homeTabBar(settings = false) {
+  return `<div class="ph-tabbar ph-glass"><button class="${settings ? '' : 'on'}" data-act="sessions">${ic('comment', 23)}Sessions</button><button class="${settings ? 'on' : ''}" data-act="settings">${ic('settings', 23)}Settings</button></div>`;
+}
 function homeHTML() {
-  const asks = needing().length;
-  const up = upNext();
-  const working = SESSIONS.filter((s) => s.status === 'working');
-  const rows = up.map((s) => {
-    const headline = s.status === 'needs' ? `Wants to run ${esc(s.ask.cmd)}` : esc(s.title);
-    const outcome = s.status === 'failed' ? '<em class="bad">Failed</em><span class="sep">·</span>' : s.status === 'done' ? '<em class="good">Finished</em><span class="sep">·</span>' : '';
-    const inline = s.status === 'needs' && s.inline;
-    return `<button class="ph-row${inline ? ' nosep' : ''}" data-act="open" data-id="${s.id}">${glyph(s.status)}<span class="ph-rt"><b class="ph-t">${headline}</b><span class="ph-s">${outcome}<span class="ph-mono">${esc(place(s))}</span></span></span><span class="ph-ago">${s.ago}</span></button>`
-      + (inline ? `<div class="ph-answer"><button class="ph-pill" data-act="deny" data-id="${s.id}">Deny</button><button class="ph-pill primary" data-act="approve" data-id="${s.id}">Approve</button></div>` : '');
+  const scopes = ['All', 'Threads', ...Object.keys(PROJECTS)].map((name) => {
+    const face = PROJECTS[name] ? `<img src="/demo/${PROJECTS[name]}.png" alt="">` : ic(name === 'All' ? 'stacked-tickets' : 'comment', 24);
+    return `<button data-act="scope" data-id="${name}" aria-pressed="${state.scope === name}"><span>${face}</span>${name}</button>`;
   }).join('');
-  const work = working.map((s) => `<button class="ph-row" data-act="open" data-id="${s.id}">${glyph('working')}<span class="ph-rt"><span class="ph-s" style="font:500 11.2px/14px var(--sf);color:var(--t1)"><b style="font-weight:500">${s.project}</b><span class="sep">·</span><span class="ph-mono">${s.tree}</span></span><span class="ph-s ph-mono">${esc(s.detail ?? 'Working')}</span></span><span class="ph-ago" data-since="${s.since}">${elapsed(s)}</span></button>`).join('');
-  const projects = PROJECTS.map((p) => {
-    const list = p.trees.flatMap((t) => t[3].map((id) => BY[id]));
-    const alert = ['needs', 'failed', 'done'].find((st) => list.some((s) => s.status === st));
-    const wts = p.trees.filter((t) => t[0] === 'wt').length, locals = p.trees.length - wts;
-    const line = `${wts} worktree${wts === 1 ? '' : 's'} · ${locals} Local${locals === 1 ? '' : 's'}`;
-    const badge = alert ? `<span class="ph-badge"><i style="background:${alert === 'failed' ? 'var(--failed)' : alert === 'done' ? 'var(--ok)' : 'var(--t1)'}"></i></span>` : '';
-    const sp = list.some((s) => s.status === 'working') ? `<span class="ph-sp">${spinner(10)}</span>` : '';
-    const trees = p.open ? p.trees.map(([kind, label, where, ids]) => {
-      const ss = ids.map((id) => BY[id]);
-      const count = ss.length === 0 ? 'No sessions' : ss.length === 1 ? '1 session' : `${ss.length} sessions`;
-      const st = roll(ss);
-      const pr = ss.find((s) => s.pr)?.pr;
-      const icon = kind === 'local' ? (ss.length ? 'laptop' : 'folder') : 'worktree';
-      // A worktree goes by its session's name, as on the Mac; its branch moves to the line below.
-      if (kind === 'wt' && ss[0]) [label, where] = [ss[0].title, label];
-      return `<button class="ph-tree" data-act="tree" data-id="${ids[0] ?? ''}"><span class="ic">${ic(icon, 17)}</span><span class="ph-rt"><b class="ph-t" style="font-size:11.2px;line-height:15px;font-weight:600">${esc(label)}</b><span class="ph-s ph-mono">${where ? `${where}<span class="sep">·</span>` : ''}${count}</span></span>${pr ? `<span class="ph-pr${pr[1] === 'merged' ? ' merged' : ''}"><i></i>${pr[0]}</span>` : ''}${ss.length ? `<span class="ph-ago">${ss[0].ago}</span>` : ''}${st ? `<span class="gl">${glyph(st, 12)}</span>` : ''}</button>`;
-    }).join('') : '';
-    return `<button class="ph-proj" data-act="fold" data-id="${p.name}"><span class="ph-tile">${p.name.slice(0, 2).toUpperCase()}${badge}${sp}</span><span class="ph-rt"><b class="ph-t">${p.name}</b><span class="ph-s">${line}</span></span><span class="ph-ago">${list.length ? list[0].ago : ''}</span><span class="chev${p.open ? ' open' : ''}">${chevR(11)}</span></button>${trees}`;
-  }).join('');
-  return `<div class="ph-bar-fade"></div>
-    <div class="ph-nav"><div class="ph-end"><span class="ph-circle ph-glass" aria-hidden="true">${ic('filter', 18)}</span><span class="ph-circle ph-glass" aria-hidden="true">${ic('plus', 20)}</span></div></div>
-    <div class="ph-scroll" style="padding-top:103px">
+  return `<div class="ph-scroll ph-home-scroll">
+      <div class="ph-tools" aria-hidden="true"><span class="ph-circle ph-glass">${ic('more', 19)}</span><span class="ph-circle ph-glass">${ic('plus', 20)}</span></div>
       <header class="ph-home-head"><h1>${esc(MAC)}</h1><p class="ph-conn"><i></i>Connected over Tailscale · ${SESSIONS.length} sessions</p></header>
-      <div class="ph-search">${ic('search', 17)}<span>Search sessions, branches</span></div>
-      ${up.length ? `<h2 class="ph-sec">Up next${asks ? `<b>${asks} need${asks === 1 ? 's' : ''} you</b>` : ''}</h2><div class="ph-list ph-card">${rows}</div>` : ''}
-      ${working.length ? `<h2 class="ph-sec">Working</h2><div class="ph-bare"><div class="ph-list">${work}</div></div>` : ''}
-      <h2 class="ph-sec">Projects<button tabindex="-1" aria-hidden="true">As on the Mac ${chevD(9, 3.4)}</button></h2>
-      <div class="ph-list">${projects}</div>
-      <div class="ph-foot"></div>
-    </div>`;
+      <label class="ph-search">${ic('search', 17)}<input data-search aria-label="Search sessions, branches" placeholder="Search sessions, branches"></label>
+      <div class="ph-scopes">${scopes}</div>
+      <div data-home-content>${homeContent()}</div>
+    </div>${homeTabBar()}`;
+}
+function settingsHTML() {
+  return `<div class="ph-scroll ph-settings"><h1>Settings</h1>${group('Paired Machines', `<div class="ph-row">${ic('laptop', 20)}${esc(MAC)}</div><button class="ph-row" data-act="pair-machine">${ic('plus', 20)}Pair another machine</button>`)}</div>${homeTabBar(true)}`;
 }
 
 // Chat
@@ -352,6 +359,7 @@ function confirmHTML() {
 }
 
 const PAGES = {
+  settings: { html: settingsHTML, root: true, tab: 'sessions' },
   home: { html: homeHTML, root: true, tab: 'sessions' },
   chat: { html: (arg) => chatHTML(BY[arg]), cls: 'ph-chat', tab: 'chat' },
   changes: { html: changesHTML, cls: 'ph-git', tab: 'diff' },
@@ -375,7 +383,6 @@ figure.innerHTML = `<div class="ph-dev"><i class="ph-btn action"></i><i class="p
     <div class="ph-status" aria-hidden="true"><time>9:41</time><div class="ph-icons">${STATUS_ICONS}</div></div>
     <div class="ph-island"></div><div class="ph-home"></div>
   </div></div></div>`;
-const dev = figure.querySelector('.ph-dev');
 const stackEl = figure.querySelector('.ph-stack');
 const banner = figure.querySelector('.ph-banner');
 
@@ -391,6 +398,7 @@ function build(key) {
   el.className = `ph-page ${def.cls ?? ''}${def.root ? ' ph-root' : ''}`;
   el.dataset.key = key;
   el.innerHTML = def.html(arg);
+  if (key === 'home') el.querySelector('[data-search]').value = state.query;
   stackEl.appendChild(el);
   pages.set(key, el);
   return el;
@@ -402,6 +410,7 @@ function refresh(key, keepBottom) {
   const sc = el.querySelector('.ph-scroll');
   const y = sc?.scrollTop ?? 0;
   el.innerHTML = PAGES[name].html(arg);
+  if (key === 'home') el.querySelector('[data-search]').value = state.query;
   const next = el.querySelector('.ph-scroll');
   if (next) next.scrollTop = keepBottom ? next.scrollHeight : y;
 }
@@ -467,7 +476,7 @@ const push = (key) => navigate([...state.stack, key]);
 const pop = () => navigate(state.stack.slice(0, -1));
 function emitScreen() {
   const t = top();
-  if (t) document.dispatchEvent(new CustomEvent('phone:screen', { detail: pageOf(t).tab }));
+  if (t && !featured) document.dispatchEvent(new CustomEvent('phone:screen', { detail: pageOf(t).tab }));
   if (t !== 'home') hideBanner();
   if (t === 'enter' && !still && state.pair.code === '') typeForm();
 }
@@ -530,6 +539,12 @@ new IntersectionObserver(([e]) => {
   if (visible) scheduleBanner(state.stack.length ? 2600 : 0); else { clearTimeout(bannerTimer); hideBanner(); }
 }, { threshold: 0.4 }).observe(figure);
 
+figure.addEventListener('input', (e) => {
+  if (!e.target.matches('[data-search]')) return;
+  state.query = e.target.value;
+  pages.get('home').querySelector('[data-home-content]').innerHTML = homeContent();
+});
+
 // Taps
 figure.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act]');
@@ -537,13 +552,19 @@ figure.addEventListener('click', (e) => {
   const { act, id } = t.dataset;
   switch (act) {
     case 'open': return push(`chat:${id}`);
-    case 'tree': return id && push(`chat:${id}`);
+    case 'scope':
+      state.scope = id;
+      figure.querySelectorAll('[data-act="scope"]').forEach((button) => button.setAttribute('aria-pressed', String(button === t)));
+      pages.get('home').querySelector('[data-home-content]').innerHTML = homeContent();
+      return;
+    case 'settings': return navigate(['settings']);
+    case 'sessions': return navigate(['home']);
+    case 'pair-machine': return phone.go('pair');
     case 'banner': hideBanner(); return top() === 'home' && shownFor && push(`chat:${shownFor}`);
     case 'approve': return approve(BY[id]);
     case 'deny': return deny(BY[id]);
     case 'reply': return;
     case 'back': return pop();
-    case 'fold': { const p = PROJECTS.find((x) => x.name === id); p.open = !p.open; return refresh('home'); }
     case 'fold-turn': { const s = BY[parts(top())[1]]; s.fold = !s.fold; return refreshChat(s); }
     case 'changes': return push('changes');
     case 'file': return push(`diff:${id}`);
@@ -578,7 +599,7 @@ function typeForm() {
 }
 
 const TARGETS = { sessions: ['home'], chat: ['home', 'chat:flaky'], diff: ['home', 'changes'], pair: ['welcome'] };
-window.AnywherePhone = {
+const phone = {
   go(id) {
     const target = TARGETS[id];
     if (!target) return;
@@ -594,5 +615,6 @@ if (!still) setInterval(() => {
   figure.querySelectorAll('[data-since]').forEach((el) => { el.textContent = fmt(Math.max(0, Math.round((Date.now() - +el.dataset.since) / 1000))); });
 }, 1000);
 
+if (!featured) window.AnywherePhone = phone;
 show(['home'], 'none');
-})();
+});
