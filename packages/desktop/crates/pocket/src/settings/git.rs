@@ -92,7 +92,8 @@ pub(super) const ROWS: &[Setting] = &[
         Look::Segmented,
         |s| usize::from(!s.git.in_app),
         |s, i| s.git.in_app = i == 0,
-    ),
+    )
+    .under(|_| web::IN_APP),
 ];
 
 /// The status line's dot, title and detail.

@@ -197,9 +197,17 @@ impl Desktop {
 
     /// `open_browser`, its tab at `place`.
     pub(crate) fn open_browser_at(&mut self, place: Place, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tree) = self.place(cx) else { return };
         let dev_url = self.project.as_ref().and_then(|p| self.store.repos.get(p)).map(|r| r.dev_url.as_str()).unwrap_or_default();
         let url = url.or_else(|| self.store.browser.home_page(dev_url).map(|u| web::resolve(&u, self.store.browser.search_url())));
+        // Where pages can't open in the app, the system browser takes the link, worktree on screen or not.
+        if !web::IN_APP {
+            match url {
+                Some(url) => cx.open_url(&url),
+                None => self.fail("The in-app browser isn't available on Linux yet. Links open in your system browser.", cx),
+            }
+            return;
+        }
+        let Some(tree) = self.place(cx) else { return };
         let id = self.browsers.open();
         self.workspace(&tree, cx, |w| w.open_web(id, place));
         self.screen = Screen::Sessions;
