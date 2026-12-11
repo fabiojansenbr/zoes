@@ -317,6 +317,7 @@ pub struct Changes {
     view: CompareView,
     pub(crate) compare_menu: bool,
     search: Entity<InputState>,
+    turn_scroll: ScrollHandle,
     /// The local branches, with their last commit's time, and origin's, of the worktree the menu last opened in.
     branches: Vec<(String, Option<i64>)>,
     remote: Vec<String>,
@@ -339,8 +340,7 @@ impl Changes {
             }),
             cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, _, cx| match ev {
                 InputEvent::PressEnter { .. } => {
-                    let first = this.compare_choices(cx).first().map(Choice::against).or_else(|| this.turn_choices(cx).first().map(TurnChoice::against));
-                    if let Some(against) = first {
+                    if let Some(against) = this.compare_choices(cx).first().map(Choice::against) {
                         this.pick_compare(against, cx);
                     }
                 }
@@ -367,6 +367,7 @@ impl Changes {
             view: CompareView::default(),
             compare_menu: false,
             search,
+            turn_scroll: ScrollHandle::new(),
             branches: Vec::new(),
             remote: Vec::new(),
             graph,
@@ -386,6 +387,12 @@ impl Changes {
 
     pub(crate) fn hand(&mut self, inputs: Inputs, cx: &mut Context<Self>) {
         if self.inputs != inputs {
+            if inputs.scope != self.inputs.scope
+                && let store::scope::Against::Turn { range, .. } = &inputs.scope.against
+                && let Some(ix) = inputs.turns.iter().position(|t| t.range == *range)
+            {
+                self.turn_scroll.scroll_to_item(ix);
+            }
             self.inputs = inputs;
             region::notify_after_draw(cx);
         }
@@ -653,8 +660,9 @@ impl Desktop {
             .as_deref()
             .zip(repo.as_deref())
             .and_then(|(tree, r)| self.renames.was(tree, Slot::Branch, &r.branch, Instant::now()).map(|(from, at)| (from.to_string(), at)));
-        let mut turns =
-            cwd.as_deref().map_or_else(Vec::new, |tree| compare::turn_choices(self.agents.checkpoints.in_tree(tree), |agent| self.turn_title(agent)));
+        let mut turns = cwd.as_deref().map_or_else(Vec::new, |tree| {
+            compare::turn_choices(self.agents.checkpoints.in_tree(tree), |agent| self.turn_title(agent), |agent, seq| self.turn_prompt(agent, seq))
+        });
         turns.truncate(compare::TURNS_LISTED);
         Inputs {
             composing: cwd.is_some() && self.pr.read(cx).composing == cwd,

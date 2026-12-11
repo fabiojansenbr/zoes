@@ -1020,6 +1020,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "text-wrap",
     "tool",
     "trash",
+    "undo",
     "unfold",
     "volume",
     "warning",

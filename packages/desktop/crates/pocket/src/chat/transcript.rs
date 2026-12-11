@@ -22,6 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::*;
 
+mod edit;
 mod finding;
 mod sends;
 
@@ -70,6 +71,8 @@ pub(crate) enum ViewEvent {
     ShowTurn(i64),
     /// Asks to take the chat back to before the prompt at this item seq.
     EditFrom(i64),
+    /// Takes the chat back to before the prompt at this item seq and sends this edit of it.
+    EditAndSend(i64, String),
     SendFix(Vec<String>, Vec<String>),
     Scrolled(bool),
     ReachedTop,
@@ -117,6 +120,8 @@ pub(crate) struct View {
     reveals: HashMap<String, Reveal>,
     /// The prompt row whose card over the top is opened in full.
     pub(crate) sticky_open: Option<String>,
+    /// The sent prompt open to edit in place.
+    editing: Option<edit::Editing>,
     /// Where the pointer is on the prompt timeline; its moves redraw only the transcript.
     pub(super) pointer: Entity<timeline::Pointer>,
     /// Where the prompt timeline's long tick is sliding.
@@ -194,6 +199,7 @@ impl View {
             docs: Docs::default(),
             reveals: HashMap::new(),
             sticky_open: None,
+            editing: None,
             pointer,
             lit: None,
             primed: false,
@@ -959,13 +965,26 @@ impl View {
                 Some(p) => {
                     let found = finding::found_in(&mut view.finding, ix, window);
                     let colours = quote_colours(&mut view.code, &id, &p.text, &mut highlight);
-                    let edit = agents::checkpoints::item_seq(&p.id).filter(|seq| side.rewinds && side.turns.iter().any(|t| t.item_seq == *seq)).map(|seq| {
-                        let emit = cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::EditFrom(seq)));
-                        meta::action(format!("edit-{id}"), "pencil", 28., 15., "Edit from here", emit)
+                    let seq = agents::checkpoints::item_seq(&p.id).filter(|seq| side.rewinds && side.turns.iter().any(|t| t.item_seq == *seq));
+                    let edits = seq.map(|seq| {
+                        let (row, text) = (id.clone(), p.text.clone());
+                        let open = cx.listener(move |this, _: &ClickEvent, window, cx| this.edit_prompt(&row, seq, &text, window, cx));
+                        let rewind = cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::EditFrom(seq)));
+                        div()
+                            .flex()
+                            .child(meta::action(format!("edit-{id}"), "pencil", 28., 15., "Edit and send again", open))
+                            .child(meta::action(format!("rewind-{id}"), "undo", 28., 15., "Go back to before this message", rewind))
+                            .id(SharedString::from(format!("edits-{id}")))
                     });
                     let key = format!("prompt:{id}");
-                    let under = user_bubble::actions(&id, view.copied(&key), copy(key, p.text.clone(), cx), edit, Some(p.at));
-                    let bubble = prompt_bubble(view, &id, &p.text, p.at, false, Some(under), found, width, &here, colours, window, cx);
+                    let editing = view.editing_row(&id).then(|| view.edit_box(width * user_bubble::WIDTH, cx)).flatten();
+                    let bubble = match editing {
+                        Some(edit) => edit,
+                        None => {
+                            let under = user_bubble::actions(&id, view.copied(&key), copy(key, p.text.clone(), cx), edits, Some(p.at));
+                            prompt_bubble(view, &id, &p.text, p.at, false, Some(under), found, width, &here, colours, window, cx)
+                        }
+                    };
                     match delegated_by.filter(|_| *turn == 0) {
                         Some((by, label)) => div()
                             .flex()

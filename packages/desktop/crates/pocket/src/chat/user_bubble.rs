@@ -20,7 +20,7 @@ const COLLAPSED_LINES: usize = 5;
 const LINE_HEIGHT: f32 = 22.;
 const TEXT_SIZE: f32 = 14.5;
 /// A bubble's widest, of the reading width.
-const WIDTH: f32 = 0.78;
+pub(super) const WIDTH: f32 = 0.78;
 /// A sent image's box; the image keeps its shape inside it.
 const IMAGE_MAX_W: f32 = 320.;
 

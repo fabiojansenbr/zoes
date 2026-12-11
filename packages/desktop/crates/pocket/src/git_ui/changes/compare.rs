@@ -33,11 +33,17 @@ pub fn branch_named(against: &Against, base: Option<&str>) -> Option<String> {
     }
 }
 
-/// A chat turn the Compare menu offers, as pocketd checkpointed it.
+/// A chat turn the scope's turn list offers, as pocketd checkpointed it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnChoice {
     /// The chat's title and the turn's number in it.
     pub label: String,
+    /// The turn's number in its chat, from 1.
+    pub number: usize,
+    /// The chat's title.
+    pub chat: String,
+    /// The prompt that started the turn; "" when the chat's timeline isn't held.
+    pub prompt: String,
     pub range: String,
     pub files: usize,
     pub added: usize,
@@ -51,11 +57,16 @@ impl TurnChoice {
     }
 }
 
-/// How many turns the menu lists, newest first.
+/// How many turns the list offers, newest first.
 pub(crate) const TURNS_LISTED: usize = 20;
 
-/// The ended turns of the chats in a work tree, newest first, each numbered among its chat's turns and named by `title`, its chat's title.
-pub fn turn_choices<'a>(turns: impl Iterator<Item = (&'a str, &'a agents::checkpoints::Turn)>, title: impl Fn(&str) -> String) -> Vec<TurnChoice> {
+/// The ended turns of the chats in a work tree, newest first, each numbered among its chat's turns, named by `title`, its chat's
+/// title, and carrying the `prompt` at its item seq.
+pub fn turn_choices<'a>(
+    turns: impl Iterator<Item = (&'a str, &'a agents::checkpoints::Turn)>,
+    title: impl Fn(&str) -> String,
+    prompt: impl Fn(&str, i64) -> Option<String>,
+) -> Vec<TurnChoice> {
     let mut by_chat: std::collections::BTreeMap<&str, Vec<&agents::checkpoints::Turn>> = Default::default();
     for (agent, turn) in turns {
         by_chat.entry(agent).or_default().push(turn);
@@ -66,8 +77,22 @@ pub fn turn_choices<'a>(turns: impl Iterator<Item = (&'a str, &'a agents::checkp
         let name = title(agent);
         for (n, turn) in turns.into_iter().enumerate() {
             let Some(range) = turn.range() else { continue };
+            if turn.files == 0 {
+                continue;
+            }
             let label = format!("Turn {} · {name}", n + 1);
-            out.push(TurnChoice { label, range, files: turn.files, added: turn.added, removed: turn.removed, at: turn.at });
+            let prompt = prompt(agent, turn.item_seq).unwrap_or_default();
+            out.push(TurnChoice {
+                label,
+                number: n + 1,
+                chat: name.clone(),
+                prompt,
+                range,
+                files: turn.files,
+                added: turn.added,
+                removed: turn.removed,
+                at: turn.at,
+            });
         }
     }
     out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.label.cmp(&b.label)));
@@ -83,12 +108,21 @@ pub fn choices(base: Option<&str>, current: &str, branches: &[(String, Option<i6
     out
 }
 
-/// What the scope switch says: `Uncommitted`, or the ref compared against.
-pub fn switch_label(scope: &Scope, against: Option<&str>) -> String {
-    match &scope.against {
-        _ if !scope.compare => "Uncommitted".into(),
-        Against::Turn { label, .. } => label.clone(),
-        _ => format!("vs {}", against.unwrap_or("base")),
+/// Which of the scope's segments is picked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Segment {
+    Uncommitted,
+    Turns,
+    Branch,
+}
+
+impl Segment {
+    pub fn of(scope: &Scope) -> Segment {
+        match &scope.against {
+            _ if !scope.compare => Segment::Uncommitted,
+            Against::Turn { .. } => Segment::Turns,
+            _ => Segment::Branch,
+        }
     }
 }
 
@@ -181,7 +215,7 @@ impl Desktop {
         self.store.scopes.get(cwd).cloned().unwrap_or_default()
     }
 
-    /// The name the Compare menu gives `agent`'s turns: its chat's title.
+    /// The name the turn list gives `agent`'s turns: its chat's title.
     pub(crate) fn turn_title(&self, agent: &str) -> String {
         self.agents.get(agent).map(|a| a.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Chat".into())
     }
@@ -192,9 +226,15 @@ impl Desktop {
         let top = turn.top.clone();
         let Some(range) = turn.range() else { return };
         let turns = self.agents.checkpoints.of(agent).iter().map(|t| (agent, t));
-        let Some(choice) = turn_choices(turns, |a| self.turn_title(a)).into_iter().find(|c| c.range == range) else { return };
+        let Some(choice) = turn_choices(turns, |a| self.turn_title(a), |_, _| None).into_iter().find(|c| c.range == range) else { return };
         self.set_scope(top, Scope { compare: true, against: choice.against() }, cx);
         self.show_panel(workspace::Panel::Changes, cx);
+    }
+
+    /// The first line of the prompt at `item_seq` in `agent`'s chat, if its timeline is held.
+    pub(crate) fn turn_prompt(&self, agent: &str, item_seq: i64) -> Option<String> {
+        let item = self.agents.timelines.get(agent)?.iter().find(|i| i.seq == item_seq && i.kind == "user")?;
+        item.text.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string)
     }
 
     pub(super) fn set_scope(&mut self, cwd: String, scope: Scope, cx: &mut Context<Self>) {
@@ -270,12 +310,6 @@ impl Changes {
         );
     }
 
-    /// The turns the menu offers for what its search holds.
-    pub(super) fn turn_choices(&self, cx: &App) -> Vec<TurnChoice> {
-        let needle = self.search.read(cx).value().trim().to_lowercase();
-        self.inputs.turns.iter().filter(|t| t.label.to_lowercase().contains(&needle)).cloned().collect()
-    }
-
     /// Opens the branch menu emptied and focused, listing the worktree's branches once git has read them.
     pub(crate) fn toggle_compare_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.compare_menu = !self.compare_menu;
@@ -330,7 +364,7 @@ impl Changes {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, CompareView, Landed, branch_named, choices, switch_label, turn_choices};
+    use super::{Choice, CompareView, Landed, Segment, branch_named, choices, turn_choices};
     use agents::checkpoints::Turn;
     use git::FileStat;
     use store::scope::{Against, Scope};
@@ -436,14 +470,6 @@ mod tests {
         assert_eq!(Choice::Branch("origin/feat/z".into()).against(), Against::Ref("origin/feat/z".into()));
     }
 
-    #[test]
-    fn the_switch_says_uncommitted_or_the_ref() {
-        let compare = Scope { compare: true, ..Scope::default() };
-        assert_eq!(switch_label(&Scope::default(), Some("origin/main")), "Uncommitted");
-        assert_eq!(switch_label(&compare, Some("origin/main")), "vs origin/main");
-        assert_eq!(switch_label(&compare, None), "vs base");
-    }
-
     fn turn(item_seq: i64, at: i64, end: &str) -> Turn {
         Turn { item_seq, top: "/w/app".into(), start: format!("s{item_seq}"), end: end.into(), files: 2, at, ..Turn::default() }
     }
@@ -453,18 +479,38 @@ mod tests {
         let a = [turn(1, 10, "e1"), turn(5, 30, "e5"), turn(9, 50, "")];
         let b = [turn(3, 20, "e3")];
         let all = a.iter().map(|t| ("h/a", t)).chain(b.iter().map(|t| ("h/b", t)));
-        let offered = turn_choices(all, |agent| if agent == "h/a" { "Fix login".into() } else { "Docs".into() });
-        let shown: Vec<_> = offered.iter().map(|t| (t.label.as_str(), t.range.as_str())).collect();
-        assert_eq!(shown, [("Turn 2 · Fix login", "s5..e5"), ("Turn 1 · Docs", "s3..e3"), ("Turn 1 · Fix login", "s1..e1")]);
+        let prompt = |agent: &str, seq| (agent == "h/a" && seq == 5).then(|| "make the button blue".to_string());
+        let offered = turn_choices(all, |agent| if agent == "h/a" { "Fix login".into() } else { "Docs".into() }, prompt);
+        let shown: Vec<_> = offered.iter().map(|t| (t.label.as_str(), t.range.as_str(), t.number, t.prompt.as_str())).collect();
+        assert_eq!(
+            shown,
+            [("Turn 2 · Fix login", "s5..e5", 2, "make the button blue"), ("Turn 1 · Docs", "s3..e3", 1, ""), ("Turn 1 · Fix login", "s1..e1", 1, "")]
+        );
     }
 
     #[test]
-    fn a_turn_compares_its_two_checkpoints_and_the_switch_names_it() {
+    fn a_turn_that_changed_no_file_is_left_out_but_keeps_the_numbering() {
+        let quiet = Turn { files: 0, ..turn(3, 20, "e3") };
+        let turns = [turn(1, 10, "e1"), quiet, turn(5, 30, "e5")];
+        let offered = turn_choices(turns.iter().map(|t| ("h/a", t)), |_| "Fix login".into(), |_, _| None);
+        let numbers: Vec<_> = offered.iter().map(|t| t.number).collect();
+        assert_eq!(numbers, [3, 1]);
+    }
+
+    #[test]
+    fn the_scope_picks_uncommitted_a_turn_or_a_branch() {
+        let turn = Against::Turn { range: "s1..e1".into(), label: "Turn 1 · Docs".into() };
+        assert_eq!(Segment::of(&Scope::default()), Segment::Uncommitted);
+        assert_eq!(Segment::of(&Scope { compare: false, against: turn.clone() }), Segment::Uncommitted);
+        assert_eq!(Segment::of(&Scope { compare: true, against: turn }), Segment::Turns);
+        assert_eq!(Segment::of(&Scope { compare: true, against: Against::Ref("main".into()) }), Segment::Branch);
+        assert_eq!(Segment::of(&Scope { compare: true, against: Against::Base }), Segment::Branch);
+    }
+
+    #[test]
+    fn a_turn_compares_its_two_checkpoints() {
         let against = Against::Turn { range: "s1..e1".into(), label: "Turn 1 · Fix login".into() };
         assert_eq!(branch_named(&against, Some("origin/main")), Some("s1..e1".into()));
-        let scope = Scope { compare: true, against };
-        assert_eq!(switch_label(&scope, Some("s1..e1")), "Turn 1 · Fix login");
-        assert_eq!(switch_label(&Scope { compare: false, ..scope }, Some("s1..e1")), "Uncommitted");
     }
 
     #[test]

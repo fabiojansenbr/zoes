@@ -345,13 +345,36 @@ impl Desktop {
             }
             Event::Btw { request, answer } => self.chat_btw_answered(&request, answer, cx),
             Event::RewindPreview { agent, preview } => match preview {
-                Ok(preview) => self.arrive(Confirm::Rewind { agent, preview }, cx),
-                Err(message) => self.fail(message, cx),
+                Ok(preview) => {
+                    let seq = preview.item_seq;
+                    let resend = self.resend_for(&agent, seq).is_some();
+                    if resend && !crate::chat::resend::asks_first(&preview) {
+                        self.rewind(&agent, seq, false);
+                    } else if resend {
+                        self.arrive(Confirm::Rewind { agent, seq, preview: Some(preview), resend }, cx);
+                    } else {
+                        self.confirm.update(cx, |c, _| c.previewed(&agent, preview));
+                    }
+                }
+                Err(message) => {
+                    self.chat_resend_dropped(&agent, window, cx);
+                    if matches!(self.confirm.read(cx).kind(), Some(Confirm::Rewind { agent: a, .. }) if *a == agent) {
+                        self.close_overlay(window, cx);
+                    }
+                    self.fail(message, cx);
+                }
             },
             Event::Rewound { agent, rewound } => {
                 match &rewound {
-                    Ok(r) => self.chat_take_back(&agent, &r.prompt, window, cx),
-                    Err(message) => self.fail(message.clone(), cx),
+                    Ok(r) => {
+                        if !self.chat_resend(&agent, cx) {
+                            self.chat_take_back(&agent, &r.prompt, window, cx);
+                        }
+                    }
+                    Err(message) => {
+                        self.chat_resend_dropped(&agent, window, cx);
+                        self.fail(message.clone(), cx);
+                    }
                 }
                 cx.notify();
                 return Some(Event::Rewound { agent, rewound });

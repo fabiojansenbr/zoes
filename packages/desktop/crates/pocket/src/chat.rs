@@ -21,6 +21,7 @@ mod pr_link;
 pub(crate) mod question;
 mod question_marker;
 mod quote_card;
+pub(crate) mod resend;
 mod reveal;
 pub(crate) mod selectable;
 mod selection;
@@ -96,6 +97,8 @@ pub(crate) struct ChatState {
     /// The queued entry each agent's composer text was taken from, which its next send replaces.
     pub(crate) editing: HashMap<String, String>,
     pub(crate) find: find_bar::FindBar,
+    /// A sent prompt's edit, waiting for its chat to go back to before the prompt.
+    pub(crate) resend: Option<resend::Resend>,
 }
 
 impl ChatState {
@@ -131,6 +134,7 @@ impl ChatState {
                 dock,
                 diagrams,
                 editing: HashMap::new(),
+                resend: None,
                 find,
             },
             subs,
@@ -319,7 +323,12 @@ impl Desktop {
             ShowHosts => self.show_hosts(window, cx),
             ShowPr => self.show_pr_side(cx),
             ShowTurn(seq) => self.show_turn(agent, *seq, cx),
-            EditFrom(seq) => self.outbox.rewind_preview(agent, *seq),
+            EditFrom(seq) => {
+                self.chats.resend = None;
+                self.outbox.rewind_preview(agent, *seq);
+                self.arrive(crate::desktop::chrome::Confirm::Rewind { agent: agent.to_string(), seq: *seq, preview: None, resend: false }, cx);
+            }
+            EditAndSend(seq, text) => self.chat_edit_and_send(agent, *seq, text.clone()),
             SendFix(checks, threads) => self.send_fix(checks, threads, false, cx),
             Scrolled(away) => self.delegated_scrolled(agent, *away, window, cx),
             ReachedTop => self.outbox.older(agent),

@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 457] = [
+const STEPS: [(&str, Step); 458] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -904,6 +904,15 @@ const STEPS: [(&str, Step); 457] = [
         }
     }),
     ("rewind-files", |d, _, cx| d.confirm.update(cx, |c, cx| c.accept(cx))),
+    // The shown chat's second to last prompt open to edit in place, as its pencil opens it.
+    ("edit-prompt", |d, window, cx| {
+        let Some(agent) = d.session().map(str::to_string) else { return };
+        let turns = d.agents.checkpoints.of(&agent);
+        let Some(seq) = turns.iter().rev().nth(1).or(turns.last()).map(|t| t.item_seq) else { return };
+        if let Some(view) = d.chats.views.get(&agent).cloned() {
+            view.update(cx, |v, cx| v.edit_at(seq, window, cx));
+        }
+    }),
     // The design's account machines as this Mac's links would show them; the fixture's addresses aren't dialled.
     ("cloud-machines", |d, _, cx| {
         let plan = &mut d.fleet.cloud.plan;

@@ -91,6 +91,9 @@ pub struct Agents {
     pub queues: Queues,
     /// Each chat's turns, from its pocketd's `checkpoint.list` and `checkpoint.update`.
     pub checkpoints: checkpoints::Checkpoints,
+    /// Chats asked to go back to before the prompt at this item seq: the reset the rewind brings cuts their items there
+    /// rather than dropping them all, so the transcript doesn't blank and refill.
+    pub rewinding: HashMap<String, i64>,
     /// The pocketds that keep checkpoints and rewind their chats: this Mac's as "", a host's by its id.
     pub rewinders: HashSet<String>,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
@@ -259,8 +262,12 @@ impl Agents {
             Event::Ports(ports) => _ = self.ports.insert(source.unwrap_or_default().to_string(), ports),
             Event::Checkpoints { agent, turns } => self.checkpoints.replace(&agent, turns),
             Event::Checkpoint { agent, turn } => self.checkpoints.update(&agent, turn),
-            Event::Rewound { agent, rewound: Ok(r) } => self.checkpoints.cut(&agent, r.item_seq),
-            Event::Rewound { .. } | Event::RewindPreview { .. } => {}
+            Event::Rewound { agent, rewound: Ok(r) } => {
+                self.checkpoints.cut(&agent, r.item_seq);
+                self.cut_items(&agent, r.item_seq);
+            }
+            Event::Rewound { agent, rewound: Err(_) } => _ = self.rewinding.remove(&agent),
+            Event::RewindPreview { .. } => {}
             Event::AutomationError(_)
             | Event::BoardError(_)
             | Event::BoardMutation { .. }
@@ -327,10 +334,25 @@ impl Agents {
     /// Drops the items held for `a` once pocketd started its timeline over, so the old conversation doesn't stay above the new one.
     fn drop_if_reset(&mut self, a: &Summary) {
         if self.get(&a.id).is_some_and(|x| x.resets != a.resets) {
+            if let Some(seq) = self.rewinding.remove(&a.id) {
+                return self.cut_items(&a.id, seq);
+            }
             self.loaded.remove(&a.id);
             if self.timelines.remove(&a.id).is_some() {
                 *self.revisions.entry(a.id.clone()).or_default() += 1;
             }
+        }
+    }
+
+    /// Notes that `agent` was asked to go back to before the prompt at `item_seq`.
+    pub fn rewinding(&mut self, agent: &str, item_seq: i64) {
+        self.rewinding.insert(agent.to_string(), item_seq);
+    }
+
+    fn cut_items(&mut self, agent: &str, item_seq: i64) {
+        if let Some(t) = self.timelines.get_mut(agent) {
+            t.retain(|x| x.seq < item_seq);
+            *self.revisions.entry(agent.to_string()).or_default() += 1;
         }
     }
 
@@ -787,6 +809,23 @@ mod tests {
         let texts = |id: &str| a.timelines.get(id).map(|t| t.iter().map(|i| i.text.clone()).collect::<Vec<_>>()).unwrap_or_default();
         assert_eq!(texts("a"), ["new"]);
         assert!(texts("b").is_empty(), "a reset seen in a whole list drops too");
+    }
+
+    #[test]
+    fn a_rewind_cuts_the_chat_at_its_prompt_rather_than_dropping_it() {
+        let mut a = Agents::default();
+        let agent = |resets| Summary { id: "a".into(), resets, ..Default::default() };
+        let item = |seq: i64| Item { id: seq.to_string(), seq, kind: "assistant".into(), ..Default::default() };
+        let seqs = |a: &Agents| a.timelines["a"].iter().map(|i| i.seq).collect::<Vec<_>>();
+        a.apply(Event::Agents(vec![agent(0)]));
+        a.apply(Event::Page { agent: "a".into(), items: (1..=6).map(item).collect(), max_seq: 6 });
+        a.rewinding("a", 4);
+        let before = a.revision("a");
+        a.apply(Event::Agent(Box::new(agent(1))));
+        assert_eq!(seqs(&a), [1, 2, 3], "the items before the prompt stay on screen");
+        assert!(a.revision("a") > before && a.loaded.contains("a"));
+        a.apply(Event::Agent(Box::new(agent(2))));
+        assert!(!a.timelines.contains_key("a"), "a later reset starts the chat over");
     }
 
     #[test]
