@@ -10,8 +10,8 @@ use workspace::tree::{PaneId, Rect};
 
 const TOOLS: [Panel; 6] = [Panel::Terminal, Panel::Browser, Panel::Files, Panel::Changes, Panel::PullRequest, Panel::Simulator];
 
-/// A tile's width: two sit in a row of the menu.
-const TILE_W: f32 = 168.;
+/// A tile's width: two sit in a row of the menu. Off a Mac its key reads "Ctrl+Shift+4", not "⌘⇧4".
+const TILE_W: f32 = if cfg!(target_os = "macos") { 168. } else { 220. };
 
 /// How far a pane's edge may sit from the main area's and still touch it.
 const TOLERANCE: f32 = 1.;
@@ -94,8 +94,10 @@ impl Panels {
                     .hover(|s| s.bg(FILL_2))
                     .active(|s| s.bg(FILL_3))
                     .child(icon(panel_icon(panel), 14., TEXT_2))
-                    .child(div().whitespace_nowrap().child(panel_label(panel)))
-                    .child(div().ml_auto().flex().items_center().gap(px(8.)).children(open.then(|| ui::dot(6., SUCCESS))).children(key.as_deref().map(ui::kbd)))
+                    .child(div().flex_1().min_w_0().truncate().child(panel_label(panel)))
+                    .child(
+                        div().flex().flex_none().items_center().gap(px(8.)).children(open.then(|| ui::dot(6., SUCCESS))).children(key.as_deref().map(ui::kbd)),
+                    )
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelsEvent::Tool(panel, pane))))
             })
             .collect();
