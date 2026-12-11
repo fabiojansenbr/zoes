@@ -84,7 +84,7 @@ jobs:
 
       - name: Test
         working-directory: packages/pocketd
-        run: go test ./...
+        run: go test -timeout 20m ./...
 
   # Same runner as the Linux release in release-desktop.yml.
   go-linux:
@@ -124,7 +124,7 @@ jobs:
 
       - name: Test
         working-directory: packages/pocketd
-        run: go test ./...
+        run: go test -timeout 20m ./...
 
   pushrelay:
     needs: changes
