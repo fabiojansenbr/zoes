@@ -425,7 +425,7 @@ pub(crate) fn paste_or_edit(page: &Surface, edit: web::Edit, cx: &App) {
         return page.edit(edit);
     }
     if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()).filter(|t| !t.is_empty()) {
-        page.send(web::Input::Text(text));
+        page.send(web::Input::Paste(text));
     }
 }
 

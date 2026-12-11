@@ -24,6 +24,9 @@ use std::time::Instant;
 
 pub use engine::{Gpu, pump, set_gpu, set_profile, set_waker, subprocess};
 
+/// No range: an input method's text goes where the caret is. CEF reads a null range as the empty one at 0.
+const NO_RANGE: cef::Range = cef::Range { from: u32::MAX, to: u32::MAX };
+
 /// A frame of a page on the app's GPU.
 #[derive(Clone)]
 pub struct Texture {
@@ -389,10 +392,18 @@ impl Page {
             Input::Text(text) => match text.encode_utf16().collect::<Vec<_>>()[..] {
                 // A character typed goes as a key's char, as a keyboard sends it; more, or an input method's commit, as text.
                 [c] => self.char(c, 0),
-                _ => host.ime_commit_text(Some(&text.as_str().into()), None, 0),
+                _ => host.ime_commit_text(Some(&text.as_str().into()), Some(&NO_RANGE), 0),
             },
             Input::Compose(text) if text.is_empty() => host.ime_cancel_composition(),
-            Input::Compose(text) => host.ime_set_composition(Some(&text.as_str().into()), None, None, None),
+            Input::Compose(text) => host.ime_set_composition(Some(&text.as_str().into()), None, Some(&NO_RANGE), None),
+            Input::Paste(text) => {
+                self.shared.touched.set(Some(Instant::now()));
+                // As the page's own paste would: one undoable edit, newlines kept where the field takes them.
+                let text = serde_json::to_string(&text).unwrap_or_default();
+                if let Some(frame) = self.browser().focused_frame().or_else(|| self.browser().main_frame()) {
+                    frame.execute_java_script(Some(&format!("document.execCommand('insertText', false, {text})").as_str().into()), None, 0);
+                }
+            }
         }
     }
 

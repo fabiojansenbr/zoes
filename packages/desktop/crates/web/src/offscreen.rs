@@ -69,6 +69,8 @@ pub enum Input {
     Text(String),
     /// An input method's text being composed; empty ends it.
     Compose(String),
+    /// Text pasted into the focused field, as one edit.
+    Paste(String),
 }
 
 /// The pointer a page asks for over itself.

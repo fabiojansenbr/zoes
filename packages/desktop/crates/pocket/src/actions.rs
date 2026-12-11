@@ -219,6 +219,12 @@ pub fn bindings() -> Vec<KeyBinding> {
         out.push(bind("cmd-shift-o", OpenWorktreeIn, None));
         out.push(bind("cmd-m", Minimize, None));
     }
+    if cfg!(target_os = "linux") {
+        // The other copy, cut and paste keys, which Omarchy's Super+C/X/V send; written for macOS, as ⌘ becomes Ctrl.
+        out.push(bind("cmd-insert", PageEdit(web::Edit::Copy), Some(browser::CONTEXT)));
+        out.push(bind("shift-delete", PageEdit(web::Edit::Cut), Some(browser::CONTEXT)));
+        out.push(bind("shift-insert", PageEdit(web::Edit::Paste), Some(browser::CONTEXT)));
+    }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));
     out.extend((1..=7).map(|n| bind(&format!("{PANEL_MODS}-{n}"), TogglePanel(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
