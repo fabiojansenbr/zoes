@@ -8,7 +8,7 @@ use theme::*;
 use workspace::Panel;
 use workspace::tree::{PaneId, Rect};
 
-const TOOLS: [Panel; 5] = [Panel::Terminal, Panel::Browser, Panel::Files, Panel::Changes, Panel::PullRequest];
+const TOOLS: [Panel; 6] = [Panel::Terminal, Panel::Browser, Panel::Files, Panel::Changes, Panel::PullRequest, Panel::Simulator];
 
 /// A tile's width: two sit in a row of the menu.
 const TILE_W: f32 = 168.;

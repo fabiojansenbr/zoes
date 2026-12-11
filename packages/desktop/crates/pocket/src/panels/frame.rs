@@ -194,7 +194,7 @@ impl Desktop {
             Panel::Files => self.explorer_view(cx).into_any_element(),
             Panel::Changes => self.changes_list(cx).into_any_element(),
             Panel::PullRequest => self.pr.clone().into_any_element(),
-            Panel::Browser | Panel::Terminal => div().into_any_element(),
+            Panel::Browser | Panel::Terminal | Panel::Simulator => div().into_any_element(),
         };
         div().w_full().flex_1().min_h_0().flex().flex_col().child(body).into_any_element()
     }

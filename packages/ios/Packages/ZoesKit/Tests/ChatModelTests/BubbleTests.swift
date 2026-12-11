@@ -10,7 +10,7 @@ func aBubbleShowsChipsLinksAndCode() {
     #expect(
         s == [
             .init("/review-pr", .command), .init(" focus on ", .plain), .init("connect.ts", .mention(path: "src/connect.ts")), .init(" and ", .plain),
-            .init("github.com/acme/ferry/issues/212", .link(url: "http://github.com/acme/ferry/issues/212")), .init(" with ", .plain),
+            .init("github.com/acme/ferry/issues/212", .link(url: "https://github.com/acme/ferry/issues/212")), .init(" with ", .plain),
             .init("WalletTimeout", .code),
         ])
 }
@@ -22,7 +22,7 @@ func aFileNameOrAnEmailIsNoLink() {
     }
     #expect(links("fix parser.rs and notes.md, mail a@b.com").isEmpty)
     #expect(links("see src/utils.rs").isEmpty)
-    #expect(links("go to https://x.io/a?b=1, then www.apple.com or github.com/a/b.") == ["https://x.io/a?b=1", "http://www.apple.com", "http://github.com/a/b"])
+    #expect(links("go to https://x.io/a?b=1, then www.apple.com or github.com/a/b.") == ["https://x.io/a?b=1", "https://www.apple.com", "https://github.com/a/b"])
     #expect(links("ftp://x.com/a mailto:a@b.co").isEmpty)
 }
 

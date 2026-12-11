@@ -9,6 +9,17 @@ public enum DaemonEndpoint {
         return URL(string: "\(onTailnet(name) ? "ws" : "wss")://\(host)")
     }
 
+    /// pocketd's Simulator page at `host` rather than the loopback address `page` names, with its own close button.
+    /// Nil off the tailnet, where pocketd speaks only TLS a web view can't trust.
+    public static func simPage(_ page: String, host: String, dark: Bool) -> URL? {
+        guard let colon = host.lastIndex(of: ":"), onTailnet(String(host[..<colon])), let path = URLComponents(string: page)?.percentEncodedPath,
+            var url = URLComponents(string: "http://\(host)")
+        else { return nil }
+        url.percentEncodedPath = path
+        url.queryItems = [URLQueryItem(name: "theme", value: dark ? "dark" : "light"), URLQueryItem(name: "close", value: "1")]
+        return url.url
+    }
+
     public static func onTailnet(_ hostname: String) -> Bool {
         if hostname == "localhost" || hostname == "[::1]" || hostname.hasSuffix(".ts.net") { return true }
         if hostname.lowercased().hasPrefix("[fd7a:115c:a1e0:") { return true }

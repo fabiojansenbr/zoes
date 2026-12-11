@@ -18,6 +18,8 @@ pub(crate) struct Slot {
 
 struct Look {
     url: String,
+    /// The Simulator's page draws its own bar.
+    sim: bool,
     back: bool,
     forward: bool,
     loading: bool,
@@ -149,7 +151,7 @@ impl Render for BrowserPane {
                 }
             })));
         let (page, focus, focused, menu) = (look.page.clone(), look.focus.clone(), look.focus.is_some(), look.menu);
-        let shot = look.shot.clone();
+        let (shot, sim) = (look.shot.clone(), look.sim);
         self.look = Some(look);
         let place = canvas(
             |_, _, _| {},
@@ -180,7 +182,7 @@ impl Render for BrowserPane {
             .on_action(cx.listener(Self::back))
             .on_action(cx.listener(Self::forward))
             .on_action(cx.listener(Self::page_edit))
-            .child(bar)
+            .when(!sim, |d| d.child(bar))
             .child(div().flex_1().min_h_0().relative().child(place).when_some(shot, |d, shot| d.child(img(shot).absolute().inset_0().size_full().opacity(0.6))))
     }
 }
@@ -231,6 +233,7 @@ impl Desktop {
         }
         let look = Look {
             url: b.url.clone(),
+            sim: b.sim,
             back: b.page.as_ref().is_some_and(|p| p.can_go_back()),
             forward: b.page.as_ref().is_some_and(|p| p.can_go_forward()),
             loading: b.loading,

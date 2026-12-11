@@ -13,6 +13,7 @@ pub mod ports;
 pub mod providers;
 pub mod queue;
 pub mod registry;
+mod sim;
 pub mod teams;
 pub mod tickets;
 pub mod updates;
@@ -45,7 +46,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 use automations::Automations;
 use caps::{
     ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
-    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, WORKTREES_CAP,
+    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, SIM_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -269,7 +270,8 @@ impl Agents {
             | Event::RemoteControl { .. }
             | Event::Mcp { .. }
             | Event::McpActFailed { .. }
-            | Event::PortStopped { .. } => {}
+            | Event::PortStopped { .. }
+            | Event::SimOpened(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
             Event::Cloud(_) | Event::Reach(_) => {}
         }
@@ -344,6 +346,11 @@ impl Agents {
     /// pocketd names a session and its Worktree or Local again from its latest conversation.
     pub fn retitle_offered(&self) -> bool {
         self.caps.iter().any(|c| c == RETITLE_CAP) && !self.observe_only()
+    }
+
+    /// pocketd streams this Mac's iOS Simulator to a page.
+    pub fn sim_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == SIM_CAP) && !self.observe_only()
     }
 
     /// pocketd keeps Locals and takes this client's changes to them.

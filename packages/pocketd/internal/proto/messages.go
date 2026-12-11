@@ -319,6 +319,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			ok = decode(f, &m)
 			break
 		}
+		if decode := simVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
 		decode := phoneVerb(m.Type)
 		ok = decode != nil && decode(f, &m)
 	}

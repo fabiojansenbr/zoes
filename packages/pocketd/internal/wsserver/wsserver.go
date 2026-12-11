@@ -11,6 +11,7 @@ import (
 	"pocketd/internal/machine"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +38,7 @@ import (
 	"pocketd/internal/ports"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/sim"
 	"pocketd/internal/skills"
 	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
@@ -126,6 +128,10 @@ type Server struct {
 	// Ports serves the ports.v1 verbs and feed; nil serves none.
 	Ports *ports.Monitor
 
+	// Sim serves sim.v1 and its page under sim.Prefix, on SimPort's loopback listener; nil serves neither.
+	Sim     *sim.Service
+	SimPort func() int
+
 	// Skills keeps what skills.list last found; nil serves none.
 	Skills *skills.Store
 	// Orch runs prompts, stops and the queue as commands; nil drives agents directly.
@@ -203,6 +209,11 @@ type conn struct {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The TLS listeners face the LAN and the internet; the page is for loopback and the tailnet's plain http.
+	if s.Sim != nil && r.TLS == nil && strings.HasPrefix(r.URL.Path, sim.Prefix) {
+		s.Sim.ServeHTTP(w, r)
+		return
+	}
 	ip := remoteIP(r)
 	// Socket conns all have the zero address, so per-address limits would let
 	// one PTY peer lock the owner out. The hello timeout still bounds them.
@@ -742,6 +753,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.terminalVerb(m)
 	case "ports.list", "port.stop":
 		return c.portVerb(m)
+	case "sim.open":
+		return c.simVerb(m)
 	case "worktree.create", "worktree.delete", "worktree.inspect", "branch.list", "account.list", "agent.account":
 		return c.workspaceVerb(m)
 	case "git.status", "git.watch", "git.diff", "git.log", "git.commit", "git.stage", "git.discard", "git.commit.create", "git.push", "git.pull", "git.compare":

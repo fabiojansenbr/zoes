@@ -220,7 +220,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         out.push(bind("cmd-m", Minimize, None));
     }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));
-    out.extend((1..=6).map(|n| bind(&format!("{PANEL_MODS}-{n}"), TogglePanel(n), None)));
+    out.extend((1..=7).map(|n| bind(&format!("{PANEL_MODS}-{n}"), TogglePanel(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
     out.extend((1..=9).map(|n| bind(&format!("ctrl-{n}"), JumpTo(n), None)));
     // ⌃n is the session jump above, so spaces take ⌃⌘n.
@@ -388,10 +388,10 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_key_toggles_the_nth_panel_and_only_the_six_have_one() {
+    fn a_panel_key_toggles_the_nth_panel_and_only_the_seven_have_one() {
         let key = |n: u8| bound(&format!("{PANEL_MODS}-{n}"));
-        assert_eq!([key(1), key(6)], [["desktop::TogglePanel"], ["desktop::TogglePanel"]]);
-        assert!(key(7).is_empty());
+        assert_eq!([key(1), key(7)], [["desktop::TogglePanel"], ["desktop::TogglePanel"]]);
+        assert!(key(8).is_empty());
     }
 
     #[test]

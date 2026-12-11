@@ -82,4 +82,16 @@ struct DaemonEndpointTests {
         #expect(DaemonEndpoint.url(host: "127.0.0.01:4517")?.scheme == "wss")
         #expect(DaemonEndpoint.url(host: "100.64.0.0:4517")?.scheme == "ws")
     }
+
+    @Test("the Simulator page opens on the host's own address, with the app's theme and a close button")
+    func simPage() {
+        let page = "http://127.0.0.1:4517/sim/2f775a75/"
+        #expect(DaemonEndpoint.simPage(page, host: "100.77.122.82:4517", dark: true)?.absoluteString == "http://100.77.122.82:4517/sim/2f775a75/?theme=dark&close=1")
+        #expect(DaemonEndpoint.simPage(page, host: "mac.tail1234.ts.net:4517", dark: false)?.absoluteString == "http://mac.tail1234.ts.net:4517/sim/2f775a75/?theme=light&close=1")
+    }
+
+    @Test("the Simulator page is only reached over the tailnet, since it is plain http", arguments: ["192.168.1.5:4517", "example.com:443", "100.128.0.1:4517", "no-port"])
+    func simPageOffTailnet(host: String) {
+        #expect(DaemonEndpoint.simPage("http://127.0.0.1:4517/sim/2f775a75/", host: host, dark: true) == nil)
+    }
 }

@@ -35,6 +35,9 @@ private struct HostedChat: View {
     /// Set once `show` has made the tree's entry, which `body` must not make.
     @State private var changes: TreeChanges?
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var simulator: SimulatorPage?
+    @State private var toast: Toast?
 
     init(host: HostModel, agentId: String, open: @escaping (Route) -> Void) {
         self.host = host
@@ -50,6 +53,8 @@ private struct HostedChat: View {
         ChatScreen(
             store: store, machine: host.name, host: host, openAgent: { open(.subAgent(mac: mac, agentId: agentId, callId: $0)) },
             openLink: { follow($0, in: store) }, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
+        .toast($toast)
+        .simulator($simulator, toast: $toast) { simulated($0) }
         .task(id: cwd) {
             guard let cwd else {
                 changes = nil
@@ -81,7 +86,36 @@ private struct HostedChat: View {
         if host.hello?.has(Caps.gh) == true {
             items.append(ChatMenuItem(title: "Pull request", icon: .prOpen) { open(.pullRequest(mac: mac, tree: cwd, chat: agentId)) })
         }
+        if host.hello?.has(Caps.sim) == true, !Composer.observeOnly(host.hello?.scopes ?? []) {
+            items.append(ChatMenuItem(title: "Simulator", icon: .phone) { openSimulator() })
+        }
         return items
+    }
+
+    private func openSimulator() {
+        Task {
+            do {
+                guard let url = try await host.simulatorPage(dark: colorScheme == .dark) else {
+                    return toast = Toast("The Simulator opens over Tailscale only")
+                }
+                simulator = SimulatorPage(url: url)
+            } catch {
+                if let text = ErrorText.describe(error, mac: host.name) { toast = Toast(text) }
+            }
+        }
+    }
+
+    /// A screenshot joins the draft; a prompt goes to the agent, or into the draft when it can't take one now.
+    private func simulated(_ post: SimulatorPost) {
+        switch post {
+        case .shot(let path, let thumbnail):
+            store.draft.images.append(.init(id: UUID().uuidString, name: (path as NSString).lastPathComponent, path: path, thumbnail: thumbnail))
+        case .ask(let text):
+            if !store.send(text: text) { store.draft.text = store.draft.text.isEmpty ? text : store.draft.text + "\n\n" + text }
+            simulator = nil
+        case .close:
+            simulator = nil
+        }
     }
 
     /// A file opens in Files at its line; a link to the worktree's own pull request opens it here, any other on the web.

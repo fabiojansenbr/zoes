@@ -1,4 +1,5 @@
 mod pick;
+mod simulator;
 pub(crate) mod view;
 
 use crate::actions::NewBrowser;
@@ -28,10 +29,15 @@ pub(crate) struct Browser {
     pub(crate) picking: bool,
     /// The agent whose chat took this page's last pick; its elements of this page show as badges while picking.
     pub(crate) picked_into: Option<String>,
+    /// Whether this is the Simulator's tab, showing pocketd's page without the address bar.
+    pub(crate) sim: bool,
 }
 
 impl Browser {
     pub(crate) fn label(&self) -> &str {
+        if self.sim {
+            return "Simulator";
+        }
         [self.title.as_str(), web::host(&self.url)].into_iter().find(|t| !t.is_empty()).unwrap_or("New tab")
     }
 }
@@ -46,6 +52,8 @@ pub struct Browsers {
     pub(crate) shown: HashSet<u64>,
     events: UnboundedSender<(u64, web::Event)>,
     shots: UnboundedSender<(u64, Option<Vec<u8>>)>,
+    /// The Simulator's page, once pocketd has given it.
+    sim_url: Option<String>,
 }
 
 impl Browsers {
@@ -80,7 +88,7 @@ impl Browsers {
             }
         })
         .detach();
-        Self { tabs: HashMap::new(), next: 0, panes: HashMap::new(), focus: cx.focus_handle(), shown: HashSet::new(), events, shots }
+        Self { tabs: HashMap::new(), next: 0, panes: HashMap::new(), focus: cx.focus_handle(), shown: HashSet::new(), events, shots, sim_url: None }
     }
 
     fn open(&mut self) -> u64 {
@@ -254,6 +262,7 @@ impl Desktop {
                     self.pick_into_chat(id, element, cx);
                 }
             }
+            web::Event::Posted(body) => self.on_sim_post(id, &body, cx),
             web::Event::PickEnded => {
                 b.picking = false;
                 if let Some(page) = &b.page {

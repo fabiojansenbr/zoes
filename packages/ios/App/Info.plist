@@ -36,6 +36,11 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Zoes scans the pairing code your Mac shows, and takes photos you attach in chat.</string>
 	<key>NSLocalNetworkUsageDescription</key>

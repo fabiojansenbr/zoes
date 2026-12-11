@@ -19,6 +19,7 @@ pub(super) const PROMPT: &str = "prompt-";
 pub(super) const COMMANDS: &str = "commands-";
 pub(super) const BTW: &str = "btw-";
 pub(super) const RETITLE: &str = "retitle-";
+pub(super) const SIM: &str = "sim-";
 pub(super) const REMOTE_CONTROL: &str = "remotecontrol-";
 pub(super) const MCP: &str = "mcp-";
 pub(super) const MCP_ACT: &str = "mcpact-";

@@ -57,7 +57,10 @@ impl Desktop {
             Tab::Panel(panel) => {
                 Kind::Panel { icon: panel_icon(*panel), tint: None, text: text(), count: self.panel_count(*panel, cx), totals: None, failing: false }
             }
-            Tab::Web(id) => Kind::Web { id: *id, loading: self.browsers.tabs.get(id).is_some_and(|b| b.loading), text: text() },
+            Tab::Web(id) => {
+                let b = self.browsers.tabs.get(id);
+                Kind::Web { id: *id, loading: b.is_some_and(|b| b.loading), sim: b.is_some_and(|b| b.sim), text: text() }
+            }
             Tab::Doc(Doc::Commit(_)) => Kind::Commit { text: text() },
             Tab::Doc(doc @ (Doc::File(path) | Doc::Diff(path) | Doc::CommitFile { path, .. } | Doc::PrFile { path, .. } | Doc::CompareFile { path, .. })) => {
                 let totals = match doc {
@@ -97,6 +100,7 @@ pub(crate) fn panel_label(panel: Panel) -> &'static str {
         Panel::PullRequest => "Pull request",
         Panel::Browser => "Browser",
         Panel::Terminal => "Terminal",
+        Panel::Simulator => "Simulator",
     }
 }
 
@@ -108,6 +112,7 @@ pub(crate) fn panel_icon(panel: Panel) -> &'static str {
         Panel::PullRequest => "github",
         Panel::Browser => "globe",
         Panel::Terminal => "terminal",
+        Panel::Simulator => "phone",
     }
 }
 
@@ -121,6 +126,7 @@ enum Kind {
     Web {
         id: u64,
         loading: bool,
+        sim: bool,
         text: String,
     },
     Commit {
@@ -169,8 +175,9 @@ impl Lead {
         let label = |text: String| (!compact).then(|| div().flex_1().truncate().child(text));
         let count = |n: usize| (!compact && n > 0).then(|| div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(n.to_string()));
         match kind {
-            Kind::Web { id, loading, text } => {
-                let icon = if loading { spinner(format!("tab-loading:{id}"), 13., ink).into_any_element() } else { icon("globe", 14., ink).into_any_element() };
+            Kind::Web { id, loading, sim, text } => {
+                let glyph = if sim { "phone" } else { "globe" };
+                let icon = if loading { spinner(format!("tab-loading:{id}"), 13., ink).into_any_element() } else { icon(glyph, 14., ink).into_any_element() };
                 row.child(lead(icon)).children(label(text))
             }
             Kind::Commit { text } => {

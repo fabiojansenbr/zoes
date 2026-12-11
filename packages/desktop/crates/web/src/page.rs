@@ -42,6 +42,8 @@ pub enum Event {
     Picked(crate::Element),
     /// Esc in the page turned the picker off.
     PickEnded,
+    /// Any other message the page's script posted to `window.ipc`; any page may post one, so the tab decides what it trusts.
+    Posted(String),
 }
 
 /// Edits WKWebView takes only as responder actions: without an Edit menu, ⌘C in the page copies nothing.
@@ -123,11 +125,7 @@ impl Page {
             .with_initialization_script(crate::pick::SCRIPT)
             .with_ipc_handler(move |request| match request.body().as_str() {
                 "moved" => ipc(Event::Moved),
-                body => {
-                    if let Some(event) = crate::pick::event(body) {
-                        ipc(event);
-                    }
-                }
+                body => ipc(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string()))),
             })
             .with_on_page_load_handler(move |event, url| {
                 loads(match event {

@@ -217,7 +217,8 @@ public enum Bubble {
             let written = text[range].lowercased()
             guard written.hasPrefix("http") || written.hasPrefix("www.") || written.contains("/") else { return nil }
             let lower = text.utf8.distance(from: text.utf8.startIndex, to: range.lowerBound)
-            return (lower..<lower + text[range].utf8.count, url.absoluteString)
+            // The detector's scheme for a bare address differs by OS version.
+            return (lower..<lower + text[range].utf8.count, written.hasPrefix("http") ? url.absoluteString : "https://\(text[range])")
         }
     }
 

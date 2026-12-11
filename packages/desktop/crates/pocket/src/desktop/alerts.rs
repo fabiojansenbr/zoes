@@ -349,6 +349,7 @@ impl Desktop {
                 self.fail("Couldn't name the session from its prompt", cx);
                 cx.notify();
             }
+            Event::SimOpened(url) => self.sim_opened(url, window, cx),
             Event::RetitleFailed(reason) => {
                 self.fail(format!("Couldn't regenerate the title: {reason}"), cx);
                 cx.notify();

@@ -212,6 +212,8 @@ pub enum Event {
     TeamError(String),
     /// What listens under a pocketd's terminals, sent whole on each change.
     Ports(Vec<crate::ports::Port>),
+    /// The Simulator page's URL, or why pocketd wouldn't serve it.
+    SimOpened(Result<String, String>),
     /// pocketd's answer to the `port.stop` sent as `request`: the pid it stopped, or why it couldn't.
     PortStopped {
         request: String,

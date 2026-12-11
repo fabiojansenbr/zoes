@@ -49,6 +49,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case terminalClose(ClientMessage.TerminalRef)
     case portsList
     case portStop(ClientMessage.PortStop)
+    case simOpen
     case worktreeCreate(ClientMessage.WorktreeCreate)
     case projectAdd(ClientMessage.ProjectAdd)
     case projectRemove(ClientMessage.ProjectPath)
@@ -166,6 +167,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "terminal.close": self = .terminalClose(try ClientMessage.TerminalRef(from: decoder))
         case "ports.list": self = .portsList
         case "port.stop": self = .portStop(try ClientMessage.PortStop(from: decoder))
+        case "sim.open": self = .simOpen
         case "worktree.create": self = .worktreeCreate(try ClientMessage.WorktreeCreate(from: decoder))
         case "project.add": self = .projectAdd(try ClientMessage.ProjectAdd(from: decoder))
         case "project.remove": self = .projectRemove(try ClientMessage.ProjectPath(from: decoder))
@@ -280,7 +282,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .boardMove(let m): try m.encode(to: encoder)
         case .boardLimit(let m): try m.encode(to: encoder)
         case .terminalList: break
-        case .portsList: break
+        case .portsList, .simOpen: break
         case .portStop(let m): try m.encode(to: encoder)
         case .terminalAttach(let m): try m.encode(to: encoder)
         case .terminalDetach(let m): try m.encode(to: encoder)
@@ -400,6 +402,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .terminalClose: "terminal.close"
         case .portsList: "ports.list"
         case .portStop: "port.stop"
+        case .simOpen: "sim.open"
         case .worktreeCreate: "worktree.create"
         case .projectAdd: "project.add"
         case .projectRemove: "project.remove"

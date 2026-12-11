@@ -51,7 +51,7 @@ impl Desktop {
         self.focus_or_open(panel, Place::Pane(Some(here)), window, cx);
     }
 
-    /// A browser or a terminal: focused where one is, else opened at `place`.
+    /// A browser, a terminal or the Simulator: focused where one is, else opened at `place`.
     fn focus_or_open(&mut self, panel: Panel, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.place(cx) else { return };
         let tabs = self.workspace(&tree, cx, |w| {
@@ -59,13 +59,14 @@ impl Desktop {
         });
         let existing = tabs.into_iter().find_map(|(pane, i, t)| {
             let shell = match &t {
-                Tab::Web(_) => panel == Panel::Browser,
+                Tab::Web(id) => panel == if self.browsers.tabs.get(id).is_some_and(|b| b.sim) { Panel::Simulator } else { Panel::Browser },
                 Tab::Term(id) => panel == Panel::Terminal && self.summary(id).is_none(),
                 _ => false,
             };
             shell.then_some((pane, i))
         });
         match (existing, panel) {
+            (_, Panel::Simulator) => self.open_simulator(place, window, cx),
             (Some((pane, i)), _) => self.select_tab(pane, i, window, cx),
             (None, Panel::Browser) => self.open_browser_at(place, None, window, cx),
             (None, _) => self.new_shell(place, cx),
@@ -82,6 +83,7 @@ impl Desktop {
         };
         let open = self.workspace(&tree, cx, |w| w.panel_tab(panel).is_some());
         let (pane, i) = match pick(panel, open) {
+            Pick::NewInstance if panel == Panel::Simulator => return self.focus_or_open(panel, place, window, cx),
             Pick::NewInstance if panel == Panel::Browser => return self.open_browser_at(place, None, window, cx),
             Pick::NewInstance => return self.new_shell(place, cx),
             Pick::Show => self.workspace(&tree, cx, |w| w.open_panel(panel, None)),
@@ -123,7 +125,11 @@ impl Desktop {
             Target::Into { pane, .. } => Place::Pane(Some(pane)),
             Target::Split { pane, edge } => Place::Split(pane, edge),
         };
-        if panel == Panel::Browser { self.open_browser_at(place, None, window, cx) } else { self.new_shell(place, cx) }
+        match panel {
+            Panel::Browser => self.open_browser_at(place, None, window, cx),
+            Panel::Simulator => self.focus_or_open(panel, place, window, cx),
+            _ => self.new_shell(place, cx),
+        }
     }
 }
 

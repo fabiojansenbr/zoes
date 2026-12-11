@@ -34,7 +34,8 @@ struct PromptEditor: View {
                 }
                 if plain != text { text = plain }
                 before = (plain, Self.point(selection, in: new))
-                shown.transform(updating: &selection) { $0 = Self.styled($0) }
+                // Restyled in place: replacing the whole string loses track of the caret, which then jumps to the end.
+                shown.transform(updating: &selection) { Self.style(&$0) }
             }
             .onChange(of: text) { _, new in
                 if String(shown.characters) != new { load(new) }
@@ -63,7 +64,13 @@ struct PromptEditor: View {
 
     static func styled(_ s: AttributedString) -> AttributedString {
         var out = s
-        let plain = String(s.characters)
+        style(&out)
+        return out
+    }
+
+    /// Sets `out`'s attributes for its text, leaving the characters alone.
+    static func style(_ out: inout AttributedString) {
+        let plain = String(out.characters)
         let all = out.startIndex..<out.endIndex
         out[all][Scope.FontAttribute.self] = ChatFont.bubble
         out[all].lineHeight = .exact(points: BubbleBody.lineHeight)
@@ -92,7 +99,6 @@ struct PromptEditor: View {
                 break
             }
         }
-        return out
     }
 
     private static func index(_ offset: Int, in s: AttributedString) -> AttributedString.Index {

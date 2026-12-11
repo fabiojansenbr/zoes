@@ -178,3 +178,15 @@ func layoutScrollsToTheEndAreCappedPerSecond() {
     let nextSecond = limit.allows(at: start.addingTimeInterval(1))
     #expect(nextSecond)
 }
+
+@Test("the Simulator page's posts read as a shot, a prompt or a close, and anything else is ignored")
+func simulatorPosts() {
+    let jpeg = Data([0xFF, 0xD8, 0xFF])
+    #expect(SimulatorPost(#"{"kind":"sim.shot","path":"/tmp/a.png","thumb":"data:image/jpeg;base64,\#(jpeg.base64EncodedString())"}"#) == .shot(path: "/tmp/a.png", thumbnail: jpeg))
+    #expect(SimulatorPost(#"{"kind":"sim.shot","path":"/tmp/a.png","thumb":"data:image/png;base64,AAAA"}"#) == .shot(path: "/tmp/a.png", thumbnail: nil))
+    #expect(SimulatorPost(#"{"kind":"sim.ask","text":"Set up serve-sim"}"#) == .ask("Set up serve-sim"))
+    #expect(SimulatorPost(#"{"kind":"sim.close"}"#) == .close)
+    for junk in [#"{"kind":"sim.shot","path":""}"#, #"{"kind":"sim.ask","text":""}"#, #"{"kind":"sim.appstore"}"#, "not json", "[]"] {
+        #expect(SimulatorPost(junk) == nil, "\(junk)")
+    }
+}
