@@ -49,7 +49,9 @@ pub fn set_gpu(source: fn() -> Option<Gpu>) {
 
 /// The app's GPU, if pages can hand it their frames.
 pub(super) fn gpu() -> Option<Gpu> {
-    if NO_TEXTURES.get() {
+    // Without an X server Chromium runs headless (see `ZoesApp`), where its GPU process can't allocate the frames it
+    // shares: no frame comes, and nothing fails that the app would see.
+    if NO_TEXTURES.get() || std::env::var_os("DISPLAY").is_none() {
         return None;
     }
     GPU.get().and_then(|source| source()).filter(|(device, _)| device.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF))
@@ -188,11 +190,11 @@ wrap_app! {
     impl App {
         fn on_before_command_line_processing(&self, process_type: Option<&CefStringUtf16>, command_line: Option<&mut CommandLine>) {
             let (Some(command_line), None) = (command_line, process_type.filter(|t| !t.to_string().is_empty())) else { return };
-            // With no X server (Wayland without Xwayland) Chromium's default X11 platform can't start; pages draw
-            // offscreen anyway, only the clipboard needs X.
-            if std::env::var_os("DISPLAY").is_none() {
-                command_line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&"headless".into()));
-            }
+            // Pages draw offscreen, so Chromium needs a platform only for the clipboard: X11's where there is an X
+            // server, none otherwise. Never Wayland's, which it picks in a Wayland session (XDG_SESSION_TYPE): there
+            // its GPU process can't allocate the frames it shares, and pages stay blank.
+            let platform = if std::env::var_os("DISPLAY").is_some() { "x11" } else { "headless" };
+            command_line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&platform.into()));
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
