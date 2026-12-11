@@ -138,13 +138,19 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 		_, err := e.DispatchWait(orch.Command{Kind: orch.CmdSessionStop, Session: session}, 30*time.Second)
 		return err
 	}
-	o.sink.OnTurn = func(c orch.TurnChange) {
-		// The turn's end is captured before the engine sends what waits for the session, whose turn would change it.
-		if busy(c.From) && !busy(c.To) {
-			o.checkpoints.End(context.Background(), c.Session)
+	// The sink hands turn changes to their own goroutine: capturing a turn's end takes git a while, and the sink's
+	// writes, the turn's items among them, mustn't wait on it.
+	turns := make(chan orch.TurnChange, 1024)
+	go func() {
+		for c := range turns {
+			// The turn's end is captured before the engine sends what waits for the session, whose turn would change it.
+			if busy(c.From) && !busy(c.To) {
+				o.checkpoints.End(context.Background(), c.Session)
+			}
+			e.OnTurn(c)
 		}
-		e.OnTurn(c)
-	}
+	}()
+	o.sink.OnTurn = func(c orch.TurnChange) { turns <- c }
 	o.tools = mcp.NewToolkit(o.host)
 	e.OnClosed = func(session string) {
 		o.host.Closed(session)
