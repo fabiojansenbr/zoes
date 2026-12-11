@@ -40,6 +40,8 @@ type session struct {
 	hooks      map[string]string
 	// history is the prompts the conversation holds, as the model would see them.
 	history []string
+	// leaf is the message the next line follows, as claude chains its transcript by parentUuid.
+	leaf string
 }
 
 func start() *session {
@@ -94,6 +96,9 @@ func (s *session) prompts(at string) []string {
 		}
 		if text, ok := line.Message.Content.(string); ok && line.Type == "user" && !strings.HasPrefix(text, "<") {
 			out = append(out, text)
+		}
+		if line.UUID != "" {
+			s.leaf = line.UUID
 		}
 		if at != "" && line.UUID == at {
 			found = true
@@ -180,7 +185,12 @@ func (s *session) write(line map[string]any) {
 	if s.f == nil {
 		return
 	}
-	line["uuid"] = uuid()
+	id := uuid()
+	line["uuid"], line["parentUuid"] = id, s.leaf
+	if s.leaf == "" {
+		line["parentUuid"] = nil
+	}
+	s.leaf = id
 	line["sessionId"] = s.id
 	if s.entrypoint != "" {
 		line["entrypoint"] = s.entrypoint

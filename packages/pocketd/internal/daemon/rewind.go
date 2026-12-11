@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/claude"
@@ -13,12 +14,25 @@ import (
 	"pocketd/internal/state"
 )
 
-// Point is the newest reply in the transcript the chat follows: a rewind to the prompt sent next resumes there.
+// resumed is where a rewind restarted a claude chat, and the leaf its transcript had then: claude appends the
+// next prompt to the message it resumed at, while the turns it dropped stay at the file's end until then.
+type resumed struct{ at, leaf string }
+
+// Point is the newest reply of the conversation the chat follows: a rewind to the prompt sent next resumes there.
 func (c streamDriver) Point() string {
 	c.pr.mu.Lock()
 	path := c.pr.transcript
 	c.pr.mu.Unlock()
-	return claude.LastReply(path)
+	reply, leaf := claude.LastReply(path)
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
+	if r, ok := c.d.rewound[c.pr.a.ID()]; ok {
+		if r.leaf == leaf {
+			return r.at
+		}
+		delete(c.d.rewound, c.pr.a.ID())
+	}
+	return reply
 }
 
 // Rewind restarts claude on its conversation at point, which drops every turn after it; the session id stays.
@@ -29,11 +43,43 @@ func (c streamDriver) Rewind(point string, _ agent.RewindTo) error {
 	if point == "" {
 		edit = func(e *state.Terminal) { e.ConversationID, e.Fresh = newSessionID(), true }
 	}
+	c.pr.mu.Lock()
+	path := c.pr.transcript
+	c.pr.mu.Unlock()
+	_, leaf := claude.LastReply(path)
 	settled := func(s proto.AgentSummary) bool { return !midTurn(s.Status) }
-	if !c.d.restart(c.pr, edit, settled, "") {
+	if !c.d.restart(c.pr, edit, settled, "") || !c.d.settle(c.pr) {
 		return errors.New("Claude couldn't restart at that message")
 	}
+	if point != "" {
+		c.d.mu.Lock()
+		if c.d.rewound == nil {
+			c.d.rewound = map[string]resumed{}
+		}
+		c.d.rewound[c.pr.a.ID()] = resumed{at: point, leaf: leaf}
+		c.d.mu.Unlock()
+	}
 	return nil
+}
+
+// settle waits for the agent pr restarted to come back, so a prompt sent once the rewind is done isn't refused
+// as still resuming; false when it didn't.
+func (d *Daemon) settle(pr *presence) bool {
+	id := pr.t.Info().ID
+	d.mu.Lock()
+	h := d.restoring[id]
+	d.mu.Unlock()
+	for h != nil {
+		d.mu.Lock()
+		over := h.over
+		d.mu.Unlock()
+		if over {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_, waiting := pr.a.Driver().(pending)
+	return !waiting
 }
 
 // newSessionID is a random version 4 UUID, as claude takes for --session-id.
