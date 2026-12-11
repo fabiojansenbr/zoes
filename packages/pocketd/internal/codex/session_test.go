@@ -781,3 +781,17 @@ func TestOpeningAThreadWithNoFirstTurnFailsWhenItsContextEnds(t *testing.T) {
 		t.Fatal("opened")
 	}
 }
+
+func TestAnMCPToolEndsWithTheTextItRepliedWith(t *testing.T) {
+	srv, _, snk, _ := open(t, emptyThread)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":{"type":"mcpToolCall","id":"m1","server":"anywhere","tool":"html_render","status":"inProgress","arguments":{}}}`)
+	srv.Push("item/completed", nil, `{"threadId":"th1","turnId":"t2","item":{"type":"mcpToolCall","id":"m1","server":"anywhere","tool":"html_render","status":"completed","result":{"content":[{"type":"text","text":"{\"path\":\"/p.html\"}"}]}}}`)
+	snk.wait(t, "tool_start:anywhere.html_render:other:", `tool_end:m1:true:{"path":"/p.html"}`)
+}
+
+func TestAFailedMCPToolEndsWithItsError(t *testing.T) {
+	srv, _, snk, _ := open(t, emptyThread)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":{"type":"mcpToolCall","id":"m2","server":"anywhere","tool":"html_render","status":"inProgress","arguments":{}}}`)
+	srv.Push("item/completed", nil, `{"threadId":"th1","turnId":"t2","item":{"type":"mcpToolCall","id":"m2","server":"anywhere","tool":"html_render","status":"failed","result":null,"error":{"message":"no title"}}}`)
+	snk.wait(t, "tool_start:anywhere.html_render:other:", "tool_end:m2:false:no title")
+}

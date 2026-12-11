@@ -45,6 +45,7 @@ tree-sitter-swift.workspace = true
 tree-sitter-vue-next.workspace = true
 ttf-parser.workspace = true
 ui.workspace = true
+url.workspace = true
 web.workspace = true
 workspace.workspace = true
 

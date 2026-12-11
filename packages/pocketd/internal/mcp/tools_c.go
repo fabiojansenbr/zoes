@@ -22,6 +22,10 @@ func groupC() []Tool {
 			Description: "Pin, unpin, mark unread (back to Done) or archive (close; history is kept 15 days) a session.",
 			Schema:      `{"type":"object","required":["action"],"properties":{"threadId":{"type":"string"},"action":{"type":"string","enum":["pin","unpin","mark_unread","archive","snooze","settle"]}}}`,
 			Run:         threadOrganize},
+		{Name: "html_render", Group: "C",
+			Description: "Show a finished HTML page (chart, diagram, mockup, report) in this chat, as a card the user opens. Give html for a self-contained page (inline <style> and <script>), or path to an .html file you wrote. Don't restate the page in your reply.",
+			Schema:      `{"type":"object","required":["title"],"properties":{"title":{"type":"string","description":"What the page shows, at most 200 characters."},"html":{"type":"string","description":"A whole HTML document, at most 512 KB."},"path":{"type":"string","description":"An .html file, absolute or under your folder."}}}`,
+			Run:         htmlRender},
 	}
 }
 

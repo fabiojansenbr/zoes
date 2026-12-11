@@ -80,7 +80,7 @@ func TestAClaudeParentDelegatesToACodexChildAndIsWokenWithItsResult(t *testing.T
 func TestACodexParentSeesTheAnywhereToolsAndDelegates(t *testing.T) {
 	h, phone, _, parent := chatCodex(t, map[string]any{"access": "ask"})
 	phone.Prompt(parent, "mcp tools/list")
-	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: anywhere_thread_wait delegate_task orchestrator_capabilities task_status tool_search"))
+	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: anywhere_thread_wait delegate_task html_render orchestrator_capabilities task_status tool_search"))
 
 	phone.Prompt(parent, "mcp orchestrator_capabilities")
 	capabilities := saysAbout(parent, "echo: ", "agents")
@@ -101,7 +101,7 @@ func TestACodexParentSeesTheAnywhereToolsAndDelegates(t *testing.T) {
 func TestAnACPParentSeesTheAnywhereToolsAndDelegates(t *testing.T) {
 	h, phone, _, parent := chatACP(t, "grok", nil)
 	phone.Prompt(parent, "mcp tools/list")
-	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: delegate_task orchestrator_capabilities task_status tool_search"))
+	phone.WaitFor("the tools", streamOf(parent, "assistant", "echo: delegate_task html_render orchestrator_capabilities task_status tool_search"))
 
 	phone.Prompt(parent, `mcp delegate_task {"task":"write the tests","title":"Tests"}`)
 	task := settledAndWoken(h, phone, parent, "completed")

@@ -97,6 +97,7 @@ tree-sitter-vue-next = "0.1.0"
 ttf-parser = "0.25"
 tungstenite = "0.26"
 uds_windows = "1.2"
+url = "2.5"
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
 which = "8"
 windows = "0.62"

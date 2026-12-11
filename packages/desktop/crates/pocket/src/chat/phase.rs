@@ -1,3 +1,4 @@
+use super::images::Opener;
 use super::shimmer::shimmer;
 use super::tool_detail;
 use super::tool_row::{self, Tools};
@@ -88,12 +89,22 @@ fn thought(id: &str, text: &str, label: Option<String>, live: bool, tools: &Enti
 
 /// One step of a phase. `next` is when the agent did its next thing, which ends a thought. A sub-agent names its model
 /// unless `shared` says the title does.
-fn step_view(block: &Block, next: Option<i64>, live: bool, shared: bool, picks: &sub_agent::Picks, tools: &Entity<Tools>, cx: &mut App) -> Div {
+#[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
+fn step_view(
+    block: &Block,
+    next: Option<i64>,
+    live: bool,
+    shared: bool,
+    picks: &sub_agent::Picks,
+    pictures: &Opener,
+    tools: &Entity<Tools>,
+    cx: &mut App,
+) -> Div {
     match block {
         Block::Thinking(m) => thought(&m.id, &m.text, thought_for(m.at, next), live && next.is_none(), tools, cx),
         Block::Tool(c @ chat::ToolCall { kind: ToolKind::Agent(a), .. }) => sub_agent::row(c, a, !shared, picks),
         Block::Tool(c @ chat::ToolCall { kind: ToolKind::Workflow(w), .. }) => super::workflow::row(c, w, picks),
-        Block::Tool(c) => tool_row::row(c, !live, tools, cx),
+        Block::Tool(c) => tool_row::row(c, !live, Some(pictures), tools, cx),
         _ => div(),
     }
 }
@@ -111,6 +122,7 @@ pub(super) fn phase(
     open: bool,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     picks: &sub_agent::Picks,
+    pictures: &Opener,
     tools: &Entity<Tools>,
     cx: &mut App,
 ) -> Div {
@@ -127,6 +139,7 @@ pub(super) fn phase(
             live,
             false,
             picks,
+            pictures,
             tools,
             cx,
         )));
@@ -156,7 +169,7 @@ pub(super) fn phase(
         div()
             .flex()
             .flex_col()
-            .children(steps.iter().enumerate().skip(skip).map(|(k, &(i, b))| step(k + 1 == n, step_view(b, next(i), live, shared, picks, tools, cx))))
+            .children(steps.iter().enumerate().skip(skip).map(|(k, &(i, b))| step(k + 1 == n, step_view(b, next(i), live, shared, picks, pictures, tools, cx))))
     });
     div().flex().flex_col().child(head).children(body)
 }

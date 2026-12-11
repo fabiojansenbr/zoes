@@ -899,7 +899,7 @@ impl Render for Desktop {
                     return cx.stop_propagation();
                 }
                 // The open image preview takes its own Esc.
-                if ev.keystroke.key != "escape" || this.screen == Screen::Board && this.board.read(cx).previewing_image() {
+                if ev.keystroke.key != "escape" || this.screen == Screen::Board && this.board.read(cx).previewing_image() || this.chat_previewing_image(cx) {
                     return;
                 }
                 if this.dismiss_consent(cx)

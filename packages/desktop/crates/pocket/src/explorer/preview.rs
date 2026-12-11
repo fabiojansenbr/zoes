@@ -69,6 +69,11 @@ fn classify(path: &str, len: u64, remote: bool) -> Option<Preview> {
     image_format(path).map(|_| Preview::Image(None))
 }
 
+/// HTML on this machine; a page opens its file by path.
+fn draws_as_page(path: &str) -> bool {
+    hosts::split(path).0.is_none() && language_for(path) == "html"
+}
+
 fn is_video(path: &str) -> bool {
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "webm")
@@ -175,6 +180,8 @@ pub enum Body {
     Code,
     Image(Option<Arc<Image>>),
     Video,
+    /// An HTML file drawn by a web page.
+    Page,
     Note(String),
     Blank,
 }
@@ -199,6 +206,7 @@ pub struct FilePane<V = Views> {
     pub(crate) code_text: SharedString,
     /// What git changed in the text the editor holds.
     pub(crate) marks: Rc<[(usize, Mark)]>,
+    /// Markdown or HTML shown as its source.
     pub(crate) md_source: bool,
     /// Built on the pane's first render, since editors need the window.
     pub(crate) views: Option<V>,
@@ -258,6 +266,11 @@ impl<V> FilePane<V> {
     /// Whether the file is markdown text, which renders unless its source is asked for.
     pub fn markdown(&self) -> bool {
         self.text().is_some() && language_for(self.file.as_deref().unwrap_or_default()) == "markdown"
+    }
+
+    /// Whether the file is HTML a web page draws, unless its source is asked for.
+    pub fn html(&self) -> bool {
+        cfg!(not(target_os = "linux")) && self.text().is_some() && draws_as_page(self.file.as_deref().unwrap_or_default())
     }
 
     /// Judged on the file as read, so typing past the limit doesn't lock the editor mid-edit.
@@ -329,6 +342,7 @@ impl<V> PreviewState<V> {
         let Some(f) = self.pane(pane) else { return Body::Blank };
         match &f.preview {
             Some(Preview::Text(_)) if f.markdown() && !f.md_source => Body::Markdown,
+            Some(Preview::Text(_)) if f.html() && !f.md_source => Body::Page,
             Some(Preview::Text(_)) => Body::Code,
             _ if f.file.as_deref().is_some_and(|p| self.dirty(p)) => Body::Code,
             Some(Preview::Image(bytes)) => Body::Image(bytes.clone()),
@@ -447,7 +461,9 @@ impl Previews {
     }
 
     fn show_videos(&mut self, shown: &[(PaneId, String)], covered: bool) {
-        self.videos.show(shown, covered);
+        // A pane flipped to source drops its page, which would otherwise stay drawn over the editor.
+        let shown: Vec<_> = shown.iter().filter(|(pane, _)| matches!(self.body(*pane), Body::Video | Body::Page)).cloned().collect();
+        self.videos.show(&shown, covered);
         if covered {
             for page in self.videos.pages() {
                 page.park();
@@ -562,8 +578,8 @@ impl FileView {
         }))
     }
 
-    /// The pane's video page, parked under menus and sheets.
-    fn video(model: &Entity<Previews>, pane: PaneId, path: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The pane's web page, playing its video or drawing its HTML, parked under menus and sheets.
+    fn page(model: &Entity<Previews>, pane: PaneId, path: &str, failed: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (wants, parked) = model.update(cx, |m, _| (m.videos.wants(pane, path), m.videos.parked));
         if wants {
             let (weak, path, parent) = (model.downgrade(), path.to_string(), web::Parent::of(&*window));
@@ -585,7 +601,7 @@ impl FileView {
         }
         let page = match model.read(cx).videos.page(pane, path) {
             None => return frame().bg(crate::panels::pane_fill()).into_any_element(),
-            Some(Err(e)) => return empty(format!("This video can't play: {e}")).into_any_element(),
+            Some(Err(e)) => return empty(format!("{failed}: {e}")).into_any_element(),
             Some(Ok(page)) => Rc::downgrade(page),
         };
         let place = canvas(
@@ -614,8 +630,9 @@ impl Render for FileView {
         let Some(path) = m.file(pane).map(str::to_string) else { return div() };
         let Some(file @ FilePane { views: Some(views), marks, .. }) = m.pane(pane) else { return div() };
         let (code, md, diagrams, marks) = (views.code.clone(), views.md.clone(), views.diagrams.clone(), marks.clone());
-        let (markdown, md_source, body, code_size, editable) = (file.markdown(), file.md_source, m.body(pane), m.code_size, file.editable());
-        let switch = markdown.then(|| {
+        let (renders, md_source, body, code_size, editable) = (file.markdown() || file.html(), file.md_source, m.body(pane), m.code_size, file.editable());
+        let page = matches!(body, Body::Page);
+        let switch = renders.then(|| {
             div().absolute().top(px(8.)).right(px(16.)).child(div().id("md-mode").child(ui::segmented(
                 vec![
                     Segment { icon: None, value: false, label: "Preview".into(), badge: None },
@@ -649,11 +666,17 @@ impl Render for FileView {
                         .object_fit(ObjectFit::Contain),
                 )
                 .into_any_element(),
-            Body::Video => Self::video(&model, pane, &path, window, cx),
+            Body::Video => Self::page(&model, pane, &path, "This video can't play", window, cx),
+            Body::Page => Self::page(&model, pane, &path, "This page can't show", window, cx),
             Body::Note(note) => empty(note).into_any_element(),
             Body::Blank => div().flex_1().into_any_element(),
         };
-        div().relative().flex_1().min_h_0().flex().flex_col().child(body).children(switch)
+        let root = div().relative().flex_1().min_h_0().flex().flex_col();
+        match page {
+            // A web page draws over GPUI, so its switch sits in a bar above it rather than over it.
+            true => root.child(div().flex_none().h(px(44.)).relative().bg(crate::panels::pane_fill()).children(switch)).child(body),
+            false => root.child(body).children(switch),
+        }
     }
 }
 
@@ -772,7 +795,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Body, FilePane, MAX_BYTES, MAX_EDIT_BYTES, Mark, Preview, PreviewState, classify, decode, load, preview, relative, size};
+    use super::{Body, FilePane, MAX_BYTES, MAX_EDIT_BYTES, Mark, Preview, PreviewState, classify, decode, draws_as_page, load, preview, relative, size};
     use crate::desktop::MAIN;
     use git::{Kind, Line};
     use workspace::tree::PaneId;
@@ -954,6 +977,21 @@ mod tests {
         assert_eq!(state.body(MAIN), Body::Code);
         assert_eq!(body_of("/r/a.rs", text("fn a() {}")), Body::Code);
         assert_eq!(body_of("/r/x.md", Preview::Binary(4)), Body::Note("Binary file · 4 B".into()));
+    }
+
+    #[test]
+    fn html_here_draws_as_a_page_unless_its_source_is_asked_for_and_a_hosts_shows_its_source() {
+        let mut state = opened("/r/site/index.HTML");
+        state.apply(MAIN, ("/r/site/index.HTML".into(), Some(text("<h1>hi</h1>")), None, Vec::new()));
+        let page = if cfg!(target_os = "linux") { Body::Code } else { Body::Page };
+        assert_eq!(state.body(MAIN), page, "Linux has no web pages yet");
+        main(&mut state).md_source = true;
+        assert_eq!(state.body(MAIN), Body::Code);
+        assert_eq!(body_of(&hosts::place("box", "/r/index.html"), text("<p>")), Body::Code);
+        assert_eq!(body_of("/r/page.html", Preview::Binary(4)), Body::Note("Binary file · 4 B".into()));
+        assert!(draws_as_page("/r/a.htm"));
+        assert!(!draws_as_page(&hosts::place("box", "/r/index.html")), "a host's file has no path a page here opens");
+        assert!(!draws_as_page("/r/a.md"));
     }
 
     #[test]

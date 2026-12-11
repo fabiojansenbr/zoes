@@ -286,7 +286,7 @@ const subagent = (rows: number): Item[] => [
   ...Array.from({ length: rows }, (_, n) => ({ id: `s${n}`, kind: "tool", parentToolUseId: "tu-big", call: { toolUseId: `tu-s${n}`, name: "Read", detail: { kind: "read", path: `src/m${n}.rs` }, status: "ok", durationMs: 10 } })),
 ];
 const chatItems = (name: string): Item[] =>
-  /^perf-\d+$/.test(name) ? perf(Number(name.slice(5))) : /^subagent-\d+$/.test(name) ? subagent(Number(name.slice(9))) : JSON.parse(readFileSync(join(import.meta.dir, "chat", `${name}.json`), "utf8"));
+  /^perf-\d+$/.test(name) ? perf(Number(name.slice(5))) : /^subagent-\d+$/.test(name) ? subagent(Number(name.slice(9))) : JSON.parse(readFileSync(join(import.meta.dir, "chat", `${name}.json`), "utf8").replaceAll("{repo}", join(import.meta.dir, "..", "..")));
 const conversation = process.env.FIXTURE_CONVERSATION;
 const firstChat = chatItems(process.env.FIXTURE_CHAT ?? "every-tool-kind");
 const seqs = new Map<string, number>();

@@ -8,7 +8,7 @@ use crate::composer::file_card::{attachment_strip, file_card, image_card, remove
 use crate::composer::{copied_files, is_image, pasted_image};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
-use crate::lightbox::{Gallery, Lightbox, Loaded, Picture};
+use crate::lightbox::{Gallery, Lightbox, Loaded, Picture, sizes_of};
 use crate::util::{ago_long, now_ms};
 use agents::Outbox;
 use agents::tickets::{Comment, CommentFileUpload, MAX_COMMENT, Status, Ticket, TicketEvent};
@@ -188,17 +188,7 @@ impl Board {
             return;
         }
         cx.spawn(async move |this, cx| {
-            let sizes = cx
-                .background_spawn(async move {
-                    unread
-                        .into_iter()
-                        .map(|path| {
-                            let size = image::image_dimensions(&path).ok().map(|(w, h)| (w as f32, h as f32));
-                            (path, size)
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .await;
+            let sizes = cx.background_spawn(async move { sizes_of(unread) }).await;
             this.update(cx, |board, cx| {
                 board.form.activity.sizes.extend(sizes);
                 cx.notify();
