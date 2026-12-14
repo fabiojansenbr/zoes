@@ -278,6 +278,66 @@ func (g Git) Changes(ctx context.Context, dir, from, to string) ([]Change, error
 	return changes, nil
 }
 
+// ErrConflict is a capture's uncommitted changes and the commits HEAD came to stand on changing the same lines.
+var ErrConflict = errors.New("the uncommitted changes conflict with the commits that came in")
+
+// Carry is snap as it would read had the commits HEAD came to stand on from elsewhere, by the time it reached to, been
+// there when snap was taken: what a pull, a branch switch or a rebase brought in, so a diff from it to a later capture
+// holds only what was done in that time. Commits made from since on, with one parent and an author date from then,
+// are of that time and stay out of it; so do a merge's own commits, while what the merge brought in goes in.
+// The Commit returned is new, on the newest commit from elsewhere as its Head; snap itself when nothing came from
+// elsewhere: HEAD stayed, went back, or moved only by commits made since.
+func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, since time.Time) (Snapshot, error) {
+	if snap.Head == "" || to == "" || to == snap.Head {
+		return snap, nil
+	}
+	out, err := g.run(ctx, dir, nil, nil, "log", "--first-parent", "--format=%H %at %P", to, "--not", snap.Head, "--")
+	if err != nil {
+		return snap, err
+	}
+	for line := range strings.Lines(string(out)) {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		commit, parents := f[0], f[2:]
+		at, _ := strconv.ParseInt(f[1], 10, 64)
+		made := at >= since.Unix()
+		switch {
+		case made && len(parents) == 1:
+			continue
+		case made && len(parents) > 1:
+			// A merge made since: what lies under its first parent, with what the merge brought in on top.
+			under, err := g.Carry(ctx, dir, snap, parents[0], since)
+			if err != nil {
+				return snap, err
+			}
+			return g.merge(ctx, dir, parents[0], under.Commit, commit, commit)
+		default:
+			// The newest commit from elsewhere: snap's own changes over its HEAD, put on it.
+			return g.merge(ctx, dir, snap.Head, commit, snap.Commit, commit)
+		}
+	}
+	return snap, nil
+}
+
+// merge is theirs's changes from base put on ours, as a commit on head, or ErrConflict.
+func (g Git) merge(ctx context.Context, dir, base, ours, theirs, head string) (Snapshot, error) {
+	out, err := g.run(ctx, dir, nil, nil, "merge-tree", "--write-tree", "--no-messages", "--merge-base="+base, ours, theirs)
+	if failed := (*Failed)(nil); errors.As(err, &failed) && failed.Code == 1 {
+		return Snapshot{}, ErrConflict
+	}
+	if err != nil {
+		return Snapshot{}, err
+	}
+	tree, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	commit, err := g.run(ctx, dir, identity, nil, "commit-tree", tree, "-p", head, "-m", "Zoes checkpoint: before a prompt, on the commits its turn brought in")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{Commit: strings.TrimSpace(string(commit)), Head: head}, nil
+}
+
 // Resolve is the commit ref names; "" when there is none.
 func (g Git) Resolve(ctx context.Context, dir, ref string) string {
 	out, err := g.run(ctx, dir, nil, nil, "rev-parse", "--verify", "-q", ref+"^{commit}")

@@ -2,6 +2,7 @@ package checkpoint
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -325,5 +326,100 @@ func TestCaptureOfABigDirtyRepoStaysFast(t *testing.T) {
 	t.Logf("capture took %v", took)
 	if took > time.Second {
 		t.Fatalf("capture took %v", took)
+	}
+}
+
+// upstream is a branch from dir's HEAD, in a worktree of its own, with a commit dated before the test that writes
+// path: a commit from elsewhere, as a pull brings in.
+func upstream(t testing.TB, dir, path, text string) string {
+	t.Helper()
+	wt := filepath.Join(t.TempDir(), "upstream")
+	sh(t, dir, "worktree", "add", "-q", "-b", "upstream", wt, "HEAD")
+	write(t, wt, path, text)
+	sh(t, wt, "add", path)
+	sh(t, wt, "commit", "-q", "--date=2026-01-01T00:00:00", "-m", "from elsewhere")
+	return sh(t, wt, "rev-parse", "HEAD")
+}
+
+func show(t testing.TB, dir, commit, path string) string {
+	t.Helper()
+	cmd := exec.Command("git", "-C", dir, "show", commit+":"+path)
+	cmd.Env = isolated()
+	out, err := cmd.Output()
+	if err != nil {
+		return "<missing>"
+	}
+	return string(out)
+}
+
+func TestCarryPutsWhatWasUncommittedOnTheCommitsThatCameIn(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "b", "b\n")
+	snap := capture(t, dir, Ref("s1", 1, false))
+	theirs := upstream(t, dir, "c", "c\n")
+	got, err := g.Carry(context.Background(), dir, snap, theirs, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Commit == snap.Commit || got.Head != theirs || sh(t, dir, "rev-parse", got.Commit+"^") != theirs {
+		t.Fatalf("%+v, from %+v on %s", got, snap, theirs)
+	}
+	for path, want := range map[string]string{"a": "a\nstaged\n", "b": "b\n", "c": "c\n", ".env": "<missing>"} {
+		if have := show(t, dir, got.Commit, path); have != want {
+			t.Fatalf("%s = %q, want %q", path, have, want)
+		}
+	}
+}
+
+func TestCarryLeavesTheCommitsMadeSinceAndGoingBackAlone(t *testing.T) {
+	dir := repo(t)
+	since := time.Now()
+	snap := capture(t, dir, Ref("s1", 1, false))
+	write(t, dir, "own", "own\n")
+	sh(t, dir, "add", "own")
+	sh(t, dir, "commit", "-qm", "made in the turn")
+	own := sh(t, dir, "rev-parse", "HEAD")
+	for _, to := range []string{own, snap.Head, ""} {
+		got, err := g.Carry(context.Background(), dir, snap, to, since)
+		if err != nil || got.Commit != snap.Commit || got.Head != snap.Head {
+			t.Fatalf("to %q: %+v %v", to, got, err)
+		}
+	}
+	sh(t, dir, "commit", "-q", "--allow-empty", "-m", "second")
+	back := sh(t, dir, "rev-parse", "HEAD~2")
+	if got, err := g.Carry(context.Background(), dir, Snapshot{Commit: snap.Commit, Head: own}, back, since); err != nil || got.Commit != snap.Commit {
+		t.Fatalf("HEAD going back carried: %+v %v", got, err)
+	}
+}
+
+func TestCarryUnderAMergeMadeSinceTakesWhatTheMergeBroughtButNotTheCommitsUnderIt(t *testing.T) {
+	dir := repo(t)
+	sh(t, dir, "commit", "-qm", "staged a")
+	since := time.Now()
+	snap := capture(t, dir, Ref("s1", 1, false))
+	theirs := upstream(t, dir, "c", "c\n")
+	write(t, dir, "own", "own\n")
+	sh(t, dir, "add", "own")
+	sh(t, dir, "commit", "-qm", "made in the turn")
+	sh(t, dir, "merge", "-q", "--no-edit", "upstream")
+	merge := sh(t, dir, "rev-parse", "HEAD")
+	if sh(t, dir, "rev-parse", merge+"^2") != theirs {
+		t.Fatal("the merge isn't of upstream")
+	}
+	got, err := g.Carry(context.Background(), dir, snap, merge, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Head != merge || show(t, dir, got.Commit, "c") != "c\n" || show(t, dir, got.Commit, "own") != "<missing>" {
+		t.Fatalf("%+v: c=%q own=%q", got, show(t, dir, got.Commit, "c"), show(t, dir, got.Commit, "own"))
+	}
+}
+
+func TestCarryReportsUncommittedLinesTheCommitsThatCameInChangedToo(t *testing.T) {
+	dir := repo(t)
+	snap := capture(t, dir, Ref("s1", 1, false))
+	theirs := upstream(t, dir, "a", "a\nother\n")
+	if got, err := g.Carry(context.Background(), dir, snap, theirs, time.Now()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
