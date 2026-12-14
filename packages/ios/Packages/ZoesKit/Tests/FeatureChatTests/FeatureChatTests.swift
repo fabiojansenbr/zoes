@@ -214,3 +214,12 @@ func simulatorPosts() {
         #expect(SimulatorPost(junk) == nil, "\(junk)")
     }
 }
+
+@Test("a page shared as a file gets a safe .html name")
+func aPageSharedAsAFileGetsASafeHtmlName() {
+    #expect(PageFile.fileName("build-only-you.html") == "build-only-you.html")
+    #expect(PageFile.fileName("Q3 sales by region") == "Q3 sales by region.html")
+    #expect(PageFile.fileName("a/b: c?") == "a-b- c-.html")
+    #expect(PageFile.fileName("  ") == "page.html")
+    #expect(PageFile.fileName("Index.HTM") == "Index.HTM")
+}

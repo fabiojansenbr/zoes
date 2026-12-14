@@ -99,6 +99,8 @@ pub(crate) enum ViewEvent {
     SendFix(Vec<String>, Vec<String>),
     Scrolled(bool),
     ReachedTop,
+    /// Previews an HTML page the agent left: `html_render`'s, or a file it wrote.
+    PreviewPage(chat::Preview),
 }
 
 impl EventEmitter<ViewEvent> for View {}

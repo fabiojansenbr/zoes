@@ -213,8 +213,13 @@ struct RowBuilder {
             guard let call = t.turns[turn].blocks[block].call else { return .hidden }
             return .question(questionValue(call))
         case .page(let turn, let block):
-            guard let call = t.turns[turn].blocks[block].call, case .page(let title, let html, let path) = call.kind else { return .hidden }
-            return .page(PageContent(id: call.id, title: title, html: html, path: path))
+            guard let call = t.turns[turn].blocks[block].call else { return .hidden }
+            switch call.kind {
+            case .page(let title, let html, let path): return .page(PageContent(id: call.id, title: title, html: html, path: path))
+            // An HTML file the agent wrote reads from its file, under its name.
+            case .write(let path, _): return .page(PageContent(id: call.id, title: FileText.baseName(path), html: "", path: path))
+            default: return .hidden
+            }
         case .compacted(let turn, let block):
             guard case .compacted(_, let auto) = t.turns[turn].blocks[block] else { return .hidden }
             return .compacted(auto: auto)

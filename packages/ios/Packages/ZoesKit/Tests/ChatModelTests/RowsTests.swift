@@ -65,6 +65,21 @@ func aPageShownStandsApartFromTheWorkWhileOneRenderingOrFailedStaysAStep() {
     #expect(rows(one([call(.page(title: "Q3", html: "", path: ""), .ok)]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<1), "nothing to show")
 }
 
+@Test("an HTML file written stands apart like a page, but an edit to one stays a step")
+func anHTMLFileWrittenStandsApartLikeAPageButAnEditToOneStaysAStep() {
+    let t = one([shell(), call(.write(path: "/r/site.html", diff: nil), .ok), shell()])
+    #expect(Array(rows(t, pending: 0, sending: false)[2..<5]) == [.phase(turn: 0, blocks: 0..<1), .page(turn: 0, block: 1), .phase(turn: 0, blocks: 2..<3)])
+    for step in [call(.write(path: "/r/site.css", diff: nil), .ok), call(.edit(path: "/r/site.html", diff: nil), .ok), call(.write(path: "/r/site.html", diff: nil), .running)] {
+        #expect(rows(one([shell(), step, shell()]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<3))
+    }
+}
+
+@Test("HTML is told by its extension in any case")
+func htmlIsToldByItsExtensionInAnyCase() {
+    #expect(isHTML("/r/site/index.html") && isHTML("page.HTM") && isHTML("C:\\out\\Report.Html"))
+    #expect(!isHTML("/r/notes.md") && !isHTML("/r/html") && !isHTML("/r/.html") && !isHTML("/r/page.html.bak"))
+}
+
 @Test("a turn the agent begins itself heads its own reply")
 func aTurnTheAgentBeginsItselfHeadsItsOwnReply() {
     let t = Transcript(turns: [

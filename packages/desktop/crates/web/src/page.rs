@@ -42,6 +42,8 @@ pub enum Event {
     /// A link to a scheme another app handles.
     External(String),
     Pressed,
+    /// Esc in a native page holding the keys, which the app's own views never see. The page gets it too.
+    Escape,
     /// The picker's click on an element; see [`Page::set_picking`].
     Picked(crate::Element),
     /// Esc in the page turned the picker off.
@@ -189,7 +191,14 @@ impl Page {
                 placed: Cell::new(None),
                 picking: Cell::new(false),
                 marks: RefCell::default(),
-                glue: macos::Glue::new(frame, move || sink(Event::Pressed)),
+                glue: macos::Glue::new(
+                    frame,
+                    {
+                        let sink = sink.clone();
+                        move || sink(Event::Pressed)
+                    },
+                    move || sink(Event::Escape),
+                ),
             })
         }
         #[cfg(not(target_os = "macos"))]

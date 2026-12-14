@@ -480,13 +480,44 @@ impl Desktop {
             return div().flex_1();
         }
         let view = self.browser_entity(pane, window, cx);
-        let b = &self.browsers.tabs[&id];
+        let focus = (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone());
+        let menu = (!web::OFFSCREEN && self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame());
+        let look = self.look(id, focus, menu, false, cx);
+        view.update(cx, |p, _| p.look = look);
+        div().flex_1().min_h_0().flex().flex_col().child(view)
+    }
+
+    /// The page preview's page, without the address bar: it shows one file, and holds the keys.
+    pub(crate) fn preview_pane_view(&mut self, id: u64, cx: &mut Context<Self>) -> Option<Div> {
+        let view = self.browsers.preview.pane.as_ref()?.view.clone();
+        let look = self.look(id, Some(self.browsers.focus.clone()), None, true, cx)?;
+        view.update(cx, |p, _| p.look = Some(look));
+        Some(div().flex_1().min_h_0().flex().flex_col().child(view))
+    }
+
+    /// Builds the page preview's view once, its events going to the preview's tab.
+    pub(crate) fn preview_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.browsers.preview.pane.is_some() {
+            return;
+        }
+        let view = cx.new(|cx| BrowserPane::new(window, cx));
+        let sub = cx.subscribe_in(&view, window, |this, _, ev, window, cx| {
+            if let Some(id) = this.browsers.preview.tab {
+                this.on_browser_event(id, ev, window, cx);
+            }
+        });
+        self.browsers.preview.pane = Some(Slot { view, _sub: sub });
+    }
+
+    /// What tab `id`'s view draws; `bare` drops the address bar.
+    fn look(&self, id: u64, focus: Option<FocusHandle>, menu: Option<Bounds<Pixels>>, bare: bool, cx: &mut Context<Self>) -> Option<Look> {
+        let b = self.browsers.tabs.get(&id)?;
         if let Some(page) = &b.page {
             page.set_marks(&self.pick_marks(b, cx));
         }
-        let look = Look {
+        Some(Look {
             url: b.url.clone(),
-            sim: b.sim,
+            sim: b.sim || bare,
             back: b.page.as_ref().is_some_and(|p| p.can_go_back()),
             forward: b.page.as_ref().is_some_and(|p| p.can_go_forward()),
             loading: b.loading,
@@ -495,16 +526,14 @@ impl Desktop {
             page: b.page.as_ref().filter(|_| self.browsers.shown.contains(&id)).map(Rc::downgrade),
             // Faded under a held tab, to show the page is in motion; whole under a menu or sheet.
             shot: b.shot.clone().map(|s| (s, if self.panels.read(cx).holding() { 0.6 } else { 1. })),
-            focus: (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone()),
-            menu: (!web::OFFSCREEN && self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame()),
+            focus,
+            menu,
             ask: b.asking.as_ref().map(|a| (b.asked, a.sheet(&b.url))),
             page_menu: b.menu.as_ref().map(|m| {
                 let rows = menu_items(m, b.page.as_ref().is_some_and(|p| p.can_go_back()), b.page.as_ref().is_some_and(|p| p.can_go_forward()));
                 (point(px(m.x), px(m.y)), rows)
             }),
-        };
-        view.update(cx, |p, _| p.look = Some(look));
-        div().flex_1().min_h_0().flex().flex_col().child(view)
+        })
     }
 
     pub(crate) fn browser_entity(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Entity<BrowserPane> {
@@ -518,7 +547,12 @@ impl Desktop {
     }
 
     fn on_browser_pane(&mut self, pane: PaneId, ev: &BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.web_tab(pane, cx) else { return };
+        if let Some(id) = self.web_tab(pane, cx) {
+            self.on_browser_event(id, ev, window, cx);
+        }
+    }
+
+    fn on_browser_event(&mut self, id: u64, ev: &BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             BrowserEvent::Browse(text) => self.browse(id, web::resolve(text, self.store.browser.search_url()), window, cx),
             BrowserEvent::Pick => self.toggle_pick(id, window, cx),

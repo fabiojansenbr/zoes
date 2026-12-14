@@ -134,10 +134,23 @@ public func isWork(_ b: Block) -> Bool {
     }
 }
 
-/// Whether `c` showed a page: one rendering or that failed stays a step of the work.
+/// Whether `c` showed a page, or wrote an HTML file, which the user will want to open: one being made or that failed
+/// stays a step of the work. An edit to a page stays a step too, as a reply may edit one many times.
 public func shownPage(_ c: Call) -> Bool {
-    guard c.status == .ok, case .page(_, let html, let path) = c.kind else { return false }
-    return !html.isEmpty || !path.isEmpty
+    guard c.status == .ok else { return false }
+    switch c.kind {
+    case .page(_, let html, let path): return !html.isEmpty || !path.isEmpty
+    case .write(let path, _): return isHTML(path)
+    default: return false
+    }
+}
+
+/// Whether `path` names an HTML file, by its extension.
+public func isHTML(_ path: String) -> Bool {
+    let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
+    guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return false }
+    let ext = name[name.index(after: dot)...].lowercased()
+    return ext == "html" || ext == "htm"
 }
 
 func workEnd(_ turn: Turn) -> Int {

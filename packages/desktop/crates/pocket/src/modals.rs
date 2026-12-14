@@ -20,7 +20,7 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
         Overlay::Boat => agents.boat_offered(),
-        Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo => true,
+        Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => true,
     }
 }
 
@@ -28,7 +28,9 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
 pub(crate) fn dims(o: Overlay) -> bool {
     match o {
         Overlay::Palette | Overlay::More => false,
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => true,
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo | Overlay::Preview => {
+            true
+        }
     }
 }
 
@@ -38,7 +40,9 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => (200, 8.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo | Overlay::Preview => {
+            (200, 8.)
+        }
     };
     Some((ms, if reduce_motion { 0. } else { rise }))
 }
@@ -56,7 +60,7 @@ impl Desktop {
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
             Overlay::Boat => self.focus_boat(window, cx),
-            Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo => {}
+            Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => {}
         }
         cx.notify();
     }
@@ -97,6 +101,7 @@ impl Desktop {
             Overlay::Handoff => self.handoff_view(cx),
             Overlay::Boat => self.boat_view(cx),
             Overlay::AddTo => self.add_to_view(cx),
+            Overlay::Preview => self.page_preview_view(cx),
         };
         let entrance = entrance(o, cx.reduce_motion() || self.capturing);
         let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }

@@ -1,3 +1,4 @@
+import CodeView
 import DesignSystem
 import Domain
 import SwiftUI
@@ -59,7 +60,7 @@ struct PageRow: View {
         }
         #if os(iOS)
             .fullScreenCover(isPresented: $open) {
-                PageScreen(title: page.title, html: html ?? "") { open = false }
+                PageScreen(title: page.title, name: FileText.baseName(page.path), html: html ?? "") { open = false }
                     .navigationTransition(.zoom(sourceID: page.id, in: zoom))
             }
         #endif
@@ -69,7 +70,7 @@ struct PageRow: View {
         HStack(spacing: 6) {
             Image(systemName: "globe").font(.system(size: 12)).foregroundStyle(Palette.text3.color)
             Text(page.title).foregroundStyle(Palette.text2.color).lineLimit(1)
-            if !page.path.isEmpty {
+            if !page.path.isEmpty, FileText.baseName(page.path) != page.title {
                 Text(FileText.baseName(page.path)).font(ChatFont.monoSmall).foregroundStyle(Palette.text3.color).lineLimit(1).truncationMode(.middle)
             }
         }
@@ -132,27 +133,53 @@ private struct InlinePage: View {
 }
 
 #if os(iOS)
-    /// The page full screen, scrolling and taking touches; links open in Safari.
+    /// The page full screen, scrolling and taking touches, or its source; links open in Safari, and Share sends the page as
+    /// a file.
     @MainActor
     private struct PageScreen: View {
         let title: String
+        /// The file the page was kept in; empty when it was never kept.
+        let name: String
         let html: String
         let close: () -> Void
+        @State private var source = false
+        @State private var file: URL?
 
         var body: some View {
             VStack(spacing: 0) {
-                HStack {
-                    Text(title).font(.headline).lineLimit(1)
-                    Spacer()
-                    Button("Done", action: close).fontWeight(.semibold)
+                HStack(spacing: 12) {
+                    Button(action: close) { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)) }
+                        .accessibilityLabel("Close")
+                    Text(name.isEmpty ? title : name).font(.headline).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
+                    if let file {
+                        ShareLink(item: file, preview: SharePreview(title)) { Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold)) }
+                    } else {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold)).hidden()
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                PageWeb(html: html, interactive: true) { _ in }
+                Picker("Show", selection: $source) {
+                    Text("Preview").tag(false)
+                    Text("Source").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .padding(.bottom, 10)
+                // The page stays loaded under its source, so going back finds it as it was left.
+                ZStack {
+                    PageWeb(html: html, interactive: true) { _ in }
+                        .opacity(source ? 0 : 1)
+                        .allowsHitTesting(!source)
+                    if source {
+                        CodeTextView(text: html, language: "html", wrap: true).background(Color.white)
+                    }
+                }
             }
             .background(Color.white.ignoresSafeArea())
             // The page is drawn on white whatever the app's appearance, so its bar is too.
             .environment(\.colorScheme, .light)
+            .task(id: html) { file = PageFile.write(html, named: name.isEmpty ? title : name) }
         }
     }
 
@@ -273,4 +300,33 @@ enum PageScript {
 /// The most of a page's file the phone reads.
 enum PageText {
     static let max = 2 << 20
+}
+
+/// A page written out to share as a file.
+enum PageFile {
+    /// `name` made safe for a file name and ending in .html; "page.html" when nothing of it is left.
+    static func fileName(_ name: String) -> String {
+        let kept = name.map { "/\\:*?\"<>|".contains($0) || $0.isNewline ? "-" : $0 }
+        let base = String(kept).trimmingCharacters(in: .whitespaces)
+        if base.isEmpty || base.allSatisfy({ $0 == "-" || $0 == "." }) { return "page.html" }
+        return isHTMLName(base) ? base : base + ".html"
+    }
+
+    /// Writes `html` to a folder of its own under the temporary directory, so two pages with one name don't meet.
+    static func write(_ html: String, named name: String) -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pages/\(UUID().uuidString)", isDirectory: true)
+        let url = folder.appendingPathComponent(fileName(name))
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try html.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    private static func isHTMLName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.hasSuffix(".html") || lower.hasSuffix(".htm")
+    }
 }
