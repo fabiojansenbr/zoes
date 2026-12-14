@@ -28,9 +28,9 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
 pub(crate) fn dims(o: Overlay) -> bool {
     match o {
         Overlay::Palette | Overlay::More => false,
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo | Overlay::Preview => {
-            true
-        }
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => true,
+        // It covers the chat alone: the rest stays as it was, and a press there closes it.
+        Overlay::Preview => false,
     }
 }
 
@@ -40,9 +40,9 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo | Overlay::Preview => {
-            (200, 8.)
-        }
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => (200, 8.),
+        // It covers the window, so it fades in where it stands.
+        Overlay::Preview => (150, 0.),
     };
     Some((ms, if reduce_motion { 0. } else { rise }))
 }

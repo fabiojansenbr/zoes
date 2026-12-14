@@ -2,7 +2,7 @@
 //! browser tab no workspace holds draws it, or its source. "Open in tab" hands the same page to the workspace.
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Overlay, Screen};
+use crate::desktop::chrome::{CARD_RADIUS, HEADER, Overlay, Screen, drag_area};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -11,6 +11,7 @@ use std::path::Path;
 use theme::*;
 use ui::Segment;
 use workspace::Place;
+use workspace::tree::Rect;
 
 /// Past this, the source isn't read: a page this big is no page an agent wrote to be read.
 const MAX_SOURCE: u64 = 4 * 1024 * 1024;
@@ -33,6 +34,8 @@ pub(crate) struct Shown {
     pub(crate) source: bool,
     /// Why the source couldn't be read, once it was tried.
     unread: Option<String>,
+    /// The agent whose chat showed the page, which the preview covers.
+    agent: String,
 }
 
 impl PagePreview {
@@ -40,6 +43,12 @@ impl PagePreview {
     pub(crate) fn source(&self) -> bool {
         self.shown.as_ref().is_some_and(|s| s.source)
     }
+}
+
+/// Where the preview sits: over the chat's pane, as the chat it belongs to; over the panes' card when the chat isn't in one (the
+/// dock); over the window before the card was ever measured.
+pub(crate) fn frame(chat: Option<Rect>, card: Rect) -> Option<Rect> {
+    chat.or((card.w > 0. && card.h > 0.).then_some(card))
 }
 
 /// The preview's tab whose page may be placed: only while the preview shows it, and nothing but the preview covers it.
@@ -59,7 +68,7 @@ fn read_source(path: &Path) -> Result<String, String> {
 
 impl Desktop {
     /// Opens the preview of `page`, at the page itself where pages open in the app, else at its source.
-    pub(crate) fn preview_page(&mut self, page: chat::Preview, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn preview_page(&mut self, page: chat::Preview, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.browsers.preview.shown.is_some() {
             self.close_overlay(window, cx);
         }
@@ -68,7 +77,7 @@ impl Desktop {
             self.browsers.tabs.remove(&id);
         }
         let path = page.path.clone();
-        self.browsers.preview.shown = Some(Shown { page, source: !web::IN_APP, unread: None });
+        self.browsers.preview.shown = Some(Shown { page, source: !web::IN_APP, unread: None, agent: agent.to_string() });
         self.open(Overlay::Preview, window, cx);
         if self.overlay != Some(Overlay::Preview) {
             self.browsers.preview.shown = None;
@@ -153,26 +162,32 @@ impl Desktop {
             .tooltip(|window, cx| Tooltip::new(if web::IN_APP { "Open in a tab" } else { "Open in browser" }).build(window, cx))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.preview_in_tab(window, cx)));
         let close = ui::icon_button("page-preview-close", "x").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
-        let head = div()
-            .h(px(48.))
-            .px(px(14.))
+        // The page's name in the middle of a bar the window drags by, as a title; the controls at the right. The left stays
+        // clear for the traffic lights, which AppKit keeps drawing over whatever covers the window.
+        let named_pill = div()
+            .h(px(26.))
+            .max_w(relative(0.5))
+            .px(px(12.))
             .flex()
-            .flex_none()
             .items_center()
-            .gap(px(10.))
+            .gap(px(7.))
+            .rounded_full()
+            .bg(FILL_2)
+            .child(icon("globe", 13., TEXT_3))
+            .child(div().min_w_0().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).truncate().child(title))
+            .when(named, |d| d.child(div().min_w_0().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_3).truncate().child(name)));
+        let head = drag_area(div())
+            .h(px(HEADER))
+            .flex_none()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(8.))
+            .px(px(10.))
             .border_b(px(0.5))
             .border_color(SEPARATOR)
-            .child(icon("globe", 15., TEXT_3))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(8.))
-                    .child(div().min_w_0().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).truncate().child(title))
-                    .when(named, |d| d.child(div().min_w_0().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_3).truncate().child(name))),
-            )
+            .child(div().absolute().inset_0().flex().items_center().justify_center().child(named_pill))
             .children(switch)
             .child(div().flex().items_center().gap(px(2.)).child(in_tab).child(close));
         let page = (!source).then(|| self.browsers.preview.tab.and_then(|id| self.preview_pane_view(id, cx))).flatten();
@@ -184,18 +199,39 @@ impl Desktop {
                 .child(Editor::new(editor).appearance(false).readonly(true).size_full().font_family(code_font()).text_size(px(13.)).line_height(px(22.))),
             (None, None, None) => div().size_full(),
         };
-        let card = ui::sheet(div().w(relative(0.9)).max_w(px(1280.)).h(relative(0.88)).flex().flex_col().overflow_hidden())
-            .rounded(px(R_DIALOG))
-            .occlude()
-            .child(head)
-            .child(div().flex_1().min_h_0().relative().child(body));
-        div().absolute().inset_0().flex().items_center().justify_center().child(card)
+        // All of the chat's frame, as a page an agent made deserves the room; the sidebar and other panes stay in sight.
+        let layer =
+            div().absolute().flex().flex_col().overflow_hidden().bg(WINDOW_SOLID).occlude().child(head).child(div().flex_1().min_h_0().relative().child(body));
+        match self.preview_frame(cx) {
+            Some(r) => layer.left(px(r.x)).top(px(r.y)).w(px(r.w)).h(px(r.h)).rounded(px(CARD_RADIUS)).border_1().border_color(SEPARATOR),
+            None => layer.inset_0(),
+        }
+    }
+
+    /// The window rect of the pane holding the chat that showed the page, else of the panes' card.
+    fn preview_frame(&self, cx: &App) -> Option<Rect> {
+        let agent = &self.browsers.preview.shown.as_ref()?.agent;
+        let card = self.panels.read(cx).bounds;
+        let chat = self.chat_pane(agent, cx).and_then(|pane| {
+            let w = self.workspaces.read(cx).get(&self.place(cx)?)?;
+            w.tree.drawn_layout(card).into_iter().find(|(p, _)| *p == pane).map(|(_, r)| r)
+        });
+        frame(chat, card)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{placed, read_source};
+    use super::{frame, placed, read_source};
+    use workspace::tree::Rect;
+
+    #[test]
+    fn the_preview_covers_the_chat_pane_else_the_card_else_the_window() {
+        let (pane, card) = (Rect { x: 300., y: 40., w: 500., h: 800. }, Rect { x: 260., y: 8., w: 1170., h: 884. });
+        assert_eq!(frame(Some(pane), card), Some(pane));
+        assert_eq!(frame(None, card), Some(card), "the chat in the dock");
+        assert_eq!(frame(None, Rect::default()), None, "the card not yet measured");
+    }
 
     #[test]
     fn the_page_is_placed_only_while_the_preview_shows_it_uncovered() {
