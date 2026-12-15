@@ -166,6 +166,7 @@ impl Desktop {
         if req.tool == "browser_resize" && driver.recording.is_some() {
             return refuse("Stop recording before resizing");
         }
+        let reduced = cx.reduce_motion();
         cx.spawn(async move |_, cx| {
             let result = if req.tool == "browser_screenshot" {
                 match page.capture_viewport(false).await {
@@ -173,7 +174,7 @@ impl Desktop {
                     Err(e) => Err(e),
                 }
             } else {
-                page.browser_command(&req.tool, &req.args).await
+                page.browser_command_with_motion(&req.tool, &req.args, reduced).await
             };
             out.browser_result(&req.id, result);
         })

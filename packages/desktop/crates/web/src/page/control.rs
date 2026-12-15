@@ -36,7 +36,32 @@ impl Page {
         }
     }
 
+    pub(in crate::page) fn remove_pointer(&self) {
+        self.run("(() => { const key = Symbol.for('zoes.browser.pointer'); window[key]?.host?.remove(); delete window[key]; })()");
+    }
+
+    async fn control_step(&self, args: &Value, commit: bool, reduced: bool) -> Response {
+        let script = include_str!("control.js");
+        let pointer = include_str!("pointer.js");
+        let expression = format!("({script})({args}, {}, ({pointer}), {commit}, {reduced})", cfg!(wkwebview));
+        #[cfg(wkwebview)]
+        let value = self.evaluate_control(&expression).await?;
+        #[cfg(not(wkwebview))]
+        let value = self.command("Runtime.evaluate", json!({"expression":expression,"returnByValue":true})).await?["result"]["value"].take();
+        if let Some(message) = value["error"].as_str() {
+            return Err(message.chars().take(250).collect());
+        }
+        if !value.is_object() || value.to_string().len() > 120_000 {
+            return Err("Cannot inspect this page".into());
+        }
+        Ok(value)
+    }
+
     pub async fn browser_command(&self, tool: &str, args: &Value) -> Response {
+        self.browser_command_with_motion(tool, args, false).await
+    }
+
+    pub async fn browser_command_with_motion(&self, tool: &str, args: &Value, reduced: bool) -> Response {
         self.check_control()?;
         match tool {
             "browser_open" => {
@@ -48,9 +73,13 @@ impl Page {
                 self.wait_for_page().await
             }
             #[cfg(wkwebview)]
-            "browser_resize" => self.resize_viewport(args).await,
+            "browser_resize" => {
+                self.remove_pointer();
+                self.resize_viewport(args).await
+            }
             #[cfg(not(wkwebview))]
             "browser_resize" => {
+                self.remove_pointer();
                 if args.get("width").is_none() {
                     self.command("Emulation.clearDeviceMetricsOverride", json!({})).await?;
                 } else {
@@ -64,19 +93,13 @@ impl Page {
             }
             "browser_console" => self.console_messages().await,
             "browser_snapshot" | "browser_act" => {
-                let script = include_str!("control.js");
-                let expression = format!("({script})({args}, {})", cfg!(wkwebview));
-                #[cfg(wkwebview)]
-                let value = self.evaluate_control(&expression).await?;
-                #[cfg(not(wkwebview))]
-                let result = self.command("Runtime.evaluate", json!({"expression":expression,"returnByValue":true})).await?;
-                #[cfg(not(wkwebview))]
-                let value = &result["result"]["value"];
-                if let Some(message) = value["error"].as_str() {
-                    return Err(message.chars().take(250).collect());
-                }
-                if !value.is_object() || value.to_string().len() > 120_000 {
-                    return Err("Cannot inspect this page".into());
+                let mut value = self.control_step(args, false, reduced).await?;
+                if let Some(ms @ 1..=250) = value["moveMs"].as_u64() {
+                    // Yield to the webview and recorder. A hidden or released tab
+                    // must never execute an action that was still in flight.
+                    async_io::Timer::after(Duration::from_millis(ms)).await;
+                    self.check_control()?;
+                    value = self.control_step(args, true, reduced).await?;
                 }
                 #[cfg(not(wkwebview))]
                 if args["action"] == "click" {
@@ -103,7 +126,7 @@ impl Page {
                         self.command("Input.dispatchKeyEvent", json!({"type":event,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text})).await?;
                     }
                 }
-                Ok(value.to_owned())
+                Ok(value)
             }
             _ => Err("Unknown browser command".into()),
         }

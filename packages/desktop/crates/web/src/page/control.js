@@ -1,6 +1,6 @@
 // Arguments are JSON data. Keep references to nodes, so a rerender cannot
 // silently redirect a click to the new occupant of the same list position.
-(args, webkit) => {
+(args, webkit, point, commit, reduced) => {
     const visible = el => (el.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) ?? (getComputedStyle(el).visibility !== 'hidden')) && el.getClientRects().length;
     if (!args.action) {
         const refs = new Map();
@@ -34,12 +34,22 @@
     }
     if (!el?.isConnected || !visible(el)) return {error: 'Control missing or hidden. Take a fresh snapshot.'};
     if (el.matches(':disabled,[aria-disabled=true],input[type=file]')) return {error: 'Control unavailable'};
-    el.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
-    if (args.action === 'click') {
-        const box = el.getBoundingClientRect();
-        const x = (Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2;
-        const y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2;
-        if (!el.contains(document.elementFromPoint(x, y))) return {error: 'Another element covers this control'};
+    // Keep visible controls still. Center offscreen ones away from sticky headers.
+    let box = el.getBoundingClientRect();
+    if (!commit && (box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth ||
+        !el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)))) {
+        el.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
+        box = el.getBoundingClientRect();
+    }
+    const x = (Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2;
+    const y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2;
+    const click = args.action === 'click';
+    if (click && !el.contains(document.elementFromPoint(x, y))) return {error: 'Another element covers this control'};
+    if ((args.action === 'fill' || args.action === 'select') && (el.readOnly || el.type === 'password'))
+        return {error:'Enter this field manually'};
+    const moving = point(el, x, y, commit, reduced, click);
+    if (moving) return moving;
+    if (click) {
         if (!webkit) return {x, y};
         el.click();
     } else if (args.action === 'press') {
@@ -63,7 +73,6 @@
             el.dispatchEvent(new KeyboardEvent('keyup', options));
         }
     } else if (args.action === 'fill' || args.action === 'select') {
-        if (el.readOnly || el.type === 'password') return {error:'Enter this field manually'};
         const proto = args.action === 'select' ? HTMLSelectElement.prototype :
             el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
         if (!proto.isPrototypeOf(el)) return {error:'Wrong field type'};

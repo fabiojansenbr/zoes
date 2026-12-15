@@ -85,6 +85,7 @@ impl Page {
     }
 
     pub fn stop_control(&self) {
+        self.remove_pointer();
         let c = &self.shared.control;
         c.origin.take();
         c.reset_observer();

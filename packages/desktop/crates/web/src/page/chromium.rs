@@ -355,7 +355,7 @@ impl Page {
         self.run(&format!("window.__zoesPick?.set({});window.__zoesPick?.marks({marks})", self.shared.picking.get()));
     }
 
-    fn run(&self, js: &str) {
+    pub(super) fn run(&self, js: &str) {
         if let Some(frame) = self.browser().main_frame() {
             frame.execute_java_script(Some(&js.into()), None, 0);
         }

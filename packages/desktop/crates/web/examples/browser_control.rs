@@ -57,7 +57,22 @@ Content-Type: text/html
 <select><option>One</option><option>Two</option></select>
 <button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button>
 <output></output><div style="height:2000px"></div>
-<script>console.error('test diagnostic')</script>"#,
+<script>
+console.error('test diagnostic');
+const pointer = () => window[Symbol.for('zoes.browser.pointer')];
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) console.info('reduced motion');
+document.querySelector('#name').addEventListener('input', event => {
+    if (event.target.value === 'new') setTimeout(() => {
+        const button = document.querySelector('button');
+        button.replaceWith(button.cloneNode(true));
+    }, 90);
+});
+document.querySelector('button').addEventListener('click', event => {
+    const p = pointer();
+    if (p?.host.isConnected && document.elementFromPoint(p.x, p.y) === event.target)
+        console.info('pointer reached Save');
+});
+</script>"#,
                 );
             });
         }
@@ -145,6 +160,7 @@ Content-Type: text/html
         assert!(p.browser_command("browser_open", &json!({"url":"https://example.org"})).await.is_err());
         let console = p.browser_command("browser_console", &json!({})).await?;
         assert!(console.to_string().contains("test diagnostic"), "{console}");
+        assert!(console.to_string().contains("pointer reached Save"), "{console}");
         p.browser_command("browser_resize", &json!({"width":390,"height":844})).await?;
         async_io::Timer::after(Duration::from_millis(250)).await;
         let next = p.browser_command("browser_snapshot", &json!({})).await?;
@@ -174,8 +190,23 @@ Content-Type: text/html
         p.browser_command("browser_resize", &json!({})).await?;
         p.park();
         assert!(p.browser_command("browser_snapshot", &json!({})).await.is_err());
-        p.stop_control();
         p.place(web::Rect { x: 0., y: 0., width: 900., height: 650. });
+        // Replacing the control during travel must not click its replacement.
+        p.browser_command_with_motion("browser_act", &json!({"action":"fill","selector":"#name","value":"new"}), true).await?;
+        let click = json!({"action":"click","selector":"button"});
+        if !console.to_string().contains("reduced motion") {
+            let changed = p.browser_command("browser_act", &click).await;
+            assert!(changed.is_err(), "a replaced button must not receive the click");
+            p.browser_command_with_motion("browser_act", &json!({"action":"fill","selector":"#name","value":"cancel"}), true).await?;
+            let cancel = async {
+                async_io::Timer::after(Duration::from_millis(60)).await;
+                p.stop_control();
+            };
+            let (action, ()) = futures::join!(p.browser_command("browser_act", &click), cancel);
+            assert!(action.is_err(), "a released tab must not finish a pending click");
+        } else {
+            p.stop_control()
+        }
         assert!(p.browser_command("browser_snapshot", &json!({})).await.is_err());
         Ok::<_, Box<dyn std::error::Error>>(())
     };

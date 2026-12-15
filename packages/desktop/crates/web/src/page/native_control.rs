@@ -103,6 +103,7 @@ impl Page {
     }
 
     pub fn stop_control(&self) {
+        self.remove_pointer();
         self.control.origin.take();
         #[cfg(wkwebview)]
         if self.control.viewport.take().is_some() {

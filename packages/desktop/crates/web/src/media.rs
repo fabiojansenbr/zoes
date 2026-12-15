@@ -26,7 +26,9 @@ pub fn save_png(data: String) -> Result<PathBuf, String> {
     keep(file)
 }
 
-pub const FRAME_INTERVAL: Duration = Duration::from_millis(200);
+// Sample several positions even on a short pointer move.
+const FPS: u64 = 12;
+pub const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / FPS);
 
 pub struct Clip {
     frames: SyncSender<String>,
@@ -50,7 +52,7 @@ impl Clip {
                 "-f",
                 "image2pipe",
                 "-framerate",
-                "5",
+                &FPS.to_string(),
                 "-vcodec",
                 "mjpeg",
                 "-i",

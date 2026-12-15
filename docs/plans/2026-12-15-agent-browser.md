@@ -14,7 +14,7 @@ A user asks the agent to test a web app. The user sees the page beside the chat,
 
 ## Tool contract
 
-Discover via `tool_search("browser")`. `browser_open(url)` opens a page or navigates the session's existing tab within its original origin. `browser_snapshot` returns text and short-lived control references. `browser_act` accepts click, fill, select, press and scroll. Refresh the snapshot after navigation. `browser_resize` sets dimensions or resets them. `browser_console` reads bounded diagnostics. `browser_screenshot` saves a PNG. `browser_record` starts or stops a clip. `browser_stop` releases the tab. Opening after a stop creates a fresh private tab.
+Discover via `tool_search("browser")`. `browser_open(url)` opens a page or navigates the session's existing tab within its original origin. `browser_snapshot` returns text and short-lived control references. `browser_act` accepts click, fill, select, press and scroll. The violet pointer moves before the agent interacts with a control and briefly marks clicks. It ignores input and fades when idle. Reduced motion skips travel. Refresh the snapshot after navigation. `browser_resize` sets dimensions or resets them. `browser_console` reads bounded diagnostics. `browser_screenshot` saves a PNG. `browser_record` starts or stops a clip. `browser_stop` releases the tab. Opening after a stop creates a fresh private tab.
 
 ## Usage
 
@@ -22,7 +22,7 @@ Discover via `tool_search("browser")`. `browser_open(url)` opens a page or navig
 2. The agent discovers the tools with `tool_search` and opens the page using `browser_open` with a URL such as `http://localhost:5173/`. A private tab appears beside the chat if space allows.
 3. In a snapshot each control has a `ref`. Pass it to `browser_act`, for example `{"action":"fill","ref":"<ref>","value":"Ada"}`. A unique CSS selector also works. After a navigation, obtain a fresh snapshot.
 4. For mobile layout, use `browser_resize` with `{"width":390,"height":844}`. Send `{}` to restore the pane size. This tests CSS layout without changing the user agent or turning on touch emulation.
-5. To keep a clip, call `browser_record` with `{"action":"start"}`, then `{"action":"stop"}` before releasing the tab. MP4 recording needs FFmpeg with libx264, runs at up to five frames per second, and stops capturing after 60 seconds. PNGs and MP4s are local temporary files. Use test data.
+5. To keep a clip, call `browser_record` with `{"action":"start"}`, then `{"action":"stop"}` before releasing the tab. MP4 recording needs FFmpeg with libx264, runs at up to 12 frames per second, and stops capturing after 60 seconds. PNGs and MP4s are local temporary files. Use test data.
 6. Choose **Agent · Stop** to release the tab. Closing it, manually submitting another address or disconnecting also ends control. Another open starts a new private tab.
 
 The browser does not fill password or file fields. Navigation stays on the same origin. WebKit uses DOM events for click and keyboard input, so sites that require trusted input can behave differently. On Windows and Linux the engines dispatch mouse and keyboard events.
