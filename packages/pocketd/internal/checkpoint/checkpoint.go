@@ -317,9 +317,13 @@ func (g Git) carry(ctx context.Context, dir string, snap Snapshot, to string, ma
 	if err != nil || len(in) == 0 {
 		return under, err
 	}
-	slices.Sort(in)
-	in = slices.Compact(in)
-	return g.mergeIn(ctx, dir, under, in)
+	var once []string
+	for _, commit := range in {
+		if !slices.Contains(once, commit) {
+			once = append(once, commit)
+		}
+	}
+	return g.mergeIn(ctx, dir, under, once)
 }
 
 // madeSince is whether a commit, by its hash and author date, was made in the time Carry leaves out.
