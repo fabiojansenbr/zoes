@@ -112,8 +112,13 @@ enum PageAssets {
     private static func commentEnd(_ s: [UInt16], _ i: Int) -> Int {
         if starts(s, i, ">") { return i + 1 }
         if starts(s, i, "->") { return i + 2 }
-        let ends = [find(s, i, "-->").map { $0 + 3 }, find(s, i, "--!>").map { $0 + 4 }].compactMap { $0 }
-        return ends.min() ?? s.count
+        var j = i
+        while j < s.count {
+            if starts(s, j, "-->") { return j + 3 }
+            if starts(s, j, "--!>") { return j + 4 }
+            j += 1
+        }
+        return s.count
     }
 
     /// The tag opening at `i`: its lowercased name, attributes by lowercased name with values unquoted, and where it ends.
