@@ -475,6 +475,42 @@ func TestCarryLeavesACommitCherryPickedSinceAndTheCommitsUnderItToTheTurn(t *tes
 	}
 }
 
+func TestCarryTakesACommitThatCameInAndWasAmendedSinceAsComingInButNotTheAmend(t *testing.T) {
+	dir := repo(t)
+	sh(t, dir, "commit", "-qm", "staged a")
+	upstream(t, dir, "c", "c\n")
+	since := time.Now()
+	snap := capture(t, dir, Ref("s1", 1, false))
+	sh(t, dir, "merge", "-q", "--ff-only", "upstream")
+	write(t, dir, "own", "own\n")
+	sh(t, dir, "add", "own")
+	sh(t, dir, "commit", "-q", "--amend", "--no-edit")
+	amend := sh(t, dir, "rev-parse", "HEAD")
+	got, err := g.Carry(context.Background(), dir, snap, amend, since)
+	if err != nil || show(t, dir, got.Commit, "c") != "c\n" || show(t, dir, got.Commit, "own") != "<missing>" {
+		t.Fatalf("%+v %v: c=%q own=%q", got, err, show(t, dir, got.Commit, "c"), show(t, dir, got.Commit, "own"))
+	}
+	if n := sh(t, dir, "rev-list", "--count", amend, "--not", got.Head); n != "1" {
+		t.Fatalf("%s commits past the carried head, want the amend alone", n)
+	}
+}
+
+func TestCarryTakesARebaseAmendedSinceAsComingInButNotTheAmend(t *testing.T) {
+	dir := repo(t)
+	theirs := upstream(t, dir, "c", "c\n")
+	dated(t, dir, "commit", "-qm", "staged a")
+	since := time.Now()
+	snap := capture(t, dir, Ref("s1", 1, false))
+	sh(t, dir, "rebase", "-q", theirs)
+	write(t, dir, "own", "own\n")
+	sh(t, dir, "add", "own")
+	sh(t, dir, "commit", "-q", "--amend", "--no-edit")
+	got, err := g.Carry(context.Background(), dir, snap, sh(t, dir, "rev-parse", "HEAD"), since)
+	if err != nil || show(t, dir, got.Commit, "a") != "a\nstaged\n" || show(t, dir, got.Commit, "c") != "c\n" || show(t, dir, got.Commit, "own") != "<missing>" {
+		t.Fatalf("%+v %v: a=%q c=%q own=%q", got, err, show(t, dir, got.Commit, "a"), show(t, dir, got.Commit, "c"), show(t, dir, got.Commit, "own"))
+	}
+}
+
 func TestCarryTakesARebaseOfCommitsFromBeforeAsComingIn(t *testing.T) {
 	dir := repo(t)
 	theirs := upstream(t, dir, "c", "c\n")

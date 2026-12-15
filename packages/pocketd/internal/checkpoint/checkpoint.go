@@ -293,11 +293,31 @@ func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, si
 	if snap.Head == "" || to == "" || to == snap.Head {
 		return snap, nil
 	}
-	committed, err := g.committed(ctx, dir, since)
+	committed, amended, err := g.committed(ctx, dir, since)
 	if err != nil {
 		return snap, err
 	}
-	made := func(commit string, at int64) bool { return at >= since.Unix() || committed[commit] }
+	made := func(commit string, at int64) (bool, string) {
+		if at < since.Unix() && !committed[commit] {
+			return false, ""
+		}
+		from := amended[commit]
+		for committed[from] && amended[from] != "" {
+			from = amended[from]
+		}
+		if from == "" || committed[from] {
+			return true, ""
+		}
+		if _, err := g.run(ctx, dir, nil, nil, "merge-base", "--is-ancestor", from, snap.Head); err == nil {
+			return true, ""
+		}
+		if out, err := g.run(ctx, dir, nil, nil, "log", "-1", "--format=%at", from, "--"); err != nil {
+			return true, ""
+		} else if at, _ := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); at >= since.Unix() {
+			return true, ""
+		}
+		return true, from
+	}
 	return g.carry(ctx, dir, snap, to, made)
 }
 
@@ -326,8 +346,9 @@ func (g Git) carry(ctx context.Context, dir string, snap Snapshot, to string, ma
 	return g.mergeIn(ctx, dir, under, once)
 }
 
-// madeSince is whether a commit, by its hash and author date, was made in the time Carry leaves out.
-type madeSince func(commit string, at int64) bool
+// madeSince is whether a commit, by its hash and author date, was made in the time Carry leaves out, and if it is an
+// amend of a commit from elsewhere, that commit.
+type madeSince func(commit string, at int64) (made bool, from string)
 
 // elsewhere is the newest commit on to's first parents, back to not, that wasn't made since, or a merge that was;
 // "" when there is none.
@@ -343,8 +364,12 @@ func (g Git) elsewhere(ctx context.Context, dir, to, not string, made madeSince)
 		}
 		commit, parents := f[0], f[2:]
 		at, _ := strconv.ParseInt(f[1], 10, 64)
-		if !made(commit, at) {
+		made, from := made(commit, at)
+		if !made {
 			return commit, parents, false, nil
+		}
+		if from != "" {
+			return from, nil, false, nil
 		}
 		if len(parents) > 1 {
 			return commit, parents, true, nil
@@ -380,18 +405,22 @@ func (g Git) incoming(ctx context.Context, dir string, tips []string, not string
 	return in, nil
 }
 
-// committed is the commits HEAD's log in dir says were committed, amended, cherry-picked or reverted from since on;
-// none when it keeps no log.
-func (g Git) committed(ctx context.Context, dir string, since time.Time) (map[string]bool, error) {
+// committed is the commits HEAD's log in dir says were committed, amended, cherry-picked or reverted from since on,
+// and the commit each amend among them replaced; none when it keeps no log.
+func (g Git) committed(ctx context.Context, dir string, since time.Time) (map[string]bool, map[string]string, error) {
 	out, err := g.run(ctx, dir, nil, nil, "log", "--walk-reflogs", "--date=unix", "--format=%H %gd %gs", "HEAD", "--")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	committed := map[string]bool{}
+	committed, amended := map[string]bool{}, map[string]string{}
+	var amend string
 	for line := range strings.Lines(string(out)) {
 		f := strings.SplitN(strings.TrimSpace(line), " ", 3)
 		if len(f) < 3 {
 			continue
+		}
+		if amend != "" {
+			amended[amend], amend = f[0], ""
 		}
 		at, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(f[1], "HEAD@{"), "}"), 10, 64)
 		if at < since.Unix() {
@@ -400,8 +429,11 @@ func (g Git) committed(ctx context.Context, dir string, since time.Time) (map[st
 		if strings.HasPrefix(f[2], "commit") || strings.HasPrefix(f[2], "cherry-pick") || strings.HasPrefix(f[2], "revert") {
 			committed[f[0]] = true
 		}
+		if strings.HasPrefix(f[2], "commit (amend):") {
+			amend = f[0]
+		}
 	}
-	return committed, nil
+	return committed, amended, nil
 }
 
 // merge is theirs's changes from base put on ours, as a commit on head, or ErrConflict.
