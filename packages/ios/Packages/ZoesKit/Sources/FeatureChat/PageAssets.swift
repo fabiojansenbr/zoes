@@ -40,8 +40,8 @@ enum PageAssets {
         let ref: String
     }
 
-    private static let script = try! NSRegularExpression(pattern: #"<script\b([^>]*)>\s*</script\s*>"#, options: .caseInsensitive)
-    private static let link = try! NSRegularExpression(pattern: #"<link\b([^>]*)>"#, options: .caseInsensitive)
+    private static let script = try! NSRegularExpression(pattern: #"<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>\s*</script\s*>"#, options: .caseInsensitive)
+    private static let link = try! NSRegularExpression(pattern: #"<link\b((?:[^>"']|"[^"]*"|'[^']*')*)>"#, options: .caseInsensitive)
     private static let attribute = try! NSRegularExpression(pattern: #"([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?"#)
 
     private static func tags(_ html: String) -> [Tag] {
