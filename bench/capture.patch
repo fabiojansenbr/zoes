@@ -1,0 +1,90 @@
+--- a/packages/desktop/crates/pocket/src/capture.rs
++++ b/packages/desktop/crates/pocket/src/capture.rs
+@@ -1995,7 +1995,7 @@
+ /// `CAPTURE_CLICKS` ("x,y;x,y" in window points), `move` from `CAPTURE_MOVES` (the same), `drop` from `CAPTURE_DROPS` ("x,y,file;…"), `drag` from `CAPTURE_DRAGS` (the same), `paste-image` from `CAPTURE_PASTE` (a PNG),
+ /// `pan` from `CAPTURE_PANS` ("x,y,dx,dy;…", a left-button drag), `pinch` from `CAPTURE_PINCHES` ("x,y,delta;…"),
+ /// `import-theme` from `CAPTURE_THEMES` ("file;file"), `right-click` from `CAPTURE_CLICKS`; `clipboard` prints the clipboard's text.
+-const INPUT_STEPS: [(&str, Step); 25] = [
++const INPUT_STEPS: [(&str, Step); 26] = [
+     ("key", |_, window, cx| {
+         let Some(k) = next_arg("CAPTURE_KEYS", ';').and_then(|k| Keystroke::parse_with_os(&k, keys::OS).ok()) else { return };
+         window.defer(cx, move |window, cx| {
+@@ -2029,6 +2029,78 @@
+     // Prints the store as one `[store]` line, which `save_soon` doesn't write in capture mode.
+     ("dump-store", |d, _, _| eprintln!("[store] {}", serde_json::to_string(&d.store).unwrap_or_default())),
+     // Times 60 whole-window frames, each after a notify as the daemon poll and git refresh send, and prints their spread.
++    ("bench-stream", |_,window,cx|{
++        let desktop=cx.entity();
++        window.defer(cx,move|window,cx|{
++            use agents::{Event, Item};
++            let (n, seq) = desktop.read(cx).agents.timelines.get("parser").map(|v|(v.len(),v.last().map_or(1,|it|it.seq+1))).expect("fixture chat");
++            let post=|items,window:&mut Window,cx:&mut App|desktop.update(cx,|d,cx|d.on_agents_from(None,Event::Items("parser".into(),items),window,cx));
++            let ts=crate::util::now_ms();
++            let mut draft=Item{id:"bench-answer".into(),seq:seq+1,ts,kind:"assistant".into(),text:"Streaming ".into(),..Default::default()};
++            post(vec![Item{id:"bench-question".into(),seq,ts,kind:"user".into(),text:"Measure incoming text".into(),..Default::default()},draft.clone()],window,cx);
++            draw(window,cx);
++            let searching=std::env::var_os("FIND").is_some();
++            let live=desktop.read(cx).chats.views["parser"].clone();
++            if searching {
++                let start=Instant::now();
++                live.update(cx, |v,cx| v.find("module",cx));
++                eprintln!("FIRST {n} {}",start.elapsed().as_nanos());
++                draw(window,cx);
++            }
++            let mut data=Vec::with_capacity(200);
++            for i in 0..225{
++                draft.text.push_str(if searching && i%10==4 {"module "} else if i%20==19{"end.\n\n"}else{"word "});
++                let items=vec![draft.clone()];
++                let begin=Instant::now();
++                post(items,window,cx);
++                let dispatched=Instant::now();
++                draw(window,cx);
++                let done=Instant::now();
++                if i>=25 { data.push([(dispatched-begin).as_nanos(),(done-dispatched).as_nanos(),(done-begin).as_nanos()]); }
++            }
++            let view=desktop.read(cx).chats.views.get("parser").expect("parser view").read(cx);
++            let view_rows=view.session.rows.len();
++            assert_eq!(view.session.transcript.turns.last().unwrap().blocks.last(),Some(&chat::Block::Text(chat::Message{id:draft.id.clone(),text:draft.text.clone(),at:ts})));
++            let pct=|k:usize,p:usize|{let mut v:Vec<_>=data.iter().map(|a|a[k]).collect();v.sort();v[v.len()*p/100]};
++            eprintln!("STREAM {n} {view_rows} {} {} {} {} {} {} {}",pct(0,50),pct(0,95),pct(1,50),pct(1,95),pct(2,50),pct(2,95),data.iter().filter(|r|r[2]>8333333).count());
++            if searching {
++                let got=view.find_count().unwrap();
++                eprintln!("HITS {n} {:?}",got);
++                assert_eq!(got.0,Some(format!("1 of {}",n/4+23)));
++            }
++            if std::env::var_os("EXTRA").is_some(){
++                use crate::chat::transcript::View;
++                for count in [1usize,32,128] {
++                    desktop.update(cx,|d,cx|{
++                        while d.chats.views.len() < count {
++                            let id=format!("test-tab-{}",d.chats.views.len());
++                            let mut agent=d.agents.get("parser").expect("agent").clone();
++                            agent.id=id.clone();
++                            agent.terminal_id=id.clone();
++                            let v=cx.new(|cx|View::new(&id,d.creates.clone(),d.chats.diagrams.clone(),cx));
++                            let history=d.agents.timelines["parser"][..80].to_vec();
++                            d.agents.list.push(agent);
++                            d.agents.apply(Event::Items(id.clone(),history));
++                            d.chats.views.insert(id,v);
++                        }
++                        d.refresh_chats(cx);
++                        let mut times=vec![];
++                        for i in 0..330 {
++                            draft.text.push('a');
++                            d.agents.apply(Event::Items("parser".into(),vec![draft.clone()]));
++                            let start=Instant::now();
++                            d.refresh_chats(cx);
++                            if i>=30 {times.push(start.elapsed().as_nanos());}
++                        }
++                        times.sort_unstable();
++                        eprintln!("TABS {} {} {} {}",n,d.chats.views.len(),times[150],times[285]);
++                        let v=d.chats.views["parser"].read(cx);
++                        assert_eq!(v.session.transcript.turns.last().unwrap().blocks.last(),Some(&chat::Block::Text(chat::Message{id:draft.id.clone(),text:draft.text.clone(),at:ts})));
++                    });
++                }
++            }
++        });
++    }),
+     ("bench", |_, window, cx| {
+         let desktop = cx.entity();
+         window.defer(cx, move |window, cx| {

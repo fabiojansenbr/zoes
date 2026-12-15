@@ -1,0 +1,27 @@
+--- a/fixture.ts
++++ b/fixture.ts
+@@ -391,6 +391,7 @@
+ // As pocketd pages: the newest `limit` items (200 unless asked), sub-agents' included.
+ const held = new Map<string, { seq: number }[]>();
+ const paged = (items: { seq: number }[], limit = 200) => {
++  limit=50000;
+   const page = items.slice(Math.max(0, items.length - limit));
+   return { items: page, hasOlder: page.length < items.length };
+ };
+@@ -458,7 +459,7 @@
+   { id: "d4", kind: "desktop", name: "studio-mini", lastSeenAt: Date.now() - 60_000, current: false },
+ ];
+ const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
+-const port = 45000 + Math.floor(Math.random() * 5000);
++const port = 24000 + Math.floor(Math.random() * 7000);
+ write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
+ const tracked = [...trees.keys()].map((key) => treePath(...(key.split("\t") as [string, string])));
+ const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbox", target: { kind: "alias", name: "devbox" } }] : [];
+@@ -1984,6 +1985,7 @@
+ let downUntil = 0;
+ 
+ Bun.serve({
++  hostname: "127.0.0.1",
+   port,
+   fetch: (req, server) => (server.upgrade(req) ? undefined : new Response("fixture")),
+   websocket: {
