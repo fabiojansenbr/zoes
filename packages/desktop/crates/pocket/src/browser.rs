@@ -10,6 +10,7 @@ use crate::desktop::chrome::{Confirm, Overlay, Screen};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::*;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -43,6 +44,11 @@ pub(crate) struct Browser {
     pub(crate) menu: Option<web::Menu>,
     /// The host whose `localhost` the page is; none for this machine's. Fixed for the tab's life.
     pub(crate) reach: Option<web::Reach>,
+    /// Whether the page preview holds the tab, read as each event is sent: one sent before the tab moves to the
+    /// workspace keeps the preview's rules.
+    pub(crate) previewing: Rc<Cell<bool>>,
+    /// Whether the page keeps a profile of its own, as a page an agent wrote does; fixed once the page is built.
+    pub(crate) private: bool,
 }
 
 impl Browser {
@@ -62,7 +68,7 @@ pub struct Browsers {
     pub(crate) focus: FocusHandle,
     /// The tabs whose pages may be placed: a page draws over GPUI, so it is parked under any menu or sheet.
     pub(crate) shown: HashSet<u64>,
-    events: UnboundedSender<(u64, web::Event)>,
+    events: UnboundedSender<(u64, web::Event, bool)>,
     shots: UnboundedSender<(u64, Option<Vec<u8>>)>,
     /// The Simulator's page, once pocketd has given it.
     sim_url: Option<String>,
@@ -76,8 +82,8 @@ impl Browsers {
     pub fn new(window: &mut Window, cx: &mut Context<Desktop>) -> Self {
         let (events, mut rx) = unbounded();
         cx.spawn_in(window, async move |this, cx| {
-            while let Some((id, ev)) = rx.next().await {
-                if this.update_in(cx, |d: &mut Desktop, window, cx| d.on_page(id, ev, window, cx)).is_err() {
+            while let Some((id, ev, previewed)) = rx.next().await {
+                if this.update_in(cx, |d: &mut Desktop, window, cx| d.on_page(id, ev, previewed, window, cx)).is_err() {
                     break;
                 }
             }
@@ -299,8 +305,11 @@ impl Desktop {
                 page.load(&url);
                 page.take_keys();
             }
-            None => match web::Page::new(&url, &*window, b.reach.as_ref(), move |ev| {
-                let _ = events.unbounded_send((id, ev));
+            None => match web::Page::new(&url, &*window, b.reach.as_ref(), b.private, {
+                let previewing = b.previewing.clone();
+                move |ev| {
+                    let _ = events.unbounded_send((id, ev, previewing.get()));
+                }
             }) {
                 Ok(page) => b.page = Some(Rc::new(Surface::new(page))),
                 Err(e) => self.fail(format!("Couldn't open the page: {e}"), cx),
@@ -310,7 +319,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn on_page(&mut self, id: u64, ev: web::Event, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_page(&mut self, id: u64, ev: web::Event, previewed: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         match ev {
             web::Event::Started(url) => (b.loading, b.url) = (true, url),
@@ -327,7 +336,7 @@ impl Desktop {
                 }
             }
             // The preview keeps to its one page: a new window's page takes its place.
-            web::Event::Open(url) if self.browsers.preview.tab == Some(id) => {
+            web::Event::Open(url) if previewed => {
                 if let Some(page) = &b.page {
                     page.load(&url);
                 }

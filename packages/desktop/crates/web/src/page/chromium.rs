@@ -155,10 +155,16 @@ fn open(url: &str, shared: &Rc<Shared>, context: Option<&cef::RequestContext>) -
 }
 
 impl Page {
-    /// `sink` runs on the main thread, from inside [`pump`]. Given `reach`, the page's `localhost` is that host's.
-    pub fn new<P: ?Sized>(url: &str, _parent: &P, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
+    /// `sink` runs on the main thread, from inside [`pump`]. Given `reach`, the page's `localhost` is that host's; a
+    /// `private` page keeps a profile of its own in memory.
+    pub fn new<P: ?Sized>(url: &str, _parent: &P, reach: Option<&crate::Reach>, private: bool, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
         engine::start().map_err(Error)?;
-        let context = reach.map(engine::context).transpose().map_err(Error)?;
+        let context = match reach {
+            Some(reach) => Some(engine::context(reach)),
+            None => private.then(engine::private_context),
+        }
+        .transpose()
+        .map_err(Error)?;
         let shared = Rc::new(Shared {
             sink: Box::new(sink),
             size: Cell::new((800., 600.)),

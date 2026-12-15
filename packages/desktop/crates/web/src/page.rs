@@ -153,7 +153,7 @@ impl HasWindowHandle for Parent {
 impl Page {
     /// `sink` runs on the main thread, from inside WebKit's callbacks. A host's `reach` fails: WebKit sends no
     /// loopback through a proxy (see [`crate::REACHES_HOSTS`]).
-    pub fn new(url: &str, parent: &impl HasWindowHandle, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
+    pub fn new(url: &str, parent: &impl HasWindowHandle, reach: Option<&crate::Reach>, private: bool, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
         if reach.is_some() {
             return Err(wry::Error::Io(std::io::Error::new(std::io::ErrorKind::Unsupported, "pages here can't reach another machine's localhost")));
         }
@@ -189,6 +189,7 @@ impl Page {
                 here
             })
             .with_download_started_handler(move |_, _| saves.get())
+            .with_incognito(private)
             .with_back_forward_navigation_gestures(true)
             .with_devtools(true);
         #[cfg(target_os = "macos")]

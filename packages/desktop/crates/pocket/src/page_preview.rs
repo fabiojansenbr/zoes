@@ -126,6 +126,10 @@ impl Desktop {
             self.preview_pane(window, cx);
             let id = self.browsers.open();
             self.browsers.preview.tab = Some(id);
+            if let Some(b) = self.browsers.tabs.get_mut(&id) {
+                b.previewing.set(true);
+                b.private = true;
+            }
             self.browse(id, web::file_url(&path), window, cx);
             if let Some(page) = self.browsers.tabs.get(&id).and_then(|b| b.page.as_ref()) {
                 page.set_downloads(false);
@@ -163,6 +167,9 @@ impl Desktop {
         let Some(shown) = self.browsers.preview.shown.take() else { return };
         let tab = self.browsers.preview.tab.take();
         self.close_overlay(window, cx);
+        if let Some(b) = tab.and_then(|id| self.browsers.tabs.get(&id)) {
+            b.previewing.set(false);
+        }
         let (Some(id), Some(tree)) = (tab.filter(|id| self.browsers.tabs.contains_key(id)), self.place(cx)) else {
             return cx.open_url(&web::file_url(&shown.page.path));
         };

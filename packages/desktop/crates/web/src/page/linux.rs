@@ -25,7 +25,13 @@ impl std::fmt::Display for Unsupported {
 }
 
 impl Page {
-    pub fn new<P: ?Sized>(_url: &str, _parent: &P, _reach: Option<&crate::Reach>, _sink: impl Fn(Event) + 'static) -> Result<Self, Unsupported> {
+    pub fn new<P: ?Sized>(
+        _url: &str,
+        _parent: &P,
+        _reach: Option<&crate::Reach>,
+        _private: bool,
+        _sink: impl Fn(Event) + 'static,
+    ) -> Result<Self, Unsupported> {
         Err(Unsupported)
     }
 
