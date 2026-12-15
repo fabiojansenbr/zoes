@@ -216,14 +216,37 @@ func TestANotificationGetsAcceptedWithNoBody(t *testing.T) {
 	}
 }
 
-func TestTheDirectServerListsOnlyTheBlockingTools(t *testing.T) {
+func TestCodexCanFindTheZoesBrowserBeforeToolSearch(t *testing.T) {
+	f := newFixture(t)
+	token, err := f.tokens.Issue("t-parent", "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/mcp", "/mcp?direct=1"} {
+		_, init := f.rpc(t, path, token, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+		hint := init["result"].(map[string]any)["instructions"].(string)
+		if !strings.Contains(hint[:min(len(hint), 200)], "browser_open on zoes-direct") {
+			t.Errorf("%s: missing Zoes browser routing in the server preview", path)
+		}
+	}
+	_, out := f.rpc(t, "/mcp?direct=1", token, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	for _, tool := range out["result"].(map[string]any)["tools"].([]any) {
+		item := tool.(map[string]any)
+		if item["name"] == "browser_open" && strings.Contains(item["description"].(string), "built-in") {
+			return
+		}
+	}
+	t.Fatal("missing built-in browser entry point")
+}
+
+func TestRegularAndDirectToolLists(t *testing.T) {
 	f := newFixture(t)
 	_, out := f.rpc(t, "/mcp", f.token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	if got := strings.Join(toolNames(t, out), ","); got != "delegate_task,html_render,orchestrator_capabilities,task_status,tool_search" {
 		t.Fatalf("tools = %s", got)
 	}
 	_, out = f.rpc(t, "/mcp?direct=1", f.token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-	if got := strings.Join(toolNames(t, out), ","); got != "delegate_task,zoes_thread_wait" {
+	if got := strings.Join(toolNames(t, out), ","); got != "browser_act,browser_console,browser_open,browser_record,browser_resize,browser_screenshot,browser_snapshot,browser_stop,delegate_task,zoes_thread_wait" {
 		t.Fatalf("direct tools = %s", got)
 	}
 }

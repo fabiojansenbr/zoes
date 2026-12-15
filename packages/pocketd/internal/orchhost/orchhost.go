@@ -652,8 +652,8 @@ func writePrivate(path string, body []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// CodexConfig is the thread config that gives a Codex chat both servers:
-// zoes without the blocking tools, and zoes-direct with only them.
+// CodexConfig puts the browser and blocking tools on zoes-direct and
+// excludes them from zoes so each tool is available under one name.
 func (h *Host) CodexConfig(terminal string) map[string]any {
 	if h.URL == "" {
 		return nil

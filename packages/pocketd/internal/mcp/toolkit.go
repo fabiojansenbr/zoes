@@ -107,8 +107,16 @@ type Tool struct {
 // Direct tools are listed from the start; tool_search loads the others.
 var Direct = []string{"orchestrator_capabilities", "delegate_task", "task_status", "tool_search", "html_render"}
 
-// DirectOnly are the blocking tools on Codex's second server.
-var DirectOnly = []string{"zoes_thread_wait", "delegate_task"}
+// Codex exposes this server outside code mode and deferred tool search. Show
+// the whole browser session up front so a request for the built-in browser
+// can start in Zoes even when Codex has a separate browser provider.
+var DirectOnly = func() []string {
+	names := []string{"zoes_thread_wait", "delegate_task"}
+	for _, tool := range browserTools() {
+		names = append(names, tool.Name)
+	}
+	return names
+}()
 
 // Toolkit holds the tools and which ones each session has loaded.
 type Toolkit struct {
