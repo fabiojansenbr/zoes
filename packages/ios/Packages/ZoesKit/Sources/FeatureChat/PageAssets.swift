@@ -17,6 +17,8 @@ enum PageAssets {
         // Each file is read once per page, a file that couldn't be read too.
         var texts: [String: String?] = [:]
         for tag in tags(html).reversed() {
+            // A page the row has moved past asks the host for nothing more.
+            if Task.isCancelled { return (out as String, false) }
             let file = sibling(tag.ref, of: path)
             if texts[file] == nil { texts[file] = .some(await read(file)) }
             guard let text = texts[file] ?? nil else {
@@ -34,7 +36,7 @@ enum PageAssets {
         if complete, !texts.isEmpty {
             if await read(path) != html { complete = false }
             for (file, text) in texts where complete {
-                if await read(file) != text { complete = false }
+                if Task.isCancelled || await read(file) != text { complete = false }
             }
         }
         return (out as String, complete)
@@ -94,7 +96,7 @@ enum PageAssets {
             case "script":
                 guard let close = find(s, end, "</script"), let closed = find(s, close, ">").map({ $0 + 1 }) else { return found }
                 let empty = s[end..<close].allSatisfy(space)
-                if empty, let src = attrs["src"], attrs.keys.allSatisfy({ $0 == "src" || $0 == "type" }),
+                if empty, let src = attrs["src"].map(reference), attrs.keys.allSatisfy({ $0 == "src" || $0 == "type" }),
                    ["text/javascript", "application/javascript", nil].contains(attrs["type"]?.lowercased()), beside(src) {
                     found.append(Tag(range: NSRange(location: i, length: closed - i), element: "script", ref: src))
                 }
@@ -102,7 +104,7 @@ enum PageAssets {
             case "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript":
                 i = find(s, end, "</\(name)").flatMap { find(s, $0, ">") }.map { $0 + 1 } ?? s.count
             case "link":
-                if attrs["rel"]?.lowercased() == "stylesheet", let href = attrs["href"], beside(href),
+                if attrs["rel"]?.lowercased() == "stylesheet", let href = attrs["href"].map(reference), beside(href),
                    attrs.keys.allSatisfy({ ["rel", "href", "type", "media"].contains($0) }),
                    ["text/css", nil].contains(attrs["type"]?.lowercased()), ["all", nil].contains(attrs["media"]?.lowercased()) {
                     found.append(Tag(range: NSRange(location: i, length: end - i), element: "style", ref: href))
@@ -164,6 +166,33 @@ enum PageAssets {
             if attrs[key] == nil { attrs[key] = value }
         }
         return nil
+    }
+
+    /// The file an attribute's value names: its character references decoded, as HTML reads it, then its URL escapes.
+    static func reference(_ value: String) -> String {
+        var out = ""
+        var rest = Substring(value)
+        while let amp = rest.firstIndex(of: "&") {
+            out += rest[..<amp]
+            rest = rest[amp...]
+            guard let semi = rest.prefix(12).firstIndex(of: ";") else {
+                out += "&"
+                rest = rest.dropFirst()
+                continue
+            }
+            let name = rest[rest.index(after: rest.startIndex)..<semi]
+            let named = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'"][String(name)]
+            let code = name.hasPrefix("#x") || name.hasPrefix("#X") ? UInt32(name.dropFirst(2), radix: 16) : name.hasPrefix("#") ? UInt32(name.dropFirst()) : nil
+            if let char = named ?? code.flatMap({ Unicode.Scalar($0) }).map({ String(Character($0)) }) {
+                out += char
+                rest = rest[rest.index(after: semi)...]
+            } else {
+                out += "&"
+                rest = rest.dropFirst()
+            }
+        }
+        out += rest
+        return out.removingPercentEncoding ?? out
     }
 
     /// Whether `ref` names a file beside the page rather than a web address, a data URL or the machine's root.
