@@ -2,6 +2,8 @@ package proto
 
 const CapContext = "chat-handoff.v1"
 
+func init() { ServerCaps = append(ServerCaps, CapContext) }
+
 // ChatHandoff is part of one identified prompt, never a change to the
 // defaults for the session. An empty edited Context deliberately sends none.
 type ChatHandoff struct {

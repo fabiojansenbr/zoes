@@ -20,9 +20,9 @@ pub struct Session {
     pub folds: Folds,
     pub outgoing: Outgoing,
     revision: u64,
+    fold: Fold,
     /// Indices of model changes in the folded history, updated only where it was refolded.
     handoffs: Vec<usize>,
-    fold: Fold,
     /// Sends the transcript shows, and whether a working row trails them: a send is on its way, or the agent compacts
     /// where its transcript can't show it.
     sends: (usize, bool),

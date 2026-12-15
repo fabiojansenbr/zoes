@@ -105,7 +105,7 @@ impl Outbox {
     }
 
     pub fn preview_context(&self, agent_id: &str, provider: &str, model: &str) -> String {
-        let id = format!("{}{}", crate::context::PREVIEW, request_id());
+        let id = format!("{}{}", crate::chat_handoff::PREVIEW, request_id());
         self.send(json!({"type":"agent.handoff.preview","id":id,"agentId":agent_id,"provider":provider,"model":model}));
         id
     }

@@ -104,10 +104,10 @@ func (t *Timeline) closeDrafts() {
 }
 
 func (t *Timeline) reset() {
-	t.preview = nil
 	t.tools = map[string]int{}
 	t.folded = map[string]bool{}
 	t.openText = -1
+	t.preview = nil
 }
 
 // StartEpoch keeps a new run from merging into text or tools left open by the last one.
@@ -193,8 +193,8 @@ func (t *Timeline) Continue(epoch, seq int64) {
 func (t *Timeline) Load(items []proto.Item) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.preview = nil
 	t.items = slices.Clone(items)
+	t.preview = nil
 	for i, it := range items {
 		t.seq = max(t.seq, it.Seq)
 		if it.Kind == "tool" && it.Call != nil && it.Call.Status == "running" {

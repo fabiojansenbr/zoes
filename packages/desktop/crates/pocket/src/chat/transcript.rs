@@ -1041,10 +1041,12 @@ impl View {
     }
 
     fn row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let provider =
+            self.session.rows.get(ix).and_then(Row::turn).and_then(|turn| self.session.provider_at(turn)).unwrap_or(&self.side.agent.provider).to_owned();
         let side = self.side.clone();
         let agent = self.agent.clone();
         let agent = agent.as_str();
-        let (provider, model) = (side.agent.provider.clone(), crate::status::model_or_agent(&side.agent));
+        let model = crate::status::model_or_agent(&side.agent);
         let ask = side.ask;
         let send_now = side.send_now;
         let delegated_by = side.delegated_by.clone();
@@ -1070,8 +1072,7 @@ impl View {
         let s = &view.session;
         let (Some(row), Some(id)) = (s.rows.get(ix).cloned(), s.ids.get(ix).cloned()) else { return div().into_any_element() };
         let t = &s.transcript;
-        let provider = row.turn().and_then(|turn| s.provider_at(turn)).unwrap_or(&provider);
-        let who = fold::who(provider);
+        let who = fold::who(&provider);
         let fold = row.turn().and_then(|turn| chat::fold_of(t, turn));
         let fold_id = fold.map(|f| format!("{}#fold", t.turns[f].id));
         let fold_live = fold.is_some_and(|f| chat::at_work_on(t, chat::folded(t, f)));
@@ -1175,7 +1176,7 @@ impl View {
                 if s.live_tail() == Some(*turn) {
                     div()
                 } else {
-                    let settled = fold::settled(&id, provider, fold::settled_label(who, took(t, turns)), fold_open, toggle(&id, false, cx));
+                    let settled = fold::settled(&id, &provider, fold::settled_label(who, took(t, turns)), fold_open, toggle(&id, false, cx));
                     match &view.settled {
                         Some((fold, at)) if *fold == id && at.elapsed() < reveal::FADE => {
                             div().child(settled.with_animation(SharedString::from(format!("settle-{id}")), Animation::new(reveal::FADE), |d, t| d.opacity(t)))

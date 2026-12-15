@@ -2,7 +2,7 @@ use super::queue::{control, surface};
 use super::{ChatBoxEvent, ComposerState, close_menu};
 use crate::composer::model_menu::Entry;
 use crate::desktop::Desktop;
-use agents::context::Preview;
+use agents::chat_handoff::Preview;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::*;
 use theme::*;
@@ -44,7 +44,7 @@ fn supported(agent: &agents::Summary, provider: &str, caps: &[String]) -> bool {
         && agent.provider != provider
         && agents::providers::get(&agent.provider).is_some()
         && agents::providers::get(provider).is_some()
-        && caps.iter().any(|s| s == agents::context::CAP)
+        && caps.iter().any(|s| s == agents::chat_handoff::CAP)
         && caps.iter().any(|s| s == "delivery.v1")
         && agent.provider_session_id.as_deref().is_some_and(|id| !id.is_empty())
 }
@@ -366,7 +366,7 @@ mod tests {
     use super::supported;
     #[test]
     fn managed_chats_with_receipts_can_switch_to_any_other_known_provider() {
-        let caps = vec!["delivery.v1".into(), agents::context::CAP.into()];
+        let caps = vec!["delivery.v1".into(), agents::chat_handoff::CAP.into()];
         let mut a =
             agents::Summary { id: "a".into(), provider: "claude".into(), chat_only: true, provider_session_id: Some("native".into()), ..Default::default() };
         assert!(supported(&a, "codex", &caps));

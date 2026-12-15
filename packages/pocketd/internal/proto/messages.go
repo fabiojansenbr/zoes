@@ -9,7 +9,6 @@ import (
 )
 
 type ClientMessage struct {
-	Handoff         *ChatHandoff
 	DirectLink      *DirectLinkConfig
 	MachinePolicy   *MachinePolicy
 	MachineTasks    *MachineTasks
@@ -22,6 +21,7 @@ type ClientMessage struct {
 	ProtocolVersion float64
 	AgentID         string
 	Text            string
+	Handoff         *ChatHandoff
 	SinceSeq        *float64
 	Limit           *float64
 	RequestID       string
@@ -251,14 +251,14 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 	case m.Type == "agent.list", m.Type == "pair.begin", m.Type == "project.list":
 	case m.Type == "agent.providers":
 		ok = f.optionalBool("fresh", &m.Fresh)
+	case m.Type == "agent.prompt":
+		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue)
 	case m.Type == "agent.handoff.preview":
 		ok = get("agentId", &m.AgentID) && get("provider", &m.Provider) && get("model", &m.Model)
 	case m.Type == "agent.handoff":
 		var h ChatHandoff
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && get("provider", &h.Provider) && get("model", &h.Model) && get("revision", &h.Revision) && h.Revision != "" && get("contextText", &h.Context) && len(h.Context) <= 64000
 		m.Handoff = &h
-	case m.Type == "agent.prompt":
-		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue)
 	case m.Type == "agent.btw":
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && strings.TrimSpace(m.Text) != ""
 	case m.Type == "agent.interrupt", m.Type == "agent.send_now", m.Type == "agent.compact", m.Type == "agent.close", m.Type == "agent.commands", m.Type == "agent.retitle", m.Type == "agent.suggest":

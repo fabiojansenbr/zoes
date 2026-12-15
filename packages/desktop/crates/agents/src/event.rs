@@ -97,10 +97,6 @@ pub(super) fn host_event(f: &Frame) -> Option<Event> {
 }
 
 pub enum Event {
-    ContextPreview {
-        request: String,
-        preview: Result<crate::context::Preview, String>,
-    },
     Workspace(crate::workspace::Reply),
     MachineTasks(Vec<crate::machine_policy::Tasks>),
     HostLinks(Vec<crate::host_links::Link>),
@@ -266,6 +262,10 @@ pub enum Event {
         project: String,
         commands: Vec<Command>,
     },
+    ContextPreview {
+        request: String,
+        preview: Result<crate::chat_handoff::Preview, String>,
+    },
     /// The answer to the side question `request` asked, or why there's none.
     Btw {
         request: String,
@@ -393,7 +393,7 @@ pub(super) fn names_event(f: &Frame) -> Option<Event> {
             request: f.id.clone(),
             preview: serde_json::from_value(f.preview.clone()).map_err(|_| "Invalid context preview".to_string()),
         }),
-        "error" if f.id.starts_with(crate::context::PREVIEW) => Some(Event::ContextPreview { request: f.id.clone(), preview: Err(readable(&f.message)) }),
+        "error" if f.id.starts_with(crate::chat_handoff::PREVIEW) => Some(Event::ContextPreview { request: f.id.clone(), preview: Err(readable(&f.message)) }),
         "agent.btw" => Some(Event::Btw { request: f.id.clone(), answer: Ok(f.answer.clone()) }),
         "error" if f.id.starts_with(RETITLE) => Some(Event::RetitleFailed(readable(&f.message))),
         "agent.suggestion" => Some(Event::Suggestion { request: f.id.clone(), text: Some(f.text.clone()).filter(|t| !t.is_empty()) }),
