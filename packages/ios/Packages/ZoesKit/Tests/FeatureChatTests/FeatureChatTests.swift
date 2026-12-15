@@ -245,6 +245,11 @@ func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
     #expect(same.html == kept && same.complete, "inline, these would run or apply differently")
     let nested = #"<script src="app.js" data-x="<link rel='stylesheet' href='css/a.css'>"></script>"#
     #expect(await PageAssets.inlined(nested, at: "/r/site/index.html") { files[$0] }.html == nested, "a tag inside another's attribute is left alone")
+    let text = #"<!-- <link rel="stylesheet" href="css/a.css"> --><script>const m='<link rel="stylesheet" href="css/a.css">'</script><textarea><script src="app.js"></script></textarea>"#
+    #expect(await PageAssets.inlined(text, at: "/r/site/index.html") { files[$0] }.html == text, "text in a comment, a script or a textarea is no element")
+    #expect(await PageAssets.inlined(#"<link rel="stylesheet" href="css/a.css"#, at: "/r/site/index.html") { files[$0] }.html == #"<link rel="stylesheet" href="css/a.css"#, "a tag never closed")
+    #expect(PageAssets.sibling("../lib/app.js", of: "index.html") == "../lib/app.js", "a .. above the page's folder stays")
+    #expect(PageAssets.sibling("../../x.js", of: "/r/a.html") == "/x.js")
     #expect(PageAssets.sibling("../lib/x.js", of: "/r/site/index.html") == "/r/lib/x.js")
     #expect(PageAssets.sibling("app.js", of: "index.html") == "app.js")
 }

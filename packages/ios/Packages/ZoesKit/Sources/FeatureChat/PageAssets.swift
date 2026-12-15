@@ -2,90 +2,176 @@ import Foundation
 
 /// A page file's own stylesheets and scripts, put into the page: the phone has no folder to load them from.
 enum PageAssets {
-    /// `html` with each plain `<link rel="stylesheet" href>` and `<script src></script>` naming a file beside `path`
-    /// replaced by that file's text, as `read` gives it. A tag with other attributes (a module, `defer`, `media`,
-    /// `integrity`, …) stays as it is, since inline it would run or apply differently. `complete` is false when a file
-    /// couldn't be read; its tag stays.
+    /// The most the page may grow to with its files in it.
+    static let budget = 4 * PageText.max
+
+    /// `html` with each plain `<link rel="stylesheet" href>` and empty `<script src>` naming a file beside `path` replaced
+    /// by that file's text, as `read` gives it. Only real elements count: not text in comments, scripts or other raw
+    /// text. A tag with other attributes (a module, `defer`, `media`, `integrity`, …) stays, since inline it would run or
+    /// apply differently. `complete` is false when a file couldn't be read, the page would pass `budget`, or the page or a
+    /// file changed while it was put together; what couldn't go in stays a tag.
     @MainActor
     static func inlined(_ html: String, at path: String, read: @MainActor @Sendable (String) async -> String?) async -> (html: String, complete: Bool) {
         let out = NSMutableString(string: html)
         var complete = true
+        var texts: [String: String] = [:]
         for tag in tags(html).reversed() {
-            guard let text = await read(sibling(tag.ref, of: path)) else {
+            let file = sibling(tag.ref, of: path)
+            if texts[file] == nil { texts[file] = await read(file) }
+            guard let text = texts[file] else {
                 complete = false
                 continue
             }
             let body = text.replacingOccurrences(of: "</\(tag.element)", with: "<\\/\(tag.element)", options: .caseInsensitive)
-            out.replaceCharacters(in: tag.range, with: "<\(tag.element)>\(body)</\(tag.element)>")
+            let element = "<\(tag.element)>\(body)</\(tag.element)>"
+            guard out.length - tag.range.length + (element as NSString).length <= budget else {
+                complete = false
+                break
+            }
+            out.replaceCharacters(in: tag.range, with: element)
+        }
+        // The agent may write while the files are read: a page put together from two versions isn't the page.
+        if complete, !texts.isEmpty {
+            if await read(path) != html { complete = false }
+            for (file, text) in texts where complete {
+                if await read(file) != text { complete = false }
+            }
         }
         return (out as String, complete)
     }
 
-    /// Where `ref` points from the page at `path`, with `.` and `..` resolved.
+    /// Where `ref` points from the page at `path`, with `.` and `..` resolved; a `..` above where `path` starts stays.
     static func sibling(_ ref: String, of path: String) -> String {
         var parts = path.split(separator: "/", omittingEmptySubsequences: false).dropLast().map(String.init)
         for part in ref.split(separator: "/").map(String.init) {
             switch part {
             case "", ".": continue
-            case "..": if let last = parts.last, !last.isEmpty { parts.removeLast() }
+            case "..":
+                if parts == [""] { continue }
+                if let last = parts.last, last != ".." { parts.removeLast() } else { parts.append("..") }
             default: parts.append(part)
             }
         }
         return parts.joined(separator: "/")
     }
 
-    private struct Tag {
+    struct Tag: Equatable {
         let range: NSRange
         let element: String
         let ref: String
     }
 
-    private static let script = try! NSRegularExpression(pattern: #"<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>\s*</script\s*>"#, options: .caseInsensitive)
-    private static let link = try! NSRegularExpression(pattern: #"<link\b((?:[^>"']|"[^"]*"|'[^']*')*)>"#, options: .caseInsensitive)
-    private static let attribute = try! NSRegularExpression(pattern: #"([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?"#)
-
-    private static func tags(_ html: String) -> [Tag] {
-        let text = html as NSString
-        let all = NSRange(location: 0, length: text.length)
-        // A tag found inside another, as in a script's attribute, is part of that one, never a tag of its own.
-        var found = (script.matches(in: html, range: all).map { ($0, true) } + link.matches(in: html, range: all).map { ($0, false) })
-            .sorted { $0.0.range.location < $1.0.range.location }
-        var end = 0
-        found = found.filter { m, _ in
-            defer { end = max(end, NSMaxRange(m.range)) }
-            return m.range.location >= end
+    /// The asset elements of `html` that can go in whole, by their UTF-16 ranges, in order.
+    static func tags(_ html: String) -> [Tag] {
+        let s = Array(html.utf16)
+        var found: [Tag] = []
+        var i = 0
+        while i < s.count {
+            guard s[i] == lt else {
+                i += 1
+                continue
+            }
+            if starts(s, i, "<!--") {
+                i = find(s, i + 4, "-->").map { $0 + 3 } ?? s.count
+                continue
+            }
+            guard i + 1 < s.count, letter(s[i + 1]) else {
+                i += 1
+                continue
+            }
+            // A tag never closed leaves nothing after it that is surely markup.
+            guard let opened = open(s, i) else { break }
+            let (name, attrs, end) = opened
+            switch name {
+            case "script":
+                guard let close = find(s, end, "</script"), let closed = find(s, close, ">").map({ $0 + 1 }) else { return found }
+                let empty = s[end..<close].allSatisfy(space)
+                if empty, let src = attrs["src"], attrs.keys.allSatisfy({ $0 == "src" || $0 == "type" }),
+                   ["text/javascript", "application/javascript", nil].contains(attrs["type"]?.lowercased()), beside(src) {
+                    found.append(Tag(range: NSRange(location: i, length: closed - i), element: "script", ref: src))
+                }
+                i = closed
+            case "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript":
+                i = find(s, end, "</\(name)").flatMap { find(s, $0, ">") }.map { $0 + 1 } ?? s.count
+            case "link":
+                if attrs["rel"]?.lowercased() == "stylesheet", let href = attrs["href"], beside(href),
+                   attrs.keys.allSatisfy({ ["rel", "href", "type", "media"].contains($0) }),
+                   ["text/css", nil].contains(attrs["type"]?.lowercased()), ["all", nil].contains(attrs["media"]?.lowercased()) {
+                    found.append(Tag(range: NSRange(location: i, length: end - i), element: "style", ref: href))
+                }
+                i = end
+            default:
+                i = end
+            }
         }
-        let scripts = found.filter(\.1).map(\.0).compactMap { m -> Tag? in
-            let attrs = attributes(text.substring(with: m.range(at: 1)))
-            guard let src = attrs["src"], attrs.keys.allSatisfy({ $0 == "src" || $0 == "type" }),
-                  ["text/javascript", "application/javascript", nil].contains(attrs["type"]?.lowercased()) else { return nil }
-            return Tag(range: m.range, element: "script", ref: src)
-        }
-        let links = found.filter { !$0.1 }.map(\.0).compactMap { m -> Tag? in
-            let attrs = attributes(text.substring(with: m.range(at: 1)))
-            guard attrs["rel"]?.lowercased() == "stylesheet", let href = attrs["href"],
-                  attrs.keys.allSatisfy({ ["rel", "href", "type", "media"].contains($0) }),
-                  ["text/css", nil].contains(attrs["type"]?.lowercased()), ["all", nil].contains(attrs["media"]?.lowercased()) else { return nil }
-            return Tag(range: m.range, element: "style", ref: href)
-        }
-        return (scripts + links).filter { beside($0.ref) }.sorted { $0.range.location < $1.range.location }
+        return found
     }
 
-    /// A tag's attributes by lowercased name, values unquoted; a bare attribute has an empty value.
-    private static func attributes(_ text: String) -> [String: String] {
-        let ns = text as NSString
-        var out: [String: String] = [:]
-        for m in attribute.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            let name = ns.substring(with: m.range(at: 1)).lowercased()
-            var value = m.range(at: 2).location == NSNotFound ? "" : ns.substring(with: m.range(at: 2))
-            if let first = value.first, first == "\"" || first == "'" { value = String(value.dropFirst().dropLast()) }
-            out[name] = value
+    /// The tag opening at `i`: its lowercased name, attributes by lowercased name with values unquoted, and where it ends.
+    private static func open(_ s: [UInt16], _ start: Int) -> (String, [String: String], Int)? {
+        var i = start + 1
+        let nameStart = i
+        while i < s.count, !space(s[i]), s[i] != gt, s[i] != slash { i += 1 }
+        let name = text(s[nameStart..<i]).lowercased()
+        var attrs: [String: String] = [:]
+        while i < s.count {
+            if space(s[i]) || s[i] == slash {
+                i += 1
+                continue
+            }
+            if s[i] == gt { return (name, attrs, i + 1) }
+            let keyStart = i
+            while i < s.count, !space(s[i]), s[i] != gt, s[i] != slash, s[i] != eq { i += 1 }
+            let key = text(s[keyStart..<i]).lowercased()
+            while i < s.count, space(s[i]) { i += 1 }
+            var value = ""
+            if i < s.count, s[i] == eq {
+                i += 1
+                while i < s.count, space(s[i]) { i += 1 }
+                if i < s.count, s[i] == dquote || s[i] == squote {
+                    let quote = s[i]
+                    guard let close = s[(i + 1)...].firstIndex(of: quote) else { return nil }
+                    value = text(s[(i + 1)..<close])
+                    i = close + 1
+                } else {
+                    let valueStart = i
+                    while i < s.count, !space(s[i]), s[i] != gt { i += 1 }
+                    value = text(s[valueStart..<i])
+                }
+            }
+            if attrs[key] == nil { attrs[key] = value }
         }
-        return out
+        return nil
     }
 
     /// Whether `ref` names a file beside the page rather than a web address, a data URL or the machine's root.
     private static func beside(_ ref: String) -> Bool {
         !ref.isEmpty && !ref.contains(":") && !ref.hasPrefix("/") && !ref.contains("?") && !ref.contains("#")
+    }
+
+    private static let lt = unit("<")
+    private static let gt = unit(">")
+    private static let slash = unit("/")
+    private static let eq = unit("=")
+    private static let dquote = unit("\"")
+    private static let squote = unit("'")
+
+    private static func unit(_ c: Unicode.Scalar) -> UInt16 { UInt16(c.value) }
+    private static func text(_ s: ArraySlice<UInt16>) -> String { String(decoding: s, as: UTF16.self) }
+    private static func lower(_ c: UInt16) -> UInt16 { (65...90).contains(c) ? c + 32 : c }
+    private static func letter(_ c: UInt16) -> Bool { (65...90).contains(c) || (97...122).contains(c) }
+    private static func space(_ c: UInt16) -> Bool { c == 32 || (9...13).contains(c) }
+
+    /// Whether `literal`, in any case, starts at `i`.
+    private static func starts(_ s: [UInt16], _ i: Int, _ literal: String) -> Bool {
+        let l = Array(literal.utf16)
+        return i + l.count <= s.count && zip(s[i..<(i + l.count)], l).allSatisfy { lower($0) == lower($1) }
+    }
+
+    /// Where `literal`, in any case, next starts from `i`.
+    private static func find(_ s: [UInt16], _ i: Int, _ literal: String) -> Int? {
+        let n = literal.utf16.count
+        guard n > 0, i <= s.count - n else { return nil }
+        return (i...(s.count - n)).first { starts(s, $0, literal) }
     }
 }

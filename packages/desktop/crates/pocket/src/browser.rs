@@ -321,7 +321,11 @@ impl Desktop {
                     let _ = events.unbounded_send((id, ev, previewing.get()));
                 }
             }) {
-                Ok(page) => b.page = Some(Rc::new(Surface::new(page))),
+                Ok(page) => {
+                    // Before the page runs at all: a private page saves no downloads, from its first load on.
+                    page.set_downloads(!b.private);
+                    b.page = Some(Rc::new(Surface::new(page)));
+                }
                 Err(e) => self.fail(format!("Couldn't open the page: {e}"), cx),
             },
         }
