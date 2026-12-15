@@ -248,6 +248,10 @@ func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
     let text = #"<!-- <link rel="stylesheet" href="css/a.css"> --><script>const m='<link rel="stylesheet" href="css/a.css">'</script><textarea><script src="app.js"></script></textarea>"#
     #expect(await PageAssets.inlined(text, at: "/r/site/index.html") { files[$0] }.html == text, "text in a comment, a script or a textarea is no element")
     #expect(await PageAssets.inlined(#"<link rel="stylesheet" href="css/a.css"#, at: "/r/site/index.html") { files[$0] }.html == #"<link rel="stylesheet" href="css/a.css"#, "a tag never closed")
+    for closed in [#"<!-->"#, #"<!--->"#, #"<!-- x --!>"#] {
+        let page = closed + #"<script src="app.js"></script>"#
+        #expect(await PageAssets.inlined(page, at: "/r/site/index.html") { files[$0] }.html == closed + #"<script>go()<\/script></script>"#, "\(closed) ends its comment")
+    }
     #expect(PageAssets.sibling("../lib/app.js", of: "index.html") == "../lib/app.js", "a .. above the page's folder stays")
     #expect(PageAssets.sibling("../../x.js", of: "/r/a.html") == "/x.js")
     #expect(PageAssets.sibling("../lib/x.js", of: "/r/site/index.html") == "/r/lib/x.js")
