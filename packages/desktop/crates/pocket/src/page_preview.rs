@@ -72,6 +72,16 @@ pub(crate) fn placed(tab: Option<u64>, previewing: bool, source: bool, covered: 
     tab.filter(|_| previewing && !source && !covered)
 }
 
+/// Whether the page at `url` is no longer the file at `path`; an anchor or query on the file is still the file.
+fn away(url: &str, path: &str) -> bool {
+    let doc = url.split(['#', '?']).next().unwrap_or_default();
+    match doc.strip_prefix("file://") {
+        _ if url.is_empty() => false,
+        Some(p) => percent_encoding::percent_decode_str(p).decode_utf8_lossy().trim_start_matches('/') != path.replace('\\', "/").trim_start_matches('/'),
+        None => true,
+    }
+}
+
 /// The file's text, or why it can't be shown. Reads the file, so call it off the UI thread.
 fn read_source(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -169,9 +179,20 @@ impl Desktop {
         let Some(shown) = self.browsers.preview.shown.as_ref() else { return div() };
         let (title, path, source) = (shown.page.title.clone(), shown.page.path.clone(), shown.source);
         let unread = shown.unread.clone();
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
-        let named = name != title;
-        let switch = web::IN_APP.then(|| {
+        // Once the page has gone elsewhere, the bar says where, and the file's source no longer describes it.
+        let gone =
+            self.browsers.preview.tab.and_then(|id| self.browsers.tabs.get(&id)).filter(|b| away(&b.url, &path)).map(|b| (b.title.clone(), b.url.clone()));
+        let left = gone.is_some();
+        let (title, note) = match gone {
+            Some((live, url)) if !live.trim().is_empty() => (live, Some(url)),
+            Some((_, url)) => (url, None),
+            None => {
+                let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
+                let note = (name != title).then_some(name);
+                (title, note)
+            }
+        };
+        let switch = (web::IN_APP && !left).then(|| {
             ui::control(ui::segmented(
                 vec![
                     Segment { icon: None, value: false, label: "Preview".into(), badge: None },
@@ -206,7 +227,7 @@ impl Desktop {
             .bg(FILL_2)
             .child(icon("globe", 13., TEXT_3))
             .child(div().min_w_0().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).truncate().child(title))
-            .when(named, |d| d.child(div().min_w_0().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_3).truncate().child(name)));
+            .when_some(note, |d, note| d.child(div().min_w_0().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_3).truncate().child(note)));
         let head = drag_area(div())
             .h(px(HEADER))
             .flex_none()
@@ -256,7 +277,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{PagePreview, Shown, capped, frame, placed, read_source, resolved};
+    use super::{PagePreview, Shown, away, capped, frame, placed, read_source, resolved};
     use workspace::tree::Rect;
 
     #[test]
@@ -307,6 +328,15 @@ mod tests {
         assert_eq!(capped(&b"abc"[..], 3), Ok("abc".into()));
         assert!(capped(&b"abcd"[..], 3).is_err());
         assert!(capped(std::io::repeat(b'a'), 3).is_err(), "a file still growing is never read to its end");
+    }
+
+    #[test]
+    fn the_page_has_gone_elsewhere_only_once_it_leaves_its_file() {
+        assert!(!away("file:///r/my%20site/a.html", "/r/my site/a.html"));
+        assert!(!away("file:///r/a.html#top", "/r/a.html"), "an anchor on the page");
+        assert!(!away("", "/r/a.html"), "not loaded yet");
+        assert!(away("file:///r/b.html", "/r/a.html"));
+        assert!(away("https://example.com/", "/r/a.html"));
     }
 
     #[test]

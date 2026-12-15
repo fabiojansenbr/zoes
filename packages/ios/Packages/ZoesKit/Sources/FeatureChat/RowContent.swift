@@ -38,6 +38,8 @@ struct PageContent: Hashable, Sendable {
     var path: String
     /// The last write or edit of `path`, so the page reads its file again after one.
     var revision = ""
+    /// Whether the page runs in the row; a file the agent wrote runs only once opened.
+    var inline = true
 }
 
 struct PromptContent: Hashable, Sendable {
@@ -228,7 +230,7 @@ struct RowBuilder {
             case .page(let title, let html, let path):
                 return .page(PageContent(id: call.id, title: title, html: html, path: path, revision: html.isEmpty ? revision(of: path) ?? call.id : ""))
             // An HTML file the agent wrote reads from its file, under its name.
-            case .write(let path, _): return .page(PageContent(id: call.id, title: FileText.baseName(path), html: "", path: path, revision: revision(of: path) ?? call.id))
+            case .write(let path, _): return .page(PageContent(id: call.id, title: FileText.baseName(path), html: "", path: path, revision: revision(of: path) ?? call.id, inline: false))
             default: return .hidden
             }
         case .compacted(let turn, let block):

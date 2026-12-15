@@ -95,6 +95,16 @@ struct PageRow: View {
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .background(Palette.fill.color, in: shape)
+        } else if !page.inline {
+            Label("Tap to preview", systemImage: "eye")
+                .font(ChatFont.caption)
+                .foregroundStyle(Palette.text3.color)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(Palette.fill.color, in: shape)
+                #if os(iOS)
+                    .matchedTransitionSource(id: page.id, in: zoom)
+                #endif
         } else {
             InlinePage(id: page.id, html: html)
                 .background(Color.white, in: shape)
