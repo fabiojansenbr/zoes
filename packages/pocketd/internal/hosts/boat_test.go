@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,9 +70,34 @@ echo 'ssh-ed25519 AAAATEST zoes' > "$2.pub"
 	}
 	m.boatPoll = 10 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	t.Cleanup(func() {
+		cancel()
+		m.settle(t)
+	})
 	m.Start(ctx)
 	return &boatRig{m, srv, bin, remote, signedOut}
+}
+
+// settle waits for m's supervisors and installs to end after its context did, as their ssh writes in the test's temp
+// dirs, which can't be removed meanwhile.
+func (m *Manager) settle(t *testing.T) {
+	t.Helper()
+	m.mu.Lock()
+	sups := slices.Collect(maps.Values(m.sups))
+	m.mu.Unlock()
+	for _, s := range sups {
+		<-s.done
+	}
+	m.mu.Lock()
+	// A create still waiting to install gives up once its host is gone.
+	m.hosts = nil
+	m.notify()
+	m.mu.Unlock()
+	eventually(t, "installs to end", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.creating) == 0 && len(m.work) == 0
+	})
 }
 
 func (r *boatRig) ssh() []string {

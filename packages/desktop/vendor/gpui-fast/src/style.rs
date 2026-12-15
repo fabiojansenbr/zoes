@@ -12,7 +12,7 @@ use crate::{
     PointRefinement, Rgba, SharedString, Size, SizeRefinement, Styled, TextRun, Window, black, phi,
     point, px, quad, rems, size,
 };
-use collections::HashSet;
+use gpui_util::collections::FxHashSet;
 use refineable::Refineable;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -301,6 +301,9 @@ pub struct Style {
 
     /// The opacity of this element
     pub opacity: Option<f32>,
+
+    /// How tall a band at the bottom of this element its content fades out over, like a CSS mask ramp.
+    pub fade_bottom: Option<Pixels>,
 
     /// How far what is behind this element blurs, like CSS `backdrop-filter: blur()`.
     /// Only the Metal renderer blurs; others draw the background alone.
@@ -609,14 +612,23 @@ impl Eq for HighlightStyle {}
 
 impl Hash for HighlightStyle {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.color.hash(state);
-        self.font_weight.hash(state);
-        self.font_style.hash(state);
-        self.background_color.hash(state);
-        self.underline.hash(state);
-        self.strikethrough.hash(state);
+        let Self {
+            color,
+            font_weight,
+            font_style,
+            background_color,
+            underline,
+            strikethrough,
+            fade_out,
+        } = self;
+        color.hash(state);
+        font_weight.hash(state);
+        font_style.hash(state);
+        background_color.hash(state);
+        underline.hash(state);
+        strikethrough.hash(state);
         state.write_u32(u32::from_be_bytes(
-            self.fade_out.map(|f| f.to_be_bytes()).unwrap_or_default(),
+            fade_out.map(|f| f.to_be_bytes()).unwrap_or_default(),
         ));
     }
 }
@@ -636,6 +648,11 @@ impl Style {
         } else {
             None
         }
+    }
+
+    pub(crate) fn element_fade(&self, bounds: Bounds<Pixels>) -> Option<crate::ElementFade> {
+        let height = self.fade_bottom?.min(bounds.size.height);
+        (height > Pixels::ZERO).then(|| crate::ElementFade { top: bounds.bottom() - height, bottom: bounds.bottom() })
     }
 
     /// Get the content mask for this element style, based on the given bounds.
@@ -818,6 +835,7 @@ impl Default for Style {
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,
+            fade_bottom: None,
             backdrop_blur: None,
             grid_rows: None,
             grid_cols: None,
@@ -1014,7 +1032,7 @@ pub fn combine_highlights(
     endpoints.sort_unstable_by_key(|(position, _, _)| *position);
     let mut endpoints = endpoints.into_iter().peekable();
 
-    let mut active_styles = HashSet::default();
+    let mut active_styles = FxHashSet::default();
     let mut ix = 0;
     iter::from_fn(move || {
         while let Some((endpoint_ix, highlight_id, is_start)) = endpoints.peek() {
@@ -1344,9 +1362,7 @@ mod tests {
 
     use super::*;
 
-    use util_macros::perf;
-
-    #[perf]
+    #[test]
     fn test_basic_highlight_style_combination() {
         let style_a = HighlightStyle::default();
         let style_b = HighlightStyle::default();
@@ -1431,7 +1447,7 @@ mod tests {
         );
     }
 
-    #[perf]
+    #[test]
     fn test_combine_highlights() {
         assert_eq!(
             combine_highlights(
@@ -1520,7 +1536,7 @@ mod tests {
         );
     }
 
-    #[perf]
+    #[test]
     fn test_text_style_refinement() {
         let mut style = Style::default();
         style.refine(&StyleRefinement::default().text_size(px(20.0)));

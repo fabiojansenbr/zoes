@@ -144,6 +144,12 @@ impl Desktop {
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             Event::PortStopped { request, stopped } => return self.on_port_stopped(request, stopped, cx),
+            Event::Down => {
+                if host.is_none() {
+                    self.fleet.hosts.unreachable();
+                }
+                return;
+            }
             ev => ev,
         };
         let Some(ev) = self.on_agent_reply(ev, window, cx) else { return };
@@ -156,6 +162,7 @@ impl Desktop {
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
+        let projects = matches!(ev, Event::Projects(_));
         if let Event::Asked(ask) = &ev {
             self.board_needs_toast(ask, cx);
         }
@@ -217,6 +224,9 @@ impl Desktop {
         self.chat_entries_steered(cx);
         if connected {
             self.registry_connected(host);
+        }
+        if let Some(host) = host.filter(|_| projects) {
+            self.projects_listed(host, cx);
         }
         if providers || (host.is_none() && listed.is_some()) {
             self.sync_agent_cli(providers, cx);
@@ -442,7 +452,7 @@ impl Desktop {
         if let Some(ask) = self.alerts.answerable(agent, &self.agents.pending) {
             self.outbox.resolve(ask, decision);
         }
-        cx.dismiss_system_notification(agent);
+        cx.dismiss_system_notification(agent).detach();
     }
 
     /// The agent's pending permission a card can answer: a question needs its dialog, and observing answers nothing.

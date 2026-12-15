@@ -93,6 +93,8 @@ pub(crate) fn on_status(info: &HostInfo, online: bool, opened_with: Option<&Opti
 pub(crate) struct Hosts {
     pub list: Vec<Host>,
     pub links: Links,
+    /// Each host's SOCKS port here, which its pages' `localhost` goes through.
+    pub previews: HashMap<String, u16>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -114,6 +116,13 @@ impl Hosts {
     /// Takes one host added or changed.
     fn update(&mut self, entry: Entry) -> Option<Turn> {
         let host = Host::from(&entry);
+        let was = match entry.preview {
+            Some(port) => self.previews.insert(entry.id.clone(), port),
+            None => self.previews.remove(&entry.id),
+        };
+        if was != entry.preview {
+            web::set_reach(&entry.id, entry.preview);
+        }
         match self.list.iter_mut().find(|h| h.id == host.id) {
             Some(shown) => *shown = host,
             None => {
@@ -130,8 +139,18 @@ impl Hosts {
         }
     }
 
+    /// Without this machine's pocketd its SOCKS ports are gone, and another program may take them.
+    pub(crate) fn unreachable(&mut self) {
+        for (id, _) in self.previews.drain() {
+            web::set_reach(&id, None);
+        }
+    }
+
     fn forget(&mut self, id: &str) {
         self.list.retain(|h| h.id != id);
+        if self.previews.remove(id).is_some() {
+            web::set_reach(id, None);
+        }
         self.links.remove(id);
     }
 }
@@ -307,9 +326,7 @@ pub(crate) struct Fleet {
     pub stuck: HashSet<String>,
     /// The host just added, lit on its row for `ADDED_FLASH`.
     pub added: Option<(String, Instant)>,
-    /// Whether pocketd has sent its hosts yet; until it has, host links wait in `links`.
-    listed: bool,
-    links: Vec<String>,
+    links: HeldLinks,
     pending: Pending,
     /// Host messages sent and not yet answered, by request id.
     asked: HashMap<String, Asked>,
@@ -365,8 +382,7 @@ impl Fleet {
             edit: EditForm { host: None, address: edit_address, port: edit_port, user: edit_user, error: None },
             stuck: HashSet::new(),
             added: None,
-            listed: false,
-            links: Vec::new(),
+            links: HeldLinks::default(),
             pending: Pending::default(),
             asked: HashMap::new(),
             status_retries: HashMap::new(),
@@ -382,7 +398,7 @@ impl Fleet {
     fn install_progress(&mut self, id: &str, update: bool, progress: Progress) -> bool {
         let list = self.installs.entry(id.into()).or_insert_with(|| Checklist::new(update));
         let was_open = list.outcome.is_none();
-        list.apply(progress);
+        list.follow(update, progress);
         let installed = just_installed(was_open, list);
         if list.update && list.stuck {
             self.stuck.insert(id.into());
@@ -446,6 +462,38 @@ pub(crate) fn host_link<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
     (!id.is_empty() && !id.contains('/')).then_some(id)
 }
 
+/// How long a host link waits for a host pocketd didn't list.
+const LINK_HELD: Duration = Duration::from_secs(30);
+
+/// Host links whose host isn't listed yet.
+#[derive(Default)]
+struct HeldLinks {
+    waiting: Vec<(String, Instant)>,
+    /// Whether pocketd has sent its hosts yet; until it has, links wait however long it takes.
+    listed: bool,
+}
+
+impl HeldLinks {
+    fn hold(&mut self, id: &str, now: Instant) {
+        self.drop_old(now);
+        self.waiting.retain(|(held, _)| held != id);
+        self.waiting.push((id.into(), now));
+    }
+
+    /// Takes the links whose host is `listed` now. `full` says pocketd sent all its hosts, not one.
+    fn take(&mut self, listed: impl Fn(&str) -> bool, full: bool, now: Instant) -> Vec<String> {
+        self.drop_old(now);
+        self.listed |= full;
+        self.waiting.extract_if(.., |(id, _)| listed(id)).map(|(id, _)| id).collect()
+    }
+
+    fn drop_old(&mut self, now: Instant) {
+        if self.listed {
+            self.waiting.retain(|(_, at)| now.duration_since(*at) < LINK_HELD);
+        }
+    }
+}
+
 /// How long a host just added stays lit on its row.
 pub(crate) const ADDED_FLASH: Duration = Duration::from_millis(1800);
 
@@ -464,10 +512,7 @@ impl Desktop {
                     self.relink_cloud(cx);
                 }
                 let turns = self.fleet.hosts.replace(entries);
-                self.fleet.listed = true;
-                for id in std::mem::take(&mut self.fleet.links) {
-                    self.open_host(&id, window, cx);
-                }
+                self.open_held_links(true, window, cx);
                 turns
             }
             Event::HostUpdate { request, host } => {
@@ -477,6 +522,7 @@ impl Desktop {
                     self.relink_cloud(cx);
                 }
                 let turns = self.fleet.hosts.update(host).into_iter().collect();
+                self.open_held_links(false, window, cx);
                 match self.fleet.asked.remove(&request) {
                     Some(Asked::Add { password }) => {
                         // The sheet goes on to the install in place; one closed meanwhile leaves it to the host's row.
@@ -644,13 +690,10 @@ impl Desktop {
     }
 
     /// Opens Settings › Machines on host `id`, lit as just added, as a `zoes://host/<id>` link asks.
-    /// An unknown id leaves the window as it is.
+    /// An id not listed yet waits in `HeldLinks`, as the link can come before pocketd's word of the host it just added.
     pub(crate) fn open_host(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.fleet.listed {
-            self.fleet.links.push(id.into());
-            return;
-        }
         if !self.fleet.hosts.list.iter().any(|h| h.id == id) {
+            self.fleet.links.hold(id, Instant::now());
             return;
         }
         self.show_hosts(window, cx);
@@ -659,6 +702,13 @@ impl Desktop {
             cx.notify();
         });
         self.flash_host(id, cx);
+    }
+
+    fn open_held_links(&mut self, full: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let hosts = &self.fleet.hosts.list;
+        for id in self.fleet.links.take(|id| hosts.iter().any(|h| h.id == id), full, Instant::now()) {
+            self.open_host(&id, window, cx);
+        }
     }
 
     fn flash_host(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -692,6 +742,11 @@ impl Desktop {
     /// An older pocketd, without hosts.v1, answered: it links no hosts, so the saved ones only show.
     pub(crate) fn hosts_read_only(&self) -> bool {
         !self.agents.caps.is_empty() && !self.agents.hosts_offered()
+    }
+
+    /// Its pocketd answers, which says nothing of its files: those need `hosts::remote::connected`, never there for a Cloud machine.
+    pub(crate) fn reachable(&self, key: &str) -> bool {
+        hosts::split(key).0.is_none_or(|h| self.fleet.hosts.links.online(h) || self.fleet.cloud.plan.connected(h))
     }
 
     /// The host's name as the user sees it: the one they renamed it to, else the one it was added with.
@@ -1037,8 +1092,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        ADDED_FLASH, Failure, Hosts, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, host_link, just_installed, lit_added, needs_update, on_status,
-        removal, sign_in_error,
+        ADDED_FLASH, Failure, HeldLinks, Hosts, LINK_HELD, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, host_link, just_installed, lit_added,
+        needs_update, on_status, removal, sign_in_error,
     };
     use agents::hosts::{Entry, Target};
     use hosts::remote::HostInfo;
@@ -1054,6 +1109,27 @@ mod tests {
     }
 
     #[test]
+    fn a_host_link_waits_for_its_host_to_be_listed_but_not_for_long() {
+        let t0 = Instant::now();
+        let mut links = HeldLinks::default();
+        links.hold("h1", t0);
+        links.hold("h1", t0);
+        assert!(links.take(|id| id == "h2", true, t0).is_empty());
+        assert_eq!(links.take(|id| id == "h1", true, t0), ["h1"], "a link asked twice opens once");
+        links.hold("h1", t0);
+        assert!(links.take(|_| true, true, t0 + LINK_HELD).is_empty());
+    }
+
+    #[test]
+    fn a_host_link_waits_for_the_first_list_however_long_it_takes() {
+        let t0 = Instant::now();
+        let mut links = HeldLinks::default();
+        links.hold("h1", t0);
+        assert!(links.take(|id| id == "h2", false, t0 + LINK_HELD).is_empty(), "one host's update isn't the list");
+        assert_eq!(links.take(|id| id == "h1", true, t0 + LINK_HELD * 2), ["h1"]);
+    }
+
+    #[test]
     fn a_host_link_names_the_host_under_its_own_scheme_only() {
         assert_eq!(host_link("zoes://host/h1", "zoes"), Some("h1"));
         assert_eq!(host_link("zoes://host/h1/", "zoes"), Some("h1"));
@@ -1064,7 +1140,7 @@ mod tests {
     }
 
     fn entry(id: &str, link: Link) -> Entry {
-        Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, boat: None, socket: format!("/h/{id}.sock"), link }
+        Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, boat: None, socket: format!("/h/{id}.sock"), link, preview: None }
     }
 
     fn online() -> Link {
@@ -1084,6 +1160,21 @@ mod tests {
         assert!(!just_installed(true, &list(true, &[agents::hosts::Progress::Done])), "an update");
         assert!(!just_installed(true, &list(false, &[agents::hosts::Progress::Running])), "pocketd already ran");
         assert!(!just_installed(true, &list(false, &[agents::hosts::Progress::Error("no sshd".into())])));
+    }
+
+    #[test]
+    fn a_hosts_preview_port_is_kept_only_while_pocketd_reports_it() {
+        let mut hosts = Hosts::default();
+        hosts.update(Entry { preview: Some(41234), ..entry("devbox", online()) });
+        assert_eq!(hosts.previews.get("devbox"), Some(&41234));
+        hosts.update(entry("devbox", Link::Retrying(Failure::NotRunning)));
+        assert_eq!(hosts.previews.get("devbox"), None);
+        hosts.update(Entry { preview: Some(41235), ..entry("devbox", online()) });
+        hosts.unreachable();
+        assert!(hosts.previews.is_empty());
+        hosts.update(Entry { preview: Some(41235), ..entry("devbox", online()) });
+        hosts.replace(Vec::new());
+        assert!(hosts.previews.is_empty());
     }
 
     #[test]
