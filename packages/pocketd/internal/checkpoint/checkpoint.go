@@ -283,21 +283,55 @@ var ErrConflict = errors.New("the uncommitted changes conflict with the commits 
 
 // Carry is snap as it would read had the commits HEAD came to stand on from elsewhere, by the time it reached to, been
 // there when snap was taken: what a pull, a branch switch or a rebase brought in, so a diff from it to a later capture
-// holds only what was done in that time. Commits made from since on, with one parent and an author date from then or
-// HEAD's log saying they were amended then, are of that time and stay out of it; so do a merge's own commits and its
-// own edits, while what its other parents brought in goes in.
+// holds only what was done in that time. Commits made from since on, with an author date from then or HEAD's log
+// saying they were amended then, are of that time and stay out of it, on any parent of a merge made since; what came
+// from elsewhere on those parents goes in.
 // The Commit returned is new, on the newest commit from elsewhere as its Head; under a merge made since, it is its own
-// Head, on the HEAD under it and the merge's other parents, so the commits past it are those made since. snap itself
-// when nothing came from elsewhere: HEAD stayed, went back, or moved only by commits made since.
+// Head, on the HEAD under it and the commits from elsewhere the merge brought in, so the commits past it are those
+// made since. snap itself when nothing came from elsewhere: HEAD stayed, went back, or moved only by commits made since.
 func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, since time.Time) (Snapshot, error) {
 	if snap.Head == "" || to == "" || to == snap.Head {
 		return snap, nil
 	}
-	out, err := g.run(ctx, dir, nil, nil, "log", "--first-parent", "--format=%H %at %P", to, "--not", snap.Head, "--")
+	amended, err := g.amended(ctx, dir, since)
 	if err != nil {
 		return snap, err
 	}
-	var amended map[string]bool
+	made := func(commit string, at int64, parents int) bool {
+		return at >= since.Unix() || parents == 1 && amended[commit]
+	}
+	return g.carry(ctx, dir, snap, to, made)
+}
+
+func (g Git) carry(ctx context.Context, dir string, snap Snapshot, to string, made madeSince) (Snapshot, error) {
+	commit, parents, merge, err := g.elsewhere(ctx, dir, to, snap.Head, made)
+	if err != nil || commit == "" {
+		return snap, err
+	}
+	if !merge {
+		return g.merge(ctx, dir, snap.Head, commit, snap.Commit, commit)
+	}
+	under, err := g.carry(ctx, dir, snap, parents[0], made)
+	if err != nil {
+		return snap, err
+	}
+	in, err := g.incoming(ctx, dir, parents[1:], snap.Head, made)
+	if err != nil || len(in) == 0 {
+		return under, err
+	}
+	return g.mergeIn(ctx, dir, under, in)
+}
+
+// madeSince is whether a commit, by its hash, author date and number of parents, was made in the time Carry leaves out.
+type madeSince func(commit string, at int64, parents int) bool
+
+// elsewhere is the newest commit on to's first parents, back to not, that wasn't made since, or a merge that was;
+// "" when there is none.
+func (g Git) elsewhere(ctx context.Context, dir, to, not string, made madeSince) (commit string, parents []string, merge bool, err error) {
+	out, err := g.run(ctx, dir, nil, nil, "log", "--first-parent", "--format=%H %at %P", to, "--not", not, "--")
+	if err != nil {
+		return "", nil, false, err
+	}
 	for line := range strings.Lines(string(out)) {
 		f := strings.Fields(line)
 		if len(f) < 2 {
@@ -305,30 +339,36 @@ func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, si
 		}
 		commit, parents := f[0], f[2:]
 		at, _ := strconv.ParseInt(f[1], 10, 64)
-		made := at >= since.Unix()
-		if !made && len(parents) == 1 {
-			if amended == nil {
-				if amended, err = g.amended(ctx, dir, since); err != nil {
-					return snap, err
-				}
-			}
-			made = amended[commit]
+		if !made(commit, at, len(parents)) {
+			return commit, parents, false, nil
 		}
-		switch {
-		case made && len(parents) == 1:
-			continue
-		case made && len(parents) > 1:
-			under, err := g.Carry(ctx, dir, snap, parents[0], since)
-			if err != nil {
-				return snap, err
-			}
-			return g.mergeIn(ctx, dir, under, parents[1:])
-		default:
-			// The newest commit from elsewhere: snap's own changes over its HEAD, put on it.
-			return g.merge(ctx, dir, snap.Head, commit, snap.Commit, commit)
+		if len(parents) > 1 {
+			return commit, parents, true, nil
 		}
 	}
-	return snap, nil
+	return "", nil, false, nil
+}
+
+// incoming is the newest commits from elsewhere under tips, back to not, past the commits and merges made since.
+func (g Git) incoming(ctx context.Context, dir string, tips []string, not string, made madeSince) ([]string, error) {
+	var in []string
+	for _, tip := range tips {
+		commit, parents, merge, err := g.elsewhere(ctx, dir, tip, not, made)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case merge:
+			under, err := g.incoming(ctx, dir, parents, not, made)
+			if err != nil {
+				return nil, err
+			}
+			in = append(in, under...)
+		case commit != "":
+			in = append(in, commit)
+		}
+	}
+	return in, nil
 }
 
 // amended is the commits HEAD's log in dir says an amend made from since on; none when it keeps no log.

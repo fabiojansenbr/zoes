@@ -509,6 +509,27 @@ func TestCarryUnderAMergeMadeSinceLeavesWhatTheMergeItselfChangedToTheTurn(t *te
 	}
 }
 
+func TestCarryUnderAMergeMadeSinceLeavesTheCommitsMadeSinceOnItsOtherParentsToTheTurn(t *testing.T) {
+	dir := repo(t)
+	sh(t, dir, "commit", "-qm", "staged a")
+	since := time.Now()
+	snap := capture(t, dir, Ref("s1", 1, false))
+	sh(t, dir, "switch", "-q", "-c", "feature")
+	write(t, dir, "own", "own\n")
+	sh(t, dir, "add", "own")
+	sh(t, dir, "commit", "-qm", "made in the turn")
+	sh(t, dir, "switch", "-q", "main")
+	sh(t, dir, "merge", "-q", "--no-ff", "--no-edit", "feature")
+	merge := sh(t, dir, "rev-parse", "HEAD")
+	got, err := g.Carry(context.Background(), dir, snap, merge, since)
+	if err != nil || show(t, dir, got.Commit, "own") != "<missing>" {
+		t.Fatalf("%+v %v: own=%q", got, err, show(t, dir, got.Commit, "own"))
+	}
+	if n := sh(t, dir, "rev-list", "--count", merge, "--not", got.Head); n != "2" {
+		t.Fatalf("%s commits past the carried head, want the one made in the turn and the merge", n)
+	}
+}
+
 func TestCarryReportsUncommittedLinesTheCommitsThatCameInChangedToo(t *testing.T) {
 	dir := repo(t)
 	snap := capture(t, dir, Ref("s1", 1, false))
