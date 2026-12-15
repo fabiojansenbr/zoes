@@ -89,6 +89,9 @@ func aPagesFileIsLastWrittenByTheLatestWriteOrEditThatWentWell() {
     #expect(lastWrite(to: "site/a.html", in: relative, file: inTree) == "e", "the same file in full")
     #expect(lastWrite(to: "a.html", in: relative, file: inTree) == nil, "another file of the same name")
     #expect(lastWrite(to: "site/a.html", in: relative) == "w", "by its path alone")
+    let styled = Transcript(turns: [turn("u", [write("w", .write(path: "/r/a.html", diff: nil), .ok), write("s", .edit(path: "/r/lib/a.css", diff: nil), .ok)], done)])
+    #expect(lastWrite(to: "/r/a.html", in: styled, assets: true) == "s", "a stylesheet the page may load")
+    #expect(lastWrite(to: "/r/a.html", in: styled) == "w")
 }
 
 @Test("HTML is told by its extension in any case")

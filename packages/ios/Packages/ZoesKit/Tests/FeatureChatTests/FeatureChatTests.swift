@@ -238,7 +238,13 @@ func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
     let files = ["/r/site/app.js": "go()</script>", "/r/site/css/a.css": "b{}"]
     let html = #"<link rel="stylesheet" href="css/a.css"><script src="./app.js"></script><script src="https://x/y.js"></script><script src="gone.js"></script>"#
     let out = await PageAssets.inlined(html, at: "/r/site/index.html") { files[$0] }
-    #expect(out == #"<style>b{}</style><script>go()<\/script></script><script src="https://x/y.js"></script><script src="gone.js"></script>"#)
+    #expect(out.html == #"<style>b{}</style><script>go()<\/script></script><script src="https://x/y.js"></script><script src="gone.js"></script>"#)
+    #expect(!out.complete, "gone.js couldn't be read")
+    let kept = #"<script type="module" src="app.js"></script><script defer src="app.js"></script><link rel="stylesheet" media="print" href="css/a.css">"#
+    let same = await PageAssets.inlined(kept, at: "/r/site/index.html") { files[$0] }
+    #expect(same.html == kept && same.complete, "inline, these would run or apply differently")
+    let nested = #"<script src="app.js" data-x="<link rel='stylesheet' href='css/a.css'>"></script>"#
+    #expect(await PageAssets.inlined(nested, at: "/r/site/index.html") { files[$0] }.html == nested, "a tag inside another's attribute is left alone")
     #expect(PageAssets.sibling("../lib/x.js", of: "/r/site/index.html") == "/r/lib/x.js")
     #expect(PageAssets.sibling("app.js", of: "index.html") == "app.js")
 }

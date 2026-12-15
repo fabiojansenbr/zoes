@@ -190,7 +190,7 @@ struct RowBuilder {
 
     /// The last write or edit of the file `path` names, by its place in the chat's folder.
     private func revision(of path: String) -> String? {
-        lastWrite(to: path, in: t) { p in tree.flatMap { FileText.linked(p, from: "", tree: $0) } ?? p }
+        lastWrite(to: path, in: t, assets: true) { p in tree.flatMap { FileText.linked(p, from: "", tree: $0) } ?? p }
     }
 
     func content(_ row: Row, _ id: String) -> RowContent {

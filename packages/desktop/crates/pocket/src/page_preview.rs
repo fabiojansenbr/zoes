@@ -84,7 +84,11 @@ pub(crate) fn away(url: &str, path: &str) -> bool {
     let doc = url.split(['#', '?']).next().unwrap_or_default();
     match doc.strip_prefix("file://") {
         _ if url.is_empty() => false,
-        Some(p) => segments(&percent_encoding::percent_decode_str(p).decode_utf8_lossy()) != segments(&path.replace('\\', "/")),
+        // Only Windows takes `\\` for a separator, as `web::file_url` does; elsewhere it's part of a name.
+        Some(p) => {
+            segments(&percent_encoding::percent_decode_str(p).decode_utf8_lossy())
+                != segments(&if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() })
+        }
         None => true,
     }
 }
@@ -369,6 +373,8 @@ mod tests {
         assert!(!away("file:///r/a.html", "/r/./a.html"), "the engine drops dot segments");
         assert!(!away("file:///r/a.html", "/r/x/../a.html"));
         assert!(away("file:///r/b.html", "/r/./a.html"));
+        #[cfg(not(windows))]
+        assert!(!away("file:///r/a%5Cb.html", "/r/a\\b.html"), "a backslash in a name on POSIX");
     }
 
     #[test]

@@ -57,13 +57,15 @@ struct PageRow: View {
         .task(id: "\(page.path)|\(page.revision)|\(pageText != nil)") {
             guard page.html.isEmpty, loaded == nil || readRevision != page.revision, !page.path.isEmpty, let pageText else { return }
             // A failed read after an edit keeps the page last read rather than blanking it, and is tried again next time.
-            var text = await pageText(page.path)
-            if let read = text { text = await PageAssets.inlined(read, at: page.path, read: pageText) }
+            let read = await pageText(page.path)
+            let page = page
+            let built = if let read { await PageAssets.inlined(read, at: page.path, read: pageText) } else { nil as (html: String, complete: Bool)? }
             // A read the row has moved past must not land over a newer one.
             guard !Task.isCancelled else { return }
-            if let text {
-                loaded = text
-                readRevision = page.revision
+            // A page missing one of its files shows as it is only until a whole one is read; it stays due a read.
+            if let built, built.complete || loaded == nil {
+                loaded = built.html
+                if built.complete { readRevision = page.revision }
             }
             failed = loaded == nil
         }

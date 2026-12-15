@@ -146,19 +146,26 @@ public func shownPage(_ c: Call) -> Bool {
 }
 
 /// The last call that wrote or edited `path` and went well, so a page read from that file reads it again once it changes.
-/// `file` names the file a path means, so a path relative to the tree and the same one in full match.
-public func lastWrite(to path: String, in t: Transcript, file: (String) -> String = { $0 }) -> String? {
+/// `file` names the file a path means, so a path relative to the tree and the same one in full match. With `assets`, a
+/// write to any stylesheet or script counts too, as the page may load it.
+public func lastWrite(to path: String, in t: Transcript, assets: Bool = false, file: (String) -> String = { $0 }) -> String? {
     let target = file(path)
     var last: String?
     for turn in t.turns {
         for case .tool(let c) in turn.blocks where c.status == .ok {
             switch c.kind {
-            case .write(let p, _), .edit(let p, _): if file(p) == target { last = c.id }
+            case .write(let p, _), .edit(let p, _): if file(p) == target || (assets && isAsset(p)) { last = c.id }
             default: break
             }
         }
     }
     return last
+}
+
+/// Whether `path` names a stylesheet or script, by its extension.
+func isAsset(_ path: String) -> Bool {
+    let ext = path.split(separator: ".").last.map { $0.lowercased() } ?? ""
+    return path.contains(".") && ["css", "js", "mjs"].contains(ext)
 }
 
 /// Whether `path` names an HTML file, by its extension.
