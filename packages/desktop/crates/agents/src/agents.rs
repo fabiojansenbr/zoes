@@ -9,6 +9,7 @@ pub mod browser;
 pub mod catalogs;
 pub mod checkpoints;
 pub mod cloud;
+pub mod credential;
 pub mod delegations;
 pub mod direct;
 pub mod host_links;

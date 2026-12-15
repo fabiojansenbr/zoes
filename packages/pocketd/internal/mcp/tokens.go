@@ -61,6 +61,7 @@ func (t *Tokens) Issue(terminal, agent string) (string, error) {
 // Grant is who a token speaks for.
 type Grant struct {
 	Terminal, Agent string
+	fingerprint     string
 }
 
 var ErrBadToken = errors.New("bad or expired token")
@@ -109,6 +110,7 @@ func (t *Tokens) Resolve(token string) (Grant, error) {
 		_, err := tx.Exec(renew, now.UnixMilli(), h)
 		return err
 	})
+	g.fingerprint = hash("zoes-private-session:" + token)
 	return g, nil
 }
 

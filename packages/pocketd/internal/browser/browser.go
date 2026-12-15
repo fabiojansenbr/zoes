@@ -69,7 +69,7 @@ func (b *Bridge) Answer(d *Desktop, id string, result Result) {
 
 func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
 	timeout := 15 * time.Second
-	if tool == "browser_open" {
+	if tool == "browser_open" || tool == "request_secret" {
 		timeout = 45 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -105,6 +105,13 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	}
 	select {
 	case <-ctx.Done():
+		if tool == "request_secret" {
+			// An interrupted tool must not leave an actionable card behind.
+			// Address the original desktop even if another one has connected.
+			stop, finish := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer finish()
+			_ = d.Send(stop, Request{Type: req.Type, ID: req.ID, AgentID: agent, Tool: "cancel_secret", Args: json.RawMessage("{}"), Deadline: time.Now().Add(2 * time.Second).UnixMilli()})
+		}
 		return nil, ctx.Err()
 	case <-d.Done:
 		return nil, errors.New("The browser desktop disconnected")

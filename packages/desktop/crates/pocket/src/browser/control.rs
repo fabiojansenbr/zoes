@@ -57,7 +57,7 @@ impl Desktop {
         }
     }
 
-    fn caller_pane(&self, agent: &str, cx: &App) -> Option<PaneId> {
+    pub(crate) fn caller_pane(&self, agent: &str, cx: &App) -> Option<PaneId> {
         let terminal = &self.agents.get(agent)?.terminal_id;
         self.workspaces
             .read(cx)
@@ -67,9 +67,31 @@ impl Desktop {
             .find_map(|(pane, tab)| matches!(tab, Tab::Term(id) if id == terminal).then_some(pane))
     }
 
+    pub(crate) fn credential_page(&self, agent: &str) -> Option<(u64, Rc<Surface>)> {
+        self.browsers.tabs.iter().find_map(|(&id, b)| {
+            let driver = b.driver.as_ref()?;
+            if driver.agent != agent || driver.recording.is_some() || !self.browsers.shown.contains(&id) || b.asking.is_some() {
+                return None;
+            }
+            Some((id, b.page.clone()?))
+        })
+    }
+
+    pub(crate) fn release_private_page(&mut self, id: u64) {
+        if let Some(b) = self.browsers.tabs.get_mut(&id) {
+            b.stop_driver();
+        }
+    }
+
     pub(crate) fn browser_request(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
         if req.expired() {
             return;
+        }
+        if req.tool == "cancel_secret" {
+            return self.withdraw_private(&req.agent_id, &req.id, cx);
+        }
+        if matches!(req.tool.as_str(), "request_secret" | "use_secret") {
+            return self.private_request(req, window, cx);
         }
         let out = self.outbox.local.clone();
         let refuse = |why: &str| out.browser_result(&req.id, Err(why.into()));

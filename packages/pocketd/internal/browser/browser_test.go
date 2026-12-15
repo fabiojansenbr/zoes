@@ -38,3 +38,24 @@ func TestOnlyTheChosenDesktopCanAnswerAndCancellationReleasesTheChat(t *testing.
 		t.Fatal("missing desktop")
 	}
 }
+
+func TestCancelingPrivateInputWithdrawsOnlyTheOriginalCard(t *testing.T) {
+	var b Bridge
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var id string
+	var withdrawn bool
+	d := &Desktop{Send: func(sendCtx context.Context, r Request) error {
+		if id == "" {
+			id = r.ID
+			cancel()
+			return nil
+		}
+		withdrawn = r.ID == id && r.Tool == "cancel_secret" && sendCtx.Err() == nil && r.AgentID == "agent"
+		return nil
+	}}
+	defer b.Connect(d)()
+	if _, err := b.Call(ctx, "agent", "request_secret", json.RawMessage("{}")); !errors.Is(err, context.Canceled) || !withdrawn {
+		t.Fatal("card remained after cancellation", err)
+	}
+}
