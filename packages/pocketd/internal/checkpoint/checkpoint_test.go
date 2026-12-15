@@ -444,6 +444,37 @@ func TestCarryLeavesWhatAnAmendMadeSinceToTheTurn(t *testing.T) {
 	}
 }
 
+func TestCarryLeavesWhatAnAmendOfTheRootMadeSinceToTheTurn(t *testing.T) {
+	dir := repo(t)
+	sh(t, dir, "reset", "-q")
+	dated(t, dir, "commit", "-q", "--amend", "--no-edit", "--reset-author")
+	since := time.Now()
+	snap := capture(t, dir, Ref("s1", 1, false))
+	write(t, dir, "own", "own\n")
+	sh(t, dir, "add", "own")
+	sh(t, dir, "commit", "-q", "--amend", "--no-edit")
+	got, err := g.Carry(context.Background(), dir, snap, sh(t, dir, "rev-parse", "HEAD"), since)
+	if err != nil || got.Commit != snap.Commit {
+		t.Fatalf("the amend of the root was carried: %+v from %+v, %v", got, snap, err)
+	}
+}
+
+func TestCarryLeavesACommitCherryPickedSinceAndTheCommitsUnderItToTheTurn(t *testing.T) {
+	dir := repo(t)
+	sh(t, dir, "commit", "-qm", "staged a")
+	theirs := upstream(t, dir, "c", "c\n")
+	since := time.Now()
+	snap := capture(t, dir, Ref("s1", 1, false))
+	write(t, dir, "own", "own\n")
+	sh(t, dir, "add", "own")
+	sh(t, dir, "commit", "-qm", "made in the turn")
+	sh(t, dir, "cherry-pick", theirs)
+	got, err := g.Carry(context.Background(), dir, snap, sh(t, dir, "rev-parse", "HEAD"), since)
+	if err != nil || got.Commit != snap.Commit {
+		t.Fatalf("own=%q c=%q: %+v from %+v, %v", show(t, dir, got.Commit, "own"), show(t, dir, got.Commit, "c"), got, snap, err)
+	}
+}
+
 func TestCarryTakesARebaseOfCommitsFromBeforeAsComingIn(t *testing.T) {
 	dir := repo(t)
 	theirs := upstream(t, dir, "c", "c\n")

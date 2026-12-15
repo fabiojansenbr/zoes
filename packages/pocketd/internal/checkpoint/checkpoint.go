@@ -284,8 +284,8 @@ var ErrConflict = errors.New("the uncommitted changes conflict with the commits 
 // Carry is snap as it would read had the commits HEAD came to stand on from elsewhere, by the time it reached to, been
 // there when snap was taken: what a pull, a branch switch or a rebase brought in, so a diff from it to a later capture
 // holds only what was done in that time. Commits made from since on, with an author date from then or HEAD's log
-// saying they were amended then, are of that time and stay out of it, on any parent of a merge made since; what came
-// from elsewhere on those parents goes in.
+// saying they were committed, amended, cherry-picked or reverted then, are of that time and stay out of it, on any
+// parent of a merge made since; what came from elsewhere on those parents goes in.
 // The Commit returned is new, on the newest commit from elsewhere as its Head; under a merge made since, it is its own
 // Head, on the HEAD under it and the commits from elsewhere the merge brought in, so the commits past it are those
 // made since. snap itself when nothing came from elsewhere: HEAD stayed, went back, or moved only by commits made since.
@@ -293,13 +293,11 @@ func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, si
 	if snap.Head == "" || to == "" || to == snap.Head {
 		return snap, nil
 	}
-	amended, err := g.amended(ctx, dir, since)
+	committed, err := g.committed(ctx, dir, since)
 	if err != nil {
 		return snap, err
 	}
-	made := func(commit string, at int64, parents int) bool {
-		return at >= since.Unix() || parents == 1 && amended[commit]
-	}
+	made := func(commit string, at int64) bool { return at >= since.Unix() || committed[commit] }
 	return g.carry(ctx, dir, snap, to, made)
 }
 
@@ -315,15 +313,17 @@ func (g Git) carry(ctx context.Context, dir string, snap Snapshot, to string, ma
 	if err != nil {
 		return snap, err
 	}
-	in, err := g.incoming(ctx, dir, parents[1:], snap.Head, made)
+	in, err := g.incoming(ctx, dir, parents[1:], snap.Head, made, map[string]bool{})
 	if err != nil || len(in) == 0 {
 		return under, err
 	}
+	slices.Sort(in)
+	in = slices.Compact(in)
 	return g.mergeIn(ctx, dir, under, in)
 }
 
-// madeSince is whether a commit, by its hash, author date and number of parents, was made in the time Carry leaves out.
-type madeSince func(commit string, at int64, parents int) bool
+// madeSince is whether a commit, by its hash and author date, was made in the time Carry leaves out.
+type madeSince func(commit string, at int64) bool
 
 // elsewhere is the newest commit on to's first parents, back to not, that wasn't made since, or a merge that was;
 // "" when there is none.
@@ -339,7 +339,7 @@ func (g Git) elsewhere(ctx context.Context, dir, to, not string, made madeSince)
 		}
 		commit, parents := f[0], f[2:]
 		at, _ := strconv.ParseInt(f[1], 10, 64)
-		if !made(commit, at, len(parents)) {
+		if !made(commit, at) {
 			return commit, parents, false, nil
 		}
 		if len(parents) > 1 {
@@ -349,17 +349,22 @@ func (g Git) elsewhere(ctx context.Context, dir, to, not string, made madeSince)
 	return "", nil, false, nil
 }
 
-// incoming is the newest commits from elsewhere under tips, back to not, past the commits and merges made since.
-func (g Git) incoming(ctx context.Context, dir string, tips []string, not string, made madeSince) ([]string, error) {
+// incoming is the newest commits from elsewhere under tips, back to not, past the commits and merges made since; the
+// tips in seen, already walked, are left out.
+func (g Git) incoming(ctx context.Context, dir string, tips []string, not string, made madeSince, seen map[string]bool) ([]string, error) {
 	var in []string
 	for _, tip := range tips {
+		if seen[tip] {
+			continue
+		}
+		seen[tip] = true
 		commit, parents, merge, err := g.elsewhere(ctx, dir, tip, not, made)
 		if err != nil {
 			return nil, err
 		}
 		switch {
 		case merge:
-			under, err := g.incoming(ctx, dir, parents, not, made)
+			under, err := g.incoming(ctx, dir, parents, not, made, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -371,13 +376,14 @@ func (g Git) incoming(ctx context.Context, dir string, tips []string, not string
 	return in, nil
 }
 
-// amended is the commits HEAD's log in dir says an amend made from since on; none when it keeps no log.
-func (g Git) amended(ctx context.Context, dir string, since time.Time) (map[string]bool, error) {
+// committed is the commits HEAD's log in dir says were committed, amended, cherry-picked or reverted from since on;
+// none when it keeps no log.
+func (g Git) committed(ctx context.Context, dir string, since time.Time) (map[string]bool, error) {
 	out, err := g.run(ctx, dir, nil, nil, "log", "--walk-reflogs", "--date=unix", "--format=%H %gd %gs", "HEAD", "--")
 	if err != nil {
 		return nil, err
 	}
-	amended := map[string]bool{}
+	committed := map[string]bool{}
 	for line := range strings.Lines(string(out)) {
 		f := strings.SplitN(strings.TrimSpace(line), " ", 3)
 		if len(f) < 3 {
@@ -387,11 +393,11 @@ func (g Git) amended(ctx context.Context, dir string, since time.Time) (map[stri
 		if at < since.Unix() {
 			break
 		}
-		if strings.HasPrefix(f[2], "commit (amend):") {
-			amended[f[0]] = true
+		if strings.HasPrefix(f[2], "commit") || strings.HasPrefix(f[2], "cherry-pick") || strings.HasPrefix(f[2], "revert") {
+			committed[f[0]] = true
 		}
 	}
-	return amended, nil
+	return committed, nil
 }
 
 // merge is theirs's changes from base put on ours, as a commit on head, or ErrConflict.
