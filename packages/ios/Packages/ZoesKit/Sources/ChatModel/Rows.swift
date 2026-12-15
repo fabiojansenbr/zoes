@@ -149,12 +149,11 @@ public func shownPage(_ c: Call) -> Bool {
 /// `file` names the file a path means, so a path relative to the tree and the same one in full match.
 public func lastWrite(to path: String, in t: Transcript, file: (String) -> String = { $0 }) -> String? {
     let target = file(path)
-    let same = { (p: String) in file(p) == target }
     var last: String?
     for turn in t.turns {
         for case .tool(let c) in turn.blocks where c.status == .ok {
             switch c.kind {
-            case .write(let p, _), .edit(let p, _): if same(p) { last = c.id }
+            case .write(let p, _), .edit(let p, _): if file(p) == target { last = c.id }
             default: break
             }
         }
