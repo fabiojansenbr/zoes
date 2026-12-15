@@ -1,4 +1,6 @@
 pub(crate) mod ask;
+#[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+mod control;
 mod pick;
 mod simulator;
 pub(crate) mod surface;
@@ -23,6 +25,8 @@ pub(crate) const CONTEXT: &str = "Browser";
 
 #[derive(Default)]
 pub(crate) struct Browser {
+    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+    driver: Option<control::Driver>,
     /// Built on the first load, so an empty tab costs no WebKit process.
     pub(crate) page: Option<Rc<Surface>>,
     pub(crate) url: String,
@@ -52,6 +56,20 @@ pub(crate) struct Browser {
 }
 
 impl Browser {
+    fn control_label(&self) -> Option<&'static str> {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if let Some(driver) = &self.driver {
+            return Some(driver.label());
+        }
+        None
+    }
+    fn stop_driver(&mut self) {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        {
+            self.driver = None;
+        }
+    }
+
     pub(crate) fn label(&self) -> &str {
         if self.sim {
             return "Simulator";
@@ -405,6 +423,7 @@ impl Desktop {
                 }
             }
             // The preview keeps to its one page: a new window's page takes its place.
+            web::Event::Open(_) | web::Event::External(_) if b.control_label().is_some() => {}
             web::Event::Open(url) if previewed => {
                 if let Some(page) = &b.page {
                     page.load(&url);

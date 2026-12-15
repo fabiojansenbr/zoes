@@ -1,0 +1,199 @@
+//! Run on the host desktop with its native browser, or on Linux with --features cef under Xvfb.
+#[cfg(not(any(chromium, webview)))]
+fn main() {
+    eprintln!("The Linux browser requires --features cef");
+}
+
+#[cfg(any(chromium, webview))]
+fn pump() -> std::time::Duration {
+    #[cfg(wkwebview)]
+    {
+        use objc2_foundation::{NSDate, NSRunLoop};
+        NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.002));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let mut message = MSG::default();
+        // SAFETY: service messages on the same UI thread that created the test window.
+        unsafe {
+            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+    }
+    web::pump().min(std::time::Duration::from_millis(10))
+}
+
+#[cfg(any(chromium, webview))]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::json;
+    use std::{
+        cell::Cell,
+        io::{Read, Write},
+        net::TcpListener,
+        rc::Rc,
+        time::{Duration, Instant},
+    };
+    if let Some(code) = web::subprocess() {
+        std::process::exit(code)
+    }
+    let dir = tempfile::tempdir()?;
+    web::set_profile(dir.path().to_owned());
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}/", listener.local_addr()?);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut s = stream;
+                let _ = s.read(&mut [0; 2048]);
+                let _ = s.write_all(
+                    br#"HTTP/1.0 200 OK
+Content-Type: text/html
+
+<title>Browser control test</title>
+<input id="name" aria-label="Name"><input type="password" value="hidden">
+<select><option>One</option><option>Two</option></select>
+<button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button>
+<output></output><div style="height:2000px"></div>
+<script>console.error('test diagnostic')</script>"#,
+                );
+            });
+        }
+    });
+    let loaded = Rc::new(Cell::new(false));
+    let done = loaded.clone();
+    #[cfg(chromium)]
+    let parent = ();
+    #[cfg(wkwebview)]
+    let (_window, parent) = {
+        use objc2::{MainThreadMarker, MainThreadOnly};
+        use objc2_app_kit::{NSApplication, NSBackingStoreType, NSWindow, NSWindowStyleMask};
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+        use wry::raw_window_handle::{AppKitWindowHandle, WindowHandle};
+        let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
+        let _app = NSApplication::sharedApplication(mtm);
+        // SAFETY: retain this window for the entire lifetime of its child webview.
+        unsafe {
+            let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                NSRect::new(NSPoint::new(0., 0.), NSSize::new(900., 650.)),
+                NSWindowStyleMask::Borderless,
+                NSBackingStoreType::Buffered,
+                false,
+            );
+            window.setReleasedWhenClosed(false);
+            window.orderBack(None);
+            let view = window.contentView().ok_or("Missing test view")?;
+            let raw = AppKitWindowHandle::new(std::ptr::NonNull::from(&*view).cast());
+            (window, WindowHandle::borrow_raw(raw.into()))
+        }
+    };
+    #[cfg(target_os = "windows")]
+    let parent = {
+        use windows::{Win32::UI::WindowsAndMessaging::*, core::w};
+        use wry::raw_window_handle::{Win32WindowHandle, WindowHandle};
+        // SAFETY: the test window lives until this process exits.
+        unsafe {
+            let window = CreateWindowExW(
+                Default::default(),
+                w!("STATIC"),
+                w!("Zoes browser test"),
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                0,
+                0,
+                940,
+                720,
+                None,
+                None,
+                None,
+                None,
+            )?;
+            let raw = Win32WindowHandle::new(std::num::NonZeroIsize::new(window.0 as isize).ok_or("No test window")?);
+            WindowHandle::borrow_raw(raw.into())
+        }
+    };
+    let p = web::Page::new("about:blank", &parent, None, true, move |e| {
+        if let web::Event::Finished(url) = e
+            && url.starts_with("http://")
+        {
+            done.set(true)
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    p.place(web::Rect { x: 0., y: 0., width: 900., height: 650. });
+    assert!(p.start_control("file:///tmp/doc").is_err());
+    p.start_control(&url)?;
+    let until = Instant::now() + Duration::from_secs(12);
+    while !loaded.get() {
+        assert!(Instant::now() < until, "load timed out");
+        std::thread::sleep(pump().min(Duration::from_millis(10)))
+    }
+    let test = async {
+        assert_eq!(p.wait_for_page().await?["opened"], true);
+        let snapshot = p.browser_command("browser_snapshot", &json!({})).await?;
+        eprintln!("Snapshot: {snapshot}");
+        assert!(!snapshot.to_string().contains("hidden"));
+        let first = &snapshot["controls"][0]["ref"];
+        p.browser_command("browser_act", &json!({"action":"fill","ref":first,"value":"Ada"})).await?;
+        p.browser_command("browser_act", &json!({"action":"select","selector":"select","value":"Two"})).await?;
+        p.browser_command("browser_act", &json!({"action":"press","selector":"#name","key":"Tab"})).await?;
+        p.browser_command("browser_act", &json!({"action":"click","selector":"button"})).await?;
+        assert!(p.browser_command("browser_act", &json!({"action":"fill","selector":"input","value":"?"})).await.is_err());
+        assert!(p.browser_command("browser_act", &json!({"action":"fill","selector":"input[type=password]","value":"test"})).await.is_err());
+        assert!(p.browser_command("browser_open", &json!({"url":"https://example.org"})).await.is_err());
+        let console = p.browser_command("browser_console", &json!({})).await?;
+        assert!(console.to_string().contains("test diagnostic"), "{console}");
+        p.browser_command("browser_resize", &json!({"width":390,"height":844})).await?;
+        async_io::Timer::after(Duration::from_millis(250)).await;
+        let next = p.browser_command("browser_snapshot", &json!({})).await?;
+        eprintln!("After save: {next}");
+        assert!(next["width"].as_i64().is_some_and(|v| (v - 390).abs() <= 1));
+        assert!(next["height"].as_i64().is_some_and(|v| (v - 844).abs() <= 1));
+        assert!(next["text"].as_str().unwrap_or_default().contains("Ada"));
+        assert!(p.browser_command("browser_act", &json!({"action":"click","ref":first})).await.is_err());
+        let png = web::media::save_png(p.capture_viewport(false).await?)?;
+        let data = std::fs::read(&png)?;
+        assert_eq!(&data[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(u32::from_be_bytes(data[16..20].try_into()?), 390);
+        assert_eq!(u32::from_be_bytes(data[20..24].try_into()?), 844);
+        eprintln!("PNG {} bytes, {}x{}", data.len(), u32::from_be_bytes(data[16..20].try_into()?), u32::from_be_bytes(data[20..24].try_into()?));
+        std::fs::remove_file(png)?;
+        let clip = web::media::Clip::start()?;
+        for _ in 0..5 {
+            assert!(clip.push(p.capture_viewport(true).await?));
+            p.browser_command("browser_act", &json!({"action":"scroll","delta":12})).await?;
+            async_io::Timer::after(web::media::FRAME_INTERVAL).await;
+        }
+        let path = clip.finish().await?;
+        let bytes = std::fs::read(&path)?;
+        assert_eq!(&bytes[4..8], b"ftyp");
+        eprintln!("MP4 {} bytes", bytes.len());
+        std::fs::remove_file(path)?;
+        p.browser_command("browser_resize", &json!({})).await?;
+        p.park();
+        assert!(p.browser_command("browser_snapshot", &json!({})).await.is_err());
+        p.stop_control();
+        p.place(web::Rect { x: 0., y: 0., width: 900., height: 650. });
+        assert!(p.browser_command("browser_snapshot", &json!({})).await.is_err());
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    futures::executor::block_on(async {
+        futures::select! {
+            result = futures::FutureExt::fuse(Box::pin(test)) => result,
+            _ = futures::FutureExt::fuse(Box::pin(async {
+                loop {
+                    let delay = pump().clamp(Duration::from_millis(1), Duration::from_millis(10));
+                    async_io::Timer::after(delay).await;
+                }
+            })) => unreachable!()
+        }
+    })?;
+    drop(p);
+    for _ in 0..30 {
+        std::thread::sleep(pump().min(Duration::from_millis(5)))
+    }
+    eprintln!("Browser control smoke test passed");
+    Ok(())
+}

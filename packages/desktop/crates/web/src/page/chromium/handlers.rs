@@ -229,7 +229,10 @@ wrap_display_handler! {
                 }
                 return 1;
             }
-            let Some(body) = message.strip_prefix(IPC) else { return 0 };
+            let Some(body) = message.strip_prefix(IPC) else {
+                self.shared.control.log(_level, &message, _line);
+                return 0
+            };
             (self.shared.sink)(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string())));
             1
         }
@@ -313,6 +316,9 @@ wrap_request_handler! {
         /// A link to a scheme another app handles goes to the app to confirm, rather than Chromium launching it.
         fn on_before_browse(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _user_gesture: c_int, _is_redirect: c_int) -> c_int {
             let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            if _frame.is_some_and(|f| f.is_main() != 0) && !self.shared.control.allows(&url) {
+                return 1;
+            }
             if opens_here(&url) {
                 return 0;
             }

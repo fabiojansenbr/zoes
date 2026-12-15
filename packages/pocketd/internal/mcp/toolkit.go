@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"pocketd/internal/browser"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 )
@@ -76,6 +77,7 @@ type Schedules interface {
 
 // Call is one tool call: who made it and with what.
 type Call struct {
+	Browser *browser.Bridge
 	Context context.Context
 	Host    Host
 	Grant   Grant
@@ -113,20 +115,21 @@ type Toolkit struct {
 	Host  Host
 	tools map[string]Tool
 	// Pages is where html_render keeps the pages it writes.
-	Pages string
+	Pages   string
+	Browser *browser.Bridge
 
 	mu     sync.Mutex
 	loaded map[string]map[string]bool // by terminal
 }
 
 func NewToolkit(h Host) *Toolkit {
-	k := &Toolkit{Host: h, tools: map[string]Tool{}, loaded: map[string]map[string]bool{}}
+	k := &Toolkit{Browser: &browser.Bridge{}, Host: h, tools: map[string]Tool{}, loaded: map[string]map[string]bool{}}
 	for _, t := range allTools() {
 		k.tools[t.Name] = t
 	}
 	// Call answers tool_search itself; this entry only lists it.
 	k.tools["tool_search"] = Tool{Name: "tool_search", Group: "A",
-		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork). The tools found are listed for this session from then on.",
+		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork, browser). The tools found are listed for this session from then on.",
 		Schema:      `{"type":"object","required":["query"],"properties":{"query":{"type":"string"}}}`}
 	return k
 }
@@ -200,7 +203,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		return failure(&orch.Failure{Code: orch.CodeNotFound, Message: "Unknown tool " + name}), false
 	}
 	ctx = orch.AgentContext(ctx)
-	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages})
+	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages, Browser: k.Browser})
 	if err != nil {
 		return failure(err), false
 	}

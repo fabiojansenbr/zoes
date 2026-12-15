@@ -5,6 +5,7 @@ mod golden;
 pub mod agent_login;
 pub mod automations;
 pub mod boat;
+pub mod browser;
 pub mod catalogs;
 pub mod checkpoints;
 pub mod cloud;
@@ -354,6 +355,7 @@ impl Agents {
             | Event::Mcp { .. }
             | Event::McpActFailed { .. }
             | Event::PortStopped { .. }
+            | Event::Browser(_)
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}

@@ -77,6 +77,8 @@ pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
     }
     if peer == Peer::ThisMac {
         caps.push(BOAT_CAP);
+        #[cfg(any(feature = "browser", target_os = "windows", target_os = "macos"))]
+        caps.push("browser.v1");
     }
     if peer == Peer::Cloud {
         caps.push(crate::workspace::TERMINAL_CAP);
@@ -235,6 +237,14 @@ pub(crate) fn serve<S: Socket>(
         };
         let Ok(mut f) = serde_json::from_str::<Frame>(&raw) else { continue };
         match f.kind.as_str() {
+            "browser.request" => {
+                if hello["caps"].as_array().is_some_and(|caps| caps.iter().any(|v| v == "browser.v1"))
+                    && let Ok(request) = serde_json::from_str(&raw)
+                {
+                    carry.report(tx, vec![Event::Browser(request)])?;
+                }
+                continue;
+            }
             "agent.timeline" => {
                 if let Some(ev) = carry.timelines.reply(&mut f) {
                     carry.report(tx, vec![ev])?;
@@ -534,6 +544,14 @@ mod tests {
     }
 
     #[test]
+    fn browser_requests_are_local_and_require_an_in_app_browser() {
+        let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1");
+        assert_eq!(speaks(Peer::ThisMac), cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")));
+        assert!(!speaks(Peer::Host));
+        assert!(!speaks(Peer::Cloud));
+    }
+
+    #[test]
     fn only_this_macs_pocketd_is_asked_for_the_boat_account() {
         let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == BOAT_CAP);
         assert!(speaks(Peer::ThisMac));
@@ -559,8 +577,12 @@ mod tests {
         let (out, _events) = connect(&sock);
         let mut ws = accept(&server);
 
+        let mut greeting = read(&mut ws);
+        if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
+            assert_eq!(greeting["caps"].as_array_mut().unwrap().pop(), Some(json!("browser.v1")));
+        }
         assert_eq!(
-            read(&mut ws),
+            greeting,
             json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "session-move.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "machine-policy.v1", "share-work.v1", "host-links.v1", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "ports.v1", "sim.v1", "checkpoint.v1", "project-setup.v1", "project-setup-check.v1", "project-setup-files.v1", "project-ignored.v1", "session-move-options.v1", "cloud.v1", "boat.v1"]})
         );
         out.view(&["a1".into()]);

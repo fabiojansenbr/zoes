@@ -22,6 +22,7 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
+	"pocketd/internal/browser"
 	"pocketd/internal/cloud"
 	"pocketd/internal/config"
 	"pocketd/internal/devices"
@@ -76,6 +77,7 @@ var updateCopy = map[string]string{
 }
 
 type Server struct {
+	Browser       *browser.Bridge
 	HostLinks     *hostlink.Service
 	Tasks         *sharework.Service
 	MachinePolicy *machinepolicy.Service
@@ -178,6 +180,9 @@ type Server struct {
 }
 
 type conn struct {
+	browser     *browser.Desktop
+	stopBrowser func()
+
 	s      *Server
 	key    string
 	ws     *websocket.Conn
@@ -427,6 +432,9 @@ func (c *conn) handle(raw []byte) {
 				return cap == proto.CapBoardCommentFiles || cap == proto.CapBoardCommentStorage
 			})
 		}
+		if !local || c.direct != nil || !browserOwner(who, c.ctx) || m.ClientID != proto.ClientDesktop || c.s.Browser == nil {
+			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBrowser })
+		}
 		c.caps = caps
 		// Subscribing before the snapshot means no update falls in the gap;
 		// the channel buffers them until hello.ok and agent.list are out.
@@ -492,6 +500,7 @@ func (c *conn) handle(raw []byte) {
 		c.hostLinksHello()
 		c.moveHello()
 		c.helloAreas()
+		c.helloBrowser()
 		if msgs != nil {
 			go c.forward(msgs)
 		}
@@ -563,6 +572,9 @@ func (c *conn) helloAreas() {
 
 // closeAreas runs once the socket is gone.
 func (c *conn) closeAreas() {
+	if c.stopBrowser != nil {
+		c.stopBrowser()
+	}
 	c.closeTerminal()
 	c.closeWorkspace()
 	c.closeGit()
@@ -815,6 +827,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.terminalVerb(m)
 	case "ports.list", "port.stop":
 		return c.portVerb(m)
+	case "browser.result":
+		return c.answerBrowser(m)
 	case "sim.open":
 		return c.simVerb(m)
 	case "worktree.create", "worktree.delete", "worktree.inspect", "branch.list", "account.list", "agent.account":

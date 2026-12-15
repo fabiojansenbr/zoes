@@ -1,0 +1,111 @@
+//! The command surface shared by CEF, WebView2 and WKWebView.
+use super::Page;
+use serde_json::{Value, json};
+use std::time::Duration;
+use url::Url;
+
+type Response = Result<Value, String>;
+
+pub(super) fn origin(url: &str) -> Option<String> {
+    let u = Url::parse(url).ok()?;
+    (matches!(u.scheme(), "http" | "https") && u.username().is_empty() && u.password().is_none()).then(|| u.origin().ascii_serialization())
+}
+
+impl Page {
+    pub async fn wait_for_page(&self) -> Response {
+        for _ in 0..100 {
+            async_io::Timer::after(Duration::from_millis(60)).await;
+            if !self.control_active() {
+                return Err("Browser control ended".into());
+            }
+            if !self.page_loading() && self.check_control().is_ok() {
+                return Ok(json!({"opened":true,"url":self.url()}));
+            }
+        }
+        Err("Page not ready. Check the tab or try browser_snapshot.".into())
+    }
+
+    /// A base64-encoded image of the viewport, for a PNG or an MP4 frame.
+    #[cfg(not(wkwebview))]
+    pub async fn capture_viewport(&self, video: bool) -> Result<String, String> {
+        let params = if video { json!({"format":"jpeg","quality":78}) } else { json!({"format":"png"}) };
+        let mut result = self.command("Page.captureScreenshot", params).await?;
+        match result["data"].take() {
+            Value::String(data) => Ok(data),
+            _ => Err("No image returned".into()),
+        }
+    }
+
+    pub async fn browser_command(&self, tool: &str, args: &Value) -> Response {
+        self.check_control()?;
+        match tool {
+            "browser_open" => {
+                let url = args["url"].as_str().ok_or("Missing URL")?;
+                if !self.same_origin(url) {
+                    return Err("Stop this tab before opening another origin".into());
+                }
+                self.load(url);
+                self.wait_for_page().await
+            }
+            #[cfg(wkwebview)]
+            "browser_resize" => self.resize_viewport(args).await,
+            #[cfg(not(wkwebview))]
+            "browser_resize" => {
+                if args.get("width").is_none() {
+                    self.command("Emulation.clearDeviceMetricsOverride", json!({})).await?;
+                } else {
+                    self.command(
+                        "Emulation.setDeviceMetricsOverride",
+                        json!({"width":args["width"],"height":args["height"],"deviceScaleFactor":1,"mobile":false}),
+                    )
+                    .await?;
+                }
+                Ok(json!({"resized":true}))
+            }
+            "browser_console" => self.console_messages().await,
+            "browser_snapshot" | "browser_act" => {
+                let script = include_str!("control.js");
+                let expression = format!("({script})({args}, {})", cfg!(wkwebview));
+                #[cfg(wkwebview)]
+                let value = self.evaluate_control(&expression).await?;
+                #[cfg(not(wkwebview))]
+                let result = self.command("Runtime.evaluate", json!({"expression":expression,"returnByValue":true})).await?;
+                #[cfg(not(wkwebview))]
+                let value = &result["result"]["value"];
+                if let Some(message) = value["error"].as_str() {
+                    return Err(message.chars().take(250).collect());
+                }
+                if !value.is_object() || value.to_string().len() > 120_000 {
+                    return Err("Cannot inspect this page".into());
+                }
+                #[cfg(not(wkwebview))]
+                if args["action"] == "click" {
+                    let x = value["x"].as_f64().ok_or("Missing click position")?;
+                    let y = value["y"].as_f64().ok_or("Missing click position")?;
+                    for event in ["mousePressed", "mouseReleased"] {
+                        self.command("Input.dispatchMouseEvent", json!({"type":event,"x":x,"y":y,"button":"left","clickCount":1})).await?;
+                    }
+                    return Ok(json!({"performed":"click"}));
+                }
+                #[cfg(not(wkwebview))]
+                if args["action"] == "press" {
+                    let key = args["key"].as_str().unwrap_or_default();
+                    let code = match key {
+                        "Enter" => 13,
+                        "Tab" => 9,
+                        "Escape" => 27,
+                        "ArrowUp" => 38,
+                        "ArrowDown" => 40,
+                        _ => return Err("Unsupported key".into()),
+                    };
+                    for event in ["keyDown", "keyUp"] {
+                        let text = if key == "Enter" && event == "keyDown" { "\r" } else { "" };
+                        self.command("Input.dispatchKeyEvent", json!({"type":event,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text})).await?;
+                    }
+                }
+                Ok(value.to_owned())
+            }
+            _ => Err("Unknown browser command".into()),
+        }
+    }
+}
