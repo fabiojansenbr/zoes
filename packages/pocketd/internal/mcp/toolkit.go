@@ -104,19 +104,21 @@ type Tool struct {
 	Run         func(ctx context.Context, c *Call) (any, error)
 }
 
-// Direct tools are listed from the start; tool_search loads the others.
+// Direct tools are listed from the start. The browser is also listed up
+// front, but remains searchable for clients that defer their own tool lists.
 var Direct = []string{"orchestrator_capabilities", "delegate_task", "task_status", "tool_search", "html_render"}
 
-// Codex exposes this server outside code mode and deferred tool search. Show
-// the whole browser session up front so a request for the built-in browser
-// can start in Zoes even when Codex has a separate browser provider.
-var DirectOnly = func() []string {
-	names := []string{"zoes_thread_wait", "delegate_task"}
+var browserNames = func() []string {
+	var names []string
 	for _, tool := range browserTools() {
 		names = append(names, tool.Name)
 	}
 	return names
 }()
+
+// Codex exposes these tools outside code mode and deferred search. Its
+// configuration excludes the same names from the regular server.
+var DirectOnly = slices.Concat([]string{"zoes_thread_wait", "delegate_task"}, browserNames)
 
 // Toolkit holds the tools and which ones each session has loaded.
 type Toolkit struct {
@@ -150,10 +152,11 @@ type listed struct {
 
 // List is what terminal's session sees in tools/list.
 func (k *Toolkit) List(terminal string, direct bool) []listed {
-	names := slices.Clone(Direct)
+	var names []string
 	if direct {
 		names = slices.Clone(DirectOnly)
 	} else {
+		names = slices.Concat(Direct, browserNames)
 		k.mu.Lock()
 		for n := range k.loaded[terminal] {
 			if !slices.Contains(names, n) {
@@ -190,7 +193,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		}
 		changed := false
 		for _, t := range found {
-			if !k.loaded[g.Terminal][t.Name] {
+			if !slices.Contains(browserNames, t.Name) && !k.loaded[g.Terminal][t.Name] {
 				k.loaded[g.Terminal][t.Name], changed = true, true
 			}
 		}

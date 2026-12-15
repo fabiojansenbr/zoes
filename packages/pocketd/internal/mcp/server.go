@@ -164,10 +164,11 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 			version = p.ProtocolVersion
 		}
 		// Clients can truncate the server description. Keep browser routing first.
-		browserHint := "For the built-in Zoes browser, use tool_search with query browser, then browser_open."
+		browserHint := "The built-in browser is the Zoes tab beside this chat. For browser tasks and web QA, start with browser_open"
 		if g.Agent == "codex" {
-			browserHint = "For built-in browser or web QA requests, use browser_open on zoes-direct first, then browser_snapshot and browser_act. The Zoes tab beside this chat is independent of Codex's browser host."
+			browserHint += " on zoes-direct"
 		}
+		browserHint += ", then use browser_snapshot and browser_act. Use another browser only if the user requests one."
 		res.Result = map[string]any{
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},

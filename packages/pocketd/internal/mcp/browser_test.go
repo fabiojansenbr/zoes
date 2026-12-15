@@ -14,6 +14,10 @@ func TestBrowserUsesOnlyTheCallingSessionAndValidatedCommands(t *testing.T) {
 	if got := len(k.search("browser")); got < 8 {
 		t.Fatalf("found only %d tools", got)
 	}
+	_, changed := k.Call(t.Context(), Grant{Terminal: "t-parent"}, "tool_search", json.RawMessage(`{"query":"browser"}`))
+	if changed {
+		t.Fatal("searching for a listed browser tool changed the tool list")
+	}
 	var calls int
 	d := &browser.Desktop{}
 	d.Send = func(ctx context.Context, r browser.Request) error {
