@@ -380,6 +380,13 @@ type plan struct {
 }
 
 func (t *Tracker) plan(ctx context.Context, session string, seq int64) (plan, error) {
+	// A native point belongs to its own provider. Applying another
+	// provider's point (especially an empty one) could erase the wrong chat.
+	if t.Registry != nil {
+		if a, err := t.Registry.Get(session); err == nil && a.Timeline.CrossesHandoff(seq) {
+			return plan{}, refuse("Cannot rewind across a provider handoff")
+		}
+	}
 	cs, err := t.Store.Checkpoints(session)
 	if err != nil {
 		return plan{}, err

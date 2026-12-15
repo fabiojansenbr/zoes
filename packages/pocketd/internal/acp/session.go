@@ -70,6 +70,8 @@ type Session struct {
 	// Shown is whether the agent already shows the session's history, as one
 	// restored from the store does: a load's replay of it is dropped.
 	Shown bool
+	// A reviewed delta is safe only on the exact session it was prepared for.
+	Handoff bool
 	// Showing is what that timeline holds, sub-agents' items too.
 	Showing  func() []proto.Item
 	agentID  string
@@ -295,11 +297,16 @@ func (s *Session) Open(w jsonrpc.Wire, cwd, saved string, l state.Launch, left L
 	}
 	id, model := s.id, cmp.Or(s.currentModel(), res.Models.Current)
 	s.mu.Unlock()
+	if s.Handoff && saved != "" && id != saved {
+		return nil, errors.New("The selected conversation changed")
+	}
 	s.sink.Bound(id)
 	if saved != "" && id != saved {
 		s.notice(s.name + " could not restore the conversation, so this is a new one")
 	}
-	s.apply(l, model)
+	if err := s.apply(l, model); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ready = true
@@ -391,6 +398,9 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 			s.id, s.running, s.adopted = cmp.Or(r.SessionID, r.Snake, r.ID, saved), left == Running, left == Running
 			s.mu.Unlock()
 			return r, nil
+		}
+		if s.Handoff {
+			return opened{}, errors.New("The selected conversation is unavailable")
 		}
 		log.Printf("acp %s: session %s is not to be had: %v", s.agentID, saved, err)
 		s.mu.Lock()
@@ -498,7 +508,7 @@ func (s *Session) request(method string, params map[string]any) (json.RawMessage
 
 // apply sets the session to launch l. An agent that can't take one of its
 // settings says so in the chat and runs on what it has; model is the one it is on.
-func (s *Session) apply(l state.Launch, model string) {
+func (s *Session) apply(l state.Launch, model string) error {
 	if mode := s.f.mode(l.Access, l.Plan, false); mode != "" {
 		if err := s.setMode(mode); err != nil {
 			log.Printf("acp %s: mode %s: %v", s.agentID, mode, err)
@@ -506,6 +516,9 @@ func (s *Session) apply(l state.Launch, model string) {
 	}
 	if l.Model != "" && l.Model != model {
 		if err := s.setModel(l.Model); err != nil {
+			if s.Handoff {
+				return err
+			}
 			s.notice(fmt.Sprintf("%s couldn't switch to %s: %v", s.name, l.Model, err))
 		} else {
 			model = l.Model
@@ -539,6 +552,7 @@ func (s *Session) apply(l state.Launch, model string) {
 	if len(l.Options) > 0 {
 		s.tellOptions()
 	}
+	return nil
 }
 
 // took records value as what option id runs on; "" drops it from those picked.

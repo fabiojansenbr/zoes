@@ -1070,7 +1070,8 @@ impl View {
         let s = &view.session;
         let (Some(row), Some(id)) = (s.rows.get(ix).cloned(), s.ids.get(ix).cloned()) else { return div().into_any_element() };
         let t = &s.transcript;
-        let who = fold::who(&provider);
+        let provider = row.turn().and_then(|turn| s.provider_at(turn)).unwrap_or(&provider);
+        let who = fold::who(provider);
         let fold = row.turn().and_then(|turn| chat::fold_of(t, turn));
         let fold_id = fold.map(|f| format!("{}#fold", t.turns[f].id));
         let fold_live = fold.is_some_and(|f| chat::at_work_on(t, chat::folded(t, f)));
@@ -1118,6 +1119,35 @@ impl View {
                             prompt_bubble(view, &id, &p.text, p.at, false, Some(under), found, width, &here, colours, &pictures, window, cx)
                         }
                     };
+                    let bubble = if let Some(change) = &t.turns[*turn].handoff {
+                        let route = if change.resume { "Resumed" } else { "Context handoff" };
+                        let edited = if change.bytes == 0 {
+                            " · No context sent"
+                        } else if change.edited {
+                            " · Edited"
+                        } else {
+                            ""
+                        };
+                        let line = div().flex_1().h(px(1.)).bg(SEPARATOR);
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(10.))
+                                    .text_size(px(12.))
+                                    .text_color(TEXT_3)
+                                    .child(line)
+                                    .child(div().min_w_0().truncate().child(format!("{route}  ·  {} → {}{edited}", change.from, change.to)))
+                                    .child(div().flex_1().h(px(1.)).bg(SEPARATOR)),
+                            )
+                            .child(bubble)
+                    } else {
+                        bubble
+                    };
                     match delegated_by.filter(|_| *turn == 0) {
                         Some((by, label)) => div()
                             .flex()
@@ -1145,7 +1175,7 @@ impl View {
                 if s.live_tail() == Some(*turn) {
                     div()
                 } else {
-                    let settled = fold::settled(&id, &provider, fold::settled_label(who, took(t, turns)), fold_open, toggle(&id, false, cx));
+                    let settled = fold::settled(&id, provider, fold::settled_label(who, took(t, turns)), fold_open, toggle(&id, false, cx));
                     match &view.settled {
                         Some((fold, at)) if *fold == id && at.elapsed() < reveal::FADE => {
                             div().child(settled.with_animation(SharedString::from(format!("settle-{id}")), Animation::new(reveal::FADE), |d, t| d.opacity(t)))
@@ -1535,7 +1565,7 @@ mod tests {
     }
 
     fn turn(blocks: Vec<Block>, end: Option<End>) -> Transcript {
-        Transcript { turns: vec![Turn { id: "a".into(), prompt: Some(msg("go", 1_000)), blocks, end }] }
+        Transcript { turns: vec![Turn { handoff: None, id: "a".into(), prompt: Some(msg("go", 1_000)), blocks, end }] }
     }
 
     #[test]
@@ -1669,7 +1699,7 @@ mod tests {
 
     #[test]
     fn a_move_shows_above_the_first_prompt_sent_after_it_else_under_the_last_row() {
-        let prompt = |id: &str, at: i64| Turn { id: id.into(), prompt: Some(msg("go", at)), blocks: vec![], end: None };
+        let prompt = |id: &str, at: i64| Turn { handoff: None, id: id.into(), prompt: Some(msg("go", at)), blocks: vec![], end: None };
         let t = Transcript { turns: vec![prompt("a", 1_000), prompt("b", 5_000)] };
         let rows = [Row::Prompt { turn: 0 }, Row::End { turn: 0 }, Row::Prompt { turn: 1 }, Row::Working];
         assert_eq!(moved_at(&rows, &t, 3_000), Some((2, true)));

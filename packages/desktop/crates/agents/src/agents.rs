@@ -8,6 +8,7 @@ pub mod boat;
 pub mod catalogs;
 pub mod checkpoints;
 pub mod cloud;
+pub mod context;
 pub mod delegations;
 pub mod direct;
 pub mod host_links;
@@ -348,6 +349,7 @@ impl Agents {
             | Event::QueueFailed { .. }
             | Event::Commands { .. }
             | Event::Skills { .. }
+            | Event::ContextPreview { .. }
             | Event::Btw { .. }
             | Event::Suggestion { .. }
             | Event::RemoteControl { .. }

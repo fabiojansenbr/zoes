@@ -14,6 +14,7 @@ import (
 )
 
 type Event struct {
+	Handoff    *proto.ContextChange
 	Origin     string
 	Kind       string // delivery, user, user_images, assistant_text, thinking, assistant_draft, thinking_draft, tool_start, tool_model, tool_tokens, tool_background, tool_resumed, tool_end, result, retried, notice, compacted, error
 	Text       string
@@ -53,6 +54,7 @@ type Event struct {
 type Timeline struct {
 	mu       sync.Mutex
 	items    []proto.Item
+	preview  *contextCache
 	epoch    int64
 	seq      int64
 	resets   int64 // Clears so far, so a client knows to drop what it holds
@@ -102,6 +104,7 @@ func (t *Timeline) closeDrafts() {
 }
 
 func (t *Timeline) reset() {
+	t.preview = nil
 	t.tools = map[string]int{}
 	t.folded = map[string]bool{}
 	t.openText = -1
@@ -190,6 +193,7 @@ func (t *Timeline) Continue(epoch, seq int64) {
 func (t *Timeline) Load(items []proto.Item) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.preview = nil
 	t.items = slices.Clone(items)
 	for i, it := range items {
 		t.seq = max(t.seq, it.Seq)
@@ -385,6 +389,8 @@ func (t *Timeline) unexpect(text string, i int) {
 func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// Streaming text and tool updates can change a block without changing seq.
+	t.preview = nil
 	switch e.Kind {
 	case "user":
 		said := strings.TrimSpace(e.Text)
@@ -393,7 +399,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			origin = marks[0]
 		}
 		t.unexpect(said, 0)
-		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: origin}, e.ParentToolUseID, ts), true
+		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: origin, Handoff: e.Handoff}, e.ParentToolUseID, ts), true
 
 	case "user_images":
 		// Claude writes the images right after their prompt, so any other item before them means that prompt showed nothing.
