@@ -143,11 +143,11 @@ struct RowBuilder {
     /// A prompt may offer Edit from here.
     let rewinds: Bool
     /// The chat's folder, which relative paths in it are under.
-    var tree: String? = nil
+    let tree: String?
 
     init(
         session: Session, provider: String, model: String?, ask: Bool?, stopping: Bool, reveals: [String: Reveal] = [:],
-        settled: String? = nil, canSendNow: Bool, now: Int, checkpoints: Checkpoints = Checkpoints(), rewinds: Bool = false
+        settled: String? = nil, canSendNow: Bool, now: Int, checkpoints: Checkpoints = Checkpoints(), rewinds: Bool = false, tree: String? = nil
     ) {
         self.session = session
         self.provider = provider
@@ -160,6 +160,7 @@ struct RowBuilder {
         self.now = now
         self.checkpoints = checkpoints
         self.rewinds = rewinds
+        self.tree = tree
         liveTail = session.liveTail
     }
 
