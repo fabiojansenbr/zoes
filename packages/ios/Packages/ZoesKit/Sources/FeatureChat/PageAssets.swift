@@ -34,10 +34,10 @@ enum PageAssets {
         let ref: String
     }
 
-    nonisolated(unsafe) private static let script = try! NSRegularExpression(pattern: #"<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*</script\s*>"#, options: .caseInsensitive)
-    nonisolated(unsafe) private static let link = try! NSRegularExpression(pattern: #"<link\b[^>]*>"#, options: .caseInsensitive)
-    nonisolated(unsafe) private static let href = try! NSRegularExpression(pattern: #"\bhref\s*=\s*["']([^"']+)["']"#, options: .caseInsensitive)
-    nonisolated(unsafe) private static let stylesheet = try! NSRegularExpression(pattern: #"\brel\s*=\s*["']?stylesheet\b"#, options: .caseInsensitive)
+    private static let script = try! NSRegularExpression(pattern: #"<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*</script\s*>"#, options: .caseInsensitive)
+    private static let link = try! NSRegularExpression(pattern: #"<link\b[^>]*>"#, options: .caseInsensitive)
+    private static let href = try! NSRegularExpression(pattern: #"\bhref\s*=\s*["']([^"']+)["']"#, options: .caseInsensitive)
+    private static let stylesheet = try! NSRegularExpression(pattern: #"\brel\s*=\s*["']?stylesheet\b"#, options: .caseInsensitive)
 
     private static func tags(_ html: String) -> [Tag] {
         let text = html as NSString
