@@ -238,7 +238,7 @@ func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
     let files = ["/r/site/app.js": "go()</script>", "/r/site/css/a.css": "b{}"]
     let html = #"<link rel="stylesheet" href="css/a.css"><script src="./app.js"></script><script src="https://x/y.js"></script><script src="gone.js"></script>"#
     let out = await PageAssets.inlined(html, at: "/r/site/index.html") { files[$0] }
-    #expect(out.html == #"<style>b{}</style><script>go()<\/script></script><script src="https://x/y.js"></script><script src="gone.js"></script>"#)
+    #expect(out.html == #"<link rel="stylesheet" href="data:text/css;charset=utf-8;base64,Ynt9"><script src="data:text/javascript;charset=utf-8;base64,Z28oKTwvc2NyaXB0Pg=="></script><script src="https://x/y.js"></script><script src="gone.js"></script>"#)
     #expect(!out.complete, "gone.js couldn't be read")
     let kept = #"<script type="module" src="app.js"></script><script defer src="app.js"></script><link rel="stylesheet" media="print" href="css/a.css">"#
     let same = await PageAssets.inlined(kept, at: "/r/site/index.html") { files[$0] }
@@ -250,10 +250,21 @@ func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
     #expect(await PageAssets.inlined(#"<link rel="stylesheet" href="css/a.css"#, at: "/r/site/index.html") { files[$0] }.html == #"<link rel="stylesheet" href="css/a.css"#, "a tag never closed")
     for closed in [#"<!-->"#, #"<!--->"#, #"<!-- x --!>"#] {
         let page = closed + #"<script src="app.js"></script>"#
-        #expect(await PageAssets.inlined(page, at: "/r/site/index.html") { files[$0] }.html == closed + #"<script>go()<\/script></script>"#, "\(closed) ends its comment")
+        #expect(await PageAssets.inlined(page, at: "/r/site/index.html") { files[$0] }.html == closed + #"<script src="data:text/javascript;charset=utf-8;base64,Z28oKTwvc2NyaXB0Pg=="></script>"#, "\(closed) ends its comment")
     }
+    let reads = Reads()
+    _ = await PageAssets.inlined(#"<script src="gone.js"></script><script src="gone.js"></script>"#, at: "/r/site/index.html") { _ in
+        reads.count += 1
+        return nil
+    }
+    #expect(reads.count == 1, "a file that couldn't be read is tried once")
     #expect(PageAssets.sibling("../lib/app.js", of: "index.html") == "../lib/app.js", "a .. above the page's folder stays")
     #expect(PageAssets.sibling("../../x.js", of: "/r/a.html") == "/x.js")
     #expect(PageAssets.sibling("../lib/x.js", of: "/r/site/index.html") == "/r/lib/x.js")
     #expect(PageAssets.sibling("app.js", of: "index.html") == "app.js")
+}
+
+@MainActor
+private final class Reads {
+    var count = 0
 }

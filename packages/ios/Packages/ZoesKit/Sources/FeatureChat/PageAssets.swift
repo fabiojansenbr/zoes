@@ -14,16 +14,16 @@ enum PageAssets {
     static func inlined(_ html: String, at path: String, read: @MainActor @Sendable (String) async -> String?) async -> (html: String, complete: Bool) {
         let out = NSMutableString(string: html)
         var complete = true
-        var texts: [String: String] = [:]
+        // Each file is read once per page, a file that couldn't be read too.
+        var texts: [String: String?] = [:]
         for tag in tags(html).reversed() {
             let file = sibling(tag.ref, of: path)
-            if texts[file] == nil { texts[file] = await read(file) }
-            guard let text = texts[file] else {
+            if texts[file] == nil { texts[file] = .some(await read(file)) }
+            guard let text = texts[file] ?? nil else {
                 complete = false
                 continue
             }
-            let body = text.replacingOccurrences(of: "</\(tag.element)", with: "<\\/\(tag.element)", options: .caseInsensitive)
-            let element = "<\(tag.element)>\(body)</\(tag.element)>"
+            let element = embedded(tag.element, text)
             guard out.length - tag.range.length + (element as NSString).length <= budget else {
                 complete = false
                 break
@@ -38,6 +38,14 @@ enum PageAssets {
             }
         }
         return (out as String, complete)
+    }
+
+    /// The element for `text` as a `data:` URL, which keeps its source byte for byte, whatever it holds.
+    static func embedded(_ element: String, _ text: String) -> String {
+        let data = Data(text.utf8).base64EncodedString()
+        return element == "script"
+            ? #"<script src="data:text/javascript;charset=utf-8;base64,\#(data)"></script>"#
+            : #"<link rel="stylesheet" href="data:text/css;charset=utf-8;base64,\#(data)">"#
     }
 
     /// Where `ref` points from the page at `path`, with `.` and `..` resolved; a `..` above where `path` starts stays.
