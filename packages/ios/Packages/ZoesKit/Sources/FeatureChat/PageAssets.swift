@@ -36,7 +36,11 @@ enum PageAssets {
         if complete, !texts.isEmpty {
             if await read(path) != html { complete = false }
             for (file, text) in texts where complete {
-                if Task.isCancelled || await read(file) != text { complete = false }
+                if Task.isCancelled {
+                    complete = false
+                } else if await read(file) != text {
+                    complete = false
+                }
             }
         }
         return (out as String, complete)
