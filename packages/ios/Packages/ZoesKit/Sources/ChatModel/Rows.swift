@@ -146,12 +146,14 @@ public func shownPage(_ c: Call) -> Bool {
 }
 
 /// The last call that wrote or edited `path` and went well, so a page read from that file reads it again once it changes.
+/// A path relative to the tree and the same one in full name one file.
 public func lastWrite(to path: String, in t: Transcript) -> String? {
+    let same = { (p: String) in p == path || p.hasSuffix("/" + path) || path.hasSuffix("/" + p) }
     var last: String?
     for turn in t.turns {
         for case .tool(let c) in turn.blocks where c.status == .ok {
             switch c.kind {
-            case .write(let p, _), .edit(let p, _): if p == path { last = c.id }
+            case .write(let p, _), .edit(let p, _): if same(p) { last = c.id }
             default: break
             }
         }

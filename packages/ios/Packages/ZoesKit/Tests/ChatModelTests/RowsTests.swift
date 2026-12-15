@@ -84,6 +84,10 @@ func aPagesFileIsLastWrittenByTheLatestWriteOrEditThatWentWell() {
     #expect(lastWrite(to: "/r/a.html", in: t) == "e", "the failed edit changed nothing")
     #expect(lastWrite(to: "/r/b.html", in: t) == "o")
     #expect(lastWrite(to: "/r/c.html", in: t) == nil)
+    let relative = Transcript(turns: [turn("u", [write("w", .write(path: "site/a.html", diff: nil), .ok), write("e", .edit(path: "/r/site/a.html", diff: nil), .ok)], done)])
+    #expect(lastWrite(to: "site/a.html", in: relative) == "e", "the same file in full")
+    #expect(lastWrite(to: "a.html", in: relative) == "e")
+    #expect(lastWrite(to: "ite/a.html", in: relative) == nil, "only whole folder names match")
 }
 
 @Test("HTML is told by its extension in any case")
