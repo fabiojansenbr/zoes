@@ -117,6 +117,9 @@ impl Desktop {
             let id = self.browsers.open();
             self.browsers.preview.tab = Some(id);
             self.browse(id, web::file_url(&path), window, cx);
+            if let Some(page) = self.browsers.tabs.get(&id).and_then(|b| b.page.as_ref()) {
+                page.set_downloads(false);
+            }
         }
         let editor = self
             .browsers

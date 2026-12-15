@@ -121,6 +121,8 @@ pub struct Page {
     /// What the picker script was last told, sent again to each new document.
     picking: Cell<bool>,
     marks: RefCell<Vec<(usize, String)>>,
+    /// Whether the page may save downloads; see [`Page::set_downloads`].
+    downloads: Rc<Cell<bool>>,
     #[cfg(target_os = "macos")]
     glue: macos::Glue,
 }
@@ -152,6 +154,8 @@ impl Page {
         let sink = Rc::new(sink);
         let [ipc, loads, titles, opens, links] = [(); 5].map(|_| sink.clone());
         let parked = Rect { x: PARKED, y: PARKED, width: 800., height: 600. };
+        let downloads = Rc::new(Cell::new(true));
+        let saves = downloads.clone();
         let builder = WebViewBuilder::new()
             .with_url(url)
             .with_initialization_script(MOVED)
@@ -178,7 +182,7 @@ impl Page {
                 }
                 here
             })
-            .with_download_started_handler(|_, _| true)
+            .with_download_started_handler(move |_, _| saves.get())
             .with_back_forward_navigation_gestures(true)
             .with_devtools(true);
         #[cfg(target_os = "macos")]
@@ -191,6 +195,7 @@ impl Page {
                 placed: Cell::new(None),
                 picking: Cell::new(false),
                 marks: RefCell::default(),
+                downloads,
                 glue: macos::Glue::new(
                     frame,
                     {
@@ -204,7 +209,7 @@ impl Page {
         #[cfg(not(target_os = "macos"))]
         {
             let view = builder.with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
-            Ok(Self { view, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default() })
+            Ok(Self { view, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
         }
     }
 
@@ -312,6 +317,11 @@ impl Page {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = edit;
+    }
+
+    /// While off, a download the page starts is refused rather than saved.
+    pub fn set_downloads(&self, on: bool) {
+        self.downloads.set(on);
     }
 
     /// While on, a click on the page picks the element under it, posted as [`Event::Picked`], instead of pressing it.

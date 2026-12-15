@@ -86,6 +86,8 @@ struct Shared {
     failed: Cell<bool>,
     /// Downloads under way, by CEF's id, and the path each saves to.
     saving: RefCell<HashMap<u32, PathBuf>>,
+    /// Whether the page may save downloads; see [`Page::set_downloads`].
+    downloads: Cell<bool>,
     /// When the user last pressed, typed or edited in the page.
     touched: Cell<Option<Instant>>,
 }
@@ -162,6 +164,7 @@ impl Page {
             fresh: Cell::new(false),
             failed: Cell::new(false),
             saving: RefCell::default(),
+            downloads: Cell::new(true),
             touched: Cell::new(None),
         });
         let browser = open(url, &shared)?;
@@ -299,6 +302,11 @@ impl Page {
             Edit::Undo => frame.undo(),
             Edit::Redo => frame.redo(),
         }
+    }
+
+    /// While off, a download the page starts is refused rather than saved.
+    pub fn set_downloads(&self, on: bool) {
+        self.shared.downloads.set(on);
     }
 
     /// While on, a click on the page picks the element under it, posted as [`Event::Picked`], instead of pressing it.

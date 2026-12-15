@@ -142,6 +142,8 @@ struct RowBuilder {
     let checkpoints: Checkpoints
     /// A prompt may offer Edit from here.
     let rewinds: Bool
+    /// The chat's folder, which relative paths in it are under.
+    var tree: String? = nil
 
     init(
         session: Session, provider: String, model: String?, ask: Bool?, stopping: Bool, reveals: [String: Reveal] = [:],
@@ -183,6 +185,11 @@ struct RowBuilder {
         return RowItem(id: id, gap: topGap(prev, row), content: content(row, id))
     }
 
+    /// The last write or edit of the file `path` names, by its place in the chat's folder.
+    private func revision(of path: String) -> String? {
+        lastWrite(to: path, in: t) { p in tree.flatMap { FileText.linked(p, from: "", tree: $0) } ?? p }
+    }
+
     func content(_ row: Row, _ id: String) -> RowContent {
         switch row {
         case .prompt(let turn):
@@ -217,9 +224,10 @@ struct RowBuilder {
         case .page(let turn, let block):
             guard let call = t.turns[turn].blocks[block].call else { return .hidden }
             switch call.kind {
-            case .page(let title, let html, let path): return .page(PageContent(id: call.id, title: title, html: html, path: path))
+            case .page(let title, let html, let path):
+                return .page(PageContent(id: call.id, title: title, html: html, path: path, revision: html.isEmpty ? revision(of: path) ?? call.id : ""))
             // An HTML file the agent wrote reads from its file, under its name.
-            case .write(let path, _): return .page(PageContent(id: call.id, title: FileText.baseName(path), html: "", path: path, revision: lastWrite(to: path, in: t) ?? call.id))
+            case .write(let path, _): return .page(PageContent(id: call.id, title: FileText.baseName(path), html: "", path: path, revision: revision(of: path) ?? call.id))
             default: return .hidden
             }
         case .compacted(let turn, let block):

@@ -514,6 +514,8 @@ impl Desktop {
         let b = self.browsers.tabs.get(&id)?;
         if let Some(page) = &b.page {
             page.set_marks(&self.pick_marks(b, cx));
+            // The preview shows a file the agent wrote, which mustn't save files unasked; in a tab it may again.
+            page.set_downloads(!bare);
         }
         Some(Look {
             url: b.url.clone(),

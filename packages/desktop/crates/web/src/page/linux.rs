@@ -85,6 +85,10 @@ impl Page {
         match self.0 {}
     }
 
+    pub fn set_downloads(&self, _: bool) {
+        match self.0 {}
+    }
+
     pub fn set_marks(&self, _: &[(usize, String)]) {
         match self.0 {}
     }
