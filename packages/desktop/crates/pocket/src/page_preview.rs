@@ -7,11 +7,12 @@ use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::io::Read;
 use std::path::Path;
 use theme::*;
 use ui::Segment;
-use workspace::Place;
 use workspace::tree::Rect;
+use workspace::{Place, Tab};
 
 /// Past this, the source isn't read: a page this big is no page an agent wrote to be read.
 const MAX_SOURCE: u64 = 4 * 1024 * 1024;
@@ -26,6 +27,8 @@ pub(crate) struct PagePreview {
     pub(crate) pane: Option<crate::browser::view::Slot>,
     /// Built on the first preview and kept, read-only.
     source: Option<Entity<EditorState>>,
+    /// Counts the previews opened, so a read finishing late lands only in its own.
+    openings: u64,
 }
 
 pub(crate) struct Shown {
@@ -36,6 +39,8 @@ pub(crate) struct Shown {
     unread: Option<String>,
     /// The agent whose chat showed the page, which the preview covers.
     agent: String,
+    /// Which opening this is, of `PagePreview::openings`.
+    opening: u64,
 }
 
 impl PagePreview {
@@ -43,6 +48,17 @@ impl PagePreview {
     pub(crate) fn source(&self) -> bool {
         self.shown.as_ref().is_some_and(|s| s.source)
     }
+
+    /// The preview shown, if it is still opening `opening`.
+    fn shown_for(&mut self, opening: u64) -> Option<&mut Shown> {
+        self.shown.as_mut().filter(|s| s.opening == opening)
+    }
+}
+
+/// `page` with its path under `cwd`, the agent's, unless absolute.
+fn resolved(mut page: chat::Preview, cwd: &str) -> chat::Preview {
+    page.path = crate::util::join(cwd, &page.path);
+    page
 }
 
 /// Where the preview sits: over the chat's pane, as the chat it belongs to; over the panes' card when the chat isn't in one (the
@@ -58,11 +74,21 @@ pub(crate) fn placed(tab: Option<u64>, previewing: bool, source: bool, covered: 
 
 /// The file's text, or why it can't be shown. Reads the file, so call it off the UI thread.
 fn read_source(path: &Path) -> Result<String, String> {
-    let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
     if len > MAX_SOURCE {
         return Err(format!("Too large to show · {} MB", len / (1024 * 1024)));
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    capped(file, MAX_SOURCE)
+}
+
+/// The text `r` holds, read no further than `max` bytes, as the file may grow after its size was checked.
+fn capped(r: impl Read, max: u64) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    r.take(max + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > max {
+        return Err(format!("Too large to show · over {} MB", max / (1024 * 1024)));
+    }
     String::from_utf8(bytes).map_err(|_| "Not text".to_string())
 }
 
@@ -76,8 +102,11 @@ impl Desktop {
         if let Some(id) = self.browsers.preview.tab.take() {
             self.browsers.tabs.remove(&id);
         }
+        let page = resolved(page, self.agents.get(agent).map_or("", |a| a.cwd.as_str()));
         let path = page.path.clone();
-        self.browsers.preview.shown = Some(Shown { page, source: !web::IN_APP, unread: None, agent: agent.to_string() });
+        self.browsers.preview.openings += 1;
+        let opening = self.browsers.preview.openings;
+        self.browsers.preview.shown = Some(Shown { page, source: !web::IN_APP, unread: None, agent: agent.to_string(), opening });
         self.open(Overlay::Preview, window, cx);
         if self.overlay != Some(Overlay::Preview) {
             self.browsers.preview.shown = None;
@@ -100,10 +129,9 @@ impl Desktop {
             s.set_value("", window, cx);
         });
         cx.spawn_in(window, async move |this, cx| {
-            let file = path.clone();
-            let read = cx.background_spawn(async move { read_source(Path::new(&file)) }).await;
+            let read = cx.background_spawn(async move { read_source(Path::new(&path)) }).await;
             this.update_in(cx, |d, window, cx| {
-                let Some(shown) = d.browsers.preview.shown.as_mut().filter(|s| s.page.path == path) else { return };
+                let Some(shown) = d.browsers.preview.shown_for(opening) else { return };
                 match read {
                     Ok(text) => editor.update(cx, |s, cx| s.set_value(text, window, cx)),
                     Err(why) => shown.unread = Some(why),
@@ -141,7 +169,7 @@ impl Desktop {
         let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
         let named = name != title;
         let switch = web::IN_APP.then(|| {
-            ui::segmented(
+            ui::control(ui::segmented(
                 vec![
                     Segment { icon: None, value: false, label: "Preview".into(), badge: None },
                     Segment { icon: None, value: true, label: "Source".into(), badge: None },
@@ -156,7 +184,7 @@ impl Desktop {
                     cx.notify();
                 },
                 cx,
-            )
+            ))
         });
         let in_tab = ui::icon_button("page-preview-tab", "external")
             .tooltip(|window, cx| Tooltip::new(if web::IN_APP { "Open in a tab" } else { "Open in browser" }).build(window, cx))
@@ -210,10 +238,11 @@ impl Desktop {
 
     /// The window rect of the pane holding the chat that showed the page, else of the panes' card.
     fn preview_frame(&self, cx: &App) -> Option<Rect> {
-        let agent = &self.browsers.preview.shown.as_ref()?.agent;
+        let terminal = &self.agents.get(&self.browsers.preview.shown.as_ref()?.agent)?.terminal_id;
         let card = self.panels.read(cx).bounds;
-        let chat = self.chat_pane(agent, cx).and_then(|pane| {
-            let w = self.workspaces.read(cx).get(&self.place(cx)?)?;
+        let chat = self.workspaces.read(cx).get(&self.place(cx)?).and_then(|w| {
+            // A delegated session's chat shows in the tab of the chat that delegated it, so match what each pane shows.
+            let (pane, _) = w.shown().into_iter().find(|(_, tab)| matches!(tab, Tab::Term(id) if self.delegated_term(id) == *terminal))?;
             w.tree.drawn_layout(card).into_iter().find(|(p, _)| *p == pane).map(|(_, r)| r)
         });
         frame(chat, card)
@@ -222,7 +251,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{frame, placed, read_source};
+    use super::{PagePreview, Shown, capped, frame, placed, read_source, resolved};
     use workspace::tree::Rect;
 
     #[test]
@@ -254,5 +283,32 @@ mod tests {
         assert_eq!(read_source(&binary), Err("Not text".into()));
         assert!(read_source(&dir.join("gone.html")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn page(path: &str) -> chat::Preview {
+        chat::Preview { title: "Page".into(), path: path.into() }
+    }
+
+    #[test]
+    fn a_relative_page_is_under_the_agents_folder_and_an_absolute_one_stays() {
+        assert_eq!(resolved(page("index.html"), "/work/site").path, "/work/site/index.html");
+        assert_eq!(resolved(page("out/a.html"), "/work/site/").path, "/work/site/out/a.html");
+        assert_eq!(resolved(page("/tmp/a.html"), "/work/site").path, "/tmp/a.html");
+        assert_eq!(resolved(page("a.html"), "").path, "a.html", "no folder known");
+    }
+
+    #[test]
+    fn the_source_stops_reading_past_its_cap_should_the_file_grow() {
+        assert_eq!(capped(&b"abc"[..], 3), Ok("abc".into()));
+        assert!(capped(&b"abcd"[..], 3).is_err());
+        assert!(capped(std::io::repeat(b'a'), 3).is_err(), "a file still growing is never read to its end");
+    }
+
+    #[test]
+    fn a_read_lands_only_in_the_preview_it_was_for() {
+        let mut preview =
+            PagePreview { shown: Some(Shown { page: page("/r/a.html"), source: false, unread: None, agent: "a".into(), opening: 2 }), ..Default::default() };
+        assert!(preview.shown_for(1).is_none(), "the same file opened before");
+        assert!(preview.shown_for(2).is_some());
     }
 }

@@ -145,6 +145,20 @@ public func shownPage(_ c: Call) -> Bool {
     }
 }
 
+/// The last call that wrote or edited `path` and went well, so a page read from that file reads it again once it changes.
+public func lastWrite(to path: String, in t: Transcript) -> String? {
+    var last: String?
+    for turn in t.turns {
+        for case .tool(let c) in turn.blocks where c.status == .ok {
+            switch c.kind {
+            case .write(let p, _), .edit(let p, _): if p == path { last = c.id }
+            default: break
+            }
+        }
+    }
+    return last
+}
+
 /// Whether `path` names an HTML file, by its extension.
 public func isHTML(_ path: String) -> Bool {
     let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path

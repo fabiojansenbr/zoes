@@ -53,9 +53,11 @@ struct PageRow: View {
         .contentShape(Rectangle())
         .onTapGesture { if html != nil { open = true } }
         // Read again once the chat can: its folder comes after the rows when it opens.
-        .task(id: "\(page.path)|\(pageText != nil)") {
-            guard page.html.isEmpty, loaded == nil, !page.path.isEmpty, let pageText else { return }
-            loaded = await pageText(page.path)
+        .task(id: "\(page.path)|\(page.revision)|\(pageText != nil)") {
+            guard page.html.isEmpty, !page.path.isEmpty, let pageText else { return }
+            // A failed read after an edit keeps the page last read rather than blanking it.
+            let text = await pageText(page.path)
+            if text != nil || loaded == nil { loaded = text }
             failed = loaded == nil
         }
         #if os(iOS)
@@ -179,7 +181,14 @@ private struct InlinePage: View {
             .background(Color.white.ignoresSafeArea())
             // The page is drawn on white whatever the app's appearance, so its bar is too.
             .environment(\.colorScheme, .light)
-            .task(id: html) { file = PageFile.write(html, named: name.isEmpty ? title : name) }
+            .task(id: html) {
+                PageFile.remove(file)
+                file = PageFile.write(html, named: name.isEmpty ? title : name)
+            }
+            .onDisappear {
+                PageFile.remove(file)
+                file = nil
+            }
         }
     }
 
@@ -321,8 +330,15 @@ enum PageFile {
             try html.write(to: url, atomically: true, encoding: .utf8)
             return url
         } catch {
+            try? FileManager.default.removeItem(at: folder)
             return nil
         }
+    }
+
+    /// Removes a page `write` made, with its folder, once nothing will share it.
+    static func remove(_ url: URL?) {
+        guard let folder = url?.deletingLastPathComponent() else { return }
+        try? FileManager.default.removeItem(at: folder)
     }
 
     private static func isHTMLName(_ name: String) -> Bool {

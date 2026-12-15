@@ -35,8 +35,8 @@ struct Look {
     focus: Option<FocusHandle>,
     /// An open menu a page under it must make room for.
     menu: Option<Bounds<Pixels>>,
-    /// The page's question, numbered, for the sheet over it.
-    ask: Option<(u64, Sheet)>,
+    /// The page's question, numbered by its tab and its asks there, for the sheet over it.
+    ask: Option<((u64, u64), Sheet)>,
     /// The page's right-click menu: where, in the page, and its rows.
     page_menu: Option<(Point<Pixels>, Vec<Option<MenuItem>>)>,
 }
@@ -82,7 +82,7 @@ pub(crate) struct BrowserPane {
     /// A `prompt`'s field in the sheet.
     field: Entity<InputState>,
     /// The question the sheet last showed, to set up the next one once.
-    asked: u64,
+    asked: (u64, u64),
     look: Option<Look>,
     typing: Typing,
     _subs: [Subscription; 2],
@@ -107,7 +107,7 @@ impl BrowserPane {
                 this.answer(true, cx);
             }
         });
-        Self { address, field, asked: 0, look: None, typing: Typing::new(), _subs: [sub, enter] }
+        Self { address, field, asked: (0, 0), look: None, typing: Typing::new(), _subs: [sub, enter] }
     }
 
     fn answer(&mut self, ok: bool, cx: &mut Context<Self>) {
@@ -528,7 +528,7 @@ impl Desktop {
             shot: b.shot.clone().map(|s| (s, if self.panels.read(cx).holding() { 0.6 } else { 1. })),
             focus,
             menu,
-            ask: b.asking.as_ref().map(|a| (b.asked, a.sheet(&b.url))),
+            ask: b.asking.as_ref().map(|a| ((id, b.asked), a.sheet(&b.url))),
             page_menu: b.menu.as_ref().map(|m| {
                 let rows = menu_items(m, b.page.as_ref().is_some_and(|p| p.can_go_back()), b.page.as_ref().is_some_and(|p| p.can_go_forward()));
                 (point(px(m.x), px(m.y)), rows)

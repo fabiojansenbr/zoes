@@ -223,3 +223,12 @@ func aPageSharedAsAFileGetsASafeHtmlName() {
     #expect(PageFile.fileName("  ") == "page.html")
     #expect(PageFile.fileName("Index.HTM") == "Index.HTM")
 }
+
+@Test("a page shared as a file leaves nothing behind once removed")
+func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
+    let url = try #require(PageFile.write("<h1>Hi</h1>", named: "a"))
+    #expect(try String(contentsOf: url, encoding: .utf8) == "<h1>Hi</h1>")
+    PageFile.remove(url)
+    #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+    PageFile.remove(nil)
+}
