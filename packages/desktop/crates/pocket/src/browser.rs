@@ -265,11 +265,20 @@ impl Desktop {
 
     /// `open_browser`, its tab at `place`.
     pub(crate) fn open_browser_at(&mut self, place: Place, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_browser_reaching(place, url, None, window, cx);
+        self.open_browser_reaching(place, url, None, false, window, cx);
     }
 
     /// `open_browser_at`, the page's `localhost` being `reach`'s host's.
-    pub(crate) fn open_browser_reaching(&mut self, place: Place, url: Option<String>, reach: Option<web::Reach>, window: &mut Window, cx: &mut Context<Self>) {
+    /// `private` gives the tab's page a profile of its own, as the page that opened it had.
+    pub(crate) fn open_browser_reaching(
+        &mut self,
+        place: Place,
+        url: Option<String>,
+        reach: Option<web::Reach>,
+        private: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dev_url = self.project.as_ref().and_then(|p| self.store.repos.get(p)).map(|r| r.dev_url.as_str()).unwrap_or_default();
         let url = url.or_else(|| self.store.browser.home_page(dev_url).map(|u| web::resolve(&u, self.store.browser.search_url())));
         // Where pages can't open in the app, the system browser takes the link, worktree on screen or not.
@@ -284,6 +293,7 @@ impl Desktop {
         let id = self.browsers.open();
         if let Some(b) = self.browsers.tabs.get_mut(&id) {
             b.reach = reach;
+            b.private = private;
         }
         self.workspace(&tree, cx, |w| w.open_web(id, place));
         self.screen = Screen::Sessions;
@@ -322,7 +332,12 @@ impl Desktop {
     fn on_page(&mut self, id: u64, ev: web::Event, previewed: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         match ev {
-            web::Event::Started(url) => (b.loading, b.url) = (true, url),
+            web::Event::Started(url) => {
+                if self.browsers.preview.tab == Some(id) {
+                    self.browsers.preview.followed(&url);
+                }
+                (b.loading, b.url) = (true, url);
+            }
             web::Event::Finished(url) => {
                 (b.loading, b.url) = (false, url);
                 if let Some(page) = &b.page {
@@ -343,8 +358,8 @@ impl Desktop {
             }
             // A host's page opening another stays on that host, never reaching this machine's `localhost`.
             web::Event::Open(url) => {
-                let reach = b.reach.clone();
-                self.open_browser_reaching(Place::Pane(None), Some(url), reach, window, cx);
+                let (reach, private) = (b.reach.clone(), b.private);
+                self.open_browser_reaching(Place::Pane(None), Some(url), reach, private, window, cx);
             }
             // wry reports frame and script navigations too, so a page could launch apps unasked, or swap out a sheet the user is answering.
             web::Event::External(url) => {

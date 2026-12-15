@@ -57,7 +57,8 @@ struct PageRow: View {
         .task(id: "\(page.path)|\(page.revision)|\(pageText != nil)") {
             guard page.html.isEmpty, loaded == nil || readRevision != page.revision, !page.path.isEmpty, let pageText else { return }
             // A failed read after an edit keeps the page last read rather than blanking it, and is tried again next time.
-            let text = await pageText(page.path)
+            var text = await pageText(page.path)
+            if let read = text { text = await PageAssets.inlined(read, at: page.path, read: pageText) }
             // A read the row has moved past must not land over a newer one.
             guard !Task.isCancelled else { return }
             if let text {

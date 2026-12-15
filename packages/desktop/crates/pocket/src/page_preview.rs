@@ -49,6 +49,13 @@ impl PagePreview {
         self.shown.as_ref().is_some_and(|s| s.source)
     }
 
+    /// Shows the page again once it leaves its file for `url`, as the file's source no longer describes it.
+    pub(crate) fn followed(&mut self, url: &str) {
+        if let Some(shown) = self.shown.as_mut().filter(|s| away(url, &s.page.path)) {
+            shown.source = false;
+        }
+    }
+
     /// The preview shown, if it is still opening `opening`.
     fn shown_for(&mut self, opening: u64) -> Option<&mut Shown> {
         self.shown.as_mut().filter(|s| s.opening == opening)
@@ -73,13 +80,28 @@ pub(crate) fn placed(tab: Option<u64>, previewing: bool, source: bool, covered: 
 }
 
 /// Whether the page at `url` is no longer the file at `path`; an anchor or query on the file is still the file.
-fn away(url: &str, path: &str) -> bool {
+pub(crate) fn away(url: &str, path: &str) -> bool {
     let doc = url.split(['#', '?']).next().unwrap_or_default();
     match doc.strip_prefix("file://") {
         _ if url.is_empty() => false,
-        Some(p) => percent_encoding::percent_decode_str(p).decode_utf8_lossy().trim_start_matches('/') != path.replace('\\', "/").trim_start_matches('/'),
+        Some(p) => segments(&percent_encoding::percent_decode_str(p).decode_utf8_lossy()) != segments(&path.replace('\\', "/")),
         None => true,
     }
+}
+
+/// A path's folders and name with `.` dropped and `..` taking the one before it, as a URL resolves them.
+fn segments(path: &str) -> Vec<&str> {
+    let mut kept = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                kept.pop();
+            }
+            part => kept.push(part),
+        }
+    }
+    kept
 }
 
 /// The file's text, or why it can't be shown. Reads the file, so call it off the UI thread.
@@ -344,6 +366,19 @@ mod tests {
         assert!(!away("", "/r/a.html"), "not loaded yet");
         assert!(away("file:///r/b.html", "/r/a.html"));
         assert!(away("https://example.com/", "/r/a.html"));
+        assert!(!away("file:///r/a.html", "/r/./a.html"), "the engine drops dot segments");
+        assert!(!away("file:///r/a.html", "/r/x/../a.html"));
+        assert!(away("file:///r/b.html", "/r/./a.html"));
+    }
+
+    #[test]
+    fn leaving_the_file_brings_back_the_page_from_its_source() {
+        let mut preview =
+            PagePreview { shown: Some(Shown { page: page("/r/a.html"), source: true, unread: None, agent: "a".into(), opening: 1 }), ..Default::default() };
+        preview.followed("file:///r/a.html#top");
+        assert!(preview.source(), "still the file");
+        preview.followed("https://example.com/");
+        assert!(!preview.source());
     }
 
     #[test]

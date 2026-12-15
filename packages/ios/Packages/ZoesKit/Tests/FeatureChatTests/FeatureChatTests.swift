@@ -232,3 +232,13 @@ func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
     #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
     PageFile.remove(nil)
 }
+
+@Test("a page file's own stylesheet and script go into it, and nothing else does")
+@MainActor func aPageFilesOwnStylesheetAndScriptGoIntoItAndNothingElseDoes() async {
+    let files = ["/r/site/app.js": "go()</script>", "/r/site/css/a.css": "b{}"]
+    let html = #"<link rel="stylesheet" href="css/a.css"><script src="./app.js"></script><script src="https://x/y.js"></script><script src="gone.js"></script>"#
+    let out = await PageAssets.inlined(html, at: "/r/site/index.html") { files[$0] }
+    #expect(out == #"<style>b{}</style><script>go()<\/script></script><script src="https://x/y.js"></script><script src="gone.js"></script>"#)
+    #expect(PageAssets.sibling("../lib/x.js", of: "/r/site/index.html") == "/r/lib/x.js")
+    #expect(PageAssets.sibling("app.js", of: "index.html") == "app.js")
+}

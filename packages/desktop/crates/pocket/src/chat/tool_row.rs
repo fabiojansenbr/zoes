@@ -316,11 +316,17 @@ fn file_chip(path: &str, failed: bool) -> Div {
 pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, tools: &Entity<Tools>, cx: &App) -> Div {
     let local = pictures.filter(|o| o.files.local());
     let page = chat::preview(call).zip(local);
-    if let Some((page, opener)) = page.clone().filter(|_| !matches!(call.kind, ToolKind::Edit { .. })) {
+    let edits = matches!(call.kind, ToolKind::Edit { .. });
+    let card = page.clone().filter(|_| !edits).map(|(page, opener)| {
         let inline = matches!(call.kind, ToolKind::Page { .. }).then(|| super::pages::embed(&call.id, &page.title, &page.path, opener)).flatten();
-        return inline.unwrap_or_else(|| page_card(&call.id, page, opener));
-    }
-    let preview = page.map(|(page, opener)| preview_button(&call.id, page, opener));
+        inline.unwrap_or_else(|| page_card(&call.id, page, opener))
+    });
+    // A write's card shows the page as it is now; its diff, what the call changed, stays under it.
+    let card = match card {
+        Some(card) if !matches!(call.kind, ToolKind::Write { .. }) || colour(call).is_none() => return card,
+        card => card,
+    };
+    let preview = page.filter(|_| edits).map(|(page, opener)| preview_button(&call.id, page, opener));
     let state = tools.read(cx);
     let background = settled && call.status == ToolStatus::Running;
     let (running, failed) = (call.status == ToolStatus::Running && !background, call.status == ToolStatus::Failed);
@@ -438,7 +444,11 @@ pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, too
         let group = SharedString::from(format!("{}-viewed", call.id));
         div().pt(px(2.)).pb(px(6.)).flex().child(pictures.wrap(&group, &images::pictures(&[key]), 0, shot))
     });
-    div().w_full().min_w_0().flex().flex_col().child(head).children(body).children(viewed)
+    let row = div().w_full().min_w_0().flex().flex_col().child(head).children(body).children(viewed);
+    match card {
+        Some(card) => div().w_full().min_w_0().flex().flex_col().gap(px(4.)).child(card).child(row),
+        None => row,
+    }
 }
 
 #[cfg(test)]
