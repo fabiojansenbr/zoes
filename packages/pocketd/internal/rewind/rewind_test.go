@@ -435,7 +435,7 @@ func TestATurnThatPullsKeepsItsOwnCommitsAndRewindsOnlyThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !pv.Files || !slices.Equal(pv.Paths, []string{"a", "own"}) {
+	if !pv.Files || !slices.Equal(pv.Paths, []string{"a", "own"}) || pv.Commits != 2 {
 		t.Fatalf("%+v", pv)
 	}
 	if _, err := w.tr.Rewind(context.Background(), "s1", seq, true); err != nil {

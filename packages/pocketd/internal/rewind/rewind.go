@@ -30,6 +30,9 @@ const CaptureWait = 3 * time.Second
 // EndWait bounds an end capture.
 const EndWait = 10 * time.Second
 
+// carryWait bounds carrying a turn's start, within EndWait, leaving the rest to store the start as captured.
+const carryWait = EndWait / 2
+
 // StopWait is how long a rewind waits for a turn it stopped to end.
 const StopWait = 5 * time.Second
 
@@ -282,6 +285,8 @@ func (t *Tracker) record(session string, p started, end checkpoint.Snapshot, cap
 // in the turn stay part of it. The start as captured when nothing came from elsewhere, or when it conflicts with what
 // came.
 func (t *Tracker) carried(ctx context.Context, session string, p started, end checkpoint.Snapshot) (start, head string) {
+	ctx, cancel := context.WithTimeout(ctx, carryWait)
+	defer cancel()
 	carried, err := t.Git.Carry(ctx, p.top, p.snap, end.Head, time.UnixMilli(p.at))
 	if err != nil {
 		log.Printf("checkpoint: the start of %.8s stays as captured: %v", session, err)

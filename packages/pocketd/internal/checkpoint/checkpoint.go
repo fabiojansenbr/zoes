@@ -283,10 +283,12 @@ var ErrConflict = errors.New("the uncommitted changes conflict with the commits 
 
 // Carry is snap as it would read had the commits HEAD came to stand on from elsewhere, by the time it reached to, been
 // there when snap was taken: what a pull, a branch switch or a rebase brought in, so a diff from it to a later capture
-// holds only what was done in that time. Commits made from since on, with one parent and an author date from then,
-// are of that time and stay out of it; so do a merge's own commits, while what the merge brought in goes in.
-// The Commit returned is new, on the newest commit from elsewhere as its Head; snap itself when nothing came from
-// elsewhere: HEAD stayed, went back, or moved only by commits made since.
+// holds only what was done in that time. Commits made from since on, with one parent and an author date from then or
+// HEAD's log saying they were amended then, are of that time and stay out of it; so do a merge's own commits and its
+// own edits, while what its other parents brought in goes in.
+// The Commit returned is new, on the newest commit from elsewhere as its Head; under a merge made since, it is its own
+// Head, on the HEAD under it and the merge's other parents, so the commits past it are those made since. snap itself
+// when nothing came from elsewhere: HEAD stayed, went back, or moved only by commits made since.
 func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, since time.Time) (Snapshot, error) {
 	if snap.Head == "" || to == "" || to == snap.Head {
 		return snap, nil
@@ -295,6 +297,7 @@ func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, si
 	if err != nil {
 		return snap, err
 	}
+	var amended map[string]bool
 	for line := range strings.Lines(string(out)) {
 		f := strings.Fields(line)
 		if len(f) < 2 {
@@ -303,16 +306,23 @@ func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, si
 		commit, parents := f[0], f[2:]
 		at, _ := strconv.ParseInt(f[1], 10, 64)
 		made := at >= since.Unix()
+		if !made && len(parents) == 1 {
+			if amended == nil {
+				if amended, err = g.amended(ctx, dir, since); err != nil {
+					return snap, err
+				}
+			}
+			made = amended[commit]
+		}
 		switch {
 		case made && len(parents) == 1:
 			continue
 		case made && len(parents) > 1:
-			// A merge made since: what lies under its first parent, with what the merge brought in on top.
 			under, err := g.Carry(ctx, dir, snap, parents[0], since)
 			if err != nil {
 				return snap, err
 			}
-			return g.merge(ctx, dir, parents[0], under.Commit, commit, commit)
+			return g.mergeIn(ctx, dir, under, parents[1:])
 		default:
 			// The newest commit from elsewhere: snap's own changes over its HEAD, put on it.
 			return g.merge(ctx, dir, snap.Head, commit, snap.Commit, commit)
@@ -321,21 +331,79 @@ func (g Git) Carry(ctx context.Context, dir string, snap Snapshot, to string, si
 	return snap, nil
 }
 
+// amended is the commits HEAD's log in dir says an amend made from since on; none when it keeps no log.
+func (g Git) amended(ctx context.Context, dir string, since time.Time) (map[string]bool, error) {
+	out, err := g.run(ctx, dir, nil, nil, "log", "--walk-reflogs", "--date=unix", "--format=%H %gd %gs", "HEAD", "--")
+	if err != nil {
+		return nil, err
+	}
+	amended := map[string]bool{}
+	for line := range strings.Lines(string(out)) {
+		f := strings.SplitN(strings.TrimSpace(line), " ", 3)
+		if len(f) < 3 {
+			continue
+		}
+		at, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(f[1], "HEAD@{"), "}"), 10, 64)
+		if at < since.Unix() {
+			break
+		}
+		if strings.HasPrefix(f[2], "commit (amend):") {
+			amended[f[0]] = true
+		}
+	}
+	return amended, nil
+}
+
 // merge is theirs's changes from base put on ours, as a commit on head, or ErrConflict.
 func (g Git) merge(ctx context.Context, dir, base, ours, theirs, head string) (Snapshot, error) {
-	out, err := g.run(ctx, dir, nil, nil, "merge-tree", "--write-tree", "--no-messages", "--merge-base="+base, ours, theirs)
-	if failed := (*Failed)(nil); errors.As(err, &failed) && failed.Code == 1 {
-		return Snapshot{}, ErrConflict
-	}
+	tree, err := g.mergeTree(ctx, dir, "--merge-base="+base, ours, theirs)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	commit, err := g.commitTree(ctx, dir, tree, head)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{Commit: commit, Head: head}, nil
+}
+
+// mergeIn is under with what each of others brought in, as a commit on under's HEAD and others that is its own Head,
+// or ErrConflict.
+func (g Git) mergeIn(ctx context.Context, dir string, under Snapshot, others []string) (Snapshot, error) {
+	ours := under.Commit
+	for i, other := range others {
+		tree, err := g.mergeTree(ctx, dir, ours, other)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		if ours, err = g.commitTree(ctx, dir, tree, append([]string{under.Head}, others[:i+1]...)...); err != nil {
+			return Snapshot{}, err
+		}
+	}
+	return Snapshot{Commit: ours, Head: ours}, nil
+}
+
+// mergeTree is the tree git merge-tree writes for args, or ErrConflict.
+func (g Git) mergeTree(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := g.run(ctx, dir, nil, nil, append([]string{"merge-tree", "--write-tree", "--no-messages"}, args...)...)
+	if failed := (*Failed)(nil); errors.As(err, &failed) && failed.Code == 1 {
+		return "", ErrConflict
+	}
+	if err != nil {
+		return "", err
 	}
 	tree, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	commit, err := g.run(ctx, dir, identity, nil, "commit-tree", tree, "-p", head, "-m", "Zoes checkpoint: before a prompt, on the commits its turn brought in")
-	if err != nil {
-		return Snapshot{}, err
+	return tree, nil
+}
+
+// commitTree is a new commit of tree on parents.
+func (g Git) commitTree(ctx context.Context, dir, tree string, parents ...string) (string, error) {
+	args := []string{"commit-tree", tree, "-m", "Zoes checkpoint: before a prompt, on the commits its turn brought in"}
+	for _, p := range parents {
+		args = append(args, "-p", p)
 	}
-	return Snapshot{Commit: strings.TrimSpace(string(commit)), Head: head}, nil
+	out, err := g.run(ctx, dir, identity, nil, args...)
+	return strings.TrimSpace(string(out)), err
 }
 
 // Resolve is the commit ref names; "" when there is none.
