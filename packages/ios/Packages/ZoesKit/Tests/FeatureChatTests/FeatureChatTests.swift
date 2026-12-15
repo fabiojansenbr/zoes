@@ -258,7 +258,9 @@ func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
         return nil
     }
     #expect(reads.count == 1, "a file that couldn't be read is tried once")
-    #expect(PageAssets.reference("a&amp;b%20c&#x2E;js") == "a&b c.js")
+    #expect(PageAssets.reference("a&amp;b%20c&#x2E;js") == "a&b%20c.js")
+    let escaped = await PageAssets.inlined(#"<script src="a%23b%20c.js"></script><script src="d.js#x"></script>"#, at: "/r/site/index.html") { ["/r/site/a#b c.js": "x()"][$0] }
+    #expect(escaped.html == #"<script src="data:text/javascript;charset=utf-8;base64,eCgp"></script><script src="d.js#x"></script>"#, "an escaped # is part of the name; a real one is a fragment")
     #expect(PageAssets.reference("a&b&unknown;.js") == "a&b&unknown;.js", "an & that starts no reference stays")
     #expect(PageAssets.sibling("../lib/app.js", of: "index.html") == "../lib/app.js", "a .. above the page's folder stays")
     #expect(PageAssets.sibling("../../x.js", of: "/r/a.html") == "/x.js")

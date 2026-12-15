@@ -102,7 +102,7 @@ enum PageAssets {
                 let empty = s[end..<close].allSatisfy(space)
                 if empty, let src = attrs["src"].map(reference), attrs.keys.allSatisfy({ $0 == "src" || $0 == "type" }),
                    ["text/javascript", "application/javascript", nil].contains(attrs["type"]?.lowercased()), beside(src) {
-                    found.append(Tag(range: NSRange(location: i, length: closed - i), element: "script", ref: src))
+                    found.append(Tag(range: NSRange(location: i, length: closed - i), element: "script", ref: src.removingPercentEncoding ?? src))
                 }
                 i = closed
             case "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript":
@@ -111,7 +111,7 @@ enum PageAssets {
                 if attrs["rel"]?.lowercased() == "stylesheet", let href = attrs["href"].map(reference), beside(href),
                    attrs.keys.allSatisfy({ ["rel", "href", "type", "media"].contains($0) }),
                    ["text/css", nil].contains(attrs["type"]?.lowercased()), ["all", nil].contains(attrs["media"]?.lowercased()) {
-                    found.append(Tag(range: NSRange(location: i, length: end - i), element: "style", ref: href))
+                    found.append(Tag(range: NSRange(location: i, length: end - i), element: "style", ref: href.removingPercentEncoding ?? href))
                 }
                 i = end
             default:
@@ -172,7 +172,8 @@ enum PageAssets {
         return nil
     }
 
-    /// The file an attribute's value names: its character references decoded, as HTML reads it, then its URL escapes.
+    /// An attribute's value as HTML reads it, its character references decoded. Its URL escapes stay until it has been
+    /// checked for a query or fragment, as `%23` in a name is no fragment.
     static func reference(_ value: String) -> String {
         var out = ""
         var rest = Substring(value)
@@ -196,7 +197,7 @@ enum PageAssets {
             }
         }
         out += rest
-        return out.removingPercentEncoding ?? out
+        return out
     }
 
     /// Whether `ref` names a file beside the page rather than a web address, a data URL or the machine's root.
