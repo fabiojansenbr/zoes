@@ -238,13 +238,15 @@ impl Desktop {
 
     /// The window rect of the pane holding the chat that showed the page, else of the panes' card.
     fn preview_frame(&self, cx: &App) -> Option<Rect> {
-        let terminal = &self.agents.get(&self.browsers.preview.shown.as_ref()?.agent)?.terminal_id;
+        let agent = &self.browsers.preview.shown.as_ref()?.agent;
         let card = self.panels.read(cx).bounds;
-        let chat = self.workspaces.read(cx).get(&self.place(cx)?).and_then(|w| {
+        let chat = (|| {
+            let terminal = &self.agents.get(agent)?.terminal_id;
+            let w = self.workspaces.read(cx).get(&self.place(cx)?)?;
             // A delegated session's chat shows in the tab of the chat that delegated it, so match what each pane shows.
             let (pane, _) = w.shown().into_iter().find(|(_, tab)| matches!(tab, Tab::Term(id) if self.delegated_term(id) == *terminal))?;
             w.tree.drawn_layout(card).into_iter().find(|(p, _)| *p == pane).map(|(_, r)| r)
-        });
+        })();
         frame(chat, card)
     }
 }

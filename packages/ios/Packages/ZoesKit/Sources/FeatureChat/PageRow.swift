@@ -40,6 +40,7 @@ struct PageRow: View {
     @Environment(\.pageText) private var pageText
     @Namespace private var zoom
     @State private var loaded: String?
+    @State private var readRevision: String?
     @State private var failed = false
     @State private var open = false
 
@@ -54,10 +55,11 @@ struct PageRow: View {
         .onTapGesture { if html != nil { open = true } }
         // Read again once the chat can: its folder comes after the rows when it opens.
         .task(id: "\(page.path)|\(page.revision)|\(pageText != nil)") {
-            guard page.html.isEmpty, !page.path.isEmpty, let pageText else { return }
+            guard page.html.isEmpty, loaded == nil || readRevision != page.revision, !page.path.isEmpty, let pageText else { return }
             // A failed read after an edit keeps the page last read rather than blanking it.
             let text = await pageText(page.path)
             if text != nil || loaded == nil { loaded = text }
+            readRevision = page.revision
             failed = loaded == nil
         }
         #if os(iOS)
