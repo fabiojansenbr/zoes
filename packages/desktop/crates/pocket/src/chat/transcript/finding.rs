@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn streaming_code_replacing_a_page_and_rewinding_match_a_fresh_search() {
-        use agents::{Agents, Event, Item};
+        use agents::{Agents, Event, Item, checkpoints::Rewound};
         let mut agents = Agents::default();
         let mut session = chat::Session::default();
         let mut live = Finding::default();
@@ -306,7 +306,13 @@ mod tests {
             page(vec![item(1, "user", "Earlier key"), item(2, "user", "KEY"), item(3, "assistant", "new key")]),
             batch(vec![item(2, "user", "edited")]),
             page(vec![item(1, "user", "trim")]),
+            Event::Rewound { agent: "a".into(), rewound: Ok(Rewound { agent_id: "a".into(), item_seq: 2, ..Default::default() }) },
         ] {
+            if matches!(event, Event::Rewound { .. }) {
+                assert_eq!(live.find.hits.len(), 1);
+                let row = &session.rows[live.find.hits[0].row];
+                assert_eq!(super::searched(&session.transcript, row).as_deref(), Some("new key"));
+            }
             agents.apply(event);
             if let Some((changed, _, _)) = session.update_agent(&agents, "a", "claude", true, 0) {
                 live.scan(&session.transcript, &session.rows, changed.start, None);
@@ -317,6 +323,7 @@ mod tests {
             assert_eq!(live.lens, full.lens);
             assert_eq!(live.lens.len(), session.rows.len());
         }
+        assert!(live.find.hits.is_empty(), "rewinding must remove the match in the deleted reply");
     }
 
     #[test]

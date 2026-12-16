@@ -1500,20 +1500,21 @@ impl StateInner {
             }
         }
 
+        let elapsed = start.elapsed();
         crate::hitch::note(|| {
             format!(
                 "list of {} laid out {drawn} rows ({unmeasured} unmeasured, slowest #{} {}) in {} top {} -> {} of {:.1}{corrections} forward={} backfill={} overdraw={} finish={}",
                 self.items.summary().count,
                 slowest.0,
                 crate::hitch::ms(slowest.1),
-                crate::hitch::ms(start.elapsed()),
+                crate::hitch::ms(elapsed),
                 self.describe_top(&top_before),
                 self.describe_top(&scroll_top),
                 self.items.summary().height.0,
                 crate::hitch::ms(forward_time),
                 crate::hitch::ms(filled_time - forward_time),
                 crate::hitch::ms(overdraw_time - filled_time),
-                crate::hitch::ms(start.elapsed() - overdraw_time),
+                crate::hitch::ms(elapsed - overdraw_time),
             )
         });
 
