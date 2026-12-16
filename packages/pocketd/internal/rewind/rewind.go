@@ -570,7 +570,16 @@ func (t *Tracker) Rewind(ctx context.Context, session string, seq int64, files b
 	kept := slices.DeleteFunc(items, func(it proto.Item) bool { return it.Seq >= seq })
 	to := agent.RewindTo{Prompt: prompt.Text, Kept: prompts(kept)}
 	if len(kept) > 0 {
-		to.Context = mcp.ContextBlock(a.Summary().Title, kept, 0)
+		// ACP rebuilds a fresh session. The shared title and earlier turns
+		// may contain history the user omitted or edited at the last handoff.
+		title := a.Summary().Title
+		for i := len(kept) - 1; i >= 0; i-- {
+			if kept[i].Handoff != nil {
+				title, kept = "Current conversation", kept[i:]
+				break
+			}
+		}
+		to.Context = mcp.ContextBlock(title, kept, 0)
 	}
 	// A driver that opens a new provider session reports its id before Rewind returns.
 	a.KeepTimeline(true)

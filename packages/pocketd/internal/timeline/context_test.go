@@ -155,3 +155,23 @@ func FuzzContextCredentialFilter(f *testing.F) {
 		}
 	})
 }
+
+func TestHandoffEpochFollowsTheBoundaryInsteadOfEveryCut(t *testing.T) {
+	tl := New()
+	tl.Load([]proto.Item{{Seq: 1, Kind: "user"}, {Seq: 2, Kind: "user", Handoff: &proto.ContextChange{}}, {Seq: 3, Kind: "user"}})
+	epoch := tl.HandoffEpoch()
+	tl.Cut(3)
+	if tl.HandoffEpoch() != epoch || tl.Resets() != 1 {
+		t.Fatal("a cut after the handoff must reset clients but keep native history")
+	}
+	tl.Cut(2)
+	if tl.HandoffEpoch() == epoch {
+		t.Fatal("cutting the handoff must drop native history")
+	}
+	epoch = tl.HandoffEpoch()
+	tl.Clear()
+	tl.Cut(1)
+	if tl.HandoffEpoch() == epoch {
+		t.Fatal("a later cut must not undo a full clear")
+	}
+}

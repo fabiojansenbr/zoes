@@ -279,7 +279,11 @@ func (x *codexChat) fail(err error) {
 	x.mu.Unlock()
 	x.pr.a.SetAttached(false)
 	if h := x.d.hintOf(x.pr); h != nil && h.saved.SwitchingProvider {
-		x.d.finish(h, "agent_exited")
+		if strings.HasPrefix(err.Error(), "thread/resume: no rollout found") {
+			x.d.finish(h, "wrong_session")
+		} else {
+			x.d.finish(h, "agent_exited")
+		}
 	}
 	x.Close()
 }

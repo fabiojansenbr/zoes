@@ -25,8 +25,8 @@ import (
 
 // presence is the agent that process pid is, for as long as pid stays in t's foreground.
 type presence struct {
-	previous      map[string]state.PreviousChat
-	previousReset int64
+	previous     map[string]state.PreviousChat
+	handoffEpoch int64
 
 	t         *terminal.Terminal
 	a         *agent.Agent
@@ -98,7 +98,7 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	if h != nil {
 		pr.a = h.a
 		pr.previous = h.saved.Previous
-		pr.previousReset = pr.a.Timeline.Resets()
+		pr.handoffEpoch = pr.a.Timeline.HandoffEpoch()
 		if pr.a.Provider() != provider {
 			pr.a.ChangeProvider(provider, h.saved.Launch.Model, h.saved.Account)
 		}
@@ -440,10 +440,8 @@ func (pr *presence) save(e *state.Terminal) {
 	pr.mu.Lock()
 	launch := pr.launch
 	e.TranscriptPath = pr.transcript
-	if pr.previousReset == s.Resets {
-		e.Previous = pr.previous
-	}
 	pr.mu.Unlock()
+	e.Previous = pr.previousChats()
 	e.Provider, e.ConversationID, e.Launch = pr.provider, s.ProviderSessionID, &launch
 	e.AgentID, e.CreatedAt, e.Status, e.Failed, e.Origin, e.Pinned = s.ID, s.CreatedAt, pr.a.Turn(), s.Failed, s.Origin, s.Pinned
 	e.Account, e.Typed, e.Chat = s.Account, pr.typed, pr.stream != nil

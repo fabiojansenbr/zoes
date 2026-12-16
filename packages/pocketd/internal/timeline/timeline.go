@@ -57,7 +57,7 @@ type Timeline struct {
 	preview  *contextCache
 	epoch    int64
 	seq      int64
-	resets   int64 // Clears so far, so a client knows to drop what it holds
+	resets   int64 // Clears and cuts so far, so a client knows to drop what it holds
 	cut      bool  // the last reset was a Cut, not a Clear
 	tools    map[string]int
 	openText int
@@ -78,6 +78,8 @@ type Timeline struct {
 	claudeTasks []proto.TaskItem
 	// taskCalls holds the TaskCreate and TaskUpdate calls waiting on their result, which names a new task's id.
 	taskCalls map[string]Event
+	// A clear or a cut through a handoff invalidates previous provider sessions.
+	handoffEpoch int64
 }
 
 func New() *Timeline {
@@ -133,6 +135,7 @@ func (t *Timeline) Clear() {
 	t.items = nil
 	t.epoch++
 	t.resets++
+	t.handoffEpoch++
 	t.cut = false
 	t.reset()
 	t.forget()
@@ -143,6 +146,9 @@ func (t *Timeline) Clear() {
 func (t *Timeline) Cut(seq int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.crossesHandoff(seq) {
+		t.handoffEpoch++
+	}
 	t.items = slices.DeleteFunc(t.items, func(it proto.Item) bool { return it.Seq >= seq })
 	t.epoch++
 	t.resets++

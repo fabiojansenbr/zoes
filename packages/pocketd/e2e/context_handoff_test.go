@@ -188,3 +188,95 @@ func TestHandoffDoesNotRaiseAccessForAProviderWithoutApprovals(t *testing.T) {
 		t.Fatal(m.Raw)
 	}
 }
+
+// switchChat sends exactly the edited history, even when the user cleared it.
+func switchChat(t *testing.T, p *Phone, id, provider, model, text string) {
+	t.Helper()
+	v := previewChat(t, p, id, provider, model)
+	p.Send(map[string]any{"type": "agent.handoff", "id": text, "agentId": id, "provider": provider, "model": model, "text": text, "contextText": "", "revision": v.Revision})
+	p.WaitAll("handoff to "+provider, deliveryOf(text, "started"), streamOf(id, "user", text), streamOf(id, "result", ""), statusOf(id, "done"), recorded(id))
+}
+
+func TestRewindAfterHandoffKeepsOnlyTheDestinationHistory(t *testing.T) {
+	for _, provider := range []string{"opencode", "codex"} {
+		t.Run(provider, func(t *testing.T) {
+			h, _, _, id := chatClaude(t, func(h *Harness) { h.resume = true })
+			p := h.Owner(proto.CapContext, proto.CapDelivery, proto.CapCheckpoints)
+			sendsOnce(p, "start", id, "Claude-only detail")
+			p.WaitAll("Claude", deliveryOf("start", "started"), statusOf(id, "done"), recorded(id))
+			switchChat(t, p, id, provider, "", "public detail")
+			sendsOnce(p, "later", id, "later")
+			p.WaitAll("later", deliveryOf("later", "started"), statusOf(id, "done"), recorded(id))
+			turns := turnsOf(t, p, id)
+			if len(turns) != 3 {
+				t.Fatalf("turns: %+v", turns)
+			}
+			if !previewChat(t, p, id, "claude", "").Resume {
+				t.Fatal("no Claude session before rewind")
+			}
+			if got := rewind(t, p, id, turns[2].ItemSeq, false); got.Prompt != "later" {
+				t.Fatalf("rewound %+v", got)
+			}
+			if provider == "opencode" {
+				sendsOnce(p, "history", id, "history")
+				p.WaitAll("history done", statusOf(id, "done"), recorded(id))
+				if items := timelineOf(p, id); count(items, "assistant echo: public detail") != 2 {
+					t.Errorf("expected the reply and the history to contain only the public prompt: %q", items)
+				}
+			}
+			check := func(p *Phone) {
+				t.Helper()
+				v := previewChat(t, p, id, "claude", "")
+				if !v.Resume || strings.Contains(v.Context, "Claude-only detail") || strings.Contains(v.Context, "later") || !strings.Contains(v.Context, "public detail") {
+					t.Errorf("Claude preview: %+v", v)
+				}
+			}
+			check(p)
+			h.Restart()
+			p = h.Owner(proto.CapContext, proto.CapDelivery)
+			p.WaitFor("restored chat", func(m Message) bool {
+				if m.Type == "agent.list" && len(m.Agents) == 1 {
+					return m.Agents[0].ID == id && m.Agents[0].Restore == "resumed"
+				}
+				return m.Type == "agent.update" && m.Agent.ID == id && m.Agent.Restore == "resumed"
+			})
+			check(p)
+		})
+	}
+}
+
+func TestRejectedHandoffSettingsKeepTheSavedConversation(t *testing.T) {
+	for _, provider := range []string{"opencode", "hermes"} {
+		t.Run(provider, func(t *testing.T) {
+			h, _, _, id := chatACP(t, provider, nil)
+			p := h.Owner(proto.CapContext, proto.CapDelivery, proto.CapCheckpoints)
+			sendsOnce(p, "start", id, "original request")
+			p.WaitAll("original request", deliveryOf("start", "started"), statusOf(id, "done"), recorded(id))
+			switchChat(t, p, id, "codex", "", "second request")
+			model := "unsupported-model"
+			if provider == "hermes" {
+				startsBadly("reject mode")(h)
+				model = ""
+			}
+			v := previewChat(t, p, id, provider, model)
+			if !v.Resume {
+				t.Fatal("no saved conversation")
+			}
+			p.Send(map[string]any{"type": "agent.handoff", "id": "refused", "agentId": id, "provider": provider, "model": model, "text": "must not send", "contextText": "", "revision": v.Revision})
+			r := p.WaitWithin(45*time.Second, "rejected setting", func(m Message) bool {
+				return deliveryOf("refused", "failed")(m) || deliveryOf("refused", "started")(m) || m.Type == "error"
+			})
+			if !deliveryOf("refused", "failed")(r) || !strings.Contains(r.Raw, "Original session restored") {
+				t.Fatalf("handoff: %s", r.Raw)
+			}
+			next := previewChat(t, p, id, provider, "fake-model")
+			if !next.Resume || strings.Contains(next.Context, "original request") || strings.Contains(next.Context, "must not send") || !strings.Contains(next.Context, "second request") {
+				t.Fatalf("retry: %+v", next)
+			}
+			if provider == "hermes" {
+				startsBadly("")(h)
+			}
+			switchChat(t, p, id, provider, "fake-model", "successful retry")
+		})
+	}
+}

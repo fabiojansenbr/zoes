@@ -197,6 +197,17 @@ func (t *Timeline) Context(after int64, budget int) (proto.ContextPreview, int64
 func (t *Timeline) CrossesHandoff(seq int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.crossesHandoff(seq)
+}
+
+// HandoffEpoch stays stable across rewinds confined to the current provider.
+func (t *Timeline) HandoffEpoch() int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.handoffEpoch
+}
+
+func (t *Timeline) crossesHandoff(seq int64) bool {
 	for i := len(t.items) - 1; i >= 0 && t.items[i].Seq >= seq; i-- {
 		if t.items[i].Handoff != nil {
 			return true

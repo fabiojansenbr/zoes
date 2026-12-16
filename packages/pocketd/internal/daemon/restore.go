@@ -51,6 +51,7 @@ type hint struct {
 	moved     bool   // a switch restarted the agent on another account; it stayed listed throughout
 	resend    string // the prompt a moved agent sends once it settles
 
+	wrongSession  bool          // the provider could not resume the saved conversation
 	providerReady chan struct{} // only while a context handoff waits for this driver
 }
 
@@ -370,6 +371,7 @@ func (d *Daemon) finish(h *hint, reason string) {
 		return
 	}
 	h.over = true
+	h.wrongSession = reason == "wrong_session"
 	h.late = reason == "resume_timeout"
 	defer d.markSettled(h)
 	if h.timer != nil {

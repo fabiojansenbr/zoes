@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"pocketd/internal/acp"
 	"pocketd/internal/agent"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -173,7 +174,11 @@ func (d *Daemon) openChat(pr *presence, open func() (unsent []string, err error)
 	pr.opening.Go(func() {
 		if unsent, err := open(); err != nil {
 			if h := d.hintOf(pr); h != nil && h.saved.SwitchingProvider {
-				d.finish(h, "agent_exited")
+				if errors.Is(err, acp.ErrConversationUnavailable) {
+					d.finish(h, "wrong_session")
+				} else {
+					d.finish(h, "agent_exited")
+				}
 				return
 			}
 			d.startFailed(pr, err, unsent)

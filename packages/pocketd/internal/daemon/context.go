@@ -35,8 +35,18 @@ func (c pipeDriver) Handoff(ctx context.Context, h proto.ChatHandoff, text strin
 	return c.d.transferContext(ctx, c.pr, h, text, start)
 }
 
+var errWrongSession = errors.New("The selected conversation is unavailable")
 var errChanged = errors.New("Context changed. Refresh and review the handoff before sending")
 var errBusyChat = errors.New("Finish the current turn and background work before switching providers")
+
+// Previous chats are immutable for the life of this process. A rewind
+// after the handoff keeps their cursors valid, including across a restart.
+func (pr *presence) previousChats() map[string]state.PreviousChat {
+	if pr.handoffEpoch != pr.a.Timeline.HandoffEpoch() {
+		return nil
+	}
+	return pr.previous
+}
 
 // prepareContext never starts a CLI. Repeat the same selection under the
 // session's dispatch lane before sending, including which account will see it.
@@ -82,7 +92,8 @@ func (d *Daemon) prepareContext(pr *presence, provider, model string) (proto.Con
 	dst.Provider, dst.Account, dst.Launch = provider, account, &state.Launch{Model: model, Access: access}
 	dst.Fresh = true
 	budget, after := 64000, int64(0)
-	if prev, ok := pr.previous[provider]; ok && pr.previousReset == s.Resets && prev.Provider == provider && prev.Cwd == cwd && prev.Account == account && prev.After <= s.MaxSeq && prev.Conversation != "" {
+	previous := pr.previousChats()
+	if prev, ok := previous[provider]; ok && prev.Provider == provider && prev.Cwd == cwd && prev.Account == account && prev.After <= s.MaxSeq && prev.Conversation != "" {
 		dst.ConversationID, dst.TranscriptPath, dst.Fresh = prev.Conversation, prev.Transcript, false
 		after = prev.After
 		if prev.Window > 0 {
@@ -98,9 +109,7 @@ func (d *Daemon) prepareContext(pr *presence, provider, model string) (proto.Con
 		return empty, dst, errChanged
 	}
 	p.Account, p.Resume = account, !dst.Fresh
-	if pr.previousReset == s.Resets {
-		dst.Previous = maps.Clone(pr.previous)
-	}
+	dst.Previous = maps.Clone(previous)
 	if dst.Previous == nil {
 		dst.Previous = map[string]state.PreviousChat{}
 	}
@@ -168,7 +177,7 @@ func (d *Daemon) transferContext(ctx context.Context, pr *presence, h proto.Chat
 		return errors.New("Couldn't start the selected provider. Check its installation and login")
 	}
 	// If startup fails, never silently expand a reviewed delta or send to
-	// the original provider. Forget the unusable native target on retry.
+	// the original provider. A rejected setting does not invalidate history.
 	rollback := func(cause error) error {
 		old := pr
 		if current := d.presenceOf(s.ID); current != nil {
@@ -177,18 +186,20 @@ func (d *Daemon) transferContext(ctx context.Context, pr *presence, h proto.Chat
 			}
 			old = current
 		}
-		source.Previous = maps.Clone(source.Previous)
-		delete(source.Previous, dst.Provider)
+		if !dst.Fresh && errors.Is(cause, errWrongSession) {
+			source.Previous = maps.Clone(source.Previous)
+			delete(source.Previous, dst.Provider)
+		}
 		source.SwitchingProvider = true
 		if d.restartSaved(old, source, func(now proto.AgentSummary) bool {
 			return now.MaxSeq == s.MaxSeq && now.Resets == s.Resets && !midTurn(now.Status) && !pr.t.Asked()
-		}, "", true) && d.settleContext(pr) {
+		}, "", true) && d.settleContext(pr) == nil {
 			return fmt.Errorf("%w. Original session restored. Refresh to review before retrying", cause)
 		}
 		return fmt.Errorf("%w. Could not restore the original session automatically", cause)
 	}
-	if !d.settleContext(pr) {
-		return rollback(errors.New("The selected provider didn't start"))
+	if err := d.settleContext(pr); err != nil {
+		return rollback(err)
 	}
 	live := d.presenceOf(s.ID)
 	if live == nil || live.provider != dst.Provider || live.a != pr.a || !d.settled(live) {
@@ -198,7 +209,10 @@ func (d *Daemon) transferContext(ctx context.Context, pr *presence, h proto.Chat
 		return rollback(err)
 	}
 	now := live.a.Summary()
-	if now.Account != dst.Account || now.MaxSeq != s.MaxSeq || now.Resets != s.Resets || !dst.Fresh && now.ProviderSessionID != dst.ConversationID || (now.Status != "idle" && now.Status != "done") {
+	if !dst.Fresh && now.ProviderSessionID != dst.ConversationID {
+		return rollback(errWrongSession)
+	}
+	if now.Account != dst.Account || now.MaxSeq != s.MaxSeq || now.Resets != s.Resets || (now.Status != "idle" && now.Status != "done") {
 		return rollback(errChanged)
 	}
 	start()
@@ -211,7 +225,7 @@ func (d *Daemon) transferContext(ctx context.Context, pr *presence, h proto.Chat
 // settleContext waits for the same outcome as settle, but wakes as soon as
 // finish publishes the new driver or rejects the switch. A fast startup may
 // already have removed the hint by the time Replace returns.
-func (d *Daemon) settleContext(pr *presence) bool {
+func (d *Daemon) settleContext(pr *presence) error {
 	id := pr.t.Info().ID
 	d.mu.Lock()
 	var ready chan struct{}
@@ -225,8 +239,15 @@ func (d *Daemon) settleContext(pr *presence) bool {
 	if ready != nil {
 		<-ready
 	}
-	_, waiting := pr.a.Driver().(pending)
-	return !waiting
+	if waiting, ok := pr.a.Driver().(pending); ok {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if waiting.h.wrongSession {
+			return errWrongSession
+		}
+		return errors.New("The selected provider didn't start")
+	}
+	return nil
 }
 
 func waitForChat(ctx context.Context, pr *presence) error {
