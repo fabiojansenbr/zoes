@@ -50,10 +50,14 @@ fn linked_page(path: &str, cwd: &str) -> Option<chat::Preview> {
     if !chat::is_html(path) || hosts::split(cwd).0.is_some() || hosts::split(path).0.is_some() || path.starts_with(r"\\") {
         return None;
     }
-    let path = crate::util::join(cwd, path);
-    let file = Path::new(&path);
-    let title = file.file_name()?.to_str()?.to_string();
-    file.is_file().then_some(chat::Preview { title, path })
+    let title = Path::new(path).file_name()?.to_str()?.to_string();
+    // A browser collapses ".." before following symlinks. Give it and Source the same resolved path.
+    let file = Path::new(&crate::util::join(cwd, path)).canonicalize().ok()?;
+    let path = file.to_str()?;
+    // Windows canonical paths use the verbatim prefix, which a file URL can't carry.
+    #[cfg(windows)]
+    let path = path.strip_prefix(r"\\?\").filter(|p| hosts::on_windows(p))?;
+    (chat::is_html(path) && file.is_file()).then(|| chat::Preview { title, path: path.to_string() })
 }
 
 enum Located {
@@ -62,13 +66,24 @@ enum Located {
     Choices(Vec<String>),
 }
 
+impl Located {
+    /// A menu choice is final, even if the selected file disappeared while the menu was open.
+    fn exact(path: String, cwd: &str) -> Self {
+        if web::IN_APP
+            && let Some(page) = linked_page(&path, cwd)
+        {
+            return Self::Page(page);
+        }
+        Self::File(path)
+    }
+}
+
 impl Desktop {
     /// Opens a chat link, looking up a missing name among the files the agent touched and then in the repo.
     pub(super) fn chat_open_file(&mut self, agent: &str, path: String, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
         if hosts::split(cwd).0.is_some() || hosts::split(&path).0.is_some() {
             return self.open_doc(Doc::File(path), false, cx);
         }
-        let at = window.mouse_position();
         let written = path.strip_prefix(cwd).map(|w| w.trim_start_matches('/').to_string());
         if written.is_none() && !(web::IN_APP && chat::is_html(&path)) {
             return self.open_doc(Doc::File(path), false, cx);
@@ -87,13 +102,13 @@ impl Desktop {
                     _ => return Located::Choices(found),
                 }
             }
-            if web::IN_APP
-                && let Some(page) = linked_page(&path, &cwd)
-            {
-                return Located::Page(page);
-            }
-            Located::File(path)
+            Located::exact(path, &cwd)
         });
+        self.show_chat_file(agent, task, window, cx);
+    }
+
+    fn show_chat_file(&mut self, agent: &str, task: Task<Located>, window: &mut Window, cx: &mut Context<Self>) {
+        let at = window.mouse_position();
         let agent = agent.to_string();
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -129,7 +144,9 @@ impl Desktop {
                 move |this, _: &ClickEvent, window, cx| {
                     this.chats.files = None;
                     let cwd = this.agents.get(&agent).map(|a| a.cwd.clone()).unwrap_or_default();
-                    this.chat_open_file(&agent, path.clone(), &cwd, window, cx);
+                    let path = path.clone();
+                    let task = cx.background_executor().spawn(async move { Located::exact(path, &cwd) });
+                    this.show_chat_file(&agent, task, window, cx);
                 },
             )));
         }
@@ -139,7 +156,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{candidates, linked_page, touched};
+    use super::{Located, candidates, linked_page, touched};
     use chat::{Block, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
 
     #[test]
@@ -151,11 +168,14 @@ mod tests {
         for name in ["dashboard.html", "Report.HTM"] {
             let path = dir.join(name).to_str().unwrap().to_string();
             std::fs::write(&path, "<h1>Report</h1>").unwrap();
+            let expected = std::fs::canonicalize(&path).unwrap();
             for link in [name, &path] {
                 let Target::File(file) = target(link, cwd, "") else { panic!("expected a file link") };
-                assert_eq!(linked_page(&file, cwd), Some(chat::Preview { title: name.into(), path: path.clone() }));
+                let page = linked_page(&file, cwd).unwrap();
+                assert_eq!(page.title, name);
+                assert_eq!(std::fs::canonicalize(&page.path).unwrap(), expected);
             }
-            assert_eq!(linked_page(name, cwd).unwrap().path, path, "a match from the transcript may be relative");
+            assert_eq!(std::fs::canonicalize(linked_page(name, cwd).unwrap().path).unwrap(), expected, "a match from the transcript may be relative");
             assert_eq!(linked_page(&path, "//box/project"), None);
             assert_eq!(linked_page(&hosts::place("box", &path), cwd), None);
         }
@@ -164,6 +184,33 @@ mod tests {
         for name in ["notes.md", "missing.html", "folder.html"] {
             assert_eq!(linked_page(name, cwd), None);
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn choosing_a_missing_file_does_not_search_again_or_substitute_another_match() {
+        let dir = std::env::temp_dir().join(format!("zoes-chat-choice-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/page.html"), "other").unwrap();
+        let cwd = dir.to_str().unwrap();
+        let choices = candidates("page.html", cwd, vec![], || vec!["page.html".into(), "src/page.html".into()]);
+        assert_eq!(choices.len(), 2);
+        assert!(matches!(Located::exact(choices[0].clone(), cwd), Located::File(path) if path == choices[0]));
+        assert_eq!(matches!(Located::exact(choices[1].clone(), cwd), Located::Page(_)), web::IN_APP);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preview_and_source_follow_a_symlink_before_traversing_its_parent() {
+        let dir = std::env::temp_dir().join(format!("zoes-chat-parent-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("other/inner")).unwrap();
+        std::os::unix::fs::symlink("other/inner", dir.join("alias")).unwrap();
+        std::fs::write(dir.join("page.html"), "wrong").unwrap();
+        let expected = dir.join("other/page.html");
+        std::fs::write(&expected, "right").unwrap();
+        let page = linked_page("alias/../page.html", dir.to_str().unwrap()).unwrap();
+        assert_eq!(std::path::Path::new(&page.path), expected.canonicalize().unwrap());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
