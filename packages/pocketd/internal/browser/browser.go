@@ -35,6 +35,9 @@ type Desktop struct {
 // Cancel names the request that stops the one sharing its ID. It has no answer of its own.
 const Cancel = "browser_cancel"
 
+// The desktop went with the request in hand, so nobody knows how far it got.
+const gone = "The browser desktop disconnected before confirming this, so it may still have taken effect"
+
 type pending struct {
 	desktop *Desktop
 	agent   string
@@ -78,7 +81,7 @@ func (b *Bridge) Connect(d *Desktop) func() {
 		}
 		for id, p := range b.waiting {
 			if p.desktop == d {
-				b.settle(id, p, Result{Error: "The browser desktop disconnected"})
+				b.settle(id, p, Result{Error: gone})
 			}
 		}
 		for i, current := range b.desktops {
@@ -185,7 +188,7 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		_ = d.Send(stop, Request{req.Type, req.ID, agent, Cancel, json.RawMessage("{}"), time.Now().Add(time.Second).UnixMilli()})
 		return nil, fmt.Errorf("The browser didn't confirm this in time, so it may still have taken effect: %w", ctx.Err())
 	case <-d.Done:
-		return nil, errors.New("The browser desktop disconnected")
+		return nil, errors.New(gone)
 	case result := <-reply:
 		if tool == "browser_stop" || result.Error == "Use browser_open first" {
 			b.mu.Lock()
