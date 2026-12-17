@@ -7,8 +7,11 @@ pub(crate) const BOT_BUBBLE: Token = CARD;
 pub(crate) const BOT_INK: Token = Token::new(0x111113ff, 0xf5f5f5ff);
 
 /// An owner bubble's fill and ink in the colour of the bot's look, legible at 4.5:1, or 7:1 when macOS is set to
-/// increase contrast.
+/// increase contrast. Over glass, the session chat's translucent wash.
 pub(crate) fn owner_colors(avatar: &str) -> (Token, Token) {
+    if theme::see_through() {
+        return (theme::BUBBLE, TEXT);
+    }
     #[cfg(target_os = "macos")]
     let high = objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast();
     #[cfg(not(target_os = "macos"))]

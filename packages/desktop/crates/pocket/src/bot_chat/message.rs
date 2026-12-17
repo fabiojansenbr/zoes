@@ -20,7 +20,7 @@ use ui::Look;
 const OWNER_PAD: f32 = 9.;
 const ROW_PAD: f32 = 5.;
 const JOIN_GAP: f32 = 4.;
-/// Between two of a bot's messages in a run, as between two blocks of a session's reply.
+/// Between two of a bot's messages in a run over glass, as between two blocks of a session's reply.
 const BLOCK_GAP: f32 = 10.;
 /// Over the first of the owner's messages in a run: with what a reply keeps under it, the gap a session's chat leaves
 /// between two exchanges.
@@ -113,6 +113,43 @@ fn replied(id: &str, text: &str, to: Option<String>, ink: Token, cx: &mut Contex
 fn corners(d: Div, run: Run) -> Div {
     let tight = px(6.);
     d.rounded(px(18.)).when(run.join, |d| d.rounded_tr(tight)).when(run.lead, |d| d.rounded_br(tight))
+}
+
+/// What a bot's reply sits on: a filled bubble on a solid window, as wide as its text up to the column. Over glass it
+/// is plain text, as in a session's chat, since a fill would cover the desktop behind it.
+pub(super) fn reply_surface(body: Div, run: Run) -> Div {
+    if theme::see_through() {
+        return body;
+    }
+    let tight = px(6.);
+    let bubble = div()
+        .min_w_0()
+        .max_w_full()
+        .rounded(px(16.))
+        .when(run.join, |d| d.rounded_tl(tight))
+        .when(run.lead, |d| d.rounded_bl(tight))
+        .px(px(13.))
+        .py(px(10.))
+        .bg(BOT_BUBBLE)
+        .shadow(vec![ui::ring(SEPARATOR, 0.5)])
+        .child(body);
+    div().w_full().flex().child(bubble)
+}
+
+/// The gap over a bot's message: bubbles in a run hug each other, plain replies keep a paragraph's distance.
+fn reply_gap(run: Run, see_through: bool) -> f32 {
+    match (run.join, see_through) {
+        (false, _) => ROW_PAD,
+        (true, true) => BLOCK_GAP,
+        (true, false) => JOIN_GAP,
+    }
+}
+
+/// The owner's bubble's fill. Over glass it is the session chat's wash, with its hairline in place of a point of padding.
+pub(super) fn owner_surface(d: Div, fill: Token) -> Div {
+    let glass = theme::see_through();
+    let edge = if glass { 1. } else { 0. };
+    d.bg(fill).px(px(14. - edge)).py(px(OWNER_PAD - edge)).when(glass, |d| d.border_1().border_color(theme::HAIRLINE))
 }
 
 fn typing(bot: &BotInfo, label: String, still: bool) -> Div {
@@ -387,10 +424,7 @@ impl Desktop {
         };
         let sending = id.starts_with("sending-");
         let bubble = (!body.is_empty() || pill.is_some()).then(|| {
-            corners(div().min_w_0().max_w(relative(0.78)), run)
-                .bg(fill)
-                .px(px(14.))
-                .py(px(OWNER_PAD))
+            owner_surface(corners(div().min_w_0().max_w(relative(0.78)), run), fill)
                 .text_size(px(SIZE))
                 .line_height(px(LINE))
                 .text_color(ink)
@@ -463,8 +497,14 @@ impl Desktop {
             let reply = cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(reply.clone(), window, cx));
             self.bot_under(&id, text, e.at, false, Some(reply), cx)
         });
-        let col = div().flex().flex_col().children(head.map(|h| h.mb(px(8.)))).child(body.children(stopped.then(stopped_chip))).children(under);
-        self.bot_frame(&id, col, run, if run.join { BLOCK_GAP } else { ROW_PAD }, cx)
+        let col = div()
+            .flex()
+            .flex_col()
+            .children(head.map(|h| h.mb(px(8.))))
+            .child(reply_surface(body, run))
+            .children(stopped.then(|| stopped_chip().mt(px(14.))))
+            .children(under);
+        self.bot_frame(&id, col, run, reply_gap(run, theme::see_through()), cx)
     }
 
     /// The menu open over the chat: a message's, or the composer's +.
@@ -542,7 +582,15 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{owner_colors_at, send_shift};
+    use super::{BLOCK_GAP, JOIN_GAP, ROW_PAD, Run, owner_colors_at, reply_gap, send_shift};
+
+    #[test]
+    fn filled_replies_in_a_run_hug_and_plain_ones_keep_a_paragraph_apart() {
+        let joined = Run { join: true, lead: false };
+        assert_eq!(reply_gap(joined, false), JOIN_GAP);
+        assert_eq!(reply_gap(joined, true), BLOCK_GAP);
+        assert_eq!(reply_gap(Run { join: false, lead: false }, true), ROW_PAD);
+    }
 
     #[test]
     fn sending_moves_only_the_room_not_freed_by_the_composer() {
