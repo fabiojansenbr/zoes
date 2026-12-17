@@ -70,6 +70,7 @@ impl Desktop {
         if self.chats.private.get(&req.agent_id).is_some_and(|c| !matches!(c.state, State::Expired)) {
             return refuse();
         }
+        self.chats.validating_private.remove(&req.agent_id);
         if let Some(command) = req.args["command"].as_array() {
             let Some(argv) = command.iter().map(|s| s.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>() else { return refuse() };
             if summary.access.as_deref() != Some("full") || !credential::valid_command(&argv) {
@@ -83,10 +84,20 @@ impl Desktop {
         let Some(url) = page.url().and_then(|url| url::Url::parse(&url).ok()) else { return refuse() };
         let origin = url.origin().ascii_serialization();
         let Some(field) = req.args["fieldRef"].as_str().map(str::to_owned) else { return refuse() };
+        self.chats.validating_private.insert(req.agent_id.clone(), req.id.clone());
         cx.spawn_in(window, async move |this, cx| {
-            let Some(kind) = page.private_field(&origin, &field, None).await else { return out.browser_result(&req.id, Ok(json!({"ok":false}))) };
-            let destination = Destination::Field { tab, origin, field, kind };
-            this.update_in(cx, |d, window, cx| d.show_private(req, session, destination, window, cx)).ok();
+            let kind = page.private_field(&origin, &field, None).await;
+            this.update_in(cx, |d, window, cx| {
+                if d.chats.validating_private.get(&req.agent_id) != Some(&req.id) {
+                    return;
+                }
+                d.chats.validating_private.remove(&req.agent_id);
+                let Some(kind) = kind.filter(|_| d.credential_page(&req.agent_id).is_some_and(|(id, _)| id == tab)) else {
+                    return out.browser_result(&req.id, Ok(json!({"ok":false})));
+                };
+                d.show_private(req, session, Destination::Field { tab, origin, field, kind }, window, cx)
+            })
+            .ok();
         })
         .detach();
     }
@@ -146,6 +157,9 @@ impl Desktop {
     }
 
     pub(crate) fn withdraw_private(&mut self, agent: &str, request: &str, cx: &mut Context<Self>) {
+        if self.chats.validating_private.get(agent).is_some_and(|id| id == request) {
+            self.chats.validating_private.remove(agent);
+        }
         if let Some(card) = self.chats.private.get_mut(agent)
             && card.request.id == request
         {
@@ -155,6 +169,9 @@ impl Desktop {
     }
 
     pub(crate) fn cancel_private(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(request) = self.chats.validating_private.remove(id) {
+            self.outbox.local.browser_result(&request, Ok(json!({"ok":false})));
+        }
         if let Some(card) = self.chats.private.remove(id) {
             if matches!(card.state, State::Asking(_)) {
                 self.outbox.local.browser_result(&card.request.id, Ok(json!({"ok":false})));
@@ -164,6 +181,7 @@ impl Desktop {
     }
 
     pub(crate) fn clear_private(&mut self, cx: &mut Context<Self>) {
+        self.chats.validating_private.clear();
         for card in self.chats.private.values_mut() {
             card.state = State::Expired;
         }
@@ -193,14 +211,17 @@ impl Desktop {
         cx.notify();
         match card.destination {
             Destination::Program { argv, cwd } => {
-                cx.spawn(async move |_, cx| {
-                    let ok = cx.background_spawn(async move { value.deliver(&argv, &cwd) }).await;
+                // Dispatch while the checked session still owns the lease.
+                // After this handoff the approved program cannot be recalled.
+                let delivery = cx.background_spawn(async move { value.deliver(&argv, &cwd) });
+                cx.spawn(async move |_, _| {
+                    let ok = delivery.await;
                     out.browser_result(&req.id, Ok(json!({"ok":ok})));
                 })
                 .detach();
             }
             Destination::Field { tab, origin, field, kind } => {
-                let Some((_, page)) = self.credential_page(&req.agent_id).filter(|(id, _)| *id == tab) else { return refuse() };
+                let Some(page) = self.begin_private_fill(&req.agent_id, tab) else { return refuse() };
                 cx.spawn(async move |this, cx| {
                     let ok = page.private_field(&origin, &field, Some((&kind, value.text()))).await.is_some();
                     drop(value);
@@ -258,12 +279,14 @@ impl Desktop {
             let (target, notice, button) = match &card.destination {
                 Destination::Program { argv, cwd } => (
                     format!("{}\nIn {}", json!(argv), json!(cwd)),
-                    "This program will run locally and receive one line on stdin. Only approve a program you trust.",
+                    "This local program receives one line on stdin. Only approve a trusted program. Once dispatched, it can run even if you disconnect.",
                     "Authorize run",
                 ),
-                Destination::Field { origin, kind, .. } => {
-                    (format!("{kind} · {origin}"), "This site will receive the value. You take control of the tab to finish signing in.", "Allow fill")
-                }
+                Destination::Field { origin, kind, .. } => (
+                    format!("{kind} · {origin}"),
+                    "This site receives the value. Once sent, stopping control cannot undo the fill. You take over to finish signing in.",
+                    "Allow fill",
+                ),
             };
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
             block = block

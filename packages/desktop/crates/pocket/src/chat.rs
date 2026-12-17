@@ -89,6 +89,8 @@ fn route(chat_shown: bool, bracketed: bool) -> Route {
 pub(crate) struct ChatState {
     #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
     private: HashMap<String, private::Card>,
+    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+    validating_private: HashMap<String, String>,
     pub(crate) input: Entity<TextareaState>,
     pub(crate) views: HashMap<String, Entity<transcript::View>>,
     view_subs: HashMap<String, Subscription>,
@@ -137,6 +139,8 @@ impl ChatState {
             Self {
                 #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
                 private: HashMap::new(),
+                #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+                validating_private: HashMap::new(),
                 input,
                 views: HashMap::new(),
                 view_subs: HashMap::new(),

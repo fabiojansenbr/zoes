@@ -17,6 +17,7 @@ pub(super) struct Driver {
     agent: String,
     page: Weak<Surface>,
     recording: Option<Recording>,
+    filling: bool,
 }
 
 struct Recording {
@@ -71,11 +72,19 @@ impl Desktop {
     pub(crate) fn credential_page(&self, agent: &str) -> Option<(u64, Rc<Surface>)> {
         self.browsers.tabs.iter().find_map(|(&id, b)| {
             let driver = b.driver.as_ref()?;
-            if driver.agent != agent || driver.recording.is_some() || !self.browsers.shown.contains(&id) || b.asking.is_some() {
+            if driver.agent != agent || driver.capturing() || driver.filling || !self.browsers.shown.contains(&id) || b.asking.is_some() {
                 return None;
             }
             Some((id, b.page.clone()?))
         })
+    }
+
+    // Acquire on the UI thread before yielding to the engine. Even if the
+    // caller disconnects, this page cannot serve another agent command.
+    pub(crate) fn begin_private_fill(&mut self, agent: &str, id: u64) -> Option<Rc<Surface>> {
+        let (_, page) = self.credential_page(agent).filter(|(tab, _)| *tab == id)?;
+        self.browsers.tabs.get_mut(&id)?.driver.as_mut()?.filling = true;
+        Some(page)
     }
 
     pub(crate) fn release_private_page(&mut self, id: u64) {
@@ -85,11 +94,14 @@ impl Desktop {
     }
 
     pub(crate) fn browser_request(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
-        if req.expired() {
-            return;
-        }
         if req.tool == "cancel_secret" {
             return self.withdraw_private(&req.agent_id, &req.id, cx);
+        }
+        if req.expired() {
+            if req.tool == "use_secret" {
+                self.outbox.local.browser_result(&req.id, Ok(json!({"ok":false})));
+            }
+            return;
         }
         if matches!(req.tool.as_str(), "request_secret" | "use_secret") {
             return self.private_request(req, window, cx);
@@ -125,7 +137,7 @@ impl Desktop {
                 self.browsers.tabs.remove(&id);
                 return refuse(&e);
             }
-            b.driver = Some(Driver { agent: req.agent_id, page: Rc::downgrade(&page), recording: None });
+            b.driver = Some(Driver { agent: req.agent_id, page: Rc::downgrade(&page), recording: None, filling: false });
             self.publish_browser(&tree, id, place, cx);
             cx.spawn(async move |_, _| {
                 out.browser_result(&req.id, page.wait_for_page().await);
@@ -141,6 +153,9 @@ impl Desktop {
             return out.browser_result(&req.id, Ok(json!({"stopped":true})));
         }
         let Some(driver) = b.driver.as_mut() else { return refuse("No browser control") };
+        if driver.filling {
+            return refuse("Private delivery in progress");
+        }
         if req.tool == "browser_record" && req.args["action"] == "stop" {
             let Some(recording) = driver.recording.take() else { return refuse("No recording") };
             let _ = recording.stop.send(());
@@ -166,7 +181,12 @@ impl Desktop {
                 let result = this.update(cx, |d, cx| {
                     let mut clip = clip?;
                     let driver = d.browsers.tabs.get_mut(&id).and_then(|b| b.driver.as_mut()).ok_or("Browser control ended")?;
-                    if req.expired() || driver.agent != req.agent_id || !driver.page.ptr_eq(&Rc::downgrade(&page)) || driver.recording.is_some() {
+                    if req.expired()
+                        || driver.filling
+                        || driver.agent != req.agent_id
+                        || !driver.page.ptr_eq(&Rc::downgrade(&page))
+                        || driver.recording.is_some()
+                    {
                         return Err("Recording request expired or superseded".into());
                     }
                     let (stop, mut stopped) = oneshot::channel();

@@ -56,7 +56,7 @@ Content-Type: text/html
 <input id="name" aria-label="Name"><input type="password" value="hidden">
 <select><option>One</option><option>Two</option></select>
 <button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button>
-<output></output><input autocomplete="one-time-code"><div style="height:2000px"></div>
+<output></output><input autocomplete="one-time-code"><input type="number" autocomplete="one-time-code" value="73"><div style="height:2000px"></div>
 <script>
 console.error('test diagnostic');
 const pointer = () => window[Symbol.for('zoes.browser.pointer')];
@@ -68,6 +68,7 @@ document.querySelector('#name').addEventListener('input', event => {
     }, 90);
 });
 document.querySelector('button').addEventListener('click', event => {
+    if (document.querySelector('input[type=number]').value === '73') console.info('original code preserved');
     const p = pointer();
     if (p?.host.isConnected && document.elementFromPoint(p.x, p.y) === event.target)
         console.info('pointer reached Save');
@@ -160,6 +161,9 @@ document.querySelector('button').addEventListener('click', event => {
         assert!(p.private_field(&site, password, Some(("One-time code", "012345"))).await.is_none());
         assert!(p.private_field(&site, password, Some(("Password", "fixture-secret"))).await.is_some());
         assert!(p.private_field(&site, otp, Some(("One-time code", "012345"))).await.is_some());
+        let numeric = snapshot["controls"][5]["ref"].as_str().ok_or("missing numeric field")?;
+        assert_eq!(p.private_field(&site, numeric, None).await.as_deref(), Some("One-time code"));
+        assert!(p.private_field(&site, numeric, Some(("One-time code", " 42 "))).await.is_none());
         p.browser_command("browser_act", &json!({"action":"fill","ref":first,"value":"Ada"})).await?;
         p.browser_command("browser_act", &json!({"action":"select","selector":"select","value":"Two"})).await?;
         p.browser_command("browser_act", &json!({"action":"press","selector":"#name","key":"Tab"})).await?;
@@ -170,6 +174,7 @@ document.querySelector('button').addEventListener('click', event => {
         let console = p.browser_command("browser_console", &json!({})).await?;
         assert!(console.to_string().contains("test diagnostic"), "{console}");
         assert!(console.to_string().contains("pointer reached Save"), "{console}");
+        assert!(console.to_string().contains("original code preserved"), "{console}");
         p.browser_command("browser_resize", &json!({"width":390,"height":844})).await?;
         async_io::Timer::after(Duration::from_millis(250)).await;
         let next = p.browser_command("browser_snapshot", &json!({})).await?;
@@ -220,6 +225,7 @@ document.querySelector('button').addEventListener('click', event => {
             p.stop_control()
         }
         assert!(p.browser_command("browser_snapshot", &json!({})).await.is_err());
+        assert!(p.browser_command("browser_console", &json!({})).await.is_err());
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     futures::executor::block_on(async {

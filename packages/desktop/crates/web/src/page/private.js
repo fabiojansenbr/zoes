@@ -18,6 +18,10 @@
         if (!box.width || !box.height || document.elementFromPoint(x,y) !== field) return {};
         if (value === null) return {type};
         if (value.type !== type) return {};
+        const probe = document.createElement('input');
+        probe.type = field.type;
+        probe.value = value.text;
+        if (probe.value !== value.text) return {};
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field, value.text);
         if (field.value !== value.text) return {};
         field.dispatchEvent(new Event('input',{bubbles:true}));
