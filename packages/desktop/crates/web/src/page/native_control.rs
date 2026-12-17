@@ -64,6 +64,10 @@ impl Control {
             }
         }
     }
+    /// The page says its address changed without a load.
+    pub(super) fn moved(&self) {
+        self.navigation.moved()
+    }
     #[cfg(wkwebview)]
     pub(super) fn fit(&self, view: &wry::WebView, mut rect: super::Rect) -> super::Rect {
         let Some((w, h)) = self.viewport.get() else { return rect };
@@ -115,9 +119,12 @@ impl Page {
     }
 
     pub(super) fn navigate(&self, url: &str) {
-        self.opening().ask(self.url().is_some_and(|from| jumps_within(&from, url)));
-        // Neither engine reports a jump within the page.
-        self.opening().moved();
+        let from = self.url();
+        self.opening().ask(from.as_ref().is_some_and(|from| jumps_within(from, url)));
+        // The page reports a jump once it has made it, but has none to make to where it already is.
+        if from.is_some() && from == url::Url::parse(url).ok().map(String::from) {
+            self.opening().moved();
+        }
         self.load(url);
     }
 

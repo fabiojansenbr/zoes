@@ -184,12 +184,15 @@ impl Page {
         let saves = downloads.clone();
         let control = Rc::new(native_control::Control::new(private && reach.is_none() && url == "about:blank"));
         let nav_control = control.clone();
-        let load_control = control.clone();
+        let [load_control, move_control] = [(); 2].map(|_| control.clone());
         let builder = WebViewBuilder::new()
             .with_initialization_script(MOVED)
             .with_initialization_script(crate::pick::SCRIPT)
             .with_ipc_handler(move |request| match request.body().as_str() {
-                "moved" => ipc(Event::Moved),
+                "moved" => {
+                    move_control.moved();
+                    ipc(Event::Moved)
+                }
                 body => ipc(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string()))),
             })
             .with_on_page_load_handler(move |event, url| {

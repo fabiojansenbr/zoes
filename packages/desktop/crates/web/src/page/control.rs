@@ -60,6 +60,17 @@ impl Navigation {
             self.0.set(Stage::Failed);
         }
     }
+
+    async fn settled(&self, limit: Duration) {
+        wait_while(limit, || matches!(self.0.get(), Stage::Asked | Stage::Jumping | Stage::Begun)).await
+    }
+}
+
+async fn wait_while(limit: Duration, waiting: impl Fn() -> bool) {
+    let from = Instant::now();
+    while waiting() && from.elapsed() < limit {
+        async_io::Timer::after(Duration::from_millis(5)).await;
+    }
 }
 
 /// What the engine has been handed and not yet answered. None of it can be taken back.
@@ -77,10 +88,8 @@ impl InFlight {
     }
 
     async fn settled(&self, limit: Duration) {
-        let (waiting, from) = (self.0.take(), Instant::now());
-        while waiting.iter().any(|w| w.strong_count() > 0) && from.elapsed() < limit {
-            async_io::Timer::after(Duration::from_millis(5)).await;
-        }
+        let waiting = self.0.take();
+        wait_while(limit, || waiting.iter().any(|w| w.strong_count() > 0)).await
     }
 }
 
@@ -102,9 +111,11 @@ pub(super) fn origin(url: &str) -> Option<String> {
 }
 
 impl Page {
-    /// Waits for the engine to finish what a dropped command had already handed it, so nothing of it lands later.
+    /// Waits for the engine to finish what a dropped command had already handed it, so nothing of it lands later: a
+    /// step on the page, or the page it was opening.
     pub async fn settled(&self) {
-        self.in_flight().settled(Duration::from_secs(5)).await
+        let limit = Duration::from_secs(5);
+        futures::join!(self.in_flight().settled(limit), self.opening().settled(limit));
     }
 
     pub async fn wait_for_page(&self) -> Response {
@@ -290,6 +301,24 @@ mod tests {
         let _stuck = engine.start();
         block_on(engine.settled(Duration::ZERO));
         block_on(engine.settled(long));
+    }
+
+    #[test]
+    fn settling_waits_for_the_page_asked_for_to_open_or_fail() {
+        use futures::{FutureExt, executor::block_on};
+        let long = Duration::from_secs(60);
+        let n = Navigation::default();
+        block_on(n.settled(long));
+        for end in [Navigation::commit, Navigation::fail] {
+            n.ask(false);
+            n.begin();
+            let mut wait = Box::pin(n.settled(long));
+            assert!((&mut wait).now_or_never().is_none());
+            end(&n);
+            block_on(wait);
+        }
+        n.ask(false);
+        block_on(n.settled(Duration::ZERO));
     }
 
     #[test]

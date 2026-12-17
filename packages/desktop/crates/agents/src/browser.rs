@@ -41,9 +41,10 @@ impl Reply {
     /// Answers with what `work` comes to. Told to stop first, it drops the work and answers once `settled`: until then
     /// a step already handed to the page could still land under the chat's next request.
     pub async fn finish(self, work: impl Future<Output = Result<Value, String>>, stop: oneshot::Receiver<()>, settled: impl Future<Output = ()>) {
-        let result = match futures::future::select(Box::pin(work), stop).await {
-            Either::Left((result, _)) => Some(result),
-            Either::Right(_) => None,
+        // The stop is looked at first, so work due to go on at the same moment hands the page nothing more.
+        let result = match futures::future::select(stop, Box::pin(work)).await {
+            Either::Left(_) => None,
+            Either::Right((result, _)) => Some(result),
         };
         match result {
             Some(result) => self.send(result),
@@ -102,6 +103,17 @@ mod tests {
         assert!(rx.try_recv().is_err(), "answered while the page still had a step of it");
         settle.send(()).unwrap();
         assert!(work.now_or_never().is_some());
+        assert_eq!(rx.try_recv().unwrap()["result"]["error"], "Browser request cancelled");
+    }
+
+    #[test]
+    fn a_stop_wins_over_work_ready_to_go_on() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (stop, stopped) = oneshot::channel();
+        let reply = Reply { out: Outbox::from(tx), id: Some("1".into()) };
+        stop.send(()).unwrap();
+        let work = async { panic!("went on after the stop") };
+        assert!(reply.finish(work, stopped, async {}).now_or_never().is_some());
         assert_eq!(rx.try_recv().unwrap()["result"]["error"], "Browser request cancelled");
     }
 

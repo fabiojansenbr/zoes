@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -76,6 +77,26 @@ func TestACanceledActionHoldsTheChatUntilItsDesktopStopsOrLeaves(t *testing.T) {
 	abandon()
 	leave()
 	free()
+}
+
+func TestADesktopLeavingMidRequestSaysItMayHaveTakenEffect(t *testing.T) {
+	for _, closed := range []bool{true, false} {
+		var b Bridge
+		done := make(chan struct{})
+		d := &Desktop{Done: done}
+		leave := b.Connect(d)
+		d.Send = func(context.Context, Request) error {
+			if closed {
+				close(done)
+			} else {
+				leave()
+			}
+			return nil
+		}
+		if _, err := b.Call(t.Context(), "a", "browser_act", nil); err == nil || !strings.Contains(err.Error(), "may still have taken effect") {
+			t.Fatalf("connection closed %v: %v", closed, err)
+		}
+	}
 }
 
 func TestBrowserTabStaysOnItsDesktopUntilStopped(t *testing.T) {
