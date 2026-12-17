@@ -2768,6 +2768,8 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     let a = &mut d.store.appearance;
     (a.mode, a.theme, a.day, a.night) = (store::Mode::System, None, None, None);
     d.themes = Default::default();
+    // A theme picked before may have forced its own.
+    cx.set_window_appearance(None);
     d.set_appearance(WindowAppearance::Light, cx);
     syntax(d, store::SyntaxTheme::Graphite, cx);
     (d.store.appearance.added, d.store.appearance.removed) = (None, None);
