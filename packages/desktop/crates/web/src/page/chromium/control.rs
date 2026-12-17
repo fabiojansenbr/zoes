@@ -1,6 +1,6 @@
 //! Only the session's private page attaches an in-process DevTools observer.
 //! There is no debugging listener and no agent-supplied script or method name.
-use super::super::control::{Navigation, origin};
+use super::super::control::{InFlight, Navigation, jumps_within, origin};
 use super::Page;
 use cef::*;
 use futures::{FutureExt, channel::oneshot, select};
@@ -10,11 +10,12 @@ use std::{
     collections::{HashMap, VecDeque},
     os::raw::c_int,
     rc::Rc,
+    sync::Arc,
     time::Duration,
 };
 
 type Response = Result<Value, String>;
-type Replies = Rc<RefCell<HashMap<i32, oneshot::Sender<Response>>>>;
+type Replies = Rc<RefCell<HashMap<i32, (oneshot::Sender<Response>, Arc<()>)>>>;
 
 #[derive(Default)]
 pub(super) struct Control {
@@ -24,6 +25,7 @@ pub(super) struct Control {
     replies: Replies,
     console: RefCell<VecDeque<Value>>,
     pub(super) navigation: Navigation,
+    in_flight: InFlight,
 }
 
 impl Control {
@@ -57,7 +59,7 @@ wrap_dev_tools_message_observer! {
     struct Observer { replies: Replies, }
     impl DevToolsMessageObserver {
         fn on_dev_tools_method_result(&self, _browser: Option<&mut Browser>, message_id: c_int, success: c_int, result: Option<&[u8]>) {
-            let Some(tx) = self.replies.borrow_mut().remove(&message_id) else { return };
+            let Some((tx, _settled)) = self.replies.borrow_mut().remove(&message_id) else { return };
             let raw = result.unwrap_or(b"{}");
             let response = if success == 0 {
                 Err("Chromium rejected the browser command".into())
@@ -86,12 +88,16 @@ impl Page {
     }
 
     pub(in crate::page) fn navigate(&self, url: &str) {
-        self.opening().ask();
+        self.opening().ask(self.url().is_some_and(|from| jumps_within(&from, url)));
         self.load(url);
     }
 
     pub(in crate::page) fn opening(&self) -> &Navigation {
         &self.shared.control.navigation
+    }
+
+    pub(in crate::page) fn in_flight(&self) -> &InFlight {
+        &self.shared.control.in_flight
     }
 
     pub fn stop_control(&self) {
@@ -144,7 +150,7 @@ impl Page {
         c.serial.set(id);
         let (tx, rx) = oneshot::channel();
         let raw = json!({"id":id,"method":method,"params":params}).to_string();
-        c.replies.borrow_mut().insert(id, tx);
+        c.replies.borrow_mut().insert(id, (tx, c.in_flight.start()));
         if host.send_dev_tools_message(Some(raw.as_bytes())) == 0 {
             c.replies.borrow_mut().remove(&id);
             return Err("Browser command was refused".into());

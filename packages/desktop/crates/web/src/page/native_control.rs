@@ -2,7 +2,7 @@
 //! CEF. WKWebView uses its public script, page zoom and snapshot interfaces.
 use super::{
     Page,
-    control::{Navigation, jumps_within, origin},
+    control::{InFlight, Navigation, jumps_within, origin},
 };
 use futures::{FutureExt, channel::oneshot, select};
 use serde_json::Value;
@@ -21,6 +21,7 @@ pub(super) struct Control {
     origin: RefCell<Option<String>>,
     loading: Cell<bool>,
     navigation: Navigation,
+    in_flight: InFlight,
     #[cfg(wkwebview)]
     viewport: Cell<Option<(u32, u32)>>,
 }
@@ -32,6 +33,7 @@ impl Control {
             origin: RefCell::default(),
             loading: Cell::new(false),
             navigation: Navigation::default(),
+            in_flight: InFlight::default(),
             #[cfg(wkwebview)]
             viewport: Cell::default(),
         }
@@ -113,16 +115,18 @@ impl Page {
     }
 
     pub(super) fn navigate(&self, url: &str) {
-        self.opening().ask();
+        self.opening().ask(self.url().is_some_and(|from| jumps_within(&from, url)));
         // Neither engine reports a jump within the page.
-        if self.url().is_some_and(|from| jumps_within(&from, url)) {
-            self.opening().commit();
-        }
+        self.opening().moved();
         self.load(url);
     }
 
     pub(super) fn opening(&self) -> &Navigation {
         &self.control.navigation
+    }
+
+    pub(super) fn in_flight(&self) -> &InFlight {
+        &self.control.in_flight
     }
 
     pub fn stop_control(&self) {
@@ -167,11 +171,11 @@ impl Page {
     pub(super) async fn evaluate_control(&self, expression: &str) -> Response {
         self.check_control()?;
         let (tx, rx) = oneshot::channel();
-        let tx = std::sync::Mutex::new(Some(tx));
+        let tx = std::sync::Mutex::new(Some((tx, self.control.in_flight.start())));
         self.view
             .evaluate_script_with_callback(expression, move |data| {
                 if let Ok(mut sender) = tx.lock()
-                    && let Some(tx) = sender.take()
+                    && let Some((tx, _settled)) = sender.take()
                 {
                     let _ = tx.send(data);
                 }
@@ -195,7 +199,9 @@ impl Page {
         use windows::core::HSTRING;
         use wry::WebViewExtWindows;
         let (tx, rx) = oneshot::channel();
+        let settled = self.control.in_flight.start();
         let callback = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, raw| {
+            drop(settled);
             let result = if let Err(e) = status {
                 Err(e.to_string())
             } else if raw.len() > 24 << 20 {

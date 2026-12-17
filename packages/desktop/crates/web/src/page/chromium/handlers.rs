@@ -207,9 +207,8 @@ wrap_display_handler! {
         /// Fires for loads and for the page moving its own history (`pushState`, `#hash`), which wry reports as `Moved`.
         fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
             if frame.is_some_and(|f| f.is_main() != 0) {
-                // Not the blank page the tab opens on.
                 if self.shared.control.allows(&text(url)) {
-                    self.shared.control.navigation.commit();
+                    self.shared.control.navigation.moved();
                 }
                 (self.shared.sink)(Event::Moved);
             }
@@ -271,6 +270,15 @@ wrap_load_handler! {
     }
 
     impl LoadHandler {
+        /// Fires once a page commits, and never for the page before moving its own history.
+        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            let Some(frame) = frame.filter(|f| f.is_main() != 0) else { return };
+            // Not the blank page the tab opens on.
+            if self.shared.control.allows(&CefString::from(&frame.url()).to_string()) {
+                self.shared.control.navigation.commit();
+            }
+        }
+
         fn on_loading_state_change(&self, browser: Option<&mut Browser>, is_loading: c_int, can_go_back: c_int, can_go_forward: c_int) {
             self.shared.history.set((can_go_back != 0, can_go_forward != 0));
             let url = url_of(browser);

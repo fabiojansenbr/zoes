@@ -5,7 +5,7 @@ use crate::desktop::Desktop;
 use agents::browser::{self, Request};
 use futures::channel::oneshot;
 use gpui_kit::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     rc::{Rc, Weak},
     time::{Duration, Instant},
@@ -17,6 +17,8 @@ pub(super) struct Driver {
     agent: String,
     page: Weak<Surface>,
     recording: Option<Recording>,
+    /// What the last recording came to, for a stop whose answer never reached the chat.
+    recorded: Option<Value>,
     running: Option<Running>,
 }
 
@@ -26,9 +28,11 @@ struct Recording {
     task: Task<(Clip, Option<String>)>,
 }
 
-/// The request under way. Dropping it stops the work at its next step and answers the request.
+/// The request under way. Dropping it ends the work and answers the request.
 struct Running {
     request: String,
+    /// Stops the work at its next step. Finishing a recording has none: the clip would go with it.
+    stop: Option<oneshot::Sender<()>>,
     _task: Task<()>,
 }
 
@@ -68,7 +72,9 @@ impl Desktop {
 
     fn cancel_browser_request(&mut self, req: &Request) {
         for driver in self.browsers.tabs.values_mut().filter_map(|b| b.driver.as_mut()) {
-            driver.running.take_if(|r| r.request == req.id);
+            if let Some(stop) = driver.running.as_mut().filter(|r| r.request == req.id).and_then(|r| r.stop.take()) {
+                let _ = stop.send(());
+            }
         }
     }
 
@@ -121,8 +127,15 @@ impl Desktop {
                 return reply.refuse(&e);
             }
             let weak = Rc::downgrade(&page);
-            let task = cx.spawn(async move |_, _| reply.send(page.wait_for_page().await));
-            b.driver = Some(Driver { agent: req.agent_id, page: weak, recording: None, running: Some(Running { request: req.id, _task: task }) });
+            let (stop, stopped) = oneshot::channel();
+            let task = cx.spawn(async move |_, _| reply.finish(page.wait_for_page(), stopped, page.settled()).await);
+            b.driver = Some(Driver {
+                agent: req.agent_id,
+                page: weak,
+                recording: None,
+                recorded: None,
+                running: Some(Running { request: req.id, stop: Some(stop), _task: task }),
+            });
             self.publish_browser(&tree, id, place, cx);
             return;
         };
@@ -135,18 +148,29 @@ impl Desktop {
         }
         let Some(driver) = b.driver.as_mut() else { return reply.refuse("No browser control") };
         if req.tool == "browser_record" && req.args["action"] == "stop" {
-            let Some(recording) = driver.recording.take() else { return reply.refuse("No recording") };
+            let Some(recording) = driver.recording.take() else {
+                return match driver.recorded.clone() {
+                    Some(clip) => reply.send(Ok(clip)),
+                    None => reply.refuse("No recording"),
+                };
+            };
             let _ = recording.stop.send(());
             cx.notify();
-            let task = cx.spawn(async move |_, cx| {
+            let task = cx.spawn(async move |this, cx| {
                 let (clip, cut) = recording.task.await;
                 let result = cx.background_spawn(async move { clip.finish().await }).await;
-                reply.send(result.map(|path| match cut {
+                let result = result.map(|path| match cut {
                     Some(why) => json!({"path":path,"endedEarly":why}),
                     None => json!({"path":path}),
-                }));
+                });
+                let _ = this.update(cx, |d, _| {
+                    if let Some(driver) = d.browsers.tabs.get_mut(&id).and_then(|b| b.driver.as_mut()) {
+                        driver.recorded = result.as_ref().ok().cloned();
+                    }
+                });
+                reply.send(result);
             });
-            driver.running = Some(Running { request: req.id, _task: task });
+            driver.running = Some(Running { request: req.id, stop: None, _task: task });
             return;
         }
         if !shown || b.asking.is_some() {
@@ -158,56 +182,59 @@ impl Desktop {
                 return reply.refuse("Recording already started");
             }
             let request = req.id.clone();
+            let (stop, stopped) = oneshot::channel();
             let task = cx.spawn(async move |this, cx| {
-                let clip = cx.background_spawn(async { Clip::start() }).await;
-                let result = this.update(cx, |d, cx| {
-                    let mut clip = clip?;
-                    let driver = d.browsers.tabs.get_mut(&id).and_then(|b| b.driver.as_mut()).ok_or("Browser control ended")?;
-                    if req.expired() || driver.agent != req.agent_id || !driver.page.ptr_eq(&Rc::downgrade(&page)) || driver.recording.is_some() {
-                        return Err("Recording request expired or superseded".into());
-                    }
-                    let (stop, mut stopped) = oneshot::channel();
-                    let weak = driver.page.clone();
-                    let task = cx.spawn(async move |this, cx| {
-                        let start = Instant::now();
-                        let mut cut = None;
-                        while start.elapsed() < Duration::from_secs(60) && matches!(stopped.try_recv(), Ok(None)) {
-                            let tick = cx.background_executor().timer(web::media::FRAME_INTERVAL);
-                            let Some(page) = weak.upgrade() else { break };
-                            if !page.control_visible() {
-                                tick.await;
-                                continue;
-                            }
-                            let frame = match page.capture_viewport(true).await {
-                                Ok(frame) => frame,
-                                Err(_) if !page.control_visible() => {
+                let start = async {
+                    let clip = cx.background_spawn(async { Clip::start() }).await;
+                    this.update(cx, |d, cx| {
+                        let mut clip = clip?;
+                        let driver = d.browsers.tabs.get_mut(&id).and_then(|b| b.driver.as_mut()).ok_or("Browser control ended")?;
+                        if req.expired() || driver.agent != req.agent_id || !driver.page.ptr_eq(&Rc::downgrade(&page)) || driver.recording.is_some() {
+                            return Err("Recording request expired or superseded".into());
+                        }
+                        let (stop, mut stopped) = oneshot::channel();
+                        let weak = driver.page.clone();
+                        let task = cx.spawn(async move |this, cx| {
+                            let start = Instant::now();
+                            let mut cut = None;
+                            while start.elapsed() < Duration::from_secs(60) && matches!(stopped.try_recv(), Ok(None)) {
+                                let tick = cx.background_executor().timer(web::media::FRAME_INTERVAL);
+                                let Some(page) = weak.upgrade() else { break };
+                                if !page.control_visible() {
                                     tick.await;
                                     continue;
                                 }
-                                Err(why) => {
-                                    cut = Some(why);
+                                let frame = match page.capture_viewport(true).await {
+                                    Ok(frame) => frame,
+                                    Err(_) if !page.control_visible() => {
+                                        tick.await;
+                                        continue;
+                                    }
+                                    Err(why) => {
+                                        cut = Some(why);
+                                        break;
+                                    }
+                                };
+                                if !clip.push(frame) {
                                     break;
                                 }
-                            };
-                            if !clip.push(frame) {
-                                break;
+                                tick.await;
                             }
-                            tick.await;
-                        }
-                        clip.seal();
-                        drop(stopped);
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                        (clip, cut)
-                    });
-                    driver.recording = Some(Recording { stop, task });
-                    cx.notify();
-                    Ok(json!({"recording":true}))
-                });
-                if let Ok(result) = result {
-                    reply.send(result)
-                }
+                            clip.seal();
+                            drop(stopped);
+                            let _ = this.update(cx, |_, cx| cx.notify());
+                            (clip, cut)
+                        });
+                        driver.recording = Some(Recording { stop, task });
+                        driver.recorded = None;
+                        cx.notify();
+                        Ok(json!({"recording":true}))
+                    })
+                    .unwrap_or_else(|_| Err("Browser control ended".into()))
+                };
+                reply.finish(start, stopped, async {}).await
             });
-            driver.running = Some(Running { request, _task: task });
+            driver.running = Some(Running { request, stop: Some(stop), _task: task });
             return;
         }
         if req.tool == "browser_resize" && driver.capturing() {
@@ -215,17 +242,18 @@ impl Desktop {
         }
         let reduced = cx.reduce_motion();
         let request = req.id.clone();
+        let (stop, stopped) = oneshot::channel();
         let task = cx.spawn(async move |_, cx| {
-            let result = if req.tool == "browser_screenshot" {
-                match page.capture_viewport(false).await {
-                    Ok(data) => cx.background_spawn(async move { web::media::save_png(data) }).await.map(|path| json!({"path":path})),
-                    Err(e) => Err(e),
+            let work = async {
+                if req.tool == "browser_screenshot" {
+                    let data = page.capture_viewport(false).await?;
+                    cx.background_spawn(async move { web::media::save_png(data) }).await.map(|path| json!({"path":path}))
+                } else {
+                    page.browser_command_with_motion(&req.tool, &req.args, reduced).await
                 }
-            } else {
-                page.browser_command_with_motion(&req.tool, &req.args, reduced).await
             };
-            reply.send(result);
+            reply.finish(work, stopped, page.settled()).await
         });
-        driver.running = Some(Running { request, _task: task });
+        driver.running = Some(Running { request, stop: Some(stop), _task: task });
     }
 }

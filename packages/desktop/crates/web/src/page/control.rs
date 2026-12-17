@@ -1,7 +1,11 @@
 //! The command surface shared by CEF, WebView2 and WKWebView.
 use super::Page;
 use serde_json::{Value, json};
-use std::{cell::Cell, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    sync::{Arc, Weak},
+    time::{Duration, Instant},
+};
 use url::Url;
 
 type Response = Result<Value, String>;
@@ -16,6 +20,8 @@ enum Stage {
     #[default]
     Idle,
     Asked,
+    /// Asked for a jump within the page, which loads nothing and can't fail.
+    Jumping,
     /// The engine took it up. A failure before this is an older page's, dropped to make way.
     Begun,
     Committed,
@@ -23,8 +29,8 @@ enum Stage {
 }
 
 impl Navigation {
-    pub(super) fn ask(&self) {
-        self.0.set(Stage::Asked);
+    pub(super) fn ask(&self, jumps: bool) {
+        self.0.set(if jumps { Stage::Jumping } else { Stage::Asked });
     }
 
     #[cfg_attr(not(any(chromium, test)), expect(dead_code, reason = "wry doesn't say which page a failure is of"))]
@@ -34,10 +40,16 @@ impl Navigation {
         }
     }
 
-    /// Only the page asked for commits here: one the page goes to later is its own doing. A jump within the page
-    /// commits without beginning.
+    /// A page loaded. Only the one asked for commits here: one the page goes to later is its own doing.
     pub(super) fn commit(&self) {
-        if matches!(self.0.get(), Stage::Asked | Stage::Begun) {
+        if matches!(self.0.get(), Stage::Asked | Stage::Jumping | Stage::Begun) {
+            self.0.set(Stage::Committed);
+        }
+    }
+
+    /// The address changed within the page. The page before can do that too, so it only answers a jump.
+    pub(super) fn moved(&self) {
+        if self.0.get() == Stage::Jumping {
             self.0.set(Stage::Committed);
         }
     }
@@ -50,11 +62,33 @@ impl Navigation {
     }
 }
 
-/// Whether going from `from` to `to` only jumps within the page, which loads nothing.
-#[cfg_attr(chromium, cfg_attr(not(test), expect(dead_code, reason = "Chromium reports the jump as a commit")))]
+/// What the engine has been handed and not yet answered. None of it can be taken back.
+#[derive(Default)]
+pub(super) struct InFlight(RefCell<Vec<Weak<()>>>);
+
+impl InFlight {
+    /// Kept until the engine answers, or drops the question.
+    pub(super) fn start(&self) -> Arc<()> {
+        let token = Arc::new(());
+        let mut waiting = self.0.borrow_mut();
+        waiting.retain(|w| w.strong_count() > 0);
+        waiting.push(Arc::downgrade(&token));
+        token
+    }
+
+    async fn settled(&self, limit: Duration) {
+        let (waiting, from) = (self.0.take(), Instant::now());
+        while waiting.iter().any(|w| w.strong_count() > 0) && from.elapsed() < limit {
+            async_io::Timer::after(Duration::from_millis(5)).await;
+        }
+    }
+}
+
+/// Whether going from `from` to `to` only jumps within the page, which loads nothing. Asked for the fragment it
+/// is already at, WebKit loads the page again and Chromium doesn't.
 pub(super) fn jumps_within(from: &str, to: &str) -> bool {
     let (Ok(mut from), Ok(mut to)) = (Url::parse(from), Url::parse(to)) else { return false };
-    if from == to || to.fragment().is_none() {
+    if to.fragment().is_none() || cfg!(wkwebview) && from == to {
         return false;
     }
     from.set_fragment(None);
@@ -68,6 +102,11 @@ pub(super) fn origin(url: &str) -> Option<String> {
 }
 
 impl Page {
+    /// Waits for the engine to finish what a dropped command had already handed it, so nothing of it lands later.
+    pub async fn settled(&self) {
+        self.in_flight().settled(Duration::from_secs(5)).await
+    }
+
     pub async fn wait_for_page(&self) -> Response {
         for _ in 0..100 {
             async_io::Timer::after(Duration::from_millis(60)).await;
@@ -214,22 +253,51 @@ mod tests {
     #[test]
     fn only_the_page_asked_for_opens_or_fails() {
         use Navigation as N;
-        assert_eq!(after(&[N::ask, N::begin, N::commit]), Stage::Committed);
-        assert_eq!(after(&[N::ask, N::begin, N::fail]), Stage::Failed);
+        fn ask(n: &N) {
+            n.ask(false)
+        }
+        fn jump(n: &N) {
+            n.ask(true)
+        }
+        assert_eq!(after(&[ask, N::begin, N::commit]), Stage::Committed);
+        assert_eq!(after(&[ask, N::begin, N::fail]), Stage::Failed);
         // The page before it, still loading, is dropped first.
-        assert_eq!(after(&[N::ask, N::fail, N::begin]), Stage::Begun);
-        // A jump within the page.
-        assert_eq!(after(&[N::ask, N::commit]), Stage::Committed);
+        assert_eq!(after(&[ask, N::fail, N::begin]), Stage::Begun);
+        // The page before it moving its own history.
+        assert_eq!(after(&[ask, N::moved]), Stage::Asked);
+        assert_eq!(after(&[ask, N::begin, N::moved, N::fail]), Stage::Failed);
+        // A jump within the page, and one that loaded the page after all.
+        assert_eq!(after(&[jump, N::begin, N::moved]), Stage::Committed);
+        assert_eq!(after(&[jump, N::commit]), Stage::Committed);
         // Where the page goes next on its own.
-        assert_eq!(after(&[N::ask, N::begin, N::commit, N::begin, N::fail]), Stage::Committed);
-        assert_eq!(after(&[N::ask, N::begin, N::commit, N::ask]), Stage::Asked);
+        assert_eq!(after(&[ask, N::begin, N::commit, N::begin, N::fail]), Stage::Committed);
+        assert_eq!(after(&[ask, N::begin, N::commit, ask]), Stage::Asked);
+    }
+
+    #[test]
+    fn settling_waits_for_the_engine_to_answer_or_drop_what_it_holds() {
+        use futures::{FutureExt, executor::block_on};
+        let engine = InFlight::default();
+        let long = Duration::from_secs(60);
+        block_on(engine.settled(long));
+        let (answered, dropped) = (engine.start(), engine.start());
+        drop(answered);
+        let mut wait = Box::pin(engine.settled(long));
+        assert!((&mut wait).now_or_never().is_none());
+        drop(dropped);
+        block_on(wait);
+        // An engine that never answers holds nothing up for good, nor twice.
+        let _stuck = engine.start();
+        block_on(engine.settled(Duration::ZERO));
+        block_on(engine.settled(long));
     }
 
     #[test]
     fn only_a_new_fragment_of_the_same_page_jumps_within_it() {
         let page = "http://localhost:5173/a?q=1#top";
         assert!(jumps_within(page, "http://localhost:5173/a?q=1#end"));
-        for url in [page, "http://localhost:5173/a?q=1", "http://localhost:5173/a#end", "http://localhost:5173/b?q=1#end"] {
+        assert_eq!(jumps_within(page, page), cfg!(not(wkwebview)));
+        for url in ["http://localhost:5173/a?q=1", "http://localhost:5173/a#end", "http://localhost:5173/b?q=1#end"] {
             assert!(!jumps_within(page, url), "{url}");
         }
     }

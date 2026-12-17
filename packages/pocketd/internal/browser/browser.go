@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -149,7 +150,7 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		stop, finish := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer finish()
 		_ = d.Send(stop, Request{req.Type, req.ID, agent, Cancel, json.RawMessage("{}"), time.Now().Add(time.Second).UnixMilli()})
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("The browser didn't confirm this in time, so it may still have taken effect: %w", ctx.Err())
 	case <-d.Done:
 		return nil, errors.New("The browser desktop disconnected")
 	case result := <-reply:
