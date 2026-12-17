@@ -86,11 +86,11 @@ impl Page {
     }
 
     pub(in crate::page) fn navigate(&self, url: &str) {
-        self.navigation().ask();
+        self.opening().ask();
         self.load(url);
     }
 
-    pub(in crate::page) fn navigation(&self) -> &Navigation {
+    pub(in crate::page) fn opening(&self) -> &Navigation {
         &self.shared.control.navigation
     }
 

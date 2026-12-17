@@ -113,15 +113,15 @@ impl Page {
     }
 
     pub(super) fn navigate(&self, url: &str) {
-        self.navigation().ask();
+        self.opening().ask();
         // Neither engine reports a jump within the page.
         if self.url().is_some_and(|from| jumps_within(&from, url)) {
-            self.navigation().commit();
+            self.opening().commit();
         }
         self.load(url);
     }
 
-    pub(super) fn navigation(&self) -> &Navigation {
+    pub(super) fn opening(&self) -> &Navigation {
         &self.control.navigation
     }
 
