@@ -74,7 +74,7 @@ impl Page {
             if !self.control_active() {
                 return Err("Browser control ended".into());
             }
-            let stage = self.navigation().0.get();
+            let stage = self.opening().0.get();
             if stage == Stage::Failed {
                 return Err("The page didn't open. The server may be down, or have sent a download or nothing to show.".into());
             }
