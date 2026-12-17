@@ -26,10 +26,11 @@ struct Recording {
 
 impl Driver {
     pub(super) fn label(&self) -> &'static str {
-        match &self.recording {
-            Some(clip) if !clip.stop.is_canceled() => "● Recording · Stop agent",
-            _ => "Agent · Stop",
-        }
+        if self.capturing() { "● Recording · Stop agent" } else { "Agent · Stop" }
+    }
+
+    fn capturing(&self) -> bool {
+        self.recording.as_ref().is_some_and(|clip| !clip.stop.is_canceled())
     }
 }
 impl Drop for Driver {
@@ -109,15 +110,23 @@ impl Desktop {
                 return refuse("Only HTTP(S) without credentials is supported");
             }
             let place = self.beside_chat(Place::Pane(Some(pane)), cx);
-            let id = self.browsers.next;
-            self.open_browser_reaching(place, Some("about:blank".into()), None, true, window, cx);
+            let Some(tree) = self.place(cx) else { return refuse("Cannot open the browser") };
+            let id = self.browsers.open();
             let Some(b) = self.browsers.tabs.get_mut(&id) else { return refuse("Cannot open the browser") };
-            let Some(page) = b.page.clone() else { return refuse("The in-app browser isn't available") };
+            b.private = true;
+            b.controlled.set(true);
+            self.browse(id, "about:blank".into(), window, cx);
+            let Some(b) = self.browsers.tabs.get_mut(&id) else { return refuse("Cannot open the browser") };
+            let Some(page) = b.page.clone() else {
+                self.browsers.tabs.remove(&id);
+                return refuse("The in-app browser isn't available");
+            };
             if let Err(e) = page.start_control(url.as_str()) {
+                self.browsers.tabs.remove(&id);
                 return refuse(&e);
             }
             b.driver = Some(Driver { agent: req.agent_id, page: Rc::downgrade(&page), recording: None });
-            cx.notify();
+            self.publish_browser(&tree, id, place, cx);
             cx.spawn(async move |_, _| {
                 out.browser_result(&req.id, page.wait_for_page().await);
             })
@@ -155,8 +164,11 @@ impl Desktop {
             cx.spawn(async move |this, cx| {
                 let clip = cx.background_spawn(async { Clip::start() }).await;
                 let result = this.update(cx, |d, cx| {
-                    let clip = clip?;
+                    let mut clip = clip?;
                     let driver = d.browsers.tabs.get_mut(&id).and_then(|b| b.driver.as_mut()).ok_or("Browser control ended")?;
+                    if req.expired() || driver.agent != req.agent_id || !driver.page.ptr_eq(&Rc::downgrade(&page)) || driver.recording.is_some() {
+                        return Err("Recording request expired or superseded".into());
+                    }
                     let (stop, mut stopped) = oneshot::channel();
                     let weak = driver.page.clone();
                     let task = cx.spawn(async move |this, cx| {
@@ -164,12 +176,24 @@ impl Desktop {
                         while start.elapsed() < Duration::from_secs(60) && matches!(stopped.try_recv(), Ok(None)) {
                             let tick = cx.background_executor().timer(web::media::FRAME_INTERVAL);
                             let Some(page) = weak.upgrade() else { break };
-                            let Ok(frame) = page.capture_viewport(true).await else { break };
+                            if !page.control_visible() {
+                                tick.await;
+                                continue;
+                            }
+                            let frame = match page.capture_viewport(true).await {
+                                Ok(frame) => frame,
+                                Err(_) if !page.control_visible() => {
+                                    tick.await;
+                                    continue;
+                                }
+                                Err(_) => break,
+                            };
                             if !clip.push(frame) {
                                 break;
                             }
                             tick.await;
                         }
+                        clip.seal();
                         drop(stopped);
                         let _ = this.update(cx, |_, cx| cx.notify());
                         clip
@@ -185,7 +209,7 @@ impl Desktop {
             .detach();
             return;
         }
-        if req.tool == "browser_resize" && driver.recording.is_some() {
+        if req.tool == "browser_resize" && driver.capturing() {
             return refuse("Stop recording before resizing");
         }
         let reduced = cx.reduce_motion();

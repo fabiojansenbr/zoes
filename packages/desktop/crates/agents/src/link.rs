@@ -54,7 +54,7 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
     let (tx, rx) = unbounded();
     let (out, queue) = channel();
     let sock = sock.to_path_buf();
-    let hello = hello(token.as_deref(), peer);
+    let hello = serving_hello(token.as_deref(), peer);
     std::thread::spawn(move || {
         let name = sock.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let mut carry = Carry::new(name, log);
@@ -70,6 +70,19 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
     (Outbox(out), rx)
 }
 
+// Only the long-lived reader below dispatches browser requests. One-shot
+// lookups use hello directly and must never become a browser route.
+fn serving_hello(token: Option<&str>, peer: Peer) -> Value {
+    let mut message = hello(token, peer);
+    if peer == Peer::ThisMac
+        && cfg!(any(feature = "browser", target_os = "windows", target_os = "macos"))
+        && let Some(caps) = message["caps"].as_array_mut()
+    {
+        caps.push(json!("browser.v1"));
+    }
+    message
+}
+
 pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
     let mut caps = CAPS.to_vec();
     if peer != Peer::Host {
@@ -77,8 +90,6 @@ pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
     }
     if peer == Peer::ThisMac {
         caps.push(BOAT_CAP);
-        #[cfg(any(feature = "browser", target_os = "windows", target_os = "macos"))]
-        caps.push("browser.v1");
     }
     if peer == Peer::Cloud {
         caps.push(crate::workspace::TERMINAL_CAP);
@@ -550,9 +561,10 @@ mod tests {
         if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
             local.push("browser.v1");
         }
-        assert_eq!(hello(None, Peer::ThisMac)["caps"], json!(local));
+        assert_eq!(serving_hello(None, Peer::ThisMac)["caps"], json!(local));
+        assert!(!hello(None, Peer::ThisMac)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
         for peer in [Peer::Host, Peer::Cloud] {
-            assert!(!hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
+            assert!(!serving_hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
         }
     }
 
@@ -582,7 +594,7 @@ mod tests {
         let (out, _events) = connect(&sock);
         let mut ws = accept(&server);
 
-        let caps = &hello(None, Peer::ThisMac)["caps"];
+        let caps = &serving_hello(None, Peer::ThisMac)["caps"];
         assert_eq!(read(&mut ws), json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": caps}));
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));

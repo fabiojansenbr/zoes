@@ -59,8 +59,17 @@
             const options = {key: args.key, code: args.key, bubbles: true, cancelable: true};
             if (el.dispatchEvent(new KeyboardEvent('keydown', options))) {
                 if (args.key === 'Enter') {
-                    if (el.matches('button,a[href]')) el.click();
-                    else el.form?.requestSubmit();
+                    if (el.matches('button,a[href],input[type=button],input[type=submit],input[type=reset],input[type=image]')) {
+                        el.click();
+                    } else if (el instanceof HTMLTextAreaElement && !el.readOnly) {
+                        const init = {bubbles:true, inputType:'insertLineBreak'};
+                        if (el.dispatchEvent(new InputEvent('beforeinput', {...init, cancelable:true}))) {
+                            el.setRangeText('\n', el.selectionStart, el.selectionEnd, 'end');
+                            el.dispatchEvent(new InputEvent('input', init));
+                        }
+                    } else if (el instanceof HTMLInputElement && ['text','search','tel','url','email','password','number'].includes(el.type)) {
+                        el.form?.requestSubmit();
+                    }
                 } else if (args.key === 'Tab') {
                     const controls = [...document.querySelectorAll('input,button,a[href],select,textarea,[tabindex]')]
                         .filter(e => visible(e) && !e.disabled && e.tabIndex >= 0);

@@ -106,9 +106,13 @@ impl Page {
         Ok(json!({"messages":*self.shared.control.console.borrow()}))
     }
 
+    pub fn control_visible(&self) -> bool {
+        self.control_active() && self.shared.placed.get()
+    }
+
     pub(in crate::page) fn check_control(&self) -> Result<(), String> {
         let c = &self.shared.control;
-        if c.origin.borrow().is_none() || !self.shared.placed.get() {
+        if !self.control_visible() {
             return Err("Show the agent's browser tab first".into());
         }
         if !self.url().is_some_and(|s| c.allows(&s)) {

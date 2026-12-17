@@ -27,12 +27,15 @@ func browserOwner(who peer.Principal, ctx context.Context) bool {
 }
 
 func (c *conn) helloBrowser() {
-	if c.stopBrowser != nil {
-		c.stopBrowser()
-		c.stopBrowser = nil
-		c.browser = nil
-	}
 	if c.s.Browser == nil || c.clientID != proto.ClientDesktop || !slices.Contains(c.caps, proto.CapBrowser) {
+		if c.stopBrowser != nil {
+			c.stopBrowser()
+			c.stopBrowser = nil
+			c.browser = nil
+		}
+		return
+	}
+	if c.browser != nil {
 		return
 	}
 	c.browser = &browser.Desktop{Done: c.ctx.Done(), Send: func(ctx context.Context, request browser.Request) error {

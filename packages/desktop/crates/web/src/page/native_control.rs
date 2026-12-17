@@ -127,8 +127,12 @@ impl Page {
     pub(super) fn same_origin(&self, url: &str) -> bool {
         self.control.allows(url)
     }
+    pub fn control_visible(&self) -> bool {
+        self.control_active() && self.placed.get().is_some() && !self.closed()
+    }
+
     pub(super) fn check_control(&self) -> Result<(), String> {
-        if !self.control_active() || self.placed.get().is_none() || self.closed() {
+        if !self.control_visible() {
             return Err("Show the agent's browser tab first".into());
         }
         if self.page_loading() || !self.url().is_some_and(|s| self.same_origin(&s)) {
