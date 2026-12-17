@@ -11,7 +11,7 @@ where
 }
 
 /// A round icon button with its tooltip.
-pub(super) fn action(
+pub(crate) fn action(
     id: String,
     glyph: &'static str,
     size: f32,
@@ -64,7 +64,7 @@ pub(super) fn changed(id: &str, files: usize, added: usize, removed: usize, on_c
 }
 
 /// Under an answer: copy it, run its turn again, what its turn changed, then how long it took and when it came.
-pub(super) fn meta(
+pub(crate) fn meta(
     id: &str,
     copied: bool,
     copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,

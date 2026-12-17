@@ -451,7 +451,12 @@ impl Desktop {
         let entries = thread::fold(child.and_then(|id| self.agents.timelines.get(id)).map_or(&[], Vec::as_slice), &[]);
         let busy = child.and_then(|id| self.agents.get(id)).is_some_and(|a| a.status == "working");
         let mut messages = Vec::new();
-        for e in entries {
+        let mine = |e: &thread::Entry| matches!(e.kind, thread::Kind::Owner { .. });
+        let said = |e: &thread::Entry| matches!(e.kind, thread::Kind::Owner { .. } | thread::Kind::Bot { .. });
+        // The line under a message comes under the last of a run from its side.
+        let leads: Vec<bool> =
+            (0..entries.len()).map(|i| entries.get(i + 1).is_some_and(|next| said(&entries[i]) && said(next) && mine(next) == mine(&entries[i]))).collect();
+        for (e, leads) in entries.into_iter().zip(leads) {
             let id = format!("thread-{key}-{}", e.id);
             let (mine, text, reply, files) = match e.kind {
                 thread::Kind::Ask { request_id, command, answer, .. } => {
@@ -481,31 +486,21 @@ impl Desktop {
             let group = SharedString::from(format!("thread-{}-{}", key, e.id));
             let task = draft.clone();
             let excerpt = text.clone();
-            let reply_action = ui::icon_button_sized(group.clone(), "reply-back", 28., TEXT_2)
-                .invisible()
-                .group_hover(group.clone(), |s| s.visible())
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.quote_thread(&task, &e.id, &excerpt, window, cx)));
+            let reply_to = cx.listener(move |this, _: &ClickEvent, window, cx| this.quote_thread(&task, &e.id, &excerpt, window, cx));
+            let under = (!leads).then(|| self.bot_under(&group, &text, e.at, mine, Some(reply_to), cx));
             let files = (!files.is_empty()).then(|| self.bot_files(&bot.id, &group, &files, mine, cx));
-            let empty = text.is_empty() && reply.is_none();
-            let bubble = if mine {
-                Self::thread_owner_bubble(colors)
-                    .children(reply.map(|r| div().pl(px(8.)).border_l_2().border_color(colors.1).truncate().text_size(px(13.)).child(r.snippet)))
-                    .child(super::text::selectable(&group, text))
+            let message = if mine {
+                let empty = text.is_empty() && reply.is_none();
+                let bubble = (!empty).then(|| {
+                    Self::thread_owner_bubble(colors)
+                        .children(reply.map(|r| div().pl(px(8.)).border_l_2().border_color(colors.1).truncate().text_size(px(13.)).child(r.snippet)))
+                        .child(super::text::selectable(&group, text))
+                });
+                div().mt(px(4.)).flex().flex_col().items_end().gap(px(4.)).children(bubble).children(files).children(under)
             } else {
-                div()
-                    .max_w(relative(0.65))
-                    .rounded(px(16.))
-                    .px(px(13.))
-                    .py(px(10.))
-                    .text_size(px(15.))
-                    .line_height(px(24.))
-                    .bg(BOT_BUBBLE)
-                    .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
-                    .child(self.bot_text(&group, &text, &context, cx))
+                div().flex().flex_col().child(self.bot_text(&group, &text, &context, cx)).children(files).children(under)
             };
-            let mut row = div().group(group).flex().items_center().gap(px(6.)).w_full().when(mine, |d| d.justify_end());
-            row = if mine { row.child(reply_action).children((!empty).then_some(bubble)) } else { row.child(bubble).child(reply_action) };
-            messages.push(div().w_full().flex_none().child(row).children(files));
+            messages.push(div().w_full().flex_none().child(message));
         }
         let down =
             crate::delegated::unreachable_host(d, &self.fleet.hosts.list, &self.fleet.hosts.links).map(|host| crate::delegated::unreachable_label(&host));

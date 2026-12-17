@@ -37,7 +37,6 @@ pub(crate) const SURFACE_SOLID: Token = Token::new(0xffffffff, 0x141414ff);
 pub(crate) const WINDOW_SOLID: Token = Token::new(0xf4f4f5ff, 0x121212ff);
 pub(crate) const WELL: Token = Token::new(0xf4f4f5ff, 0x262626ff);
 pub(crate) const GLASS: Token = Token::new(0xfcfcfcff, 0x262626ff);
-pub(crate) const CODE: Token = Token::new(0xf5f5f5ff, 0x2c2c2cff);
 pub(crate) const ACCENT_RING: Token = Token::new(0x11111333, 0xebebeb66);
 pub(crate) const SHADOW: Token = Token::new(0x00000024, 0x00000040);
 
@@ -87,7 +86,7 @@ mod tests {
     #[test]
     fn bot_surfaces_cover_the_ring_painted_under_them() {
         for dark in [false, true] {
-            for surface in [CANVAS, BOT_BUBBLE, CARD, SEARCH_FIELD, COMPOSER_SURFACE, CODE, WELL, SURFACE_SOLID] {
+            for surface in [CANVAS, BOT_BUBBLE, CARD, SEARCH_FIELD, COMPOSER_SURFACE, WELL, SURFACE_SOLID] {
                 assert_eq!(surface.pick(dark) & 0xff, 0xff);
             }
         }

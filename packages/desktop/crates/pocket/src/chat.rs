@@ -15,7 +15,7 @@ mod jump;
 mod locate;
 pub(crate) mod markdown;
 pub(crate) mod mention;
-mod meta;
+pub(crate) mod meta;
 pub(crate) mod pages;
 mod permission;
 mod phase;

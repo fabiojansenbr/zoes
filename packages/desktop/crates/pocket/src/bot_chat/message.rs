@@ -5,6 +5,7 @@ use super::logic::{self, Row, Run};
 use super::text::{Ctx, Follow, LINE, SIZE};
 use super::{Menu, Reply};
 use crate::bots::colors::*;
+use crate::chat::{meta, user_bubble};
 use crate::desktop::Desktop;
 use agents::ItemFile;
 use agents::bots::BotInfo;
@@ -16,14 +17,20 @@ use std::time::Duration;
 use theme::{R_POPOVER, Token, icon};
 use ui::Look;
 
-/// How much of the column a bot's bubble may take.
-const BOT_W: f32 = 0.65;
 const OWNER_PAD: f32 = 9.;
 const ROW_PAD: f32 = 5.;
 const JOIN_GAP: f32 = 4.;
+/// Between two of a bot's messages in a run, as between two blocks of a session's reply.
+const BLOCK_GAP: f32 = 10.;
+/// Over the first of the owner's messages in a run: with what a reply keeps under it, the gap a session's chat leaves
+/// between two exchanges.
+const EXCHANGE_GAP: f32 = 9.;
+/// The line under the owner's message, and the gap over it.
+const UNDER: f32 = 4. + 28.;
 
 pub(super) fn send_shift(text: &str, joined: bool, freed: f32) -> f32 {
-    let padding = OWNER_PAD * 2. + if joined { JOIN_GAP } else { ROW_PAD * 2. };
+    // Joined, it takes over the line under the message before it.
+    let padding = OWNER_PAD * 2. + if joined { JOIN_GAP } else { EXCHANGE_GAP + UNDER + ROW_PAD };
     (text.lines().count() as f32 * LINE + padding - freed).clamp(0., LINE + padding)
 }
 
@@ -102,14 +109,10 @@ fn replied(id: &str, text: &str, to: Option<String>, ink: Token, cx: &mut Contex
         .when_some(to, |d, to| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_jump(&to, cx))))
 }
 
-/// A bubble's corners: `r` all round, but 6 where it hugs the message before or after it on side `left`.
-fn corners(d: Div, r: f32, run: Run, left: bool) -> Div {
+/// The owner's bubble's corners: 18 all round, but 6 on its right where it hugs the message before or after it.
+fn corners(d: Div, run: Run) -> Div {
     let tight = px(6.);
-    let d = d.rounded(px(r));
-    match (left, run.join, run.lead) {
-        (true, j, l) => d.when(j, |d| d.rounded_tl(tight)).when(l, |d| d.rounded_bl(tight)),
-        (false, j, l) => d.when(j, |d| d.rounded_tr(tight)).when(l, |d| d.rounded_br(tight)),
-    }
+    d.rounded(px(18.)).when(run.join, |d| d.rounded_tr(tight)).when(run.lead, |d| d.rounded_br(tight))
 }
 
 fn typing(bot: &BotInfo, label: String, still: bool) -> Div {
@@ -287,8 +290,8 @@ impl Desktop {
 
     fn bot_entry(&mut self, bot: &BotInfo, e: &Entry, run: Run, cx: &mut Context<Self>) -> Div {
         match &e.kind {
-            Kind::Owner { text, reply, files } => self.bot_owner_message(bot, &e.id, text, reply.as_ref(), files, run, cx),
-            Kind::Bot { text, via, stopped, .. } => self.bot_message(bot, e, text, via.as_ref(), *stopped, run, cx),
+            Kind::Owner { text, reply, files } => self.bot_owner_message(bot, e, text, reply.as_ref(), files, run, cx),
+            Kind::Bot { text, via, stopped, live } => self.bot_message(bot, e, text, via.as_ref(), *live, *stopped, run, cx),
             Kind::Act { icon, text } => act(icon, text),
             Kind::NewChat => day(&format!("New chat · {}", logic::day(e.at, crate::util::now_ms()))),
             Kind::StoppedBy { bot: by } => {
@@ -307,53 +310,55 @@ impl Desktop {
         }
     }
 
-    /// The hover tools beside a bubble, on its inner side: Reply, and More with Copy. The owner's read More then Reply.
-    fn bot_tools(&self, bot: &BotInfo, id: &str, text: &str, mine: bool, cx: &mut Context<Self>) -> Div {
-        let group = SharedString::from(format!("bot-msg-{id}"));
-        let button = |name: &str, glyph: &str| {
-            div()
-                .id(SharedString::from(format!("{id}-tool-{name}")))
-                .size(px(28.))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.bg(FILL_3))
-                .child(icon(glyph, if name == "reply" { 19. } else { 16. }, TEXT_2))
+    /// The line under a message, as under one in a session's chat: copy it, reply to it, and when it was sent. A
+    /// `reply` of `None` keeps its room, for a message pocketd hasn't echoed yet.
+    pub(super) fn bot_under(
+        &self,
+        id: &str,
+        text: &str,
+        at: i64,
+        mine: bool,
+        reply: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let key = format!("{id}:message");
+        let copied = self.bot_screens.chat.copied_key().as_deref() == Some(key.as_str());
+        let text = text.to_string();
+        let copy = cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            this.bot_screens.chat.copied(key.clone(), cx);
+        });
+        let (size, glyph) = if mine { (28., 15.) } else { (30., 16.) };
+        let reply = match reply {
+            Some(reply) => meta::action(format!("reply-{id}"), "reply-back", size, glyph, "Reply", reply),
+            None => div().id(SharedString::from(format!("reply-{id}"))).size(px(size)).flex_none(),
         };
-        let mid = id.to_string();
-        let who = if mine { "You".to_string() } else { bot.name.clone() };
-        let reply = Reply { id: mid.clone(), who, text: logic::excerpt(text, 120) };
-        let reply = button("reply", "reply-back").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(reply.clone(), window, cx)));
-        let showing_more = matches!(&self.bot_screens.chat.menu, Some(Menu::Message { id: m, .. }) if m == id);
-        let more = ui::popover_trigger(
-            button("more", "more"),
-            showing_more,
-            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                this.bot_screens.chat.menu = Some(Menu::Message { id: mid.clone(), at: e.position + point(px(-70.), px(22.)) });
-                cx.notify();
-            }),
-        );
-        let row = div().flex_none().flex().items_center();
-        let row = if mine { row.child(more).child(reply) } else { row.child(reply).child(more) };
-        row.when(!showing_more, |d| d.invisible().group_hover(group, |s| s.visible()))
+        if mine {
+            user_bubble::actions(id, copied, copy, Some(reply), Some(at))
+        } else {
+            let retry = None::<fn(&ClickEvent, &mut Window, &mut App)>;
+            meta::meta(id, copied, copy, retry, Some(reply), None, Some(at)).mt(px(4.))
+        }
     }
 
-    /// The frame every message shares: hover group, the lit flash and right-click menu; a message that hugs the one
-    /// before sits close under it.
-    fn bot_frame(&self, id: &str, col: Div, run: Run, cx: &mut Context<Self>) -> Div {
+    /// What the composer quotes to answer message `id`.
+    fn bot_reply_to(bot: &BotInfo, id: &str, text: &str, mine: bool) -> Reply {
+        let who = if mine { "You".to_string() } else { bot.name.clone() };
+        Reply { id: id.to_string(), who, text: logic::excerpt(text, 120) }
+    }
+
+    /// The frame every message shares: the lit flash and right-click menu, `gap` under the
+    /// message before.
+    fn bot_frame(&self, id: &str, col: Div, run: Run, gap: f32, cx: &mut Context<Self>) -> Div {
         let mid = id.to_string();
         let lit = self.bot_screens.chat.is_lit(id);
         column(
             div()
                 .id(SharedString::from(format!("bot-msg-frame-{id}")))
-                .group(SharedString::from(format!("bot-msg-{id}")))
                 .relative()
                 .w_full()
                 .px(px(16.))
-                .pt(px(if run.join { JOIN_GAP } else { ROW_PAD }))
+                .pt(px(gap))
                 .pb(px(if run.lead { 0. } else { ROW_PAD }))
                 .rounded(px(16.))
                 .when(lit, |d| d.bg(ACCENT_TINT))
@@ -372,7 +377,8 @@ impl Desktop {
     }
 
     #[expect(clippy::too_many_arguments, reason = "a message's parts, each drawn once")]
-    fn bot_owner_message(&mut self, bot: &BotInfo, id: &str, text: &str, reply: Option<&Quote>, files: &[ItemFile], run: Run, cx: &mut Context<Self>) -> Div {
+    fn bot_owner_message(&mut self, bot: &BotInfo, e: &Entry, text: &str, reply: Option<&Quote>, files: &[ItemFile], run: Run, cx: &mut Context<Self>) -> Div {
+        let id = e.id.as_str();
         let (fill, ink) = owner_colors(&bot.avatar);
         let (quote, body) = if reply.is_some() { (None, text) } else { quoted(text) };
         let pill = match reply {
@@ -380,10 +386,8 @@ impl Desktop {
             None => quote.map(|q| replied(id, &q, None, ink, cx)),
         };
         let sending = id.starts_with("sending-");
-        let mut tools = (!sending).then(|| self.bot_tools(bot, id, body, true, cx));
-        let beside = |el: Div, tools: Option<Div>| div().w_full().flex().justify_end().items_center().gap(px(4.)).children(tools).child(el);
         let bubble = (!body.is_empty() || pill.is_some()).then(|| {
-            let b = corners(div().min_w_0().max_w(relative(0.78)), 18., run, false)
+            corners(div().min_w_0().max_w(relative(0.78)), run)
                 .bg(fill)
                 .px(px(14.))
                 .py(px(OWNER_PAD))
@@ -391,13 +395,12 @@ impl Desktop {
                 .line_height(px(LINE))
                 .text_color(ink)
                 .children(pill)
-                .children((!body.is_empty()).then(|| super::text::selectable(id, body.to_string())));
-            beside(b, tools.take())
+                .children((!body.is_empty()).then(|| super::text::selectable(id, body.to_string())))
         });
-        // No "Sending" line: pocketd echoes the message within a moment, and the line going would drop the chat a step.
-        let state = (sending && bot.paused).then(|| {
+        // A send shows as its echo will, a moment later, so the echo replacing it doesn't move the chat.
+        let under = if sending && bot.paused {
             div()
-                .mt(px(4.))
+                .h(px(28.))
                 .flex()
                 .items_center()
                 .gap(px(4.))
@@ -405,23 +408,27 @@ impl Desktop {
                 .text_color(TEXT_3)
                 .child(icon("clock", 11., TEXT_3))
                 .child(format!("Held until you wake {}", bot.name))
-        });
+        } else {
+            let reply = Self::bot_reply_to(bot, id, body, true);
+            let reply = (!sending).then(|| cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(reply.clone(), window, cx)));
+            self.bot_under(id, body, e.at, true, reply, cx)
+        };
         let col = div()
             .flex()
             .flex_col()
             .items_end()
             .children(bubble)
-            .children((!files.is_empty()).then(|| beside(self.bot_files(&bot.id, id, files, true, cx), tools.take()).mt(px(8.))))
-            .children(state);
+            .children((!files.is_empty()).then(|| self.bot_files(&bot.id, id, files, true, cx).mt(px(8.))))
+            .when(!run.lead, |d| d.child(under.mt(px(4.))));
         let col = col.when_some(self.bot_screens.chat.rising.get(id), |d, rise| {
             let progress = rise.progress();
             d.when(rise.shift == 0., |d| d.relative().top(px(6. * (1. - progress)))).opacity(progress)
         });
-        self.bot_frame(id, col, run, cx)
+        self.bot_frame(id, col, run, if run.join { JOIN_GAP } else { EXCHANGE_GAP }, cx)
     }
 
     #[expect(clippy::too_many_arguments, reason = "a message's parts, each drawn once")]
-    fn bot_message(&mut self, bot: &BotInfo, e: &Entry, text: &str, via: Option<&Via>, stopped: bool, run: Run, cx: &mut Context<Self>) -> Div {
+    fn bot_message(&mut self, bot: &BotInfo, e: &Entry, text: &str, via: Option<&Via>, live: bool, stopped: bool, run: Run, cx: &mut Context<Self>) -> Div {
         let id = e.id.clone();
         let head = match via {
             Some(Via::Wake(name)) => Some(div().flex().items_center().gap(px(4.)).text_color(TEXT_2).child(icon("clock", 12., TEXT_2)).child(name.clone())),
@@ -450,16 +457,14 @@ impl Desktop {
         let head = head.map(|h| div().min_h(px(18.)).flex().items_center().gap(px(7.)).text_size(px(12.)).child(h));
         let ctx = self.bot_text_ctx(bot, &bot.id, cx);
         let body = self.bot_text(&id, text, &ctx, cx);
-        let bubble = corners(div().min_w_0().max_w(relative(BOT_W)), 16., run, true)
-            .px(px(13.))
-            .py(px(10.))
-            .bg(BOT_BUBBLE)
-            .shadow(vec![ui::ring(SEPARATOR, 0.5)])
-            .child(body);
-        let tools = self.bot_tools(bot, &id, text, false, cx);
-        let line = div().w_full().flex().items_center().gap(px(4.)).child(bubble).child(tools);
-        let col = div().flex().flex_col().items_start().gap(px(8.)).children(head).child(line).children(stopped.then(stopped_chip));
-        self.bot_frame(&id, col, run, cx)
+        // As a session's chat does, the line comes once the reply is whole, and under the last of a run.
+        let under = (!live && !run.lead).then(|| {
+            let reply = Self::bot_reply_to(bot, &id, text, false);
+            let reply = cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(reply.clone(), window, cx));
+            self.bot_under(&id, text, e.at, false, Some(reply), cx)
+        });
+        let col = div().flex().flex_col().children(head.map(|h| h.mb(px(8.)))).child(body.children(stopped.then(stopped_chip))).children(under);
+        self.bot_frame(&id, col, run, if run.join { BLOCK_GAP } else { ROW_PAD }, cx)
     }
 
     /// The menu open over the chat: a message's, or the composer's +.
@@ -473,20 +478,25 @@ impl Desktop {
             Menu::Message { id, at } => {
                 let chat = &self.bot_screens.chat;
                 let entry = chat.entries.iter().chain(&chat.sent).find(|e| e.id == id).cloned();
-                let text = match entry.map(|e| e.kind) {
-                    Some(Kind::Owner { text, .. }) => quoted(&text).1.to_string(),
-                    Some(Kind::Bot { text, .. }) => text,
-                    _ => String::new(),
+                let (text, mine) = match entry.map(|e| e.kind) {
+                    Some(Kind::Owner { text, .. }) => (quoted(&text).1.to_string(), true),
+                    Some(Kind::Bot { text, .. }) => (text, false),
+                    _ => (String::new(), false),
                 };
-                let rows = vec![
-                    ui::menu_row("bot-msg-copy", "copy", "Copy", None)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                            this.bot_screens.chat.menu = None;
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                ];
+                // The way to answer a message inside a run, which has no line under it.
+                let reply = self.shown_bot().filter(|_| !id.starts_with("sending-")).map(|bot| {
+                    let reply = Self::bot_reply_to(&bot, &id, &text, mine);
+                    ui::menu_row("bot-msg-reply", "reply-back", "Reply", None)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.bot_set_reply(reply.clone(), window, cx)))
+                        .into_any_element()
+                });
+                let rows = reply.into_iter().chain([ui::menu_row("bot-msg-copy", "copy", "Copy", None)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        this.bot_screens.chat.menu = None;
+                        cx.notify();
+                    }))
+                    .into_any_element()]);
                 let list = ui::pop(div().occlude().w(px(140.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col()).children(rows).on_mouse_down_out(close);
                 (at, list.into_any_element())
             }
@@ -536,10 +546,10 @@ mod tests {
 
     #[test]
     fn sending_moves_only_the_room_not_freed_by_the_composer() {
-        assert_eq!(send_shift("hi", false, 0.), 52.);
+        assert_eq!(send_shift("hi", false, 0.), 88.);
         assert_eq!(send_shift("again", true, 0.), 46.);
-        assert_eq!(send_shift("one\ntwo\nthree", false, 80.), 20.);
-        assert_eq!(send_shift("hi", false, 80.), 0.);
+        assert_eq!(send_shift("one\ntwo\nthree", false, 80.), 56.);
+        assert_eq!(send_shift("hi", false, 100.), 0.);
     }
 
     #[test]
