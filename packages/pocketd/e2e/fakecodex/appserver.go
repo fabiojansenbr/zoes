@@ -23,6 +23,7 @@ import (
 //	run <cmd>    ask to run cmd, then reply "echo: ran <cmd>" if allowed
 //	ask <q>      ask q by item/tool/requestUserInput, then reply "echo: answers <answers>"
 //	slow <text>  reply after 3s, unless interrupted; a prompt meanwhile joins the reply
+//	await mcp   run the next steering message as an MCP call in this turn
 //	mcp <tool> <json>  call a Zoes tool through the config thread/start gave, or "mcp tools/list", then reply its result
 //	elicit <server> <tool>  ask before calling another server's tool, then reply "echo: elicitation <action>"
 //	call <tool>  call a client-side tool by item/tool/call, then reply "echo: result <json>" or "echo: error <message>"
@@ -356,6 +357,15 @@ func (a *appServer) run(t *liveTurn, text string) {
 		a.runCommand(t, strings.TrimPrefix(text, "run "))
 	case strings.HasPrefix(text, "ask "):
 		a.askUser(t, strings.TrimPrefix(text, "ask "))
+	case text == "await mcp":
+		select {
+		case <-t.stop:
+			a.end(t, "interrupted", "")
+			return
+		case line := <-t.steers:
+			a.user(t, line)
+			a.say(t, a.callMCP(t, line))
+		}
 	case strings.HasPrefix(text, "mcp "):
 		a.say(t, a.callMCP(t, strings.TrimPrefix(text, "mcp ")))
 	case strings.HasPrefix(text, "elicit "):
