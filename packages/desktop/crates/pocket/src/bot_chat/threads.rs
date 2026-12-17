@@ -487,7 +487,16 @@ impl Desktop {
             let task = draft.clone();
             let excerpt = text.clone();
             let reply_to = cx.listener(move |this, _: &ClickEvent, window, cx| this.quote_thread(&task, &e.id, &excerpt, window, cx));
-            let under = (!leads).then(|| self.bot_under(&group, &text, e.at, mine, Some(reply_to), cx));
+            // Inside a run there is no line, so the message shows its own Reply while the pointer is on it.
+            let (under, reply_here) = if leads {
+                let button = ui::icon_button_sized(SharedString::from(format!("reply-{group}")), "reply-back", 28., TEXT_2)
+                    .invisible()
+                    .group_hover(group.clone(), |s| s.visible())
+                    .on_click(reply_to);
+                (None, Some(button))
+            } else {
+                (Some(self.bot_under(&group, &text, e.at, mine, Some(reply_to), cx)), None)
+            };
             let files = (!files.is_empty()).then(|| self.bot_files(&bot.id, &group, &files, mine, cx));
             let message = if mine {
                 let empty = text.is_empty() && reply.is_none();
@@ -496,12 +505,15 @@ impl Desktop {
                         .children(reply.map(|r| div().pl(px(8.)).border_l_2().border_color(colors.1).truncate().text_size(px(13.)).child(r.snippet)))
                         .child(super::text::selectable(&group, text))
                 });
-                div().mt(px(4.)).flex().flex_col().items_end().gap(px(4.)).children(bubble).children(files).children(under)
+                let row = div().w_full().flex().items_center().justify_end().gap(px(6.)).children(reply_here).children(bubble);
+                div().mt(px(4.)).flex().flex_col().items_end().gap(px(4.)).child(row).children(files).children(under)
             } else {
                 let body = super::message::reply_surface(self.bot_text(&group, &text, &context, cx), super::logic::Run::default());
-                div().flex().flex_col().child(body).children(files).children(under)
+                // Over the corner of the text, which keeps its full width.
+                let reply_here = reply_here.map(|b| div().absolute().top_0().right_0().rounded_full().bg(theme::POPOVER).child(b));
+                div().relative().flex().flex_col().child(body).children(files).children(under).children(reply_here)
             };
-            messages.push(div().w_full().flex_none().child(message));
+            messages.push(div().group(group).w_full().flex_none().child(message));
         }
         let down =
             crate::delegated::unreachable_host(d, &self.fleet.hosts.list, &self.fleet.hosts.links).map(|host| crate::delegated::unreachable_label(&host));

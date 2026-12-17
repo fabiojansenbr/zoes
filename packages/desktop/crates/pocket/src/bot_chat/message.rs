@@ -93,6 +93,12 @@ fn quoted(text: &str) -> (Option<String>, &str) {
     if quote.is_empty() { (None, text) } else { (Some(quote.join(" ")), text[end..].trim_start()) }
 }
 
+/// What an owner's message quotes at its head, and its body. One that carries its reply apart says all of its text, `> `
+/// lines and all.
+fn owner_parts(text: &str, replies: bool) -> (Option<String>, &str) {
+    if replies { (None, text) } else { quoted(text) }
+}
+
 fn replied(id: &str, text: &str, to: Option<String>, ink: Token, cx: &mut Context<Desktop>) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("{id}-replied")))
@@ -417,7 +423,7 @@ impl Desktop {
     fn bot_owner_message(&mut self, bot: &BotInfo, e: &Entry, text: &str, reply: Option<&Quote>, files: &[ItemFile], run: Run, cx: &mut Context<Self>) -> Div {
         let id = e.id.as_str();
         let (fill, ink) = owner_colors(&bot.avatar);
-        let (quote, body) = if reply.is_some() { (None, text) } else { quoted(text) };
+        let (quote, body) = owner_parts(text, reply.is_some());
         let pill = match reply {
             Some(q) => Some(replied(id, &q.snippet, Some(q.id.clone()), ink, cx)),
             None => quote.map(|q| replied(id, &q, None, ink, cx)),
@@ -519,7 +525,7 @@ impl Desktop {
                 let chat = &self.bot_screens.chat;
                 let entry = chat.entries.iter().chain(&chat.sent).find(|e| e.id == id).cloned();
                 let (text, mine) = match entry.map(|e| e.kind) {
-                    Some(Kind::Owner { text, .. }) => (quoted(&text).1.to_string(), true),
+                    Some(Kind::Owner { text, reply, .. }) => (owner_parts(&text, reply.is_some()).1.to_string(), true),
                     Some(Kind::Bot { text, .. }) => (text, false),
                     _ => (String::new(), false),
                 };
@@ -582,7 +588,13 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOCK_GAP, JOIN_GAP, ROW_PAD, Run, owner_colors_at, reply_gap, send_shift};
+    use super::{BLOCK_GAP, JOIN_GAP, ROW_PAD, Run, owner_colors_at, owner_parts, reply_gap, send_shift};
+
+    #[test]
+    fn a_message_that_carries_its_reply_keeps_its_own_quoted_lines() {
+        assert_eq!(owner_parts("> keep", true), (None, "> keep"));
+        assert_eq!(owner_parts("> was\nyes", false), (Some("was".into()), "yes"));
+    }
 
     #[test]
     fn filled_replies_in_a_run_hug_and_plain_ones_keep_a_paragraph_apart() {
