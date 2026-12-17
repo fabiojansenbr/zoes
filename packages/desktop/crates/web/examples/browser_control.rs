@@ -47,7 +47,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for stream in listener.incoming().flatten() {
             std::thread::spawn(move || {
                 let mut s = stream;
-                let _ = s.read(&mut [0; 2048]);
+                let mut request = [0; 2048];
+                let read = s.read(&mut request).unwrap_or_default();
+                let request = String::from_utf8_lossy(&request[..read]);
+                if request.starts_with("GET /empty ") {
+                    let _ = s.write_all(b"HTTP/1.0 204 No Content\r\n\r\n");
+                    return;
+                }
+                if request.starts_with("GET /moved ") {
+                    // Long enough for the page before to look settled.
+                    std::thread::sleep(Duration::from_millis(400));
+                    let _ = s.write_all(b"HTTP/1.0 302 Found\r\nLocation: /there\r\n\r\n");
+                    return;
+                }
                 let _ = s.write_all(
                     br#"HTTP/1.0 200 OK
 Content-Type: text/html
@@ -188,6 +200,12 @@ document.querySelector('button').addEventListener('click', event => {
         eprintln!("MP4 {} bytes", bytes.len());
         std::fs::remove_file(path)?;
         p.browser_command("browser_resize", &json!({})).await?;
+        let at = |path: &str| json!({"url":format!("{url}{path}")});
+        assert!(p.browser_command("browser_open", &at("empty")).await.is_err(), "a page with nothing to show didn't open");
+        for (path, lands) in [("moved", "there"), ("there#end", "there#end"), ("", "")] {
+            let opened = p.browser_command("browser_open", &at(path)).await?;
+            assert_eq!(opened["url"], format!("{url}{lands}"));
+        }
         p.park();
         assert!(p.browser_command("browser_snapshot", &json!({})).await.is_err());
         p.place(web::Rect { x: 0., y: 0., width: 900., height: 650. });
@@ -197,6 +215,15 @@ document.querySelector('button').addEventListener('click', event => {
         if !console.to_string().contains("reduced motion") {
             let changed = p.browser_command("browser_act", &click).await;
             assert!(changed.is_err(), "a replaced button must not receive the click");
+            // Work dropped mid-travel, as a cancelled request's is, must not click later.
+            let clicks = async || p.browser_command("browser_console", &json!({})).await.map(|log| log.to_string().matches("pointer reached Save").count());
+            p.browser_command_with_motion("browser_act", &json!({"action":"fill","selector":"#name","value":"drop"}), true).await?;
+            let before = clicks().await?;
+            let dropped = futures::future::select(Box::pin(p.browser_command("browser_act", &click)), async_io::Timer::after(Duration::from_millis(60))).await;
+            assert!(matches!(dropped, futures::future::Either::Right(_)), "the click ended before it could be dropped");
+            drop(dropped);
+            async_io::Timer::after(Duration::from_millis(400)).await;
+            assert_eq!(clicks().await?, before, "a dropped click landed");
             p.browser_command_with_motion("browser_act", &json!({"action":"fill","selector":"#name","value":"cancel"}), true).await?;
             let cancel = async {
                 async_io::Timer::after(Duration::from_millis(60)).await;

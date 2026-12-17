@@ -30,9 +30,16 @@ type Desktop struct {
 	Done <-chan struct{}
 }
 
+// Cancel names the request that stops the one sharing its ID. It has no answer of its own.
+const Cancel = "browser_cancel"
+
 type pending struct {
 	desktop *Desktop
+	agent   string
 	reply   chan Result
+	// The caller has gone, but the desktop may still be acting on the page.
+	// Its chat stays busy until the desktop says that work has ended.
+	abandoned bool
 }
 
 type Bridge struct {
@@ -57,8 +64,7 @@ func (b *Bridge) Connect(d *Desktop) func() {
 		}
 		for id, p := range b.waiting {
 			if p.desktop == d {
-				delete(b.waiting, id)
-				p.reply <- Result{Error: "The browser desktop disconnected"}
+				b.settle(id, p, Result{Error: "The browser desktop disconnected"})
 			}
 		}
 		for i, current := range b.desktops {
@@ -74,9 +80,17 @@ func (b *Bridge) Answer(d *Desktop, id string, result Result) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if p, ok := b.waiting[id]; ok && p.desktop == d {
-		delete(b.waiting, id)
-		p.reply <- result
+		b.settle(id, p, result)
 	}
+}
+
+// settle ends a request with b.mu held.
+func (b *Bridge) settle(id string, p pending, result Result) {
+	delete(b.waiting, id)
+	if p.abandoned {
+		delete(b.busy, p.agent)
+	}
+	p.reply <- result
 }
 
 func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
@@ -111,20 +125,30 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		}
 	}
 	reply := make(chan Result, 1)
-	b.waiting[req.ID] = pending{d, reply}
+	b.waiting[req.ID] = pending{desktop: d, agent: agent, reply: reply}
 	b.busy[agent] = true
 	b.mu.Unlock()
+	abandoned := false
 	defer func() {
 		b.mu.Lock()
+		defer b.mu.Unlock()
+		if p, ok := b.waiting[req.ID]; ok && abandoned {
+			p.abandoned = true
+			b.waiting[req.ID] = p
+			return
+		}
 		delete(b.waiting, req.ID)
 		delete(b.busy, agent)
-		b.mu.Unlock()
 	}()
 	if err := d.Send(ctx, req); err != nil {
 		return nil, err
 	}
 	select {
 	case <-ctx.Done():
+		abandoned = true
+		stop, finish := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer finish()
+		_ = d.Send(stop, Request{req.Type, req.ID, agent, Cancel, json.RawMessage("{}"), time.Now().Add(time.Second).UnixMilli()})
 		return nil, ctx.Err()
 	case <-d.Done:
 		return nil, errors.New("The browser desktop disconnected")

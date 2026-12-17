@@ -7,29 +7,18 @@ import (
 	"testing"
 )
 
-func TestOnlyTheChosenDesktopCanAnswerAndCancellationReleasesTheChat(t *testing.T) {
+func TestOnlyTheChosenDesktopCanAnswer(t *testing.T) {
 	var b Bridge
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
 	d := &Desktop{}
-	attempts := 0
 	d.Send = func(ctx context.Context, r Request) error {
 		if _, err := b.Call(ctx, "a", "browser_stop", nil); err == nil {
 			t.Fatal("concurrent action")
 		}
-		attempts++
 		b.Answer(&Desktop{}, r.ID, Result{Error: "wrong peer"})
-		if attempts == 1 {
-			cancel()
-		} else {
-			b.Answer(d, r.ID, Result{Value: json.RawMessage("{}")})
-		}
+		b.Answer(d, r.ID, Result{Value: json.RawMessage("{}")})
 		return nil
 	}
 	remove := b.Connect(d)
-	if _, err := b.Call(ctx, "a", "browser_open", nil); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
 	if _, err := b.Call(t.Context(), "a", "browser_open", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +26,56 @@ func TestOnlyTheChosenDesktopCanAnswerAndCancellationReleasesTheChat(t *testing.
 	if _, err := b.Call(t.Context(), "a", "browser_open", nil); err == nil {
 		t.Fatal("missing desktop")
 	}
+}
+
+func TestACanceledActionHoldsTheChatUntilItsDesktopStopsOrLeaves(t *testing.T) {
+	var b Bridge
+	var sent []Request
+	var cancel context.CancelFunc
+	connect := func() (*Desktop, func()) {
+		d := &Desktop{Send: func(_ context.Context, r Request) error {
+			if sent = append(sent, r); r.Tool == "browser_act" {
+				cancel()
+			}
+			return nil
+		}}
+		return d, b.Connect(d)
+	}
+	abandon := func() Request {
+		t.Helper()
+		sent = nil
+		var ctx context.Context
+		ctx, cancel = context.WithCancel(t.Context())
+		if _, err := b.Call(ctx, "a", "browser_act", nil); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if len(sent) != 2 || sent[1].Tool != Cancel || sent[1].ID != sent[0].ID || sent[1].AgentID != "a" {
+			t.Fatalf("the desktop was told %+v", sent)
+		}
+		if _, err := b.Call(t.Context(), "a", "browser_open", nil); err == nil || len(sent) != 2 {
+			t.Fatalf("a second action overlapped the first: %v", err)
+		}
+		return sent[0]
+	}
+	free := func() {
+		t.Helper()
+		if len(b.busy) != 0 || len(b.waiting) != 0 {
+			t.Fatalf("still held: %v %v", b.busy, b.waiting)
+		}
+	}
+
+	d, leave := connect()
+	r := abandon()
+	b.Answer(&Desktop{}, r.ID, Result{Error: "wrong peer"})
+	if !b.busy["a"] {
+		t.Fatal("another desktop released the chat")
+	}
+	b.Answer(d, r.ID, Result{Error: "cancelled"})
+	free()
+
+	abandon()
+	leave()
+	free()
 }
 
 func TestBrowserTabStaysOnItsDesktopUntilStopped(t *testing.T) {
