@@ -354,7 +354,7 @@ impl Desktop {
     }
 
     fn thread_owner_bubble((fill, ink): (theme::Token, theme::Token)) -> Div {
-        div().max_w(relative(0.78)).rounded(px(18.)).px(px(14.)).py(px(9.)).text_size(px(15.)).line_height(px(24.)).bg(fill).text_color(ink)
+        super::message::owner_surface(div().max_w(relative(0.78)).rounded(px(18.)), fill).text_size(px(15.)).line_height(px(24.)).text_color(ink)
     }
 
     pub(crate) fn start_request(&self, d: &Delegation) -> Option<(&agents::Permission, String)> {
@@ -492,7 +492,8 @@ impl Desktop {
                 });
                 div().mt(px(4.)).flex().flex_col().items_end().gap(px(4.)).children(bubble).children(files).children(under)
             } else {
-                div().flex().flex_col().child(self.bot_text(&group, &text, &context, cx)).children(files).children(under)
+                let body = super::message::reply_surface(self.bot_text(&group, &text, &context, cx), super::logic::Run::default());
+                div().flex().flex_col().child(body).children(files).children(under)
             };
             messages.push(div().w_full().flex_none().child(message));
         }
