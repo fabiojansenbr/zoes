@@ -81,7 +81,11 @@ func startBot(p *Phone, h *Harness, name string) (bot, home string) {
 	bot = createBot(p, h, name)
 	p.Send(map[string]any{"type": "bot.open", "id": "bo-" + name, "botId": bot})
 	home = botChatOpens(p, bot)
-	p.WaitFor("the kickoff turn's end", turnEnd(home))
+	// The result can arrive while botChatOpens is reading the bot list.
+	// The Home chat's timeline keeps it whichever update came first.
+	h.eventually("the kickoff turn's end", func() bool {
+		return slices.ContainsFunc(timelineItems(p, home), func(it acpItem) bool { return it.Kind == "result" })
+	})
 	return bot, home
 }
 
