@@ -38,3 +38,29 @@ func TestOnlyTheChosenDesktopCanAnswerAndCancellationReleasesTheChat(t *testing.
 		t.Fatal("missing desktop")
 	}
 }
+
+func TestBrowserTabStaysOnItsDesktopUntilStopped(t *testing.T) {
+	var b Bridge
+	connect := func(name string) func() {
+		d := &Desktop{}
+		d.Send = func(_ context.Context, r Request) error {
+			b.Answer(d, r.ID, Result{Value: json.RawMessage(name)})
+			return nil
+		}
+		return b.Connect(d)
+	}
+	check := func(tool, want string) {
+		t.Helper()
+		got, err := b.Call(t.Context(), "a", tool, nil)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: %s %v", tool, got, err)
+		}
+	}
+	defer connect("1")()
+	check("browser_open", "1")
+	defer connect("2")()
+	check("browser_snapshot", "1")
+	check("browser_open", "1")
+	check("browser_stop", "1")
+	check("browser_open", "2")
+}

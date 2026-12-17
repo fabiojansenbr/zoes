@@ -46,6 +46,8 @@ func TestBrowserControlNegotiatesOnlyWithTheLocalOwner(t *testing.T) {
 		if req["type"] != "browser.request" || req["agentId"] != "a1" {
 			t.Fatalf("request: %v", req)
 		}
+		// A repeated eligible hello must preserve the pending request's identity.
+		p.send(`{"type":"hello","id":"repeat","clientId":"desktop","protocolVersion":3,"caps":["registry.v2","browser.v1"]}`)
 		p.send(`{"type":"browser.result","id":` + q(req["id"].(string)) + `,"result":{"value":{"text":"Hello"}}}`)
 		if got := <-done; got != `{"text":"Hello"}` {
 			t.Fatalf("browser reply: %s", got)

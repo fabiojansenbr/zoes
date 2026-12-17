@@ -7,7 +7,7 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
     sync::mpsc::{SyncSender, TrySendError, sync_channel},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tempfile::{Builder, NamedTempFile};
 
@@ -31,7 +31,8 @@ const FPS: u64 = 12;
 pub const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / FPS);
 
 pub struct Clip {
-    frames: SyncSender<String>,
+    frames: Option<SyncSender<String>>,
+    capture: Option<oneshot::Receiver<()>>,
     done: oneshot::Receiver<Result<NamedTempFile, String>>,
 }
 
@@ -82,28 +83,59 @@ impl Clip {
         let mut input = child.stdin.take().ok_or("Missing FFmpeg input")?;
         let (frames, rx) = sync_channel::<String>(2);
         let (tx, done) = oneshot::channel();
+        // A parked tab can stay idle for the entire recording. End the pipe
+        // explicitly, not on an idle timeout, and supervise it outside write_all.
+        let (closed, capture) = oneshot::channel();
+        let (sent, mut written) = oneshot::channel();
         std::thread::spawn(move || {
             let mut count = 0;
-            while let Ok(frame) = rx.recv_timeout(Duration::from_secs(6)) {
+            for frame in rx {
                 let Ok(jpeg) = STANDARD.decode(frame) else { break };
                 if input.write_all(&jpeg).is_err() {
                     break;
                 }
                 count += 1;
             }
+            let _ = sent.send(count);
             drop(input);
-            let ok = child.wait().is_ok_and(|status| status.success());
-            let _ = tx.send(if ok && count > 0 { Ok(file) } else { Err("No video. Check that FFmpeg supports libx264.".into()) });
         });
-        Ok(Self { frames, done })
+        std::thread::spawn(move || {
+            let mut deadline = Instant::now() + Duration::from_secs(70);
+            let mut closing = false;
+            let ok = loop {
+                if !closing && closed.is_canceled() {
+                    closing = true;
+                    deadline = deadline.min(Instant::now() + Duration::from_secs(6));
+                }
+                match child.try_wait() {
+                    Ok(Some(status)) => break status.success(),
+                    Ok(None) if !tx.is_canceled() && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break false;
+                    }
+                }
+            };
+            // Never wait for a writer whose sender is still live.
+            let _ =
+                tx.send(if ok && matches!(written.try_recv(), Ok(Some(1..))) { Ok(file) } else { Err("No video. Check that FFmpeg supports libx264.".into()) });
+        });
+        Ok(Self { frames: Some(frames), capture: Some(capture), done })
     }
 
     pub fn push(&self, frame: String) -> bool {
-        !matches!(self.frames.try_send(frame), Err(TrySendError::Disconnected(_)))
+        self.frames.as_ref().is_some_and(|frames| !matches!(frames.try_send(frame), Err(TrySendError::Disconnected(_))))
     }
 
-    pub async fn finish(self) -> Result<PathBuf, String> {
-        drop(self.frames);
+    /// Finish encoding now, but only persist the file if the caller asks.
+    pub fn seal(&mut self) {
+        self.capture.take();
+        self.frames.take();
+    }
+
+    pub async fn finish(mut self) -> Result<PathBuf, String> {
+        self.seal();
         let file = self.done.await.map_err(|_| "Encoder stopped")??;
         keep(file)
     }

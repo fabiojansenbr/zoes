@@ -40,6 +40,7 @@ type Bridge struct {
 	desktops []*Desktop
 	waiting  map[string]pending
 	busy     map[string]bool
+	owners   map[string]*Desktop // browser_open through browser_stop, even across a second hello
 }
 
 func (b *Bridge) Connect(d *Desktop) func() {
@@ -49,6 +50,17 @@ func (b *Bridge) Connect(d *Desktop) func() {
 	return func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
+		for agent, owner := range b.owners {
+			if owner == d {
+				delete(b.owners, agent)
+			}
+		}
+		for id, p := range b.waiting {
+			if p.desktop == d {
+				delete(b.waiting, id)
+				p.reply <- Result{Error: "The browser desktop disconnected"}
+			}
+		}
 		for i, current := range b.desktops {
 			if current == d {
 				b.desktops = append(b.desktops[:i], b.desktops[i+1:]...)
@@ -88,8 +100,16 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	if b.waiting == nil {
 		b.waiting = make(map[string]pending)
 		b.busy = make(map[string]bool)
+		b.owners = make(map[string]*Desktop)
 	}
-	d := b.desktops[len(b.desktops)-1]
+	d := b.owners[agent]
+	if d == nil {
+		d = b.desktops[len(b.desktops)-1]
+		// Navigation may time out with a usable tab still on this desktop.
+		if tool == "browser_open" {
+			b.owners[agent] = d
+		}
+	}
 	reply := make(chan Result, 1)
 	b.waiting[req.ID] = pending{d, reply}
 	b.busy[agent] = true
@@ -109,6 +129,11 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	case <-d.Done:
 		return nil, errors.New("The browser desktop disconnected")
 	case result := <-reply:
+		if tool == "browser_stop" || result.Error == "Use browser_open first" {
+			b.mu.Lock()
+			delete(b.owners, agent)
+			b.mu.Unlock()
+		}
 		if result.Error != "" {
 			return nil, errors.New(result.Error)
 		}

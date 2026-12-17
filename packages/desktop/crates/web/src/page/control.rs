@@ -62,7 +62,13 @@ impl Page {
     }
 
     pub async fn browser_command_with_motion(&self, tool: &str, args: &Value, reduced: bool) -> Response {
-        self.check_control()?;
+        if tool == "browser_open" {
+            if !self.control_visible() {
+                return Err("Show the agent's browser tab first".into());
+            }
+        } else {
+            self.check_control()?;
+        }
         match tool {
             "browser_open" => {
                 let url = args["url"].as_str().ok_or("Missing URL")?;
