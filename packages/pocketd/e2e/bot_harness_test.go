@@ -74,19 +74,40 @@ func TestABotOnCodexAnswersHandsOffAndStartsOnlyAllowedWorkers(t *testing.T) {
 
 	phone.Prompt(home, "hello")
 	saidBy(phone, home, "echo: hello")
+	phone.WaitFor("the greeting to finish", turnEnd(home))
 
-	phone.Prompt(home, `mcp delegate_task {"task":"review the plan","bot":"Lead"}`)
-	botChatOpens(phone, lead)
+	// The fake's HTTP call can overtake its turn-start notification on
+	// stdio. Let pocketd observe the active turn before delegating.
+	delegate := func(args string) {
+		t.Helper()
+		phone.Prompt(home, "await mcp")
+		phone.WaitStatus(home, "working")
+		phone.Prompt(home, "delegate_task "+args)
+	}
+	// Watch children separately so their updates and the parent's wake
+	// can arrive in either order. A wake after restart clears "resumed".
+	children := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)
+	waitForWake := func() {
+		t.Helper()
+		saidBy(phone, home, "echo: Delegated task ")
+		phone.WaitFor("the bot to finish answering the wake", turnEnd(home))
+	}
 
-	phone.Prompt(home, `mcp delegate_task {"task":"build it","title":"Build","target":{"agent":"pi"},"project":"`+h.Repo+`"}`)
+	delegate(`{"task":"review the plan","bot":"Lead"}`)
+	botChatOpens(children, lead)
+	waitForWake()
+
+	delegate(`{"task":"build it","title":"Build","target":{"agent":"pi"},"project":"` + h.Repo + `"}`)
 	if got := saidBy(phone, home, "Your workers run on"); !strings.Contains(got, "codex or claude") {
 		t.Fatalf("a worker on pi: %s", got)
 	}
-	phone.Prompt(home, `mcp delegate_task {"task":"build it","title":"Build","target":{"agent":"claude"},"project":"`+h.Repo+`"}`)
-	phone.WaitFor("the worker", func(m Message) bool { return m.Type == "agent.update" && m.Agent.Parent == home })
-	if tasks := delegationsOf(phone, home); !slices.ContainsFunc(tasks, func(d proto.Delegation) bool { return d.Title == "Build" && d.Agent == "claude" }) {
+	phone.WaitFor("the refusal to finish", turnEnd(home))
+	delegate(`{"task":"build it","title":"Build","target":{"agent":"claude"},"project":"` + h.Repo + `"}`)
+	children.WaitFor("the worker", func(m Message) bool { return m.Type == "agent.update" && m.Agent.Parent == home })
+	if tasks := delegationsOf(children, home); !slices.ContainsFunc(tasks, func(d proto.Delegation) bool { return d.Title == "Build" && d.Agent == "claude" }) {
 		t.Fatalf("tasks = %+v", tasks)
 	}
+	waitForWake()
 
 	for _, f := range []string{"mcp.json", "instructions.txt"} {
 		os.Remove(filepath.Join(h.Home, ".codex-fake", f))
