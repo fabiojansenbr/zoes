@@ -80,9 +80,7 @@ pub(super) fn prose(key: &str, text: String, bots: &[(String, String, Look)], fo
                 .with_strong(ink.into())
                 .with_link(ink.into())
                 .with_link_underline(TEXT_2.into())
-                .with_list_marker(ink.into())
-                .with_code_border(CODE.into())
-                .with_inline_code(HighlightStyle { color: Some(TEXT.into()), background_color: Some(CODE.into()), ..Default::default() }),
+                .with_list_marker(ink.into()),
         )
         .plugin(links::Links(follow.clone()))
         .plugin(Mentions { bots: bots.to_vec(), follow: follow.clone() })
@@ -154,7 +152,8 @@ impl Desktop {
             .children(code.split('\n').enumerate().map(|(i, l)| {
                 div().whitespace_nowrap().child(selectable(&format!("{key}-{i}"), if l.is_empty() { " ".to_string() } else { l.replace('\t', "    ") }))
             }));
-        div().w_full().rounded(px(12.)).bg(WELL).shadow(vec![ui::ring(HAIRLINE, 1.)]).overflow_hidden().child(head).child(body)
+        // A border, not a ring: a ring is painted behind the whole block and would show through its translucent fill.
+        div().w_full().rounded(px(10.)).bg(theme::ink(0.035)).border_1().border_color(theme::SEPARATOR).overflow_hidden().child(head).child(body)
     }
 
     /// A message's text: prose and code in order, `key` naming it.

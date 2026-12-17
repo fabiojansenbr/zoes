@@ -228,7 +228,7 @@ pub(super) struct Fold {
 }
 
 /// Under a prompt: copy it, and when it was sent.
-pub(super) fn actions(
+pub(crate) fn actions(
     id: &str,
     copied: bool,
     copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
