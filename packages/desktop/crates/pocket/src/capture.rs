@@ -1512,8 +1512,11 @@ const STEPS: &[(&str, Step)] = &[
         d.store.added.push(("desktop::OpenActivity".into(), "cmd-shift-y".into()));
         d.store.added.push(("desktop::OpenPalette".into(), "cmd-shift-p".into()));
     }),
-    ("dark", |d, window, cx| d.set_appearance(WindowAppearance::Dark, window, cx)),
+    ("dark", |d, _, cx| d.set_appearance(WindowAppearance::Dark, cx)),
     ("glass", |_, _, _| theme::set_glass(60)),
+    // What picking a theme in Settings does, where `dark` is the system turning dark.
+    ("pick-dark", |d, _, cx| pick_theme(d, theme::GRAPHITE_DARK, cx)),
+    ("pick-light", |d, _, cx| pick_theme(d, theme::GRAPHITE_LIGHT, cx)),
     ("opaque", |_, _, _| theme::set_glass(100)),
     // `CAPTURE_BACKGROUND` is the picture's path.
     ("background", |d, _, cx| {
@@ -2765,13 +2768,18 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     let a = &mut d.store.appearance;
     (a.mode, a.theme, a.day, a.night) = (store::Mode::System, None, None, None);
     d.themes = Default::default();
-    d.set_appearance(WindowAppearance::Light, window, cx);
+    d.set_appearance(WindowAppearance::Light, cx);
     syntax(d, store::SyntaxTheme::Graphite, cx);
     (d.store.appearance.added, d.store.appearance.removed) = (None, None);
     theme::set_diff_colors(None, None);
     (d.store.appearance.accent, d.store.appearance.ui_font, d.store.appearance.code_font, d.store.appearance.code_size) = (None, None, None, None);
     theme::set_fonts(None, None, cx);
     theme::set_accent(None, cx);
+}
+
+fn pick_theme(d: &mut Desktop, id: &str, cx: &mut Context<Desktop>) {
+    d.store.appearance.theme = Some(id.into());
+    d.apply_theme(cx);
 }
 
 /// Waits for the latest git refresh to land, then lays out a frame: nothing else draws a hidden window.
