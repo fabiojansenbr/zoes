@@ -204,6 +204,48 @@ func TestAnAskAnsweredOnTheHostWhileTheLinkWasDownIsClosedHereOnceItsHelloIsThro
 	}
 }
 
+type askItems struct {
+	Mirror
+	got []proto.AgentStream
+}
+
+func (m *askItems) Item(session string, epoch int64, it proto.Item) {
+	m.got = append(m.got, proto.NewAgentStream(session, epoch, it))
+}
+
+func TestAHostMirrorsAnAskAndItsAnswerBeforeTheTurnEnds(t *testing.T) {
+	m := &askItems{}
+	r := newRemote(&Manager{Mirror: m}, "devbox", nil)
+	r.tracked["home"] = true
+	r.seq["home"] = 2
+	send := func(agent string, item proto.Item) {
+		t.Helper()
+		raw, err := json.Marshal(proto.NewAgentStream(agent, 3, item))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.frame("agent.stream", raw)
+	}
+	ask := &proto.Ask{RequestID: "req", ToolName: "Bash", Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}
+	item := proto.Item{ID: "i4", Seq: 4, Kind: "ask", Ask: ask}
+	send("other", item)
+	send("home", proto.Item{ID: "i3", Seq: 3, Kind: "user", Text: "run ls"})
+	send("home", item)
+	ask.Answer = proto.AnswerAlways
+	send("home", item)
+	if len(m.got) != 2 || m.got[0].Item.Ask.Answer != "" || m.got[1].Item.Ask.Answer != proto.AnswerAlways {
+		t.Fatalf("expected the pending and answered card, got %+v", m.got)
+	}
+	for _, got := range m.got {
+		if got.AgentID != "devbox/home" || got.Epoch != 3 || got.Item.ID != "i4" || got.Item.Ask.RequestID != "devbox/req" {
+			t.Fatalf("wrong mirrored ask: %+v", got)
+		}
+	}
+	if r.seq["home"] != 2 {
+		t.Fatal("the streamed ask skipped an unseen timeline item")
+	}
+}
+
 type seqs struct {
 	Mirror
 	got []int64

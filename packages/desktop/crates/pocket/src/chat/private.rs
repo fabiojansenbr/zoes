@@ -125,12 +125,17 @@ impl Desktop {
             cx.background_executor().timer(ttl).await;
             this.update(cx, |d, cx| {
                 let Some(card) = d.chats.private.get_mut(&agent) else { return };
+                let request = card.request.id.clone();
                 if card.reference() != reference || matches!(card.state, State::Ready(_)) != ready {
                     return;
                 }
                 // Keep typing out of the normal composer if the request
                 // disappears while a user is still entering the value.
+                let asking = matches!(card.state, State::Asking(_));
                 card.state = State::Expired;
+                if asking {
+                    d.outbox.local.browser_result(&request, Ok(json!({"ok":false})));
+                }
                 cx.notify();
             })
             .ok();
@@ -156,13 +161,20 @@ impl Desktop {
         cx.notify()
     }
 
+    /// Ends `request`, whose caller has gone: an interrupted tool must not leave an actionable card behind. A value on
+    /// its way to its destination isn't recalled, and answers once it is done.
     pub(crate) fn withdraw_private(&mut self, agent: &str, request: &str, cx: &mut Context<Self>) {
+        let refuse = || self.outbox.local.browser_result(request, Ok(json!({"ok":false})));
         if self.chats.validating_private.get(agent).is_some_and(|id| id == request) {
             self.chats.validating_private.remove(agent);
+            refuse();
         }
         if let Some(card) = self.chats.private.get_mut(agent)
             && card.request.id == request
         {
+            if matches!(card.state, State::Asking(_)) {
+                refuse();
+            }
             card.state = State::Expired;
             cx.notify();
         }

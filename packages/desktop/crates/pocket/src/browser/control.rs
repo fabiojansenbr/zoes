@@ -2,7 +2,7 @@
 //! Never acquire a tab by URL or by focus: either could be the user's.
 use super::Surface;
 use crate::desktop::Desktop;
-use agents::browser::Request;
+use agents::browser::{self, Request};
 use futures::channel::oneshot;
 use gpui_kit::*;
 use serde_json::json;
@@ -18,11 +18,19 @@ pub(super) struct Driver {
     page: Weak<Surface>,
     recording: Option<Recording>,
     filling: bool,
+    running: Option<Running>,
 }
 
 struct Recording {
     stop: oneshot::Sender<()>,
-    task: Task<Clip>,
+    /// The clip, and why it ended before it was asked to.
+    task: Task<(Clip, Option<String>)>,
+}
+
+/// The request under way. Dropping it stops the work at its next step and answers the request.
+struct Running {
+    request: String,
+    _task: Task<()>,
 }
 
 impl Driver {
@@ -59,6 +67,14 @@ impl Desktop {
         }
     }
 
+    fn cancel_browser_request(&mut self, req: &Request, cx: &mut Context<Self>) {
+        self.withdraw_private(&req.agent_id, &req.id, cx);
+        for driver in self.browsers.tabs.values_mut().filter_map(|b| b.driver.as_mut()) {
+            driver.running.take_if(|r| r.request == req.id);
+        }
+    }
+
+    /// The pane showing the calling chat, be it its own tab or one of its owner's opened on it.
     pub(crate) fn caller_pane(&self, agent: &str, cx: &App) -> Option<PaneId> {
         let terminal = &self.agents.get(agent)?.terminal_id;
         self.workspaces
@@ -66,7 +82,7 @@ impl Desktop {
             .get(&self.session_tree(cx)?)?
             .shown()
             .into_iter()
-            .find_map(|(pane, tab)| matches!(tab, Tab::Term(id) if id == terminal).then_some(pane))
+            .find_map(|(pane, tab)| matches!(tab, Tab::Term(id) if self.delegated_term(id) == *terminal).then_some(pane))
     }
 
     pub(crate) fn credential_page(&self, agent: &str) -> Option<(u64, Rc<Surface>)> {
@@ -94,89 +110,88 @@ impl Desktop {
     }
 
     pub(crate) fn browser_request(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
-        if req.tool == "cancel_secret" {
-            return self.withdraw_private(&req.agent_id, &req.id, cx);
+        if req.tool == browser::CANCEL {
+            return self.cancel_browser_request(&req, cx);
         }
         if req.expired() {
-            if req.tool == "use_secret" {
-                self.outbox.local.browser_result(&req.id, Ok(json!({"ok":false})));
-            }
-            return;
+            return self.outbox.local.browser_reply(&req).refuse("Browser request expired");
         }
         if matches!(req.tool.as_str(), "request_secret" | "use_secret") {
             return self.private_request(req, window, cx);
         }
-        let out = self.outbox.local.clone();
-        let refuse = |why: &str| out.browser_result(&req.id, Err(why.into()));
+        let reply = self.outbox.local.browser_reply(&req);
         let tab = self.browsers.tabs.iter().find_map(|(&id, b)| b.driver.as_ref().filter(|d| d.agent == req.agent_id).map(|_| id));
         let Some(id) = tab else {
             if req.tool != "browser_open" {
-                return refuse("Use browser_open first");
+                return reply.refuse("Use browser_open first");
             }
-            let Some(pane) = self.caller_pane(&req.agent_id, cx) else { return refuse("Show the calling chat on this desktop first") };
+            let Some(pane) = self.caller_pane(&req.agent_id, cx) else { return reply.refuse("Show the calling chat on this desktop first") };
             if self.overlay.is_some() {
-                return refuse("Dismiss the open dialog before opening a browser");
+                return reply.refuse("Dismiss the open dialog before opening a browser");
             }
-            let Some(url) = req.args["url"].as_str().and_then(|s| url::Url::parse(s).ok()) else { return refuse("Invalid browser URL") };
+            let Some(url) = req.args["url"].as_str().and_then(|s| url::Url::parse(s).ok()) else { return reply.refuse("Invalid browser URL") };
             if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
-                return refuse("Only HTTP(S) without credentials is supported");
+                return reply.refuse("Only HTTP(S) without credentials is supported");
             }
             let place = self.beside_chat(Place::Pane(Some(pane)), cx);
-            let Some(tree) = self.place(cx) else { return refuse("Cannot open the browser") };
+            let Some(tree) = self.place(cx) else { return reply.refuse("Cannot open the browser") };
             let id = self.browsers.open();
-            let Some(b) = self.browsers.tabs.get_mut(&id) else { return refuse("Cannot open the browser") };
+            let Some(b) = self.browsers.tabs.get_mut(&id) else { return reply.refuse("Cannot open the browser") };
             b.private = true;
             b.controlled.set(true);
             self.browse(id, "about:blank".into(), window, cx);
-            let Some(b) = self.browsers.tabs.get_mut(&id) else { return refuse("Cannot open the browser") };
+            let Some(b) = self.browsers.tabs.get_mut(&id) else { return reply.refuse("Cannot open the browser") };
             let Some(page) = b.page.clone() else {
                 self.browsers.tabs.remove(&id);
-                return refuse("The in-app browser isn't available");
+                return reply.refuse("The in-app browser isn't available");
             };
             if let Err(e) = page.start_control(url.as_str()) {
                 self.browsers.tabs.remove(&id);
-                return refuse(&e);
+                return reply.refuse(&e);
             }
-            b.driver = Some(Driver { agent: req.agent_id, page: Rc::downgrade(&page), recording: None, filling: false });
+            let weak = Rc::downgrade(&page);
+            let task = cx.spawn(async move |_, _| reply.send(page.wait_for_page().await));
+            b.driver =
+                Some(Driver { agent: req.agent_id, page: weak, recording: None, filling: false, running: Some(Running { request: req.id, _task: task }) });
             self.publish_browser(&tree, id, place, cx);
-            cx.spawn(async move |_, _| {
-                out.browser_result(&req.id, page.wait_for_page().await);
-            })
-            .detach();
             return;
         };
         let shown = self.browsers.shown.contains(&id);
-        let Some(b) = self.browsers.tabs.get_mut(&id) else { return refuse("Browser tab closed") };
+        let Some(b) = self.browsers.tabs.get_mut(&id) else { return reply.refuse("Browser tab closed") };
         if req.tool == "browser_stop" {
             b.stop_driver();
             cx.notify();
-            return out.browser_result(&req.id, Ok(json!({"stopped":true})));
+            return reply.send(Ok(json!({"stopped":true})));
         }
-        let Some(driver) = b.driver.as_mut() else { return refuse("No browser control") };
+        let Some(driver) = b.driver.as_mut() else { return reply.refuse("No browser control") };
         if driver.filling {
-            return refuse("Private delivery in progress");
+            return reply.refuse("Private delivery in progress");
         }
         if req.tool == "browser_record" && req.args["action"] == "stop" {
-            let Some(recording) = driver.recording.take() else { return refuse("No recording") };
+            let Some(recording) = driver.recording.take() else { return reply.refuse("No recording") };
             let _ = recording.stop.send(());
             cx.notify();
-            cx.spawn(async move |_, cx| {
-                let clip = recording.task.await;
+            let task = cx.spawn(async move |_, cx| {
+                let (clip, cut) = recording.task.await;
                 let result = cx.background_spawn(async move { clip.finish().await }).await;
-                out.browser_result(&req.id, result.map(|path| json!({"path":path})));
-            })
-            .detach();
+                reply.send(result.map(|path| match cut {
+                    Some(why) => json!({"path":path,"endedEarly":why}),
+                    None => json!({"path":path}),
+                }));
+            });
+            driver.running = Some(Running { request: req.id, _task: task });
             return;
         }
         if !shown || b.asking.is_some() {
-            return refuse("Show the browser tab and dismiss any dialogs first");
+            return reply.refuse("Show the browser tab and dismiss any dialogs first");
         }
-        let Some(page) = b.page.clone() else { return refuse("Page closed") };
+        let Some(page) = b.page.clone() else { return reply.refuse("Page closed") };
         if req.tool == "browser_record" {
             if driver.recording.is_some() {
-                return refuse("Recording already started");
+                return reply.refuse("Recording already started");
             }
-            cx.spawn(async move |this, cx| {
+            let request = req.id.clone();
+            let task = cx.spawn(async move |this, cx| {
                 let clip = cx.background_spawn(async { Clip::start() }).await;
                 let result = this.update(cx, |d, cx| {
                     let mut clip = clip?;
@@ -193,6 +208,7 @@ impl Desktop {
                     let weak = driver.page.clone();
                     let task = cx.spawn(async move |this, cx| {
                         let start = Instant::now();
+                        let mut cut = None;
                         while start.elapsed() < Duration::from_secs(60) && matches!(stopped.try_recv(), Ok(None)) {
                             let tick = cx.background_executor().timer(web::media::FRAME_INTERVAL);
                             let Some(page) = weak.upgrade() else { break };
@@ -206,7 +222,10 @@ impl Desktop {
                                     tick.await;
                                     continue;
                                 }
-                                Err(_) => break,
+                                Err(why) => {
+                                    cut = Some(why);
+                                    break;
+                                }
                             };
                             if !clip.push(frame) {
                                 break;
@@ -216,24 +235,25 @@ impl Desktop {
                         clip.seal();
                         drop(stopped);
                         let _ = this.update(cx, |_, cx| cx.notify());
-                        clip
+                        (clip, cut)
                     });
                     driver.recording = Some(Recording { stop, task });
                     cx.notify();
                     Ok(json!({"recording":true}))
                 });
-                if let Ok(reply) = result {
-                    out.browser_result(&req.id, reply)
+                if let Ok(result) = result {
+                    reply.send(result)
                 }
-            })
-            .detach();
+            });
+            driver.running = Some(Running { request, _task: task });
             return;
         }
         if req.tool == "browser_resize" && driver.capturing() {
-            return refuse("Stop recording before resizing");
+            return reply.refuse("Stop recording before resizing");
         }
         let reduced = cx.reduce_motion();
-        cx.spawn(async move |_, cx| {
+        let request = req.id.clone();
+        let task = cx.spawn(async move |_, cx| {
             let result = if req.tool == "browser_screenshot" {
                 match page.capture_viewport(false).await {
                     Ok(data) => cx.background_spawn(async move { web::media::save_png(data) }).await.map(|path| json!({"path":path})),
@@ -242,8 +262,8 @@ impl Desktop {
             } else {
                 page.browser_command_with_motion(&req.tool, &req.args, reduced).await
             };
-            out.browser_result(&req.id, result);
-        })
-        .detach();
+            reply.send(result);
+        });
+        driver.running = Some(Running { request, _task: task });
     }
 }

@@ -1,6 +1,6 @@
 //! Only the session's private page attaches an in-process DevTools observer.
 //! There is no debugging listener and no agent-supplied script or method name.
-use super::super::control::origin;
+use super::super::control::{Navigation, origin};
 use super::Page;
 use cef::*;
 use futures::{FutureExt, channel::oneshot, select};
@@ -23,6 +23,7 @@ pub(super) struct Control {
     serial: Cell<i32>,
     replies: Replies,
     console: RefCell<VecDeque<Value>>,
+    pub(super) navigation: Navigation,
 }
 
 impl Control {
@@ -80,8 +81,17 @@ impl Page {
         let initial = origin(url).ok_or("Use an HTTP or HTTPS URL without credentials")?;
         control.origin.replace(Some(initial));
         self.set_downloads(false);
-        self.load(url);
+        self.navigate(url);
         Ok(())
+    }
+
+    pub(in crate::page) fn navigate(&self, url: &str) {
+        self.navigation().ask();
+        self.load(url);
+    }
+
+    pub(in crate::page) fn navigation(&self) -> &Navigation {
+        &self.shared.control.navigation
     }
 
     pub fn stop_control(&self) {

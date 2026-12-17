@@ -65,23 +65,35 @@ func turnEnd(agent string) func(Message) bool {
 // botChatOpens waits for a Home chat of bot that is not one of notThese to be the one the bot list names, which is
 // once its history is the bot's.
 func botChatOpens(p *Phone, bot string, notThese ...string) string {
-	var home, terminal string
+	home, _ := botChatOpening(p, bot, notThese...)
+	return home
+}
+
+// botChatOpening is botChatOpens, saying also whether a turn of that chat ended before the list named it.
+func botChatOpening(p *Phone, bot string, notThese ...string) (home string, ended bool) {
+	var terminal string
 	p.WaitFor("the bot's Home chat", func(m Message) bool {
 		if m.Type == "agent.update" && strings.Contains(m.Raw, `"botId":"`+bot+`"`) && m.Agent.Status != "closed" && !slices.Contains(notThese, m.Agent.ID) {
 			home, terminal = m.Agent.ID, m.Agent.TerminalID
 		}
 		return home != ""
 	})
-	waitBot(p, "the bot list to name the new chat", bot, func(b proto.BotInfo) bool { return b.TerminalID == terminal })
-	return home
+	p.WaitFor("the bot list to name the new chat", func(m Message) bool {
+		ended = ended || turnEnd(home)(m)
+		return slices.ContainsFunc(botList(m), func(b proto.BotInfo) bool { return b.ID == bot && b.TerminalID == terminal })
+	})
+	return home, ended
 }
 
-// startBot makes a bot and opens its Home chat, past the first-run kickoff turn.
+// startBot makes a bot and opens its Home chat, past the first-run kickoff turn. It reads that turn's end off the
+// stream, whichever side of the bot list it comes, so the next turnEnd is the next turn's.
 func startBot(p *Phone, h *Harness, name string) (bot, home string) {
 	bot = createBot(p, h, name)
 	p.Send(map[string]any{"type": "bot.open", "id": "bo-" + name, "botId": bot})
-	home = botChatOpens(p, bot)
-	p.WaitFor("the kickoff turn's end", turnEnd(home))
+	home, ended := botChatOpening(p, bot)
+	if !ended {
+		p.WaitFor("the kickoff turn's end", turnEnd(home))
+	}
 	return bot, home
 }
 

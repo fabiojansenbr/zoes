@@ -1,6 +1,9 @@
 //! Native private tabs. WebView2 provides the same in-process DevTools calls as
 //! CEF. WKWebView uses its public script, page zoom and snapshot interfaces.
-use super::{Page, control::origin};
+use super::{
+    Page,
+    control::{Navigation, jumps_within, origin},
+};
 use futures::{FutureExt, channel::oneshot, select};
 use serde_json::Value;
 #[cfg(target_os = "windows")]
@@ -17,6 +20,7 @@ pub(super) struct Control {
     dedicated: bool,
     origin: RefCell<Option<String>>,
     loading: Cell<bool>,
+    navigation: Navigation,
     #[cfg(wkwebview)]
     viewport: Cell<Option<(u32, u32)>>,
 }
@@ -27,6 +31,7 @@ impl Control {
             dedicated,
             origin: RefCell::default(),
             loading: Cell::new(false),
+            navigation: Navigation::default(),
             #[cfg(wkwebview)]
             viewport: Cell::default(),
         }
@@ -49,7 +54,12 @@ impl Control {
     }
     pub(super) fn loaded(&self, event: &PageLoadEvent, url: &str) {
         if self.origin.borrow().is_some() && self.allows(url) {
-            self.loading.set(matches!(event, PageLoadEvent::Started));
+            // Both engines report a page started once it commits, so one that never does ends in the caller's timeout.
+            let started = matches!(event, PageLoadEvent::Started);
+            self.loading.set(started);
+            if started {
+                self.navigation.commit();
+            }
         }
     }
     #[cfg(wkwebview)]
@@ -98,8 +108,21 @@ impl Page {
         self.control.origin.replace(Some(first));
         self.set_downloads(false);
         self.control.loading.set(true);
-        self.load(url);
+        self.navigate(url);
         Ok(())
+    }
+
+    pub(super) fn navigate(&self, url: &str) {
+        self.navigation().ask();
+        // Neither engine reports a jump within the page.
+        if self.url().is_some_and(|from| jumps_within(&from, url)) {
+            self.navigation().commit();
+        }
+        self.load(url);
+    }
+
+    pub(super) fn navigation(&self) -> &Navigation {
+        &self.control.navigation
     }
 
     pub fn stop_control(&self) {

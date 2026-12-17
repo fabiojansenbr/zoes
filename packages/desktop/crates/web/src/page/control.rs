@@ -1,10 +1,66 @@
 //! The command surface shared by CEF, WebView2 and WKWebView.
 use super::Page;
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 use url::Url;
 
 type Response = Result<Value, String>;
+
+/// How far the page the agent last asked for has got. Until it commits, the one it replaces is still on screen, and
+/// stays there when the server has nothing to show (a 204 or a download).
+#[derive(Default)]
+pub(super) struct Navigation(Cell<Stage>);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Stage {
+    #[default]
+    Idle,
+    Asked,
+    /// The engine took it up. A failure before this is an older page's, dropped to make way.
+    Begun,
+    Committed,
+    Failed,
+}
+
+impl Navigation {
+    pub(super) fn ask(&self) {
+        self.0.set(Stage::Asked);
+    }
+
+    #[cfg_attr(not(any(chromium, test)), expect(dead_code, reason = "wry doesn't say which page a failure is of"))]
+    pub(super) fn begin(&self) {
+        if self.0.get() == Stage::Asked {
+            self.0.set(Stage::Begun);
+        }
+    }
+
+    /// Only the page asked for commits here: one the page goes to later is its own doing. A jump within the page
+    /// commits without beginning.
+    pub(super) fn commit(&self) {
+        if matches!(self.0.get(), Stage::Asked | Stage::Begun) {
+            self.0.set(Stage::Committed);
+        }
+    }
+
+    #[cfg_attr(not(any(chromium, test)), expect(dead_code, reason = "wry doesn't say which page a failure is of"))]
+    pub(super) fn fail(&self) {
+        if self.0.get() == Stage::Begun {
+            self.0.set(Stage::Failed);
+        }
+    }
+}
+
+/// Whether going from `from` to `to` only jumps within the page, which loads nothing.
+#[cfg_attr(chromium, cfg_attr(not(test), expect(dead_code, reason = "Chromium reports the jump as a commit")))]
+pub(super) fn jumps_within(from: &str, to: &str) -> bool {
+    let (Ok(mut from), Ok(mut to)) = (Url::parse(from), Url::parse(to)) else { return false };
+    if from == to || to.fragment().is_none() {
+        return false;
+    }
+    from.set_fragment(None);
+    to.set_fragment(None);
+    from == to
+}
 
 pub(super) fn origin(url: &str) -> Option<String> {
     let u = Url::parse(url).ok()?;
@@ -18,7 +74,11 @@ impl Page {
             if !self.control_active() {
                 return Err("Browser control ended".into());
             }
-            if !self.page_loading() && self.check_control().is_ok() {
+            let stage = self.navigation().0.get();
+            if stage == Stage::Failed {
+                return Err("The page didn't open. The server may be down, or have sent a download or nothing to show.".into());
+            }
+            if stage == Stage::Committed && !self.page_loading() && self.check_control().is_ok() {
                 return Ok(json!({"opened":true,"url":self.url()}));
             }
         }
@@ -102,7 +162,7 @@ impl Page {
                 if !self.same_origin(url) {
                     return Err("Stop this tab before opening another origin".into());
                 }
-                self.load(url);
+                self.navigate(url);
                 self.wait_for_page().await
             }
             #[cfg(wkwebview)]
@@ -138,9 +198,10 @@ impl Page {
                 if args["action"] == "click" {
                     let x = value["x"].as_f64().ok_or("Missing click position")?;
                     let y = value["y"].as_f64().ok_or("Missing click position")?;
-                    for event in ["mousePressed", "mouseReleased"] {
-                        self.command("Input.dispatchMouseEvent", json!({"type":event,"x":x,"y":y,"button":"left","clickCount":1})).await?;
-                    }
+                    let mouse = |event| self.command("Input.dispatchMouseEvent", json!({"type":event,"x":x,"y":y,"button":"left","clickCount":1}));
+                    // Sent together, so a request cancelled here can't leave the button held down.
+                    let (down, up) = futures::join!(mouse("mousePressed"), mouse("mouseReleased"));
+                    down.and(up)?;
                     return Ok(json!({"performed":"click"}));
                 }
                 #[cfg(not(wkwebview))]
@@ -154,14 +215,49 @@ impl Page {
                         "ArrowDown" => 40,
                         _ => return Err("Unsupported key".into()),
                     };
-                    for event in ["keyDown", "keyUp"] {
-                        let text = if key == "Enter" && event == "keyDown" { "\r" } else { "" };
-                        self.command("Input.dispatchKeyEvent", json!({"type":event,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text})).await?;
-                    }
+                    let press = |event, text| {
+                        self.command("Input.dispatchKeyEvent", json!({"type":event,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text}))
+                    };
+                    let (down, up) = futures::join!(press("keyDown", if key == "Enter" { "\r" } else { "" }), press("keyUp", ""));
+                    down.and(up)?;
                 }
                 Ok(value)
             }
             _ => Err("Unknown browser command".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn after(steps: &[fn(&Navigation)]) -> Stage {
+        let n = Navigation::default();
+        steps.iter().for_each(|step| step(&n));
+        n.0.get()
+    }
+
+    #[test]
+    fn only_the_page_asked_for_opens_or_fails() {
+        use Navigation as N;
+        assert_eq!(after(&[N::ask, N::begin, N::commit]), Stage::Committed);
+        assert_eq!(after(&[N::ask, N::begin, N::fail]), Stage::Failed);
+        // The page before it, still loading, is dropped first.
+        assert_eq!(after(&[N::ask, N::fail, N::begin]), Stage::Begun);
+        // A jump within the page.
+        assert_eq!(after(&[N::ask, N::commit]), Stage::Committed);
+        // Where the page goes next on its own.
+        assert_eq!(after(&[N::ask, N::begin, N::commit, N::begin, N::fail]), Stage::Committed);
+        assert_eq!(after(&[N::ask, N::begin, N::commit, N::ask]), Stage::Asked);
+    }
+
+    #[test]
+    fn only_a_new_fragment_of_the_same_page_jumps_within_it() {
+        let page = "http://localhost:5173/a?q=1#top";
+        assert!(jumps_within(page, "http://localhost:5173/a?q=1#end"));
+        for url in [page, "http://localhost:5173/a?q=1", "http://localhost:5173/a#end", "http://localhost:5173/b?q=1#end"] {
+            assert!(!jumps_within(page, url), "{url}");
         }
     }
 }
