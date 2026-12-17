@@ -246,7 +246,10 @@ pub(crate) fn rows_from(rows: &mut Vec<Row>, t: &Transcript, from: usize, pendin
         for (b, block) in turn.blocks.iter().enumerate().skip(work.max(lead)) {
             plain(rows, ix, b, block);
         }
-        if turn.end.is_some() {
+        let only_compacted = turn.prompt.is_none() && matches!(turn.blocks.as_slice(), [Block::Compacted { .. }]);
+        if let Some(end) = &turn.end
+            && (!only_compacted || matches!(end, End::Failed { .. }))
+        {
             rows.push(Row::End { turn: ix });
         }
     }
@@ -657,7 +660,7 @@ mod tests {
     }
 
     fn turn(id: &str, blocks: Vec<Block>, end: Option<End>) -> Turn {
-        Turn { id: id.into(), prompt: Some(msg("go")), blocks, end }
+        Turn { handoff: None, id: id.into(), prompt: Some(msg("go")), blocks, end }
     }
 
     fn one(blocks: Vec<Block>) -> Transcript {
@@ -751,6 +754,16 @@ mod tests {
 
     fn todos(text: &str) -> Block {
         Block::Todos { id: text.into(), todos: vec![crate::Todo { text: text.into(), status: crate::TodoStatus::Pending }] }
+    }
+
+    #[test]
+    fn a_standalone_compaction_has_no_reply_footer_but_still_shows_errors() {
+        let compact = Turn { prompt: None, ..turn("c", vec![Block::Compacted { id: "c".into(), auto: false }], done()) };
+        let mut t = Transcript { turns: vec![compact] };
+        assert_eq!(ids_of(&t), ["c#0"]);
+
+        t.turns[0].end = Some(End::Failed { error: "failed".into(), duration_ms: 1 });
+        assert_eq!(ids_of(&t), ["c#0", "c#end"]);
     }
 
     #[test]
@@ -857,8 +870,9 @@ mod tests {
         assert_eq!(rows(&ended, 0, false).last(), Some(&Row::End { turn: 0 }));
         assert_eq!(rows(&ended, 1, true)[4..], [Row::Pending(0), Row::Working]);
         assert_eq!(rows(&ended, 1, false)[4..], [Row::Pending(0)], "a send not delivered waits on no one");
-        let compacted =
-            Transcript { turns: vec![Turn { id: "c".into(), prompt: None, blocks: vec![Block::Compacted { id: "c".into(), auto: true }], end: None }] };
+        let compacted = Transcript {
+            turns: vec![Turn { handoff: None, id: "c".into(), prompt: None, blocks: vec![Block::Compacted { id: "c".into(), auto: true }], end: None }],
+        };
         assert_eq!(rows(&compacted, 0, false), vec![Row::Compacted { turn: 0, block: 0 }]);
     }
 
@@ -953,6 +967,7 @@ mod tests {
             })
         };
         let own = Turn {
+            handoff: None,
             id: "n1".into(),
             prompt: None,
             blocks: vec![Block::Text(Message { id: "r".into(), at: 10_500, text: "It found two.".into() })],

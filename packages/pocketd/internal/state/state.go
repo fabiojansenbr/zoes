@@ -26,11 +26,30 @@ type Launch struct {
 	Effort string `json:"effort,omitempty"`
 	// Options are the model's own settings, by the agent's id for each, as Cursor's "fast".
 	Options map[string]string `json:"options,omitempty"`
-	// Bot is the Software house Bot a claude runs as, read from its --agent and --add-dir.
+	// Bot is who a claude runs as: its run, read back from the preamble file in its argv.
 	Bot *bots.Bot `json:"bot,omitempty"`
 }
 
+// RunBot is who a run is, from pocketd's store; serve sets it. nil reads a run back with its id alone.
+var RunBot func(run string) *bots.Bot
+
+// PreviousChat remembers one native session per provider. Only a cursor
+// and native identifiers are saved here. Content lives in the timeline.
+type PreviousChat struct {
+	Provider     string `json:"provider"`
+	Conversation string `json:"conversation"`
+	Account      string `json:"account,omitempty"`
+	Transcript   string `json:"transcript,omitempty"`
+	After        int64  `json:"after"`
+	Used         int64  `json:"used,omitempty"`
+	Window       int64  `json:"window,omitempty"`
+	Cwd          string `json:"cwd"`
+}
+
 type Terminal struct {
+	Previous          map[string]PreviousChat `json:"previousChats,omitempty"`
+	SwitchingProvider bool                    `json:"-"`
+
 	TerminalID     string  `json:"terminalId"`
 	LaunchDir      string  `json:"launchDir"`
 	Cols           int     `json:"cols"`

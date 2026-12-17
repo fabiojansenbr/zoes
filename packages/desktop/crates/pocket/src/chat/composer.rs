@@ -3,6 +3,7 @@ pub(crate) mod account_chip;
 pub(crate) mod attachments;
 pub(crate) mod background;
 pub(crate) mod btw;
+mod context;
 mod goal;
 mod guess;
 pub(crate) mod host_chip;
@@ -97,6 +98,11 @@ fn placeholder(working: bool, stopping: bool, can_queue: bool) -> &'static str {
 /// How long Stop ignores clicks after a send clicked on the same button, unless the pointer leaves it first.
 const CLICK_GUARD_MS: i64 = 3_000;
 
+/// Whether `agent`'s chat shows `menu` open. Every chat pane shares one draft, the input holder's, so only that chat's menu is.
+fn menu_shown(owner: Option<&str>, open: Option<Menu>, agent: &str, menu: Menu) -> bool {
+    owner == Some(agent) && open == Some(menu)
+}
+
 /// Whether the box shows its button: an idle agent's empty box has nothing to send or stop.
 fn shows_button(action: Action, empty: bool) -> bool {
     !(action == Action::Send && empty)
@@ -141,6 +147,7 @@ pub(crate) fn input(window: &mut Window, cx: &mut Context<Desktop>) -> Entity<Te
 
 /// The chat composer's state besides its input (`ChatState::input`), shared by every chat pane.
 pub(crate) struct ComposerState {
+    transfers: HashMap<String, context::Transfer>,
     pub(crate) input: Entity<TextareaState>,
     pub(crate) draft: Draft,
     /// The text and attachments of each chat the input doesn't hold now.
@@ -171,6 +178,7 @@ pub(crate) struct ComposerState {
 }
 
 pub(crate) enum ChatBoxEvent {
+    RefreshContext(String),
     Prompt { agent: String, text: &'static str },
     Access { agent: String, access: String },
     Interrupt(String),
@@ -223,6 +231,14 @@ impl ComposerState {
         self.drafts.owner() == Some(agent)
     }
 
+    pub(crate) fn menu_open(&self, agent: &str, menu: Menu) -> bool {
+        menu_shown(self.owner(), self.draft.menu, agent, menu)
+    }
+
+    pub(crate) fn account_open(&self, agent: &str) -> bool {
+        self.holds(agent) && matches!(self.draft.menu, Some(Menu::Usage { .. } | Menu::Switch))
+    }
+
     pub(crate) fn owner(&self) -> Option<&str> {
         self.drafts.owner()
     }
@@ -247,6 +263,7 @@ impl ComposerState {
     }
 
     pub(crate) fn close_draft(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.transfers.remove(agent);
         if self.drafts.close(agent) {
             self.draft.clear();
             self.input.update(cx, |s, cx| s.set_value("", window, cx));
@@ -323,6 +340,7 @@ impl ComposerState {
         ];
         let state = Self {
             input: input.clone(),
+            transfers: Default::default(),
             draft: Draft::default(),
             drafts: Default::default(),
             search,
@@ -483,11 +501,16 @@ impl ComposerState {
         };
         let can_queue = caps.send_while_working;
         let empty = self.empty_for(&agent.id, cx);
-        let ghost =
-            (mode == Mode::Prompt && !busy && empty && !moving.as_ref().is_some_and(|m| m.waiting()) && self.draft.menu.is_none() && self.holds(&agent.id))
-                .then(|| settled.as_deref().and_then(|turn| self.guesses.ready(&agent.id, turn)))
-                .flatten()
-                .map(str::to_string);
+        let ghost = (mode == Mode::Prompt
+            && !self.transfers.contains_key(&agent.id)
+            && !busy
+            && empty
+            && !moving.as_ref().is_some_and(|m| m.waiting())
+            && self.draft.menu.is_none()
+            && self.holds(&agent.id))
+        .then(|| settled.as_deref().and_then(|turn| self.guesses.ready(&agent.id, turn)))
+        .flatten()
+        .map(str::to_string);
         let placeholder = if let Some(m) = moving.as_ref().filter(|m| m.waiting()) {
             format!("This goes to {}", m.machine_name)
         } else if ghost.is_some() {
@@ -513,26 +536,28 @@ impl ComposerState {
             (_, _, None) => div().into_any_element(),
         };
         let tray = tray.and_then(|t| self.queue_tray(&t, cx));
-        let tray = tray.map(|t| fade_in(id(format!("chat-queue:{terminal}")), t));
         let stop = |tasks: &[&chat::ToolCall]| mode == Mode::Prompt && background::stops(agent.chat_only, caps.interrupt, busy, tasks);
         let background =
             matches!(mode, Mode::Prompt | Mode::ViewOnly).then(|| transcript.as_ref().and_then(|t| self.background_tray(&agent.id, t, stop, cx))).flatten();
-        let background = background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), t));
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
+        let context = (mode == Mode::Prompt).then(|| self.context_card(&agent.id, cx)).flatten();
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let account = chip.map(|chip| self.account_chip(&chip, cx));
         let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
         let host = host.map(|h| self.host_chip(&h, cx));
         let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT)), said, asking);
+        let mut top_radius = px(RADIUS);
+        let mut round_top = |card: Div| card.rounded_t(std::mem::take(&mut top_radius));
         let column = div()
             .w_full()
             .max_w(px(MAX_WIDTH))
             .flex()
             .flex_col()
             .children(map)
-            .children(btw)
-            .children(background)
-            .children(tray)
+            .children(btw.map(&mut round_top))
+            .children(background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), round_top(t))))
+            .children(tray.map(|t| fade_in(id(format!("chat-queue:{terminal}")), round_top(t))))
+            .children(context.map(round_top))
             .child(body)
             .child(footer)
             .children(machine_note)
@@ -706,7 +731,8 @@ impl Desktop {
             ChatBoxEvent::Account(ask) => self.on_account_ask(ask, window, cx),
             ChatBoxEvent::Move { agent, to } => self.on_move(agent, to, window, cx),
             ChatBoxEvent::Machine { host, action } => self.machine_action(host, *action, window, cx),
-            ChatBoxEvent::Model(ev) => self.on_model(ev, cx),
+            ChatBoxEvent::RefreshContext(agent) => self.refresh_context(agent, cx),
+            ChatBoxEvent::Model(ev) => self.on_model(ev, window, cx),
             ChatBoxEvent::Press { terminal, action } => self.chat_press(terminal, *action, window, cx),
             ChatBoxEvent::Escape(terminal) => self.chat_escape(terminal, cx),
             ChatBoxEvent::Attach => attachments::attach_files(self, Held::Chat, window, cx),
@@ -888,7 +914,7 @@ impl Desktop {
         }
         let steer = busy && !self.chat_stopping(a, cx) && !queue;
         let (agent, provider, cwd, chat_only) = (a.id.clone(), a.provider.clone(), a.cwd.clone(), a.chat_only);
-        if self.chats.copying.contains(&agent) {
+        if self.chats.copying.contains(&agent) || self.chats.composer.read(cx).transfers.get(&agent).is_some_and(|h| h.sending()) {
             return;
         }
         self.chat_take_input(&agent, window, cx);
@@ -898,7 +924,8 @@ impl Desktop {
         if text.is_empty() {
             return;
         }
-        if self.move_of(&agent).is_some_and(|m| m.waiting()) {
+        let switching = self.chats.composer.read(cx).transfers.contains_key(&agent);
+        if !switching && self.move_of(&agent).is_some_and(|m| m.waiting()) {
             self.outbox.local.prompt(&agent, &text);
             self.chats.composer.update(cx, |c, _| c.draft.sent(false));
             self.chats.input.update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -919,6 +946,9 @@ impl Desktop {
             }
         }
         self.chats.copied.remove(&agent);
+        if switching {
+            return self.send_context(&agent, &text, busy, cx);
+        }
         let local = matches!(slash, Some((Kind::Local(_), ..)));
         self.chats.composer.update(cx, |c, _| c.draft.sent(local));
         let kept = if local { crate::composer::quotes::only_markers(&typed) } else { String::new() };
@@ -1116,7 +1146,7 @@ impl Desktop {
         let transcript = held.map(|(_, _, t)| t);
         let tools = self.chats.views.get(&agent.id).map(|v| v.read(cx).tools());
         let map = transcript.as_ref().zip(tools).and_then(|(t, tools)| self.chats.map.update(cx, |m, cx| m.view(agent, t, &tools, cx)));
-        let open = matches!(composer.read(cx).draft.menu, Some(Menu::Usage { .. } | Menu::Switch));
+        let open = composer.read(cx).account_open(&agent.id);
         let chip = (mode != Mode::ViewOnly && !self.chats.sidechat.is(&agent.id)).then(|| self.chat_account_chip(agent, open)).flatten();
         let notice = self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone());
         let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string())).or_else(|| self.asleep_said(&agent.id));
@@ -1183,9 +1213,10 @@ fn added(draft: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Mode, added, busy, composer_mode, guards_stop, hint, placeholder, pointer_left, remote_control_on, remote_control_said, said_in_chat, shows_button,
-        terminal_only_said, text_view_focused, typed_text, working,
+        Mode, added, busy, composer_mode, guards_stop, hint, menu_shown, placeholder, pointer_left, remote_control_on, remote_control_said, said_in_chat,
+        shows_button, terminal_only_said, text_view_focused, typed_text, working,
     };
+    use crate::composer::Menu;
     use crate::explorer::toast::Notice;
     use agents::Summary;
     use chat::{Action, Ask, Block, End, Message, Question, Session, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
@@ -1196,6 +1227,14 @@ mod tests {
         assert_eq!(added("", "@a.rs "), "@a.rs ");
         assert_eq!(added("look at", "@a.rs "), "look at @a.rs ");
         assert_eq!(added("look at ", "@a.rs "), "look at @a.rs ");
+    }
+
+    #[test]
+    fn a_menu_opens_only_in_the_chat_holding_the_input() {
+        assert!(menu_shown(Some("main"), Some(Menu::Model), "main", Menu::Model));
+        assert!(!menu_shown(Some("main"), Some(Menu::Model), "side", Menu::Model), "the sidechat beside it stays shut");
+        assert!(!menu_shown(Some("main"), Some(Menu::Access), "main", Menu::Model));
+        assert!(!menu_shown(None, Some(Menu::Model), "main", Menu::Model));
     }
 
     fn ask(questions: Vec<Question>) -> Ask {
@@ -1215,7 +1254,7 @@ mod tests {
     }
 
     fn turn(end: Option<End>) -> Turn {
-        Turn { id: "u1".into(), prompt: Some(Message { id: "u1".into(), at: 0, text: "Fix it".into() }), blocks: Vec::new(), end }
+        Turn { handoff: None, id: "u1".into(), prompt: Some(Message { id: "u1".into(), at: 0, text: "Fix it".into() }), blocks: Vec::new(), end }
     }
 
     fn agent(status: &str) -> Summary {

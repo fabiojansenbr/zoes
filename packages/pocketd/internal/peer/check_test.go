@@ -21,10 +21,14 @@ func TestEveryVerbAndPrincipalMatchesTheMatrix(t *testing.T) {
 	legacy := FromDevice(devices.Device{ID: devices.LegacyID, Scopes: devices.LegacyScopes})
 	pty := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
 	for verb, want := range map[string][4]string{
-		"ws:machine.tasks.list":  {"", "scope_denied", "scope_denied", "scope_denied"},
-		"ws:machine.tasks.set":   {"", "scope_denied", "scope_denied", "scope_denied"},
-		"ws:task.bridge":         {"", "scope_denied", "scope_denied", "scope_denied"},
-		"ws:task.result":         {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:machine.tasks.list": {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:machine.tasks.set":  {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:task.bridge":        {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:task.result":        {"", "scope_denied", "scope_denied", "scope_denied"},
+
+		"ws:agent.handoff.preview": {"", "scope_denied", "scope_denied", "scope_denied"},
+		"ws:agent.handoff":         {"", "scope_denied", "scope_denied", "scope_denied"},
+
 		"ws:agent.list":          {"", "", "", ""},
 		"ws:project.list":        {"", "", "", ""},
 		"ws:agent.prompt":        {"", "", "", "scope_denied"},
@@ -174,11 +178,14 @@ func TestOnlyTheOwnerMaySendBoatVerbs(t *testing.T) {
 	}
 }
 
-func TestOnlyTheOwnerMaySendTeamVerbs(t *testing.T) {
+func TestOnlyTheOwnerMaySendBotsV2Verbs(t *testing.T) {
 	phone := FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes})
 	legacy := FromDevice(devices.Device{ID: devices.LegacyID, Scopes: devices.LegacyScopes})
 	pty := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
-	for _, verb := range proto.TeamVerbs() {
+	if len(proto.BotVerbs()) == 0 {
+		t.Fatal("no bots.v2 verbs")
+	}
+	for _, verb := range proto.BotVerbs() {
 		if got := code(OwnerOf(1).Check("ws:"+verb, "", "")); got != "" {
 			t.Errorf("owner %s: %q", verb, got)
 		}
