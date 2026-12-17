@@ -22,7 +22,7 @@ Local desktop only. A connection identifies itself as `desktop` and authenticate
 ← {type:"ack", id}
 ```
 
-The host takes the session ID from the caller's MCP grant. Only the selected connection can answer that request. IDs are single-use. The deadline is Unix time in milliseconds. Requests are transient, one at a time per chat. When a caller gives up, the host sends `tool:"browser_cancel"` with the same `id`. The desktop stops that work and still sends its one `browser.result`; the chat's next request is refused until then. Results carry local file paths for screenshots and recordings. See [agent browser](../plans/2026-12-15-agent-browser.md) for the tool contract.
+The host takes the session ID from the caller's MCP grant. Only the selected connection can answer that request. IDs are single-use. The deadline is Unix time in milliseconds. Requests are transient, one at a time per chat. When a caller gives up, the host sends `tool:"browser_cancel"` with the same `id`. The desktop stops that work, lets a step the page already has finish, and then sends its one `browser.result`; the chat's next request is refused until then. The caller is told that the request may still have taken effect. Results carry local file paths for screenshots and recordings. See [agent browser](../plans/2026-12-15-agent-browser.md) for the tool contract.
 
 ## terminal.v1
 

@@ -51,6 +51,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let read = s.read(&mut request).unwrap_or_default();
                 let request = String::from_utf8_lossy(&request[..read]);
                 if request.starts_with("GET /empty ") {
+                    // Long enough for the page before to move its own history meanwhile.
+                    std::thread::sleep(Duration::from_millis(300));
                     let _ = s.write_all(b"HTTP/1.0 204 No Content\r\n\r\n");
                     return;
                 }
@@ -74,15 +76,17 @@ console.error('test diagnostic');
 const pointer = () => window[Symbol.for('zoes.browser.pointer')];
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) console.info('reduced motion');
 document.querySelector('#name').addEventListener('input', event => {
+    if (event.target.value === 'wander') setTimeout(() => history.pushState({}, '', '/wandered'), 150);
     if (event.target.value === 'new') setTimeout(() => {
         const button = document.querySelector('button');
         button.replaceWith(button.cloneNode(true));
     }, 90);
 });
-document.querySelector('button').addEventListener('click', event => {
-    if (document.querySelector('input[type=number]').value === '73') console.info('original code preserved');
+// On the document, so that it hears the button that replaces this one too.
+document.addEventListener('click', event => {
+    if (event.target.localName === 'button' && document.querySelector('input[type=number]').value === '73') console.info('original code preserved');
     const p = pointer();
-    if (p?.host.isConnected && document.elementFromPoint(p.x, p.y) === event.target)
+    if (event.target.localName === 'button' && p?.host.isConnected && document.elementFromPoint(p.x, p.y) === event.target)
         console.info('pointer reached Save');
 });
 </script>"#,
@@ -218,8 +222,10 @@ document.querySelector('button').addEventListener('click', event => {
         std::fs::remove_file(path)?;
         p.browser_command("browser_resize", &json!({})).await?;
         let at = |path: &str| json!({"url":format!("{url}{path}")});
+        p.browser_command("browser_act", &json!({"action":"fill","selector":"#name","value":"wander"})).await?;
         assert!(p.browser_command("browser_open", &at("empty")).await.is_err(), "a page with nothing to show didn't open");
-        for (path, lands) in [("moved", "there"), ("there#end", "there#end"), ("", "")] {
+        assert!(p.url().is_some_and(|url| url.ends_with("/wandered")), "the page before didn't move its history");
+        for (path, lands) in [("moved", "there"), ("there#end", "there#end"), ("there#end", "there#end"), ("there#top", "there#top"), ("", "")] {
             let opened = p.browser_command("browser_open", &at(path)).await?;
             assert_eq!(opened["url"], format!("{url}{lands}"));
         }
@@ -239,8 +245,11 @@ document.querySelector('button').addEventListener('click', event => {
             let dropped = futures::future::select(Box::pin(p.browser_command("browser_act", &click)), async_io::Timer::after(Duration::from_millis(60))).await;
             assert!(matches!(dropped, futures::future::Either::Right(_)), "the click ended before it could be dropped");
             drop(dropped);
+            p.settled().await;
             async_io::Timer::after(Duration::from_millis(400)).await;
             assert_eq!(clicks().await?, before, "a dropped click landed");
+            p.browser_command("browser_act", &click).await?;
+            assert_eq!(clicks().await?, before + 1, "a click on the replaced button goes unheard");
             p.browser_command_with_motion("browser_act", &json!({"action":"fill","selector":"#name","value":"cancel"}), true).await?;
             let cancel = async {
                 async_io::Timer::after(Duration::from_millis(60)).await;
