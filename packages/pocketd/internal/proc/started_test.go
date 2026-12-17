@@ -24,7 +24,8 @@ func TestAProcessStartTimeIsStableAndNamesThatProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after := time.Now().UnixMilli(); first < before-1000 || first > after+1000 {
+	// Linux gives the boot time in whole seconds and the start after it in 10ms ticks, so both round down.
+	if after := time.Now().UnixMilli(); first < before-1100 || first > after+1000 {
 		t.Fatalf("started %d, want between %d and %d", first, before, after)
 	}
 	if again, err := Started(pid); err != nil || again != first {
