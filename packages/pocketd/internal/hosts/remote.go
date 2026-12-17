@@ -1,6 +1,7 @@
 package hosts
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -247,6 +248,17 @@ func (r *remote) frame(kind string, raw []byte) {
 		if r.tracked[u.Agent.ID] {
 			r.sync(u.Agent)
 		}
+	case "agent.stream":
+		// A turn waiting for permission cannot finish until its owner sees the
+		// ask. Mirror that card and its edits now, without advancing the page
+		// cursor past other items that still need to be fetched.
+		if !bytes.Contains(raw, []byte(`"ask"`)) {
+			return
+		}
+		var stream proto.AgentStream
+		if json.Unmarshal(raw, &stream) == nil && r.tracked[stream.AgentID] && stream.Item.Ask != nil && safe(stream.Item.Ask.RequestID) {
+			r.mirrorItem(stream.AgentID, stream.Epoch, stream.Item)
+		}
 	case "permission.request":
 		var p proto.PermissionRequested
 		json.Unmarshal(raw, &p)
@@ -403,19 +415,23 @@ func (r *remote) page(theirs string) bool {
 		}
 		newer = true
 		r.seq[theirs] = it.Seq
-		// An item of a kind this pocketd can't write would fail the store's whole batch.
-		if _, err := json.Marshal(it); err != nil {
-			continue
-		}
-		if it.Ask != nil {
-			it.Ask.RequestID = Tag(r.host, it.Ask.RequestID)
-		}
-		r.m.Mirror.Item(Tag(r.host, theirs), t.Epoch, it)
+		r.mirrorItem(theirs, t.Epoch, it)
 		if it.Kind == "result" && it.ParentToolUseID == "" {
 			r.ended[theirs] = true
 		}
 	}
 	return newer
+}
+
+func (r *remote) mirrorItem(theirs string, epoch int64, it proto.Item) {
+	// An item of a kind this pocketd can't write would fail the store's whole batch.
+	if _, err := json.Marshal(it); err != nil {
+		return
+	}
+	if it.Ask != nil {
+		it.Ask.RequestID = Tag(r.host, it.Ask.RequestID)
+	}
+	r.m.Mirror.Item(Tag(r.host, theirs), epoch, it)
 }
 
 func (r *remote) timeline(theirs, from string, seq int64) (proto.AgentTimeline, error) {
