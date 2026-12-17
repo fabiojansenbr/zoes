@@ -9,7 +9,8 @@ pub struct Entry {
     pub text: String,
     /// `user`, or `wake` or `question` for a notice pocketd sends the session on its own.
     pub origin: String,
-    /// `pending`, `sending`, or `held` while a Stop of the user's waits for their next send.
+    /// `pending`, `sending`, or `held`: while a Stop of the user's waits for their next send, or, in a paused bot's home
+    /// chat, until the bot wakes.
     pub state: String,
     pub order: f64,
 }
@@ -58,6 +59,11 @@ impl Queues {
         self.sending_now.insert((agent.to_string(), entry.to_string()));
     }
 
+    /// pocketd refused a change to `agent`'s queue: an entry it was told to send now stays where it was.
+    pub fn refused(&mut self, agent: &str) {
+        self.sending_now.retain(|(a, _)| a != agent);
+    }
+
     /// A removed entry went nowhere, even if a Send now of it failed before.
     pub fn cancel(&mut self, agent: &str, entry: &str) {
         self.sending_now.remove(&(agent.to_string(), entry.to_string()));
@@ -83,7 +89,7 @@ impl Queues {
     }
 
     pub fn ask(&mut self, agent: &str) -> bool {
-        self.asked.insert(agent.to_string())
+        !self.asked.contains(agent) && self.asked.insert(agent.to_string())
     }
 
     /// A new connection to the pocketd that holds `source`'s sessions (this Mac's for `None`) has told nothing yet.
@@ -144,7 +150,10 @@ mod tests {
         let (agent, entries) = decode("queue.list", golden_text!("server/queue_list.json")).unwrap();
         let mut q = Queues::default();
         q.replace(&agent, entries);
-        assert_eq!((ids(&q), q.of("a1")[1].origin.as_str(), q.of("a1")[0].state.as_str()), (vec!["e1", "e2"], "wake", "pending"));
+        assert_eq!(
+            (ids(&q), q.of("a1")[1].origin.as_str(), q.of("a1")[2].origin.as_str(), q.of("a1")[0].state.as_str()),
+            (vec!["e1", "e2", "e3"], "wake", "handoff", "pending")
+        );
         let (agent, entries) = decode("queue.update", golden_text!("server/queue_update.json")).unwrap();
         q.replace(&agent, entries);
         assert!(q.of("a1").is_empty());

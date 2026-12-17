@@ -49,6 +49,35 @@ pub struct Fold {
 }
 
 impl Fold {
+    /// A nonblank top-level text item always ends the last turn. When
+    /// only that item changed, every tool index and turn boundary survives.
+    pub(crate) fn replace_last_text(&mut self, items: &[Item], t: &mut Transcript) -> Option<Vec<Turn>> {
+        if self.items.len() != items.len() {
+            return None;
+        }
+        let old = self.items.last_mut()?;
+        let new = items.last()?;
+        if old == new {
+            return Some(Vec::new());
+        }
+        if old.id != new.id
+            || old.seq != new.seq
+            || old.kind != new.kind
+            || !matches!(new.kind.as_str(), "assistant" | "plan" | "thinking")
+            || parent(old).is_some()
+            || parent(new).is_some()
+            || old.text.trim().is_empty()
+        {
+            return None;
+        }
+        let next = block(new)?;
+        let turn = t.turns.last_mut()?;
+        let before = turn.clone();
+        *turn.blocks.last_mut()? = next;
+        old.clone_from(new);
+        Some(vec![before])
+    }
+
     /// Brings `t`, which holds this fold's last result, up to `fold(items)`, and returns the turns it replaced: `t`'s last ones.
     pub(crate) fn refold(&mut self, items: &[Item], t: &mut Transcript) -> Vec<Turn> {
         if !items.is_sorted_by_key(|i| i.seq) {
@@ -124,7 +153,7 @@ fn fold_level<'a>(items: &[&'a Item], children: &mut HashMap<&'a str, Vec<&'a It
 /// Folds one item into `t`; `tools` finds each call (turn, block) by use id, so a later item refreshes it in place.
 fn step(t: &mut Transcript, tools: &mut HashMap<String, (usize, usize)>, item: &Item) {
     match item.kind.as_str() {
-        "user" if item.is_prompt() => t.turns.push(Turn { id: item.id.clone(), prompt: Some(message(item)), ..Turn::default() }),
+        "user" if item.is_prompt() => t.turns.push(Turn { id: item.id.clone(), prompt: Some(message(item)), handoff: item.handoff.clone(), ..Turn::default() }),
         "user" => {}
         "result" => open(t, item).end = Some(end(item)),
         "tool" => {

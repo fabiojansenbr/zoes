@@ -4,6 +4,7 @@ package timeline
 import (
 	"encoding/json"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -11,22 +12,24 @@ import (
 	"sync"
 
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 )
 
 type Event struct {
-	Origin     string
-	Kind       string // delivery, user, user_images, assistant_text, thinking, assistant_draft, thinking_draft, tool_start, tool_model, tool_tokens, tool_background, tool_resumed, tool_end, result, retried, notice, compacted, error
-	Text       string
-	ToolUseID  string
-	Name       string
-	Input      json.RawMessage
-	Detail     *proto.ToolDetail // set by providers that build it themselves (Codex)
-	OK         bool
-	Output     *string
-	DurationMs int64
-	Error      string
-	Trigger    string
-	Usage      *proto.TurnUsage
+	ContextChange *proto.ContextChange
+	Origin        string
+	Kind          string // delivery, user, user_images, assistant_text, thinking, assistant_draft, thinking_draft, tool_start, tool_model, tool_tokens, tool_background, tool_resumed, tool_end, result, retried, notice, compacted, error
+	Text          string
+	ToolUseID     string
+	Name          string
+	Input         json.RawMessage
+	Detail        *proto.ToolDetail // set by providers that build it themselves (Codex)
+	OK            bool
+	Output        *string
+	DurationMs    int64
+	Error         string
+	Trigger       string
+	Usage         *proto.TurnUsage
 	// Tokens is the context a sub-agent last answered from, on a tool_tokens.
 	Tokens int64
 	// ParentToolUseID tags a sub-agent's event with the tool call that spawned it.
@@ -40,6 +43,15 @@ type Event struct {
 	Delivery *proto.Delivery
 	// HostLink is a host_link's: the card asking the user to link a host.
 	HostLink *proto.HostLink
+	// Switch is a notice's: the harness switch it tells of.
+	Switch *proto.HarnessSwitch
+
+	ConnectorRequest *proto.ConnectorRequest
+	File             *proto.SentFile
+	Ask              *proto.Ask
+	Handoff          *proto.Handoff
+	// Via is a report's: the bot that sent it.
+	Via *proto.Via
 	// Limit marks a result that the account's usage limit ended.
 	Limit bool
 	// Run is the workflow run a Workflow call's tool_background launched.
@@ -50,12 +62,28 @@ type Event struct {
 	Steer bool
 }
 
+// SwitchNotice is what a bot's Home chat says first after its owner moved it from harness from to harness to, both
+// provider ids: the marker, and its words for a client that doesn't read it.
+func SwitchNotice(from, to string) Event {
+	name := func(id string) string {
+		if p := providers.Get(id); p != nil {
+			return p.Name
+		}
+		return id
+	}
+	return Event{Kind: "notice", Text: "Switched from " + name(from) + " to " + name(to), Switch: &proto.HarnessSwitch{From: from, To: to}}
+}
+
 type Timeline struct {
+	// Only Apply writes to the builder, under mu. Published strings keep
+	// their original length and bytes, even as the current draft grows.
+	growing  strings.Builder
 	mu       sync.Mutex
 	items    []proto.Item
+	preview  *contextCache
 	epoch    int64
 	seq      int64
-	resets   int64 // Clears so far, so a client knows to drop what it holds
+	resets   int64 // Clears and cuts so far, so a client knows to drop what it holds
 	cut      bool  // the last reset was a Cut, not a Clear
 	tools    map[string]int
 	openText int
@@ -67,7 +95,10 @@ type Timeline struct {
 	// tasks maps a background call's task id to its index in items.
 	tasks map[string]int
 	// expected maps a message pocketd is sending the agent to the origins of its copies in flight, oldest first, until their user items show.
-	expected map[string][]string
+	expected map[string][]mark
+	// stopper is who asked the turn under way to stop, until its result shows; early when its user item hadn't shown.
+	stopper string
+	early   bool
 	// drafts holds, per kind, the items Claude's stream opened that its transcript hasn't written yet, oldest first.
 	drafts map[string][]int
 	// draft names the streamed block each open draft item grows from.
@@ -76,6 +107,8 @@ type Timeline struct {
 	claudeTasks []proto.TaskItem
 	// taskCalls holds the TaskCreate and TaskUpdate calls waiting on their result, which names a new task's id.
 	taskCalls map[string]Event
+	// A clear or a cut through a handoff invalidates previous provider sessions.
+	handoffEpoch int64
 }
 
 func New() *Timeline {
@@ -102,9 +135,11 @@ func (t *Timeline) closeDrafts() {
 }
 
 func (t *Timeline) reset() {
+	t.growing.Reset()
 	t.tools = map[string]int{}
 	t.folded = map[string]bool{}
 	t.openText = -1
+	t.preview = nil
 }
 
 // StartEpoch keeps a new run from merging into text or tools left open by the last one.
@@ -130,6 +165,7 @@ func (t *Timeline) Clear() {
 	t.items = nil
 	t.epoch++
 	t.resets++
+	t.handoffEpoch++
 	t.cut = false
 	t.reset()
 	t.forget()
@@ -140,6 +176,9 @@ func (t *Timeline) Clear() {
 func (t *Timeline) Cut(seq int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.crossesHandoff(seq) {
+		t.handoffEpoch++
+	}
 	t.items = slices.DeleteFunc(t.items, func(it proto.Item) bool { return it.Seq >= seq })
 	t.epoch++
 	t.resets++
@@ -190,7 +229,9 @@ func (t *Timeline) Continue(epoch, seq int64) {
 func (t *Timeline) Load(items []proto.Item) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.growing.Reset()
 	t.items = slices.Clone(items)
+	t.preview = nil
 	for i, it := range items {
 		t.seq = max(t.seq, it.Seq)
 		if it.Kind == "tool" && it.Call != nil && it.Call.Status == "running" {
@@ -321,6 +362,7 @@ func (t *Timeline) State() (epoch, maxSeq int64) {
 func (t *Timeline) append(it proto.Item, parent string, ts int64) proto.Item {
 	t.seq++
 	it.ID, it.Seq, it.Ts, it.ParentToolUseID = "i"+strconv.FormatInt(t.seq, 10), t.seq, ts, parent
+	t.growing.Reset()
 	t.items = append(t.items, it)
 	t.openText = -1
 	return it
@@ -354,19 +396,88 @@ func (t *Timeline) Unanswered() bool {
 	return t.last().Kind == "user"
 }
 
-// Expect marks the next user item that will say text as pocketd's own, of origin. An empty origin takes the newest mark back.
-func (t *Timeline) Expect(text, origin string) {
+// mark is who wrote a message pocketd is sending: its origin, and for a hand-off the bot that handed it over.
+type mark struct {
+	origin, from string
+	via          *proto.Via
+	note         *Note
+}
+
+// Note is what the owner's message to a bot shows as, apart from what the agent was sent: its words alone, what they
+// reply to, and their files.
+type Note struct {
+	Text    string
+	ReplyTo *proto.ReplyTo
+	Files   []proto.ItemFile
+}
+
+// ExpectNote has the next user item that will say text show as n.
+func (t *Timeline) ExpectNote(text string, n Note) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	text = strings.TrimSpace(text)
+	t.expect(text, mark{note: &n})
+}
+
+// StoppedBy notes who asked the turn under way to stop (proto.StoppedByOwner, or a bot's id), so its result says so;
+// early is a turn whose user item may still show.
+func (t *Timeline) StoppedBy(by string, early bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// An agent says it is working before its transcript shows the prompt.
+	t.stopper, t.early = by, early || t.promptUnseen()
+}
+
+// promptUnseen says the newest turn in the timeline has ended, so the one under way has shown no prompt.
+func (t *Timeline) promptUnseen() bool {
+	for i := len(t.items) - 1; i >= 0; i-- {
+		if it := t.items[i]; it.ParentToolUseID == "" && (it.Kind == "user" || it.Kind == "result") {
+			return it.Kind == "result"
+		}
+	}
+	return true
+}
+
+func (t *Timeline) takeStopper() *proto.Stopped {
+	if t.stopper == "" {
+		return nil
+	}
+	s := &proto.Stopped{By: t.stopper}
+	t.stopper = ""
+	return s
+}
+
+// Expect marks the next user item that will say text as pocketd's own, of origin. An empty origin takes the newest mark back.
+func (t *Timeline) Expect(text, origin string) { t.ExpectFrom(text, origin, "", nil) }
+
+// ExpectFrom is Expect for a message another bot (from, and via for its client) wrote, as a hand-off's turn.
+func (t *Timeline) ExpectFrom(text, origin, from string, via *proto.Via) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if origin == "" {
+		text = strings.TrimSpace(text)
 		t.unexpect(text, len(t.expected[text])-1)
 		return
 	}
+	t.expect(text, mark{origin: origin, from: from, via: via})
+}
+
+func (t *Timeline) expect(text string, m mark) {
 	if t.expected == nil {
-		t.expected = map[string][]string{}
+		t.expected = map[string][]mark{}
 	}
-	t.expected[text] = append(t.expected[text], origin)
+	text = strings.TrimSpace(text)
+	t.expected[text] = append(t.expected[text], m)
+}
+
+// Origin is the origin the next user item saying text will carry: the oldest mark Expect left for it, "" for the
+// owner's own prompt. It takes no mark back.
+func (t *Timeline) Origin(text string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if marks := t.expected[strings.TrimSpace(text)]; len(marks) > 0 {
+		return marks[0].origin
+	}
+	return ""
 }
 
 func (t *Timeline) unexpect(text string, i int) {
@@ -381,19 +492,49 @@ func (t *Timeline) unexpect(text string, i int) {
 	}
 }
 
+// extendText appends without copying the entire prefix on every delta.
+// Switching between draft blocks, including those of a subagent, may
+// require reseeding the builder. Reset never overwrites a published string.
+func (t *Timeline) extendText(index int, delta string) proto.Item {
+	it := &t.items[index]
+	if t.growing.String() != it.Text {
+		t.growing.Reset()
+		t.growing.Grow(len(it.Text) + len(delta))
+		t.growing.WriteString(it.Text)
+	}
+	t.growing.WriteString(delta)
+	it.Text = t.growing.String()
+	return *it
+}
+
 // Apply returns the new or changed item, or false when nothing visible changed.
 func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// Streaming text and tool updates can change a block without changing seq.
+	t.preview = nil
 	switch e.Kind {
 	case "user":
 		said := strings.TrimSpace(e.Text)
-		var origin string
+		var m mark
 		if marks := t.expected[said]; len(marks) > 0 {
-			origin = marks[0]
+			m = marks[0]
 		}
 		t.unexpect(said, 0)
-		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: origin}, e.ParentToolUseID, ts), true
+		if proto.IsBotKickoff(said) {
+			return t.append(proto.Item{Kind: "notice", Text: "Bot created", Created: true}, e.ParentToolUseID, ts), true
+		}
+		if e.ParentToolUseID == "" && !e.Steer {
+			if !t.early {
+				t.stopper = ""
+			}
+			t.early = false
+		}
+		it := proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, ContextChange: e.ContextChange, From: m.from, Via: m.via}
+		if m.note != nil {
+			it.Text, it.ReplyTo, it.Files = m.note.Text, m.note.ReplyTo, m.note.Files
+		}
+		return t.append(it, e.ParentToolUseID, ts), true
 
 	case "user_images":
 		// Claude writes the images right after their prompt, so any other item before them means that prompt showed nothing.
@@ -409,8 +550,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 		kind := textKind(strings.TrimSuffix(e.Kind, "_draft"))
 		open := t.drafts[kind]
 		if n := len(open); n > 0 && t.draft[open[n-1]] == e.Draft {
-			t.items[open[n-1]].Text += e.Text
-			return t.items[open[n-1]], true
+			return t.extendText(open[n-1], e.Text), true
 		}
 		it := t.append(proto.Item{Kind: kind, Text: e.Text}, "", ts)
 		t.drafts[kind] = append(open, len(t.items)-1)
@@ -424,13 +564,13 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			n := open[0]
 			t.drafts[kind] = open[1:]
 			delete(t.draft, n)
+			t.growing.Reset()
 			t.items[n].Text = e.Text
 			t.openText = -1
 			return t.items[n], true
 		}
 		if t.openText >= 0 && t.items[t.openText].Kind == kind && t.items[t.openText].ParentToolUseID == e.ParentToolUseID {
-			t.items[t.openText].Text += e.Text
-			return t.items[t.openText], true
+			return t.extendText(t.openText, e.Text), true
 		}
 		it := t.append(proto.Item{Kind: kind, Text: e.Text}, e.ParentToolUseID, ts)
 		t.openText = len(t.items) - 1
@@ -591,11 +731,15 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 				return proto.Item{}, false
 			// Claude times a turn it goes on with, as for a goal not yet met, before the user interrupts it.
 			case last.OK && e.Error == "interrupted":
-				last.OK, last.Error = false, e.Error
+				last.OK, last.Error, last.Stopped = false, e.Error, t.takeStopper()
 				return *last, true
 			}
 		}
-		return t.append(proto.Item{Kind: "result", OK: e.OK, DurationMs: e.DurationMs, Error: e.Error, Usage: e.Usage}, e.ParentToolUseID, ts), true
+		it := proto.Item{Kind: "result", OK: e.OK, DurationMs: e.DurationMs, Error: e.Error, Usage: e.Usage}
+		if e.ParentToolUseID == "" && e.Error == "interrupted" {
+			it.Stopped = t.takeStopper()
+		}
+		return t.append(it, e.ParentToolUseID, ts), true
 
 	// Claude went on after an error it ended the turn with, so the error only interrupted it.
 	case "retried":
@@ -612,13 +756,50 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 		return *last, true
 
 	case "notice":
-		return t.append(proto.Item{Kind: "notice", Text: e.Text, Origin: e.Origin}, e.ParentToolUseID, ts), true
+		return t.append(proto.Item{Kind: "notice", Text: e.Text, Switch: e.Switch, Origin: e.Origin}, e.ParentToolUseID, ts), true
 
 	case "delivery":
 		return t.append(proto.Item{Kind: "delivery", Delivery: e.Delivery}, "", ts), true
 
 	case "host_link":
 		return t.append(proto.Item{Kind: "host_link", HostLink: e.HostLink}, "", ts), true
+
+	case "connector_request":
+		return t.append(proto.Item{Kind: "connector_request", ConnectorRequest: e.ConnectorRequest}, "", ts), true
+
+	case "file":
+		return t.append(proto.Item{Kind: "file", File: e.File}, "", ts), true
+
+	case "ask":
+		n := slices.IndexFunc(t.items, func(it proto.Item) bool { return it.Ask != nil && it.Ask.RequestID == e.Ask.RequestID })
+		if n < 0 {
+			return t.append(proto.Item{Kind: "ask", Ask: e.Ask}, "", ts), true
+		}
+		changed := !reflect.DeepEqual(t.items[n].Ask, e.Ask)
+		t.items[n].Ask = e.Ask
+		return t.items[n], changed
+
+	case "handoff":
+		n := slices.IndexFunc(t.items, func(it proto.Item) bool { return it.Handoff != nil && it.Handoff.TaskID == e.Handoff.TaskID })
+		if n < 0 {
+			// One that had ended before it ever showed is from before hand-offs had an item.
+			if e.Handoff.State != proto.HandoffWorking {
+				return proto.Item{}, false
+			}
+			return t.append(proto.Item{Kind: "handoff", Handoff: e.Handoff}, "", ts), true
+		}
+		// Changes are heard after they commit, so a late one may say it still works.
+		if t.items[n].Handoff.State != proto.HandoffWorking || *t.items[n].Handoff == *e.Handoff {
+			return proto.Item{}, false
+		}
+		t.items[n].Handoff = e.Handoff
+		return t.items[n], true
+
+	case "report":
+		if slices.ContainsFunc(t.items, func(it proto.Item) bool { return it.Kind == "report" && it.Via != nil && it.Via.TaskID == e.Via.TaskID }) {
+			return proto.Item{}, false
+		}
+		return t.append(proto.Item{Kind: "report", Text: e.Text, Via: e.Via}, "", ts), true
 
 	case "compacted":
 		return t.append(proto.Item{Kind: "compact", Trigger: e.Trigger}, e.ParentToolUseID, ts), true
@@ -799,6 +980,35 @@ func (t *Timeline) Before(beforeSeq int64, limit int, subagents bool) (items []p
 	}
 	items = earlier[len(earlier)-min(len(earlier), max(0, limit)):]
 	return append([]proto.Item(nil), items...), len(items) < len(earlier)
+}
+
+// RenderedPage checks the result of a successful Zoes html_render call, never a
+// path mentioned in a message, proposed in the input or returned by another tool.
+func (t *Timeline) RenderedPage(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return RenderedPage(t.items, path)
+}
+
+func RenderedPage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		c := it.Call
+		if it.Kind != "tool" || c == nil || c.Status != "ok" || c.Output == nil {
+			return false
+		}
+		name := c.Name
+		if name == "" && c.Detail.Kind == "other" {
+			name = c.Detail.Name
+		}
+		switch name {
+		case "mcp__zoes__html_render", "zoes.html_render", "mcp__anywhere__html_render", "anywhere.html_render":
+			var result struct {
+				Path string `json:"path"`
+			}
+			return json.Unmarshal([]byte(*c.Output), &result) == nil && result.Path == path
+		}
+		return false
+	})
 }
 
 // imageDest is the destination of a Markdown image, ![alt](dest) or ![alt](<dest>).

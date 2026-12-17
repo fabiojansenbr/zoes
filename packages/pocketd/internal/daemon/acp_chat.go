@@ -45,8 +45,11 @@ func (x *acpChat) attach() {
 	pr := x.pr
 	saved, left := "", acp.Ended
 	if h := x.d.hintOf(pr); h != nil {
-		saved = h.saved.ConversationID
-		x.s.Shown = !h.moved && h.a.Stored()
+		if !h.saved.Fresh {
+			saved = h.saved.ConversationID
+		}
+		x.s.Shown = h.saved.SwitchingProvider || (!h.moved && h.a.Stored())
+		x.s.Handoff = h.saved.SwitchingProvider
 		if h.handoff {
 			x.s.Carried()
 		}
@@ -62,6 +65,16 @@ func (x *acpChat) attach() {
 	pr.mu.Unlock()
 	context.AfterFunc(pr.ctx, x.s.Close)
 	x.d.openChat(pr, func() ([]string, error) {
+		if launch.Bot != nil {
+			if x.d.BotACP == nil {
+				return nil, errors.New("bot store unavailable")
+			}
+			bot, err := x.d.BotACP(launch.Bot)
+			if err != nil {
+				return nil, err
+			}
+			x.s.Bot = bot
+		}
 		return x.s.Open(x, pr.t.Info().Cwd, saved, launch, left)
 	})
 }

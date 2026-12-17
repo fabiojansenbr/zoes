@@ -53,6 +53,10 @@ var (
 	StopWait = 5 * time.Second
 )
 
+// ErrConversationUnavailable distinguishes a missing or incompatible saved
+// conversation from a rejected setting or a temporary connection failure.
+var ErrConversationUnavailable = errors.New("The selected conversation is unavailable")
+
 // Left is how the pocketd before this one left the session's last turn.
 type Left int
 
@@ -65,11 +69,14 @@ const (
 // Session is one agent's ACP session: it sends the prompts, maps what the
 // agent says to timeline events, and answers what it asks.
 type Session struct {
+	Bot *Bot
 	// MCP gives Zoes's MCP server entries for the agent; nil gives none.
 	MCP func() []any
 	// Shown is whether the agent already shows the session's history, as one
 	// restored from the store does: a load's replay of it is dropped.
 	Shown bool
+	// A reviewed delta is safe only on the exact session it was prepared for.
+	Handoff bool
 	// Showing is what that timeline holds, sub-agents' items too.
 	Showing  func() []proto.Item
 	agentID  string
@@ -94,8 +101,8 @@ type Session struct {
 	launch state.Launch
 	// startedOn is the access whose _meta session/new took, which the session keeps.
 	startedOn string
-	// openedWith are the MCP servers the session opened with, which a restart's new session takes too.
-	openedWith []any
+	// openedWith holds the session parameters, which a restart's new session takes too.
+	openedWith map[string]any
 	// carry is the conversation a rewind kept, which the next prompt takes ahead of its text.
 	carry   string
 	options []configOption
@@ -278,28 +285,41 @@ func (r opened) models() []string {
 func (s *Session) Open(w jsonrpc.Wire, cwd, saved string, l state.Launch, left Left) (unsent []string, err error) {
 	c := Connect(w, s)
 	s.mu.Lock()
+	// Ordinary fx chats use auto even at Ask. A bot has no pre-tool guard.
+	if s.Bot != nil && s.provider == providers.Fx.ID {
+		s.f.modes = map[string]string{"ask": "ask"}
+	}
 	s.c, s.launch, s.cwd = c, l, cwd
 	s.launch.Options = maps.Clone(l.Options)
 	s.mu.Unlock()
-	res, err := s.open(c, cwd, saved, l, left)
-	s.mu.Lock()
-	if err != nil {
-		unsent = s.queue
+	fail := func(err error) ([]string, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		unsent := s.queue
 		s.err, s.queue = err, nil
-		s.mu.Unlock()
 		return unsent, err
 	}
+	res, err := s.open(c, cwd, saved, l, left)
+	if err != nil {
+		return fail(err)
+	}
+	s.mu.Lock()
 	s.takeOptions(res.ConfigOptions)
 	if list := res.models(); len(list) > 0 {
 		agentModels.Store(s.provider, list)
 	}
 	id, model := s.id, cmp.Or(s.currentModel(), res.Models.Current)
 	s.mu.Unlock()
+	if s.Handoff && saved != "" && id != saved {
+		return fail(ErrConversationUnavailable)
+	}
 	s.sink.Bound(id)
 	if saved != "" && id != saved {
 		s.notice(s.name + " could not restore the conversation, so this is a new one")
 	}
-	s.apply(l, model)
+	if err := s.apply(l, model, s.Handoff); err != nil {
+		return fail(err)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ready = true
@@ -316,26 +336,6 @@ func (s *Session) Open(w jsonrpc.Wire, cwd, saved string, l state.Launch, left L
 	return nil, nil
 }
 
-// servers is Zoes's MCP server for session/new and session/load, when the
-// agent's initialize says it takes MCP over HTTP; none otherwise.
-func (s *Session) servers(init json.RawMessage) []any {
-	if s.MCP == nil {
-		return []any{}
-	}
-	var r struct {
-		AgentCapabilities struct {
-			McpCapabilities struct {
-				HTTP bool `json:"http"`
-			} `json:"mcpCapabilities"`
-		} `json:"agentCapabilities"`
-	}
-	json.Unmarshal(init, &r)
-	if !r.AgentCapabilities.McpCapabilities.HTTP {
-		return []any{}
-	}
-	return s.MCP()
-}
-
 func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) (opened, error) {
 	caps := map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false}
 	for k, v := range s.f.caps {
@@ -349,9 +349,13 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 	s.mu.Lock()
 	s.steers = steers(init)
 	s.mu.Unlock()
-	servers := s.servers(init)
+	params, err := s.sessionParams(init, cwd)
+	if err != nil {
+		return opened{}, err
+	}
 	s.mu.Lock()
-	s.openedWith = servers
+	s.openedWith = maps.Clone(params)
+	s.cwd = params["cwd"].(string)
 	s.mu.Unlock()
 	if s.f.auth != nil {
 		if params := s.f.auth(init); params != nil {
@@ -373,13 +377,15 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 		s.mu.Unlock()
 	}()
 	if saved != "" {
-		params := map[string]any{"sessionId": saved, "cwd": cwd, "mcpServers": servers}
+		params := maps.Clone(params)
+		params["sessionId"] = saved
 		res, err := s.call(c, OpenWait, "session/load", params)
 		// Hermes answers null for a session it doesn't have, and would resume it as a new one without a word.
 		gone := err == nil && string(res) == "null"
 		s.mu.Lock()
 		s.loaded(err == nil && !gone, left)
 		s.mu.Unlock()
+		loadErr := err
 		if err != nil {
 			log.Printf("acp %s: session/load %s: %v", s.agentID, saved, err)
 			// A resume replays nothing, so the timeline keeps what it shows.
@@ -392,12 +398,17 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 			s.mu.Unlock()
 			return r, nil
 		}
+		if s.Handoff {
+			if gone || missingSession(loadErr) || missingSession(err) || unsupported(loadErr) && unsupported(err) {
+				return opened{}, ErrConversationUnavailable
+			}
+			return opened{}, err
+		}
 		log.Printf("acp %s: session %s is not to be had: %v", s.agentID, saved, err)
 		s.mu.Lock()
 		s.saved = ""
 		s.mu.Unlock()
 	}
-	params := map[string]any{"cwd": cwd, "mcpServers": servers}
 	startedOn := ""
 	if meta := s.f.newMeta[l.Access]; meta != nil && !l.Plan {
 		params["_meta"], startedOn = meta, l.Access
@@ -496,16 +507,22 @@ func (s *Session) request(method string, params map[string]any) (json.RawMessage
 	return s.call(c, CallWait, method, params)
 }
 
-// apply sets the session to launch l. An agent that can't take one of its
-// settings says so in the chat and runs on what it has; model is the one it is on.
-func (s *Session) apply(l state.Launch, model string) {
+// A handoff must use the reviewed access and model before any prompt is sent.
+// Ordinary launches keep running on the settings the provider accepted.
+func (s *Session) apply(l state.Launch, model string, handoff bool) error {
 	if mode := s.f.mode(l.Access, l.Plan, false); mode != "" {
 		if err := s.setMode(mode); err != nil {
+			if handoff {
+				return fmt.Errorf("couldn't set access mode %s: %w", mode, err)
+			}
 			log.Printf("acp %s: mode %s: %v", s.agentID, mode, err)
 		}
 	}
 	if l.Model != "" && l.Model != model {
 		if err := s.setModel(l.Model); err != nil {
+			if handoff {
+				return err
+			}
 			s.notice(fmt.Sprintf("%s couldn't switch to %s: %v", s.name, l.Model, err))
 		} else {
 			model = l.Model
@@ -539,6 +556,7 @@ func (s *Session) apply(l state.Launch, model string) {
 	if len(l.Options) > 0 {
 		s.tellOptions()
 	}
+	return nil
 }
 
 // took records value as what option id runs on; "" drops it from those picked.
@@ -589,6 +607,11 @@ func (s *Session) listed(id string) *configOption {
 		return &s.options[i]
 	}
 	return nil
+}
+
+func missingSession(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == -32002
 }
 
 func unsupported(err error) bool {
@@ -1719,11 +1742,7 @@ func (s *Session) Restart(carry string) error {
 	}
 	s.mu.Lock()
 	c, l, running := s.c, s.launch, s.running
-	servers := s.openedWith
-	if servers == nil {
-		servers = []any{}
-	}
-	params := map[string]any{"cwd": s.cwd, "mcpServers": servers}
+	params := maps.Clone(s.openedWith)
 	s.mu.Unlock()
 	if running {
 		return fmt.Errorf("%s is in a turn", s.name)
@@ -1747,6 +1766,5 @@ func (s *Session) Restart(carry string) error {
 	s.id, s.startedOn, s.carry = id, startedOn, carry
 	s.mu.Unlock()
 	s.sink.Bound(id)
-	s.apply(l, model)
-	return nil
+	return s.apply(l, model, false)
 }

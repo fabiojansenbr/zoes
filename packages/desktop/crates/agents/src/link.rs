@@ -1,5 +1,5 @@
 use crate::caps::{BOAT_CAP, CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
-use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event, team_event};
+use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
 use crate::resend::{Resend, is_prompt};
@@ -265,7 +265,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| names_event(&f))
             .or_else(|| automation_event(&f))
             .or_else(|| board_event(&f))
-            .or_else(|| team_event(&f))
+            .or_else(|| crate::bots::decode(&f.kind, &raw))
             .or_else(|| registry_event(&f, &raw))
             .or_else(|| crate::workspace::decode(&f.kind, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
@@ -397,7 +397,7 @@ pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
         "agent.prompt" if m["queue"] == true => queue_failed(Some(field("text"))),
         "queue.edit" => queue_failed(Some(field("text"))),
         "queue.cancel" | "queue.reorder" | "queue.send_now" => queue_failed(None),
-        "agent.prompt" => Some(Event::PromptFailed { agent: field("agentId"), request: field("id"), reason: reason.into() }),
+        "agent.prompt" | "agent.handoff" => Some(Event::PromptFailed { agent: field("agentId"), request: field("id"), reason: reason.into() }),
         "agent.interrupt" => Some(Event::InterruptFailed { agent: field("agentId"), reason: reason.into() }),
         "agent.remote_control" => Some(Event::RemoteControl { agent: field("agentId"), url: Err(reason.into()) }),
         "board.save" if prepares_ticket(m) => Some(Event::BoardPrepared { request: field("id"), result: Err(reason.into()) }),

@@ -78,14 +78,26 @@ pub(crate) struct Docs {
 }
 
 impl Docs {
-    /// `key`'s document, holding `text`; a `live` one fades in what streams onto its end.
-    pub(super) fn get(&mut self, key: &str, text: &str, live: bool, cx: &mut App) -> Entity<TextViewState> {
-        let doc = held(&mut self.text, key, text, cx);
-        if live {
-            doc.update(cx, |d, _| d.set_motion(TextViewMotion::default().with_stream_fade(super::reveal::FADE)));
-        }
-        doc.update(cx, |d, cx| d.set_text(text, cx));
-        doc
+    /// `key`'s document holding `text`, and the `view` drawing it; a `live` one fades in what streams onto its end.
+    /// The view's extensions go in before the text, or drawing the view would parse the text again.
+    pub(super) fn get(
+        &mut self,
+        key: &str,
+        text: &str,
+        live: bool,
+        cx: &mut App,
+        view: impl FnOnce(&Entity<TextViewState>) -> TextView,
+    ) -> (Entity<TextViewState>, TextView) {
+        let doc = held(&mut self.text, key, "", cx);
+        let view = view(&doc);
+        doc.update(cx, |d, cx| {
+            if live {
+                d.set_motion(TextViewMotion::default().with_stream_fade(super::reveal::FADE));
+            }
+            d.set_markdown_extensions(view.extensions(), cx);
+            d.set_text(text, cx);
+        });
+        (doc, view)
     }
 
     /// `key`'s document, holding `code` fenced as `lang`.
@@ -284,7 +296,7 @@ impl MarkdownPlugin for Paths {
     }
 }
 
-fn style() -> TextViewStyle {
+pub(crate) fn style() -> TextViewStyle {
     let accent = Hsla::from(ACCENT_FILL);
     // Columns sized to their measured content, so a short one isn't squeezed letter by letter. Framed as a code block
     // is, so a table too wide to fit ends at the frame, not mid-column on the page; a shade stronger, having no fill.

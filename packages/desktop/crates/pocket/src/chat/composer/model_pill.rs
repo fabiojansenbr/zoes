@@ -92,15 +92,20 @@ pub(crate) enum Model {
 impl ComposerState {
     /// The agent's model and effort; once pocketd can switch them, the panel that picks them.
     pub(super) fn model_pill(&self, pill: &Pill, cx: &mut Context<Self>) -> Div {
-        let chip = model_effort_pill(&pill.provider, pill.name.clone(), pill.effort.clone());
-        if !pill.picks {
+        let chip = if let Some(h) = self.transfers.get(&pill.agent) {
+            model_effort_pill(&h.provider, h.name.clone(), None)
+        } else {
+            model_effort_pill(&pill.provider, pill.name.clone(), pill.effort.clone())
+        };
+        if !pill.picks || self.transfers.get(&pill.agent).is_some_and(|h| h.sending()) {
             return chip;
         }
-        let (open, id) = (self.draft.menu == Some(Menu::Model), pill.agent.clone());
+        let (open, id) = (self.menu_open(&pill.agent, Menu::Model), pill.agent.clone());
         let chip = ui::popover_trigger(
             composer::picker(chip, "chat-model", open),
             open,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.take_input(&id, window, cx);
                 if this.draft.toggle(Menu::Model) {
                     focus_search(&this.search, window, cx);
                     cx.emit(ChatBoxEvent::Model(Model::Opened(id.clone())));
@@ -153,7 +158,7 @@ impl Desktop {
         let (name, effort) = label(agent, &levels, default);
         let name = pill_name(agent, self.models_of(&agent.provider)).unwrap_or(name);
         let picks = !view_only && self.agents.settings_offered();
-        let open = picks && composer.read(cx).draft.menu == Some(Menu::Model);
+        let open = picks && composer.read(cx).menu_open(&agent.id, Menu::Model);
         let panel = open.then(|| self.chat_panel(agent, &levels, default, composer, cx));
         Pill { agent: agent.id.clone(), provider: agent.provider.clone(), name, effort, picks, panel }
     }
@@ -204,15 +209,16 @@ impl Desktop {
         Listed { on: running_line(&lines, agent, own), lines }
     }
 
-    pub(super) fn on_model(&mut self, ev: &Model, cx: &mut Context<Self>) {
+    pub(super) fn on_model(&mut self, ev: &Model, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             Model::Opened(id) => self.chat_models_opened(id, cx),
             Model::Viewed(entry) => self.view_models(&Held::Chat, entry, cx),
             Model::Picked { agent, provider, entry } if *provider == entry.provider => {
+                self.chats.composer.update(cx, |c, _| c.transfers.remove(agent));
                 self.outbox.settings(agent, &entry.value, "");
                 self.model_used(&entry.provider, &entry.value, cx);
             }
-            Model::Picked { agent, entry, .. } => self.switch_chat_agent(agent, entry.provider.clone(), entry.value.clone(), cx),
+            Model::Picked { agent, entry, .. } => self.select_context(agent, entry, window, cx),
             Model::Starred(entry) => self.star_model(&entry.provider, &entry.value, cx),
             Model::Effort { agent, effort } => self.outbox.settings(agent, "", effort),
             Model::Option { agent, setting, value } => self.outbox.option(agent, setting, value),

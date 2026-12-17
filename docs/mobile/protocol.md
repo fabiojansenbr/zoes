@@ -297,8 +297,9 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
    // mtime = unix ms here and in fs.read, as hostop.List
 
 → {type:"fs.read", id, tree, path, max?:int, agentId?}          // max default 524288 for text
-   // agentId: path is absolute, an image that session's replies embed as ![alt](path), read wherever it lies;
-   //   any other path is outside_tree.
+   // With agentId, path must be absolute and match an image embedded as ![alt](path) in that session
+   //   or the exact .html/.htm path returned by a successful Zoes html_render call in that session.
+   //   This grants no access to sibling files. Other paths return outside_tree.
 ← {type:"fs.read", id, tree, path, kind:"text"|"image"|"binary"|"tooLarge"|"unreadable", size, mtime,
    text?, truncated?:bool, language?, mime?, data?}             // data = base64 image bytes (≤20 MB)
    // decided from stat first (preview.rs classify). text: the first max bytes, cut back to a whole character,
@@ -388,6 +389,18 @@ With `front.v1`, `agent.view {id, agentIds, front?:bool}` says so outright, so l
 ### Live Activity
 
 `ActivityAttributes` type name `MacActivity`: `{mac, macName}`; `ContentState = {working, needsYou, unseen, top?:{slot, status, sinceUnix, verb?, subject?, answerable, request?}}`. `slot` = agent id; `sinceUnix` = Unix seconds as a Double (ActivityKit decodes `Date` from 2001). pocketd sends `update` priority 5 coalesced to ≤1 per 15 s, priority 10 on entering or leaving Needs you or on Failed, a heartbeat every 4 min for as long as the activity lives (a long Needs you or the idle minutes before `end` would otherwise pass the stale date and read as offline), `stale-date = now+300`, and `end` with `dismissal-date = now+900` ten minutes after nothing works or needs you. With a `start` handle and no live activity, entering Needs you sends `event:"start"` with `input-push-token:1`.
+
+## bots.v2 and board.v1 on the phone
+
+The phone offers `bots.v2` and `board.v1` in its hello. pocketd then sends an owner's phone `bot.list` on hello and on each change, and `board` whole on each change; no new verb is added. The phone reads `bot.list` for the Bots screen (the face is `avatar` as `face:<eyes>:<tone>`), asks `bot.memory {botId}` for a bot's facts and `bot.memory.undo {botId, entryId}` to take back its latest change; pocketd pushes `bot.memory` again after each change to a connection that asked, so the phone asks again after every hello. It sends `bot.open {botId}` for a bot with no home chat yet. From `board` it keeps only `agentId → filedByName`, so a session whose ticket a bot filed reads "via <bot>" in Up next. `bot.memory.undo` is final (the change and, for a fact just saved, the fact are gone), so the phone holds each Undo for 5 s behind a toast and only then sends it.
+
+### A new bot's first run
+
+pocketd opens a new bot's Home chat itself on `bot.create` and sends it the hidden kickoff turn `Zoes: you were just created. Start your first-run setup.`. Its timeline shows that turn as `{kind:"notice", text:"Bot created", created:true}`, never as the owner's message. `BotInfo` carries `firstRun` (true until the turn answering the owner's first message ends), `kickoff` (`starting` | `running` | `replied` | `start_failed` | `no_reply`; absent for none) and `kickoffError` (why a `start_failed` or `no_reply` one failed). The first `bot.open` after a failed kickoff retries it once; `bot.kickoff.retry {id, botId}` retries it in a new Home chat and answers with an ack or a coded error (`unknown_bot`).
+
+### The Zoes bot design's data
+
+`BotInfo` also carries `projects` (paths in order; `project` is the first), `pinned` and `pinnedAt` (unix ms; the strip is oldest first), `job` (SOUL.md's first paragraph), `newWork` (`now` | `ask`), `folders` (globs it keeps to; an edit outside is flagged, never blocked) and `allow` (commands it runs without asking). `bot.update`'s patch takes each of them; `job` rewrites only that paragraph. `bot.create` takes `projects`. `bot.read` takes `unread: true` (Mark as unread), which moves the mark back to just before the bot's latest message. pocketd sends `bot.marks {botId, marks: [{agentId, itemId, reactions, pinned}]}` on `bot.open`. The owner's item in a bot's chat may carry `replyTo {agentId, itemId, snippet}`. All are absent from an older pocketd.
 
 ## Deep links
 
