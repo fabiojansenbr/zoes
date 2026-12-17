@@ -254,7 +254,10 @@ impl Desktop {
                     this.git_refresh.cadence.wake();
                 }
             }),
-            cx.observe_window_appearance(window, |this, window, cx| this.set_appearance(window.appearance(), window, cx)),
+            cx.observe_window_appearance(window, |this, window, cx| this.set_appearance(window.appearance(), cx)),
+            // Every theme change sets gpui-kit's theme, wherever it came from: a window left opaque by a light theme would
+            // hide the desktop behind a dark one.
+            cx.observe_global_in::<gpui_kit::component::Theme>(window, |_, window, _| window.set_background_appearance(theme::window_background())),
             // Unfocused, GPUI dispatches keys from the window's root node, above this view's action handlers.
             cx.on_focus_lost(window, |this, window, cx| window.focus(&this.root, cx)),
         ];
@@ -393,9 +396,8 @@ impl Desktop {
         self.load_explorer_root(cx);
     }
 
-    pub(crate) fn set_appearance(&mut self, appearance: WindowAppearance, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn set_appearance(&mut self, appearance: WindowAppearance, cx: &mut Context<Self>) {
         self.paint_theme(theme::dark(appearance), cx);
-        window.set_background_appearance(theme::window_background());
     }
 
     pub(crate) fn show_tree(&mut self, tree: &str, cx: &mut Context<Self>) {
