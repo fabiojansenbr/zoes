@@ -204,48 +204,6 @@ func TestAnAskAnsweredOnTheHostWhileTheLinkWasDownIsClosedHereOnceItsHelloIsThro
 	}
 }
 
-type askItems struct {
-	Mirror
-	got []proto.AgentStream
-}
-
-func (m *askItems) Item(session string, epoch int64, it proto.Item) {
-	m.got = append(m.got, proto.NewAgentStream(session, epoch, it))
-}
-
-func TestAHostMirrorsAnAskAndItsAnswerBeforeTheTurnEnds(t *testing.T) {
-	m := &askItems{}
-	r := newRemote(&Manager{Mirror: m}, "devbox", nil)
-	r.tracked["home"] = true
-	r.seq["home"] = 2
-	send := func(agent string, item proto.Item) {
-		t.Helper()
-		raw, err := json.Marshal(proto.NewAgentStream(agent, 3, item))
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.frame("agent.stream", raw)
-	}
-	ask := &proto.Ask{RequestID: "req", ToolName: "Bash", Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}
-	item := proto.Item{ID: "i4", Seq: 4, Kind: "ask", Ask: ask}
-	send("other", item)
-	send("home", proto.Item{ID: "i3", Seq: 3, Kind: "user", Text: "run ls"})
-	send("home", item)
-	ask.Answer = proto.AnswerAlways
-	send("home", item)
-	if len(m.got) != 2 || m.got[0].Item.Ask.Answer != "" || m.got[1].Item.Ask.Answer != proto.AnswerAlways {
-		t.Fatalf("expected the pending and answered card, got %+v", m.got)
-	}
-	for _, got := range m.got {
-		if got.AgentID != "devbox/home" || got.Epoch != 3 || got.Item.ID != "i4" || got.Item.Ask.RequestID != "devbox/req" {
-			t.Fatalf("wrong mirrored ask: %+v", got)
-		}
-	}
-	if r.seq["home"] != 2 {
-		t.Fatal("the streamed ask skipped an unseen timeline item")
-	}
-}
-
 type seqs struct {
 	Mirror
 	got []int64
@@ -320,6 +278,34 @@ func TestATurnThatEndsAsTheOneBeforeItLandsStillHasItsReplyMirrored(t *testing.T
 		if time.Now().After(deadline) {
 			t.Fatalf("mirrored %d items, want both turns' results", m.items.Load())
 		}
+	}
+}
+
+// A bot's ask is recorded in its chat after the turn it blocks last changed status, and nothing else reads it then.
+func TestABotsAskIsMirroredWhenTheHostWritesItAndTheTurnStillWaits(t *testing.T) {
+	ask := proto.Item{ID: "k", Seq: 1, Kind: "ask", Ask: &proto.Ask{RequestID: "r1", ToolName: "Bash", Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}}
+	socket := fakePocketd(t, func(read func() map[string]any, send func(any)) {
+		for m := read(); m != nil; m = read() {
+			var page []proto.Item
+			if since, _ := m["sinceSeq"].(float64); since < 1 {
+				page = []proto.Item{ask}
+			}
+			send(proto.NewAgentTimeline(m["id"].(string), "a1", 1, page, false, 1))
+		}
+	})
+	c, err := Dial(t.Context(), socket, "", func(string, []byte) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	m := &seqs{}
+	r := newRemote(&Manager{Mirror: m, summaries: map[string]proto.AgentSummary{}}, "devbox", nil)
+	r.client = c
+	r.tracked["a1"] = true
+	raw, _ := json.Marshal(proto.NewAgentStream("a1", 1, ask))
+	r.frame("agent.stream", raw)
+	if !slices.Equal(m.got, []int64{1}) {
+		t.Fatalf("mirrored %v", m.got)
 	}
 }
 
