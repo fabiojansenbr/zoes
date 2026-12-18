@@ -218,7 +218,9 @@ func (s *Service) agent(w http.ResponseWriter, r *http.Request, verb string) {
 			if err := use(false, false); err != nil {
 				return nil, err
 			}
+			s.stopping(udid, ask.Agent.ID, true)
 			err := s.stop(ctx, d, udid)
+			s.stopping(udid, ask.Agent.ID, false)
 			s.Release(ask.Agent.ID, udid)
 			return ok, err
 		}
@@ -552,6 +554,11 @@ func (s *Service) Do(ctx context.Context, host, verb string, ask Ask, out any) e
 	if host != "" && verb == "open" {
 		s.note(ask.Agent.ID, awayDevice{host, ask.UDID}, true)
 	}
+	// What it does is a step of the test being recorded as it begins, and of none begun while it was done.
+	p := place{host, ask.UDID}
+	s.desk.mu.Lock()
+	rec := s.desk.recs[p]
+	s.desk.mu.Unlock()
 	if err := s.Call(ctx, host, agentRoute+verb, strings.NewReader(encode(ask)), out); err != nil {
 		return err
 	}
@@ -559,8 +566,10 @@ func (s *Service) Do(ctx context.Context, host, verb string, ask Ask, out any) e
 	if host != "" && verb == "stop" {
 		s.note(ask.Agent.ID, awayDevice{host, ask.UDID}, false)
 	}
-	for _, st := range stepsOf(verb, ask, out) {
-		s.recorded(place{host, ask.UDID}, nil, st, true)
+	if rec != nil {
+		for _, st := range stepsOf(verb, ask, out) {
+			s.recorded(p, rec, st, true)
+		}
 	}
 	return nil
 }

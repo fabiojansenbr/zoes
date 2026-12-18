@@ -338,7 +338,7 @@ const blocked = (st, n) => n.after && !st.needs.find(o => o.k === n.after)?.foun
 const SIM = {
   machines: [], host: '', udid: null, status: 'idle', error: '', ws: null, es: null, watching: null, stream: null,
   screen: { width: 1206, height: 2622, orientation: 'portrait' },
-  app: null, appInfo: null, cpu: [], mem: [], events: [], ui: null, uiWant: {}, uiSending: new Set(),
+  app: null, appInfo: null, cpu: [], mem: [], events: [], ui: null, uiWant: {}, uiSending: new Set(), uiQueues: new Map(),
   agent: null, taken: false, doing: 0, touchedAt: 0,
   listeners: [],
   emit(what, arg) { for (const on of this.listeners) on(what, arg); },
@@ -454,8 +454,10 @@ const SIM = {
   async connect(host, udid) {
     this.close();
     const booted = this.machine(host)?.devices?.find(d => d.udid === udid)?.booted;
-    // Settings still on their way to the device before are not this one's.
-    if (this.host !== host || this.udid !== udid) Object.assign(this, { uiWant: {}, uiSending: new Set() });
+    // Each device has its own settings on their way, and finds them again when it is shown again: a new value waits for the one before it.
+    const key = `${host}\n${udid}`;
+    if (!this.uiQueues.has(key)) this.uiQueues.set(key, { want: {}, sending: new Set() });
+    Object.assign(this, { uiWant: this.uiQueues.get(key).want, uiSending: this.uiQueues.get(key).sending });
     Object.assign(this, { host, udid, status: booted ? 'connecting' : 'booting', error: '', app: null, appInfo: null, cpu: [], mem: [], ui: null });
     if (TILE) parent.BESIDE.moved(window, host, udid);
     else { localStorage.setItem('zoes-sim-host', host); localStorage.setItem('zoes-sim-udid', udid); }
@@ -717,12 +719,12 @@ const SIM = {
     if (this.uiSending.has(k)) return;
     this.uiSending.add(k);
     let sent = null;
-    const udid = this.udid, wants = this.uiWant, sending = this.uiSending;
+    const udid = this.udid, host = this.host, wants = this.uiWant, sending = this.uiSending;
     // Another device has wants of its own, which what is left of this one's must not touch.
-    const same = () => this.udid === udid && this.uiWant === wants;
+    const same = () => this.uiWant === wants;
     while (same() && wants[k] && wants[k].v !== sent?.v) {
       const want = wants[k];
-      try { await post(this.at('api/ui'), { udid, option: k, value: want.v }); sent = want; this.log('ui', want.label); }
+      try { await post(this.at('api/ui', host), { udid, option: k, value: want.v }); sent = want; if (same()) this.log('ui', want.label); }
       catch {
         delete wants[k];
         if (same()) {

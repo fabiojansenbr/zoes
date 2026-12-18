@@ -543,3 +543,35 @@ func TestAnAgentThatLostTheDeviceStartsNoRecordingOnIt(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestWhatAnAgentDidWhileARecordingEndedIsNoStepOfTheNextOne(t *testing.T) {
+	s, _ := keeping(t)
+	android, _ := shops(t, s)
+	ask, p := Ask{Agent: claude, UDID: "avd:pixel", Act: device.Act{Kind: "tap", X: .5, Y: .25}}, place{"", "avd:pixel"}
+	do(t, s, "", "open", ask)
+	if err := s.Record(t.Context(), p, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	tapping, tap := make(chan struct{}), make(chan struct{})
+	android.hears(func(what string) error {
+		if strings.HasPrefix(what, "tap") {
+			close(tapping)
+			<-tap
+		}
+		return nil
+	})
+	done := make(chan error, 1)
+	go func() { done <- s.Do(t.Context(), "", "act", ask, &Acted{}) }()
+	<-tapping
+	s.Discard(p)
+	if err := s.Record(t.Context(), p, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	close(tap)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if test, err := s.SaveTest(p, ""); err == nil {
+		t.Errorf("the new test has what was done during the old one: %+v", test.Steps)
+	}
+}

@@ -66,7 +66,11 @@ func find(env []string, home string) sdk {
 			}
 		}
 	}
-	s := sdk{avds: avdHomes(env, home)}
+	return sdk{root: pick(roots), avds: avdHomes(env, home)}
+}
+
+// pick is the first of roots with both the emulator and adb, else the first with an emulator, else the first with adb.
+func pick(roots []string) string {
 	// A root that lacks a tool is kept only for when no later one has both.
 	emulatorOnly, adbOnly := "", ""
 	for _, r := range roots {
@@ -77,16 +81,14 @@ func find(env []string, home string) sdk {
 		hasEmulator, hasADB := exists(at.emulator()), exists(at.adb())
 		switch {
 		case hasEmulator && hasADB:
-			s.root = r
-			return s
+			return r
 		case hasEmulator && emulatorOnly == "":
 			emulatorOnly = r
 		case hasADB && adbOnly == "":
 			adbOnly = r
 		}
 	}
-	s.root = cmp.Or(emulatorOnly, adbOnly)
-	return s
+	return cmp.Or(emulatorOnly, adbOnly)
 }
 
 // avdHomes is where the emulator looks for virtual devices, the one it would make them in first.

@@ -442,3 +442,32 @@ func TestTextIsNotTypedIntoADeviceTheUserTookWhileItsFieldWasTapped(t *testing.T
 		t.Errorf("did %s", got)
 	}
 }
+
+func TestADeviceBeingTurnedOffIsNoOnesToTakeEvenWhenItsChatEnds(t *testing.T) {
+	s, android, _ := two(t)
+	ask := Ask{Agent: claude, UDID: android.udid, Shutdown: true}
+	other := Ask{Agent: Agent{ID: "a2", Name: "Codex"}, UDID: android.udid}
+	do(t, s, "", "open", ask)
+	stopping, stop := make(chan struct{}), make(chan struct{})
+	android.hears(func(what string) error {
+		if what == "stop" {
+			close(stopping)
+			<-stop
+		}
+		return nil
+	})
+	off := make(chan error, 1)
+	go func() { off <- do(t, s, "", "stop", ask) }()
+	<-stopping
+	s.Closed(claude.ID)
+	if err := do(t, s, "", "open", other); err == nil {
+		t.Error("took a device that was about to go dark")
+	}
+	close(stop)
+	if err := <-off; err != nil {
+		t.Fatal(err)
+	}
+	if err := do(t, s, "", "open", other); err != nil {
+		t.Errorf("off, it is still held: %v", err)
+	}
+}

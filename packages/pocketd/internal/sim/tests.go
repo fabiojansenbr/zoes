@@ -206,14 +206,14 @@ func (s *Service) step(ctx context.Context, p place, st Step, done bool) error {
 	return nil
 }
 
-// recorded adds a step that was done, if a test is being recorded at p: in, or whichever is for nil. A step of a
-// recording that ended is no step of the one begun since.
+// recorded adds a step that was done to in, if it is still the test being recorded at p. A step of a recording that
+// ended is no step of the one begun since.
 func (s *Service) recorded(p place, in *recording, st Step, moved bool) {
 	d := s.desk
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	rec := d.recs[p]
-	if rec == nil || in != nil && rec != in {
+	if rec == nil || rec != in {
 		return
 	}
 	rec.Steps = add(rec.Steps, st)

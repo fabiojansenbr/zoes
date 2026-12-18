@@ -241,7 +241,8 @@ func ownFrame(stack []string, app string) string {
 	}
 	for _, frames := range [][]string{cause, stack} {
 		for _, f := range frames {
-			if strings.HasPrefix(f, name+".") || strings.Contains(f, "/"+name) {
+			// What a cause says may name a file of the app's, and is no place in its code.
+			if !isCause(f) && (strings.HasPrefix(f, name+".") || strings.Contains(f, "/"+name)) {
 				return f
 			}
 		}

@@ -53,16 +53,25 @@ func TestTheSdkIsFoundWhereItIsWhenTheEnvironmentPointsNowhere(t *testing.T) {
 
 func TestAnSdkWithBothToolsWinsOverOneThatLacksAdb(t *testing.T) {
 	home := t.TempDir()
-	half, whole := filepath.Join(home, "half"), filepath.Join(home, "whole")
-	write(t, sdk{root: half}.emulator(), "")
-	env := []string{"PATH=", "ANDROID_HOME=" + half, "ANDROID_SDK_ROOT=" + whole}
+	half, tools, whole := filepath.Join(home, "half"), filepath.Join(home, "tools"), filepath.Join(home, "whole")
+	write(t, sdk{root: tools}.adb(), "")
+	// Only these are looked in: the machine the test runs on may have an SDK of its own.
+	roots := []string{"", tools, half, whole}
+	if got := pick(roots); got != tools {
+		t.Fatalf("found %q", got)
+	}
 	// Alone it is still found, for Setup to say what it lacks.
-	if s := find(env, home); s.root != half {
-		t.Fatalf("found %q", s.root)
+	write(t, sdk{root: half}.emulator(), "")
+	if got := pick(roots); got != half {
+		t.Fatalf("found %q", got)
 	}
 	write(t, sdk{root: whole}.emulator(), "")
 	write(t, sdk{root: whole}.adb(), "")
-	if s := find(env, home); s.root != whole {
+	if got := pick(roots); got != whole {
+		t.Fatalf("found %q", got)
+	}
+	// Where the environment says is looked in first.
+	if s := find([]string{"PATH=", "ANDROID_HOME=" + whole}, home); s.root != whole {
 		t.Fatalf("found %q", s.root)
 	}
 }

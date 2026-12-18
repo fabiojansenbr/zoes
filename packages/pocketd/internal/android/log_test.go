@@ -69,9 +69,10 @@ func TestACrashPointsIntoTheCodeOfTheCauseItNames(t *testing.T) {
 	}
 	// A cause that is all the platform's leaves the app's own code where it was wrapped.
 	for stack, want := range map[string]string{
-		"dev.zoes.demo.Main.open(Main.java:40)|Caused by: java.io.IOException|java.io.File.read(File.java:1)": "dev.zoes.demo.Main.open(Main.java:40)",
-		"com.shop.Main.open(Main.java:40)|Caused by: java.io.IOException|com.shop.Cart.total(Cart.java:12)":   "com.shop.Cart.total(Cart.java:12)",
-		"android.app.Activity.run(Activity.java:1)|Caused by: java.io.IOException":                            "",
+		"dev.zoes.demo.Main.open(Main.java:40)|Caused by: java.io.IOException|java.io.File.read(File.java:1)":                                                              "dev.zoes.demo.Main.open(Main.java:40)",
+		"com.shop.Main.open(Main.java:40)|Caused by: java.io.IOException|com.shop.Cart.total(Cart.java:12)":                                                                "com.shop.Cart.total(Cart.java:12)",
+		"android.app.Activity.run(Activity.java:1)|Caused by: java.io.IOException":                                                                                         "",
+		"dev.zoes.demo.Main.open(Main.java:40)|Caused by: java.io.FileNotFoundException: /data/user/0/dev.zoes.demo/files/cart.json|dev.zoes.demo.Cart.load(Cart.java:12)": "dev.zoes.demo.Cart.load(Cart.java:12)",
 	} {
 		if got := ownFrame(strings.Split(stack, "|"), "dev.zoes.demo"); got != want {
 			t.Errorf("%s: %q", stack, got)
