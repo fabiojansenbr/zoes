@@ -3105,12 +3105,15 @@ dependencies = [
  "gpui_util",
  "image",
  "itertools 0.14.0",
+ "libc",
  "log",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-core-graphics",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
  "parking_lot",
@@ -3227,8 +3230,6 @@ dependencies = [
 [[package]]
 name = "gpui-fast-windows"
 version = "0.1.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "990758fb623aff96f8d097d103cd41e6ad1c6538ae9399c8d3346b0b99a703ab"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_windows 0.35.3",
@@ -6254,6 +6255,7 @@ dependencies = [
  "tree-sitter-vue-next",
  "ttf-parser",
  "ui",
+ "updater",
  "ureq",
  "url",
  "web",
@@ -9061,6 +9063,18 @@ dependencies = [
  "image",
  "pollster 0.4.0",
  "wgpu",
+]
+
+[[package]]
+name = "updater"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]
