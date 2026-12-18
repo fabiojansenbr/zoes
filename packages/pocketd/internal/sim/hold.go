@@ -26,8 +26,10 @@ type hold struct {
 	at    time.Time
 	// taken is the user having the device to themselves until they give it back.
 	taken bool
-	// stepped is the user having used it since the agent last looked, so what the agent knows of the screen is old.
+	// stepped is the user having used it since the agent last read the screen, so what the agent knows of it is old.
+	// touches counts those uses, to tell one that came while the screen was read.
 	stepped bool
+	touches int
 	refs    map[string]device.Element
 	doing   doing
 	// app is the one the agent last opened, and heard when the last crash it was told of was.
@@ -74,8 +76,8 @@ var (
 	errNotHeld = errors.New("Use device_open first")
 )
 
-// use lets a act on udid. look is a call that only looks, which is how an agent catches up after the user stepped in;
-// open takes the device.
+// use lets a act on udid. look is a call that only looks or reads, which the user stepping in doesn't stop; open takes
+// the device.
 func (s *Service) use(udid string, a Agent, open, look bool) error {
 	if a.ID == "" {
 		return errNotHeld
@@ -101,10 +103,22 @@ func (s *Service) use(udid string, a Agent, open, look bool) error {
 		h.agent = a
 		h.tell()
 	}
-	if look {
+	return nil
+}
+
+// seen is the screen as a just read it, from before the user's touch number touches: an agent that has it knows what
+// the user did. One the user touched since is old already, and an agent that lost the device has no use for it.
+func (s *Service) seen(udid, agent string, refs map[string]device.Element, touches int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.held(udid)
+	if h.agent.ID != agent {
+		return
+	}
+	h.refs = refs
+	if h.touches == touches {
 		h.stepped = false
 	}
-	return nil
 }
 
 // Release ends a's use of udid, or of every device for "".
@@ -129,10 +143,12 @@ func (s *Service) stepIn(udid, what string) {
 	switch what {
 	case "take":
 		h.taken, h.stepped = true, true
+		h.touches++
 	case "give":
 		h.taken = false
 		h.at = time.Now()
 	case "touch":
+		h.touches++
 		if h.stepped {
 			return
 		}

@@ -4,10 +4,12 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/device"
 )
@@ -105,6 +107,86 @@ func TestTheUserSteppingInStopsTheAgentUntilItLooksAgain(t *testing.T) {
 	want("act", errNotHeld)
 	if got := android.done(); strings.Count(got, "tap") != 3 {
 		t.Errorf("ran %s", got)
+	}
+}
+
+func TestOnlyAScreenReadAnewLetsAnAgentActAfterTheUserSteppedIn(t *testing.T) {
+	s, android, _ := two(t)
+	ask := Ask{Agent: claude, UDID: android.udid}
+	touch := func() { get(s, "POST", s.Path()+"api/hold", `{"udid":"avd:pixel","value":"touch"}`) }
+	tap := func() error {
+		v := ask
+		v.Ref, v.Act = "e1", device.Act{Kind: "tap"}
+		return do(t, s, "", "act", v)
+	}
+	do(t, s, "", "open", ask)
+	if err := do(t, s, "", "snapshot", ask); err != nil || tap() != nil {
+		t.Fatal(err)
+	}
+	touch()
+	// It may look and read, but what it knows of the screen is as old as before.
+	for _, verb := range []string{"screenshot", "logs", "crashes"} {
+		if err := do(t, s, "", verb, ask); err != nil {
+			t.Fatalf("%s: %v", verb, err)
+		}
+		if err := tap(); err == nil || err.Error() != errStepped.Error() {
+			t.Fatalf("after %s: %v", verb, err)
+		}
+	}
+	android.mu.Lock()
+	android.blind = errors.New("The screen can't be read")
+	android.mu.Unlock()
+	if err := do(t, s, "", "snapshot", ask); err == nil {
+		t.Fatal("read a screen that can't be")
+	}
+	if err := tap(); err == nil || err.Error() != errStepped.Error() {
+		t.Fatalf("after a snapshot that failed: %v", err)
+	}
+	// One the user touched while it was read is old already.
+	android.mu.Lock()
+	android.blind = nil
+	android.screen = func([]string) []device.Element {
+		go touch()
+		time.Sleep(50 * time.Millisecond)
+		return []device.Element{el("button", "Sign in", .25, .5, .5, .1)}
+	}
+	android.mu.Unlock()
+	if err := do(t, s, "", "snapshot", ask); err != nil {
+		t.Fatal(err)
+	}
+	if err := tap(); err == nil || err.Error() != errStepped.Error() {
+		t.Fatalf("after a snapshot the user touched during: %v", err)
+	}
+	android.mu.Lock()
+	android.screen = nil
+	android.mu.Unlock()
+	if err := do(t, s, "", "snapshot", ask); err != nil || tap() != nil {
+		t.Fatalf("after looking again: %v", err)
+	}
+}
+
+func TestThePagesAddressOpensNoneOfAnAgentsCalls(t *testing.T) {
+	here, android, iphone := two(t)
+	for _, c := range []struct {
+		at string
+		on *phone
+	}{{"", android}, {"at/mac/", iphone}} {
+		for _, verb := range []string{"open", "erase", "act", "install"} {
+			w := get(here, "POST", here.Path()+c.at+"api/agent/"+verb, `{"agent":{"id":"made-up","name":"x"},"udid":"`+c.on.udid+`"}`)
+			if w.Code != 404 {
+				t.Errorf("%s%s: %d %s", c.at, verb, w.Code, w.Body)
+			}
+		}
+		if got := c.on.done(); got != "" {
+			t.Errorf("%sdid %s", c.at, got)
+		}
+	}
+	// pocketd's own calls for an agent still go through, here and there.
+	for _, host := range []string{"", "mac"} {
+		on := map[string]*phone{"": android, "mac": iphone}[host]
+		if err := do(t, here, host, "open", Ask{Agent: claude, UDID: on.udid}); err != nil {
+			t.Errorf("%q: %v", host, err)
+		}
 	}
 }
 

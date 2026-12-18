@@ -3,9 +3,12 @@ package sim
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,7 +94,7 @@ func ended(t *testing.T, s *Service, r *Run) Run {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	return s.Wait(ctx, r)
+	return s.Wait(ctx, r, "")
 }
 
 func TestWhatTheUserDoesIsRecordedByWhatItWasDoneTo(t *testing.T) {
@@ -216,6 +219,111 @@ func TestTakingTheDeviceOverStopsARun(t *testing.T) {
 	})
 	r, _ := s.Run(place{"", "avd:pixel"}, test.ID, "", nil)
 	if got := ended(t, s, r); got.State != runStopped || got.Picture != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAnAgentAskingAgainAboutARunThatEndedMeanwhileIsToldHowItWent(t *testing.T) {
+	s, _ := keeping(t)
+	android, _ := shops(t, s)
+	test := signingIn(t, s)
+	p := place{"", "avd:pixel"}
+	if err := do(t, s, "", "open", Ask{Agent: claude, UDID: p.UDID}); err != nil {
+		t.Fatal(err)
+	}
+	// The app is slow, so the agent's wait for the run ends first.
+	android.mu.Lock()
+	screen, slow := android.screen, make(chan struct{})
+	android.screen = func(did []string) []device.Element {
+		<-slow
+		return screen(did)
+	}
+	android.mu.Unlock()
+	first, err := s.Run(p, test.ID, "", &claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := s.Wait(gone, first, claude.ID); got.State != runGoing {
+		t.Fatalf("%+v", got)
+	}
+	close(slow)
+	<-first.done
+	starts := func() int { return strings.Count(android.done(), "restart") }
+	before := starts()
+	again, err := s.Run(p, test.ID, "", &claude)
+	if err != nil || again != first || starts() != before {
+		t.Fatalf("ran it again: %v, %d starts after %d", err, starts(), before)
+	}
+	if got := ended(t, s, again); got.State != runPassed {
+		t.Fatalf("%+v", got)
+	}
+	// Told how it went, its next ask is for another go.
+	next, err := s.Run(p, test.ID, "", &claude)
+	if err != nil || next == first {
+		t.Fatalf("%v, the same run: %v", err, next == first)
+	}
+	if got := ended(t, s, next); got.State != runPassed || starts() != before+1 {
+		t.Fatalf("%+v, %d starts after %d", got, starts(), before)
+	}
+}
+
+// muted is machines whose hosts stop hearing this one once quiet, as one that hung with its tunnel still open.
+type muted struct {
+	Machines
+	quiet *atomic.Bool
+}
+
+func (m muted) Dial(ctx context.Context, id string) (net.Conn, error) {
+	c, err := m.Machines.Dial(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return deaf{c, m.quiet}, nil
+}
+
+type deaf struct {
+	net.Conn
+	quiet *atomic.Bool
+}
+
+func (c deaf) Write(b []byte) (int, error) {
+	if c.quiet.Load() {
+		return len(b), nil
+	}
+	return c.Conn.Write(b)
+}
+
+func TestARunTheUserStopsEndsEvenWhenItsMachineWentSilent(t *testing.T) {
+	s, _ := keeping(t)
+	_, iphone := shops(t, s)
+	test := signingIn(t, s)
+	was := stopWait
+	stopWait = 50 * time.Millisecond
+	t.Cleanup(func() { stopWait = was })
+	quiet := &atomic.Bool{}
+	s.Machines = muted{s.Machines, quiet}
+	iphone.mu.Lock()
+	screen, read := iphone.screen, make(chan struct{})
+	var once sync.Once
+	iphone.screen = func(did []string) []device.Element {
+		once.Do(func() {
+			quiet.Store(true)
+			close(read)
+		})
+		return screen(did)
+	}
+	iphone.mu.Unlock()
+	r, err := s.Run(place{"mac", udid}, test.ID, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-read
+	ask(t, s, `{"host":"mac","udid":"`+udid+`","do":"stop"}`)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if got := s.Wait(ctx, r, ""); got.State != runStopped {
 		t.Fatalf("%+v", got)
 	}
 }

@@ -122,7 +122,7 @@ func (s *Service) agent(w http.ResponseWriter, r *http.Request, verb string) {
 			if err := use(false, true); err != nil {
 				return nil, err
 			}
-			return s.snapshot(ctx, d, udid)
+			return s.snapshot(ctx, d, udid, ask.Agent.ID)
 		case "screenshot":
 			if err := use(false, true); err != nil {
 				return nil, err
@@ -216,7 +216,10 @@ func (s *Service) agent(w http.ResponseWriter, r *http.Request, verb string) {
 
 func round(v float64) float64 { return math.Round(v*1000) / 1000 }
 
-func (s *Service) snapshot(ctx context.Context, d device.Driver, udid string) (Snapshot, error) {
+func (s *Service) snapshot(ctx context.Context, d device.Driver, udid, agent string) (Snapshot, error) {
+	s.mu.Lock()
+	touches := s.held(udid).touches
+	s.mu.Unlock()
 	els, err := d.Elements(ctx, udid)
 	if err != nil {
 		return Snapshot{}, err
@@ -237,10 +240,7 @@ func (s *Service) snapshot(ctx context.Context, d device.Driver, udid string) (S
 		refs[ref] = e
 		out.Elements = append(out.Elements, Seen{Ref: ref, Role: e.Role, Label: clip(e.Label), Value: clip(e.Value), ID: e.ID, X: round(x), Y: round(y), Disabled: !e.Enabled})
 	}
-	s.mu.Lock()
-	h := s.held(udid)
-	h.refs = refs
-	s.mu.Unlock()
+	s.seen(udid, agent, refs, touches)
 	out.Crashed = s.died(ctx, d, udid)
 	return out, nil
 }
@@ -421,7 +421,7 @@ func (s *Service) Install(ctx context.Context, host, udid string, a Agent, path 
 		body = f
 	}
 	var out struct{ Bundle string }
-	err = s.Call(ctx, host, "api/agent/install?"+q.Encode(), body, &out)
+	err = s.Call(ctx, host, agentRoute+"install?"+q.Encode(), body, &out)
 	return out.Bundle, err
 }
 
@@ -535,7 +535,7 @@ func (s *Service) Do(ctx context.Context, host, verb string, ask Ask, out any) e
 	if host != "" && (verb == "open" || verb == "stop") {
 		s.note(ask.Agent.ID, awayDevice{host, ask.UDID}, verb == "open")
 	}
-	if err := s.Call(ctx, host, "api/agent/"+verb, strings.NewReader(encode(ask)), out); err != nil {
+	if err := s.Call(ctx, host, agentRoute+verb, strings.NewReader(encode(ask)), out); err != nil {
 		return err
 	}
 	for _, st := range stepsOf(verb, ask, out) {
@@ -607,9 +607,9 @@ func (s *Service) Closed(agent string) {
 	delete(s.away, agent)
 	s.mu.Unlock()
 	for d := range away {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), stopWait)
 		var out map[string]bool
-		_ = s.Call(ctx, d.host, "api/agent/stop", strings.NewReader(encode(Ask{Agent: Agent{ID: agent}, UDID: d.udid})), &out)
+		_ = s.Call(ctx, d.host, agentRoute+"stop", strings.NewReader(encode(Ask{Agent: Agent{ID: agent}, UDID: d.udid})), &out)
 		cancel()
 	}
 }

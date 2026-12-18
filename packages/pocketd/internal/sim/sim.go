@@ -93,8 +93,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, parts, rest)
 		return
 	}
-	if at, ok := strings.CutPrefix(rest, "at/"); ok {
-		host, route, _ := strings.Cut(at, "/")
+	at, there := strings.CutPrefix(rest, "at/")
+	host, route, _ := strings.Cut(at, "/")
+	if !there {
+		route = rest
+	}
+	// An agent's calls come from pocketd, which asks the user before one that can't be undone. The page's address
+	// opens none of them, here or on a host.
+	if strings.HasPrefix(route, agentRoute) {
+		http.NotFound(w, r)
+		return
+	}
+	if there {
 		s.remote(w, r, host, route)
 		return
 	}
@@ -108,6 +118,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.route(w, r, rest)
 }
 
+// agentRoute is where an agent's calls come in: from this pocketd, or from another of its owner's through Tunnel.
+const agentRoute = "api/agent/"
+
 // route answers for this machine's own devices.
 func (s *Service) route(w http.ResponseWriter, r *http.Request, route string) {
 	if helper, ok := strings.CutPrefix(route, "helper/"); ok {
@@ -119,7 +132,7 @@ func (s *Service) route(w http.ResponseWriter, r *http.Request, route string) {
 		s.stream(w, r, r.URL.Query().Get("device"), "appstate")
 		return
 	}
-	if verb, ok := strings.CutPrefix(route, "api/agent/"); ok && r.Method == http.MethodPost {
+	if verb, ok := strings.CutPrefix(route, agentRoute); ok && r.Method == http.MethodPost {
 		s.agent(w, r, verb)
 		return
 	}

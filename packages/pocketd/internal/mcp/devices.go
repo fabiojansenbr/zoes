@@ -250,7 +250,7 @@ func testOnDevice(ctx context.Context, c *Call, p deviceArgs, host string, ask s
 		}
 		ctx, cancel := context.WithTimeout(ctx, runWait)
 		defer cancel()
-		v := s.Wait(ctx, r)
+		v := s.Wait(ctx, r, ask.Agent.ID)
 		out := map[string]any{"result": v.State, "step": v.Step, "of": v.Of}
 		if v.Why != "" {
 			out["why"] = v.Why

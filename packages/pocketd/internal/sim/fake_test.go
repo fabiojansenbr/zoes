@@ -29,6 +29,8 @@ type phone struct {
 	dead   []device.Crash
 	// quit is an app that closed, whose crash report may be yet to come.
 	quit string
+	// blind is why its screen can't be read.
+	blind error
 }
 
 func (p *phone) Quit(string) string {
@@ -79,6 +81,9 @@ func (p *phone) Set(_ context.Context, _, k, v string) error { return p.note(k +
 func (p *phone) Elements(context.Context, string) ([]device.Element, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.blind != nil {
+		return nil, p.blind
+	}
 	if p.screen != nil {
 		return p.screen(slices.Clone(p.did)), nil
 	}

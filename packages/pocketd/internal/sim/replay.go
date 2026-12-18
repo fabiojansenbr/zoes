@@ -23,6 +23,13 @@ func (s *Service) Run(p place, id, app string, by *Agent) (*Run, error) {
 	d := s.desk
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// The run ended after its agent stopped waiting: this ask is for how it went.
+	if r := d.runs[p]; r != nil && by != nil && r.owes == by.ID && r.Test == id && r.State != runGoing {
+		r.owes = ""
+		if time.Since(time.UnixMilli(r.At+r.MS)) < owedFor {
+			return r, nil
+		}
+	}
 	i := slices.IndexFunc(d.tests, func(t Test) bool { return t.ID == id })
 	if i < 0 {
 		return nil, errors.New("There is no such test")
@@ -68,14 +75,27 @@ func (s *Service) Run(p place, id, app string, by *Agent) (*Run, error) {
 	return r, nil
 }
 
-// Wait waits for r to end, as long as ctx does, and says how it stands.
-func (s *Service) Wait(ctx context.Context, r *Run) Run {
+// owedFor is how long a run that ended keeps for the agent that asked for it and wasn't told. Past it, an ask is for
+// another go.
+const owedFor = 10 * time.Minute
+
+// stopWait is how long a machine gets to hear that a device is let go. One gone silent keeps nothing else waiting.
+var stopWait = 10 * time.Second
+
+// Wait waits for r to end, as long as ctx does, and says how it stands. An agent it leaves with a run still going is
+// told how it went by its next Run of that test, rather than given another.
+func (s *Service) Wait(ctx context.Context, r *Run, agent string) Run {
 	select {
 	case <-r.done:
 	case <-ctx.Done():
 	}
 	s.desk.mu.Lock()
 	defer s.desk.mu.Unlock()
+	if r.State == runGoing {
+		r.owes = agent
+	} else if r.owes == agent {
+		r.owes = ""
+	}
 	return *r
 }
 
@@ -92,8 +112,11 @@ func (s *Service) play(ctx context.Context, r *Run, t Test, who Agent, take bool
 			}
 		}
 		defer func() {
+			// Past the run's own end, which may be why it ends.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
+			defer cancel()
 			var out map[string]bool
-			_ = s.Do(context.WithoutCancel(ctx), r.Host, "stop", ask, &out)
+			_ = s.Do(ctx, r.Host, "stop", ask, &out)
 		}()
 	}
 	if err := s.begins(ctx, r, t, ask); err != nil {

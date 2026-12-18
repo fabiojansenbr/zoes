@@ -68,6 +68,8 @@ type Run struct {
 
 	stop context.CancelFunc
 	done chan struct{}
+	// owes is the agent whose wait ended before the run did: its next ask for this test is for how it went.
+	owes string
 }
 
 func platformOf(udid string) string {
