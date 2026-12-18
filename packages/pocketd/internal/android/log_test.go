@@ -1,6 +1,7 @@
 package android
 
 import (
+	"strings"
 	"testing"
 
 	"pocketd/internal/device"
@@ -43,6 +44,38 @@ func TestACrashSaysWhyAndWhereInTheAppsOwnCode(t *testing.T) {
 	}
 	if again := parseCrashes(crashed); again[0].ID != got[0].ID || got[0].ID == got[2].ID {
 		t.Error("a crash isn't told from the others, or from itself read again")
+	}
+}
+
+func TestACrashPointsIntoTheCodeOfTheCauseItNames(t *testing.T) {
+	head := "         1797612517.877  9138  9138 E AndroidRuntime: "
+	wrapped := ""
+	for _, text := range []string{
+		"FATAL EXCEPTION: main",
+		"Process: dev.zoes.demo, PID: 9138",
+		"java.lang.IllegalStateException: Couldn't open the cart",
+		"\tat dev.zoes.demo.Main.open(Main.java:40)",
+		"\tat android.view.View.performClick(View.java:8083)",
+		"Caused by: java.lang.ArithmeticException: divide by zero",
+		"\tat dev.zoes.demo.Cart.total(Cart.java:12)",
+		"\tat dev.zoes.demo.Main.open(Main.java:38)",
+		"\t... 1 more",
+	} {
+		wrapped += head + text + "\n"
+	}
+	got := parseCrashes(wrapped)
+	if len(got) != 1 || got[0].What != "java.lang.ArithmeticException: divide by zero" || got[0].Where != "dev.zoes.demo.Cart.total(Cart.java:12)" {
+		t.Fatalf("%+v", got)
+	}
+	// A cause that is all the platform's leaves the app's own code where it was wrapped.
+	for stack, want := range map[string]string{
+		"dev.zoes.demo.Main.open(Main.java:40)|Caused by: java.io.IOException|java.io.File.read(File.java:1)": "dev.zoes.demo.Main.open(Main.java:40)",
+		"com.shop.Main.open(Main.java:40)|Caused by: java.io.IOException|com.shop.Cart.total(Cart.java:12)":   "com.shop.Cart.total(Cart.java:12)",
+		"android.app.Activity.run(Activity.java:1)|Caused by: java.io.IOException":                            "",
+	} {
+		if got := ownFrame(strings.Split(stack, "|"), "dev.zoes.demo"); got != want {
+			t.Errorf("%s: %q", stack, got)
+		}
 	}
 }
 

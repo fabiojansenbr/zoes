@@ -19,7 +19,9 @@ const STILL = {
     try { shot = await post(SIM.at('api/screenshot'), { udid }); } catch (e) { return SIM.emit('toast', `Couldn't freeze the screen: ${esc(e.message)}`); }
     if (!same() || this.el) return;
     this.show(shot.url);
-    els.then(v => { if (same() && this.el) this.els = v.filter(e => e.w > 0 && e.h > 0 && e.w * e.h < .9); });
+    // Only for this picture: one frozen after it has elements of its own on the way.
+    const el = this.el;
+    els.then(v => { if (same() && this.el === el) this.els = v.filter(e => e.w > 0 && e.h > 0 && e.w * e.h < .9); });
   },
   show(url, view = null) {
     this.close();
@@ -144,12 +146,13 @@ const STILL = {
     this.finish();
     if (!this.pins.length) return this.draw();
     this.sending = true; this.draw();
-    const n = this.pins.length;
+    const n = this.pins.length, el = this.el;
     try {
       const { text } = await post('api/notes', { host: SIM.host, udid: SIM.udid, device: SIM.device.name, picture: this.marked(), notes: this.pins });
       tell({ kind: 'sim.ask', text });
       SIM.log('note', `Sent ${n} note${n > 1 ? 's' : ''} to the agent`);
-      this.close();
+      // Cancelled meanwhile, the screen frozen now is another draft, which stays.
+      if (this.el === el) this.close();
       showPane('notes');
     } catch (e) { SIM.emit('toast', `Couldn't send the notes: ${esc(e.message)}`); }
     this.sending = false; this.bars();

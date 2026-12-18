@@ -168,6 +168,12 @@ func TestAnActMissingItsPointOrTextIsRefused(t *testing.T) {
 			t.Errorf("%s: %s", args, got)
 		}
 	}
+	// A null is no point, though it reads as 0, and neither is one off the screen.
+	for _, args := range []string{`"action":"tap","x":null,"y":0`, `"action":"swipe","x":0,"y":0,"toX":null,"toY":1`, `"action":"drag","x":0,"y":0,"toX":"1","toY":1`, `"action":"tap","x":1.5,"y":0`, `"action":"swipe","x":0,"y":0,"toX":0,"toY":-1`} {
+		if got, ok := r.call("act", `{"device":"avd:pixel",`+args+`}`); ok {
+			t.Errorf("%s: %s", args, got)
+		}
+	}
 	// The very corner is a point.
 	if got, ok := r.call("act", `{"device":"avd:pixel","action":"tap","x":0,"y":0}`); !ok {
 		t.Error(got)

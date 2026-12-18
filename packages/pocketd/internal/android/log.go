@@ -229,17 +229,31 @@ func (c *death) native(text string) {
 var platform = []string{"java.", "javax.", "android.", "androidx.", "kotlin.", "kotlinx.", "com.android.", "dalvik.", "libcore.", "/apex/", "/system/", "/vendor/"}
 
 // ownFrame is the first frame of the app's own code: one named as the app is, else the first that isn't the platform's.
+// What is the last cause's, so its frames are looked through before those of what wrapped it.
 func ownFrame(stack []string, app string) string {
 	name, _, _ := strings.Cut(app, ":")
-	for _, f := range stack {
-		if strings.HasPrefix(f, name+".") || strings.Contains(f, "/"+name) {
-			return f
+	cause := stack
+	for i := len(stack) - 1; i >= 0; i-- {
+		if isCause(stack[i]) {
+			cause = stack[i:]
+			break
 		}
 	}
-	for _, f := range stack {
-		if !strings.HasPrefix(f, "Caused by: ") && !slices.ContainsFunc(platform, func(p string) bool { return strings.HasPrefix(f, p) }) {
-			return f
+	for _, frames := range [][]string{cause, stack} {
+		for _, f := range frames {
+			if strings.HasPrefix(f, name+".") || strings.Contains(f, "/"+name) {
+				return f
+			}
+		}
+	}
+	for _, frames := range [][]string{cause, stack} {
+		for _, f := range frames {
+			if !isCause(f) && !slices.ContainsFunc(platform, func(p string) bool { return strings.HasPrefix(f, p) }) {
+				return f
+			}
 		}
 	}
 	return ""
 }
+
+func isCause(frame string) bool { return strings.HasPrefix(frame, "Caused by: ") }

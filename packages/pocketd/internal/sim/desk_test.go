@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -137,5 +138,26 @@ func TestNotesThatCantBeToldApartOrSeenAreRefused(t *testing.T) {
 	}
 	if got := s.Notes("", ""); len(got) != 1 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestThePageIsToldOfDevicesInTheSameOrderEveryTime(t *testing.T) {
+	s, _ := keeping(t)
+	shops(t, s)
+	for _, p := range []place{{"mac", udid}, {"", "avd:pixel"}, {"", udid}} {
+		s.desk.mu.Lock()
+		s.desk.recs[p] = &recording{place: p}
+		s.desk.runs[p] = &Run{place: p}
+		s.desk.mu.Unlock()
+	}
+	for range 20 {
+		v, _ := s.desk.now()
+		var got []string
+		for i, r := range v.Recordings {
+			got = append(got, r.Host+"/"+r.UDID, v.Runs[i].Host+"/"+v.Runs[i].UDID)
+		}
+		if want := []string{"/" + udid, "/" + udid, "/avd:pixel", "/avd:pixel", "mac/" + udid, "mac/" + udid}; !slices.Equal(got, want) {
+			t.Fatalf("%v", got)
+		}
 	}
 }

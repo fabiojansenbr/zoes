@@ -310,3 +310,135 @@ func TestWhatTheUserTypesThatAKeyboardLacksIsEnteredAsText(t *testing.T) {
 		t.Fatalf("%d %s, did %s", w.Code, w.Body, iphone.done())
 	}
 }
+
+func TestADeviceTurnedOffWhileItComesOnIsOffOnceItIsOn(t *testing.T) {
+	s, android, _ := two(t)
+	on, stops := make(chan struct{}), make(chan struct{}, 2)
+	android.hears(func(what string) error {
+		switch what {
+		case "start":
+			<-on
+		case "stop":
+			stops <- struct{}{}
+		}
+		return nil
+	})
+	st := s.start(android, android.udid)
+	off := make(chan error, 1)
+	go func() { off <- s.stop(t.Context(), android, android.udid) }()
+	// It is told to stop as far as it came, and the stop isn't over while it still comes on.
+	<-stops
+	select {
+	case err := <-off:
+		t.Fatalf("off before it was on: %v", err)
+	default:
+	}
+	close(on)
+	if err := <-off; err != nil {
+		t.Fatal(err)
+	}
+	<-st.done
+	if got := android.done(); got != "stop | start | stop" {
+		t.Errorf("did %s", got)
+	}
+}
+
+func TestAnAgentLetsGoOfADeviceTheUserHasButTurnsOffOnlyOneItMayUse(t *testing.T) {
+	s, android, _ := two(t)
+	ask := Ask{Agent: claude, UDID: android.udid}
+	off := ask
+	off.Shutdown = true
+	hold := func(what string) {
+		t.Helper()
+		if w := get(s, "POST", s.Path()+"api/hold", `{"udid":"avd:pixel","value":"`+what+`"}`); w.Code != 200 {
+			t.Fatalf("%s: %d", what, w.Code)
+		}
+	}
+	if err := do(t, s, "", "stop", ask); err != errNotHeld && (err == nil || err.Error() != errNotHeld.Error()) {
+		t.Errorf("let go of a device it never had: %v", err)
+	}
+	do(t, s, "", "open", ask)
+	hold("touch")
+	if err := do(t, s, "", "stop", off); err == nil || err.Error() != errStepped.Error() {
+		t.Errorf("turned off what the user was using: %v", err)
+	}
+	hold("take")
+	if err := do(t, s, "", "stop", off); err == nil || err.Error() != errTaken.Error() {
+		t.Errorf("turned off what the user had taken: %v", err)
+	}
+	if got := android.done(); strings.Contains(got, "stop") {
+		t.Fatalf("did %s", got)
+	}
+	// Letting go is nothing done to the device, and leaves it to the next agent.
+	if err := do(t, s, "", "stop", ask); err != nil {
+		t.Fatal(err)
+	}
+	if err := do(t, s, "", "open", Ask{Agent: Agent{ID: "a2", Name: "Codex"}, UDID: android.udid}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestADeviceOnAMachineThatRefusedTheStopIsStillLetGoOfWhenTheChatEnds(t *testing.T) {
+	here, _, iphone := two(t)
+	mac := here.Machines.(linked)["mac"]
+	ask := Ask{Agent: claude, UDID: iphone.udid, Shutdown: true}
+	do(t, here, "mac", "open", ask)
+	if w := get(mac, "POST", mac.Path()+"api/hold", `{"udid":"`+iphone.udid+`","value":"take"}`); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	if err := do(t, here, "mac", "stop", ask); err == nil {
+		t.Fatal("turned off a device the user had taken")
+	}
+	here.Closed(claude.ID)
+	if err := mac.use(iphone.udid, Agent{ID: "a2", Name: "Codex"}, true, false); err != nil {
+		t.Errorf("the Mac still holds it: %v", err)
+	}
+}
+
+func TestAnAppThatDidntOpenIsNotTheOneWhoseLogIsRead(t *testing.T) {
+	s, android, _ := two(t)
+	android.said = []device.Line{{Text: "noise", Level: "info", App: "com.other"}}
+	ask := Ask{Agent: claude, UDID: android.udid, Bundle: "dev.zoes.demo"}
+	do(t, s, "", "open", ask)
+	android.hears(func(what string) error {
+		if strings.HasPrefix(what, "launch") {
+			return errors.New("No such app")
+		}
+		return nil
+	})
+	if err := do(t, s, "", "launch", ask); err == nil {
+		t.Fatal("opened an app that isn't there")
+	}
+	var out Logged
+	if err := s.Do(t.Context(), "", "logs", Ask{Agent: claude, UDID: android.udid}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(out.Lines, " "), "noise") {
+		t.Errorf("the log is of an app that never opened: %+v", out)
+	}
+}
+
+func TestTextIsNotTypedIntoADeviceTheUserTookWhileItsFieldWasTapped(t *testing.T) {
+	s, android, _ := two(t)
+	ask := Ask{Agent: claude, UDID: android.udid}
+	do(t, s, "", "open", ask)
+	var snap Snapshot
+	if err := s.Do(t.Context(), "", "snapshot", ask, &snap); err != nil {
+		t.Fatal(err)
+	}
+	android.hears(func(what string) error {
+		if strings.HasPrefix(what, "tap") {
+			s.mu.Lock()
+			s.held(android.udid).taken = true
+			s.mu.Unlock()
+		}
+		return nil
+	})
+	ask.Ref, ask.Act = "e2", device.Act{Kind: "type", Text: "ana"}
+	if err := s.Do(t.Context(), "", "act", ask, &Acted{}); err == nil || err.Error() != errTaken.Error() {
+		t.Errorf("typed anyway: %v", err)
+	}
+	if got := android.done(); strings.Contains(got, "type") {
+		t.Errorf("did %s", got)
+	}
+}

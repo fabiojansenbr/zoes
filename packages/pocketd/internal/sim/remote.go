@@ -181,7 +181,7 @@ func (s *Service) fetchShot(ctx context.Context, host string, shot Shot) (*Shot,
 		os.Remove(path)
 		return nil, err
 	}
-	return &Shot{Path: path, URL: "api/file?path=" + path}, nil
+	return shotAt(path), nil
 }
 
 // request sends one to host's devices, and turns a refusal into an error. "" is this machine, reached in memory.

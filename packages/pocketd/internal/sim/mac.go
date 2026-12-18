@@ -346,7 +346,7 @@ func (m *mac) Screenshot(ctx context.Context, udid, path string) error {
 	}
 	turn := upright
 	if port, ok := m.port(udid); ok {
-		turn = held(ctx, port, udid)
+		turn = heldWithin(ctx, heldWait, port, udid)
 	}
 	if turn == upright {
 		return nil
@@ -383,6 +383,17 @@ func held(ctx context.Context, port int, udid string) turn {
 		return landscapeRight
 	}
 	return upright
+}
+
+// heldWait is how long a picture already taken waits to hear how its simulator is held.
+const heldWait = 10 * time.Second
+
+// heldWithin is held for a caller with no limit of its own: a helper that took the question and never answers would
+// keep it for good.
+func heldWithin(ctx context.Context, limit time.Duration, port int, udid string) turn {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return held(ctx, port, udid)
 }
 
 // toPanel takes a point of the screen as seen to the same point of the upright panel.
@@ -636,10 +647,11 @@ func parseAX(b []byte, seen turn) ([]device.Element, error) {
 	if app == seen {
 		place = func(x, y float64) (float64, float64) { return x, y }
 	}
-	var visit func(axNode)
-	visit = func(n axNode) {
+	// The app itself is told apart by where it is in the tree: a button may fill the screen as it does.
+	var visit func(n axNode, root bool)
+	visit = func(n axNode, root bool) {
 		f, label := n.Frame, strings.TrimSpace(n.Label)
-		if (label != "" || n.Value != "" || n.ID != "") && f.Width > 0 && f.Height > 0 && f != screen {
+		if (label != "" || n.Value != "" || n.ID != "") && f.Width > 0 && f.Height > 0 && !(root && f == screen) {
 			left, top := (f.X-screen.X)/screen.Width, (f.Y-screen.Y)/screen.Height
 			w, h := f.Width/screen.Width, f.Height/screen.Height
 			x, y := place(left, top)
@@ -651,11 +663,11 @@ func parseAX(b []byte, seen turn) ([]device.Element, error) {
 				X: min(x, x2), Y: min(y, y2), W: w, H: h})
 		}
 		for _, c := range n.Children {
-			visit(c)
+			visit(c, false)
 		}
 	}
 	for _, n := range roots {
-		visit(n)
+		visit(n, true)
 	}
 	return out, nil
 }

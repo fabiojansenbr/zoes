@@ -85,3 +85,16 @@ func TestAnAgentsLogIsOfTheAppItOpenedTheLastLinesFirstCounted(t *testing.T) {
 		t.Errorf("the whole device's log is %+v", out)
 	}
 }
+
+func TestAnAgentAskingForFewerLinesThanOneGetsAsManyAsOneThatDidntSay(t *testing.T) {
+	here, android, _ := two(t)
+	for range 130 {
+		android.said = append(android.said, device.Line{Text: "tick", Level: "info", App: "dev.zoes.demo"})
+	}
+	ask := Ask{Agent: claude, UDID: android.udid, Log: LogWant{App: "*", Limit: -1, Minutes: -10}}
+	do(t, here, "", "open", ask)
+	var out Logged
+	if err := here.Do(t.Context(), "", "logs", ask, &out); err != nil || len(out.Lines) != 100 || out.Earlier != 30 {
+		t.Errorf("%v: %d lines after %d", err, len(out.Lines), out.Earlier)
+	}
+}

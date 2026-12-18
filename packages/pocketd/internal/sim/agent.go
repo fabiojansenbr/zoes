@@ -153,15 +153,21 @@ func (s *Service) agent(w http.ResponseWriter, r *http.Request, verb string) {
 				return nil, err
 			}
 			s.did(udid, "Opened "+ask.Bundle, nil)
+			began := time.Now().UnixMilli()
+			if err := d.Launch(ctx, udid, ask.Bundle, ask.Fresh); err != nil {
+				return nil, err
+			}
+			// Only an app that opened is the one whose log and crashes are meant from here on.
 			s.mu.Lock()
-			h := s.held(udid)
-			h.app = ask.Bundle
-			// An app that starts over leaves behind what it died of before.
-			if ask.Fresh {
-				h.heard = time.Now().UnixMilli()
+			if h := s.held(udid); h.agent.ID == ask.Agent.ID {
+				h.app = ask.Bundle
+				// An app that starts over leaves behind what it died of before.
+				if ask.Fresh {
+					h.heard = began
+				}
 			}
 			s.mu.Unlock()
-			return ok, d.Launch(ctx, udid, ask.Bundle, ask.Fresh)
+			return ok, nil
 		case "url":
 			if err := use(false, false); err != nil {
 				return nil, err
@@ -200,14 +206,21 @@ func (s *Service) agent(w http.ResponseWriter, r *http.Request, verb string) {
 			s.did(udid, "Erasing this device", nil)
 			return s.opened(st, ask)
 		case "stop":
-			if err := use(false, true); err != nil {
+			if !ask.Shutdown {
+				// Letting go does nothing to the device, so the user having it stops no one from it.
+				if !s.Release(ask.Agent.ID, udid) {
+					return nil, errNotHeld
+				}
+				return ok, nil
+			}
+			// Turning it off does, and it stays this agent's until it is off: let go first, another could have taken
+			// a device about to go dark.
+			if err := use(false, false); err != nil {
 				return nil, err
 			}
+			err := s.stop(ctx, d, udid)
 			s.Release(ask.Agent.ID, udid)
-			if ask.Shutdown {
-				return ok, d.Stop(ctx, udid)
-			}
-			return ok, nil
+			return ok, err
 		}
 		return nil, errors.New("That machine's Zoes can't do that yet. Update Zoes there")
 	}
@@ -279,6 +292,10 @@ func (s *Service) act(ctx context.Context, d device.Driver, ask Ask) (any, error
 			return nil, err
 		}
 		wait(ctx, settle)
+		// The user may have taken the device or used it meanwhile, and the text would land where they are.
+		if err := s.use(ask.UDID, ask.Agent, false, false); err != nil {
+			return nil, err
+		}
 	}
 	if err := d.Act(ctx, ask.UDID, a); err != nil {
 		return nil, err
@@ -532,14 +549,18 @@ func unpack(r io.Reader, dir string) error {
 
 // Do makes one call of an agent's on host's device and reads its answer into out.
 func (s *Service) Do(ctx context.Context, host, verb string, ask Ask, out any) error {
-	if host != "" && (verb == "open" || verb == "stop") {
-		s.note(ask.Agent.ID, awayDevice{host, ask.UDID}, verb == "open")
+	if host != "" && verb == "open" {
+		s.note(ask.Agent.ID, awayDevice{host, ask.UDID}, true)
 	}
 	if err := s.Call(ctx, host, agentRoute+verb, strings.NewReader(encode(ask)), out); err != nil {
 		return err
 	}
+	// A host that didn't hear the stop still has the device held: it stays one to let go of when the chat ends.
+	if host != "" && verb == "stop" {
+		s.note(ask.Agent.ID, awayDevice{host, ask.UDID}, false)
+	}
 	for _, st := range stepsOf(verb, ask, out) {
-		s.recorded(place{host, ask.UDID}, st, true)
+		s.recorded(place{host, ask.UDID}, nil, st, true)
 	}
 	return nil
 }

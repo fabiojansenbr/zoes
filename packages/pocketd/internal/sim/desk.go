@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -17,6 +19,10 @@ import (
 type place struct {
 	Host string `json:"host"`
 	UDID string `json:"udid"`
+}
+
+func (p place) compare(o place) int {
+	return cmp.Or(strings.Compare(p.Host, o.Host), strings.Compare(p.UDID, o.UDID))
 }
 
 // At names the device udid of host.
@@ -39,6 +45,8 @@ type desk struct {
 	// recs is the tests being recorded, and runs the last one repeated on each device.
 	recs map[place]*recording
 	runs map[place]*Run
+	// opening is the devices a recording is about to start on, while its app starts over.
+	opening map[place]bool
 	// left is the runs agents stopped waiting for: each is told how its own went, whatever ran there since.
 	left map[waiter]*Run
 	// news closes when the page has something new to show.
@@ -54,7 +62,7 @@ type told struct {
 }
 
 func newDesk() *desk {
-	return &desk{recs: map[place]*recording{}, runs: map[place]*Run{}, left: map[waiter]*Run{}, news: make(chan struct{})}
+	return &desk{recs: map[place]*recording{}, runs: map[place]*Run{}, left: map[waiter]*Run{}, opening: map[place]bool{}, news: make(chan struct{})}
 }
 
 // tell wakes the pages watching. d.mu is held.
@@ -73,6 +81,9 @@ func (d *desk) now() (told, <-chan struct{}) {
 	for _, r := range d.runs {
 		v.Runs = append(v.Runs, *r)
 	}
+	// A map tells them in any order, and the page takes another order for a change.
+	slices.SortFunc(v.Recordings, func(a, b recording) int { return a.place.compare(b.place) })
+	slices.SortFunc(v.Runs, func(a, b Run) int { return a.place.compare(b.place) })
 	return v, d.news
 }
 

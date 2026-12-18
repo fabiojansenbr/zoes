@@ -31,6 +31,14 @@ type phone struct {
 	quit string
 	// blind is why its screen can't be read.
 	blind error
+	// before, when set, hears of each thing about to be done to it, and may hold it back or refuse it.
+	before func(what string) error
+}
+
+func (p *phone) hears(before func(what string) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.before = before
 }
 
 func (p *phone) Quit(string) string {
@@ -42,6 +50,14 @@ func (p *phone) Quit(string) string {
 }
 
 func (p *phone) note(v string) error {
+	p.mu.Lock()
+	before := p.before
+	p.mu.Unlock()
+	if before != nil {
+		if err := before(v); err != nil {
+			return err
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.did = append(p.did, v)

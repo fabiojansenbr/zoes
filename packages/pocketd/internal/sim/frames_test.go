@@ -153,3 +153,20 @@ func BenchmarkShrink(b *testing.B) {
 		shrink(p, levels[2])
 	}
 }
+
+func TestAScreenThatKeepsMovingIsMeasuredAgainAfterASharpPicture(t *testing.T) {
+	now := time.Unix(0, 0)
+	p := newPace()
+	start := p.at
+	// Two are always on their way, one of them once a sharp one, on a link that takes far too long.
+	p.left(now, false)
+	p.left(now, true)
+	for range 6 {
+		now = now.Add(600 * time.Millisecond)
+		p.arrived(now)
+		p.left(now, false)
+	}
+	if p.at >= start {
+		t.Fatalf("still at %d: nothing was measured after the sharp picture", p.at)
+	}
+}

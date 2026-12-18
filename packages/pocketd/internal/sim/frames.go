@@ -48,8 +48,9 @@ type pace struct {
 
 type sent struct {
 	at time.Time
-	// unfair is one that was big on purpose or left behind such a one: how long it takes says nothing of the rest.
-	unfair bool
+	// big is one made big on purpose. unfair is that, or one that left behind it or behind others as late as it: how
+	// long it takes says nothing of the rest.
+	big, unfair bool
 }
 
 func newPace() *pace { return &pace{at: 2} }
@@ -58,7 +59,9 @@ func (p *pace) level() level { return levels[p.at] }
 func (p *pace) full() bool   { return len(p.sent) >= inFlight }
 
 func (p *pace) left(at time.Time, big bool) {
-	p.sent = append(p.sent, sent{at, big || slices.ContainsFunc(p.sent, func(s sent) bool { return s.unfair })})
+	// Only a big one holds back what leaves after it. One that is unfair for having been held back holds back nothing,
+	// or a screen that keeps moving would never be measured again.
+	p.sent = append(p.sent, sent{at, big, big || slices.ContainsFunc(p.sent, func(s sent) bool { return s.big })})
 }
 
 // arrived takes the viewer's answer for the oldest picture on its way. One that took long beside the link's best was

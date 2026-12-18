@@ -115,29 +115,51 @@ func (s *Service) read(p place, after time.Duration) *reading {
 var errRecording = errors.New("A test is being recorded on this device")
 
 // Record starts a test at p. The app starts over, or the home screen comes up for none, so that a run can start where the
-// recording did.
-func (s *Service) Record(ctx context.Context, p place, name, app string) error {
-	s.desk.mu.Lock()
-	busy := s.desk.recs[p] != nil
-	s.desk.mu.Unlock()
-	if busy {
+// recording did. by is the agent that asked, which does it as any other thing it does to the device, so not while the
+// user has it; nil is the user, from the page.
+func (s *Service) Record(ctx context.Context, p place, name, app string, by *Agent) error {
+	d := s.desk
+	d.mu.Lock()
+	r := d.runs[p]
+	switch {
+	case d.recs[p] != nil || d.opening[p]:
+		d.mu.Unlock()
 		return errRecording
+	case r != nil && r.State == runGoing:
+		// What the run does would be recorded as the new test's steps.
+		d.mu.Unlock()
+		return fmt.Errorf("%q is running on this device", r.Name)
 	}
-	var err error
-	if app != "" {
-		err = s.on(ctx, p, "api/launch", map[string]any{"value": app})
-	} else {
-		err = s.on(ctx, p, "api/act", map[string]any{"act": device.Act{Kind: "key", Key: "home"}})
-	}
+	// Held from here, or two that start at once would each take the other's steps.
+	d.opening[p] = true
+	d.mu.Unlock()
+	err := s.reopen(ctx, p, app, by)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.opening, p)
 	if err != nil {
 		return err
 	}
-	d := s.desk
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.recs[p] = &recording{place: p, screen: s.read(p, 2*settle), Test: Test{App: app, Platform: platformOf(p.UDID), Device: name, Steps: []Step{}}}
 	d.tell()
 	return nil
+}
+
+// reopen starts app over at p, or shows the home screen for none.
+func (s *Service) reopen(ctx context.Context, p place, app string, by *Agent) error {
+	home := device.Act{Kind: "key", Key: "home"}
+	if by == nil {
+		if app != "" {
+			return s.on(ctx, p, "api/launch", map[string]any{"value": app})
+		}
+		return s.on(ctx, p, "api/act", map[string]any{"act": home})
+	}
+	ask, verb := Ask{Agent: *by, UDID: p.UDID, Bundle: app, Fresh: true}, "launch"
+	if app == "" {
+		ask.Act, verb = home, "act"
+	}
+	var out json.RawMessage
+	return s.Do(ctx, p.Host, verb, ask, &out)
 }
 
 var errNoRecording = errors.New("No test is being recorded on this device")
@@ -180,17 +202,18 @@ func (s *Service) step(ctx context.Context, p place, st Step, done bool) error {
 			return err
 		}
 	}
-	s.recorded(p, st, !looks)
+	s.recorded(p, rec, st, !looks)
 	return nil
 }
 
-// recorded adds a step that was done, if a test is being recorded at p.
-func (s *Service) recorded(p place, st Step, moved bool) {
+// recorded adds a step that was done, if a test is being recorded at p: in, or whichever is for nil. A step of a
+// recording that ended is no step of the one begun since.
+func (s *Service) recorded(p place, in *recording, st Step, moved bool) {
 	d := s.desk
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	rec := d.recs[p]
-	if rec == nil {
+	if rec == nil || in != nil && rec != in {
 		return
 	}
 	rec.Steps = add(rec.Steps, st)
@@ -226,16 +249,16 @@ func (s *Service) SaveTest(p place, name string) (Test, error) {
 // Check waits for text to show at p, and adds that to the test being recorded.
 func (s *Service) Check(ctx context.Context, p place, ask Ask, text string) error {
 	s.desk.mu.Lock()
-	on := s.desk.recs[p] != nil
+	rec := s.desk.recs[p]
 	s.desk.mu.Unlock()
-	if !on {
+	if rec == nil {
 		return errNoRecording
 	}
 	t := Target{Label: text}
 	if _, err := s.Seek(ctx, p.Host, ask, t); err != nil {
 		return err
 	}
-	s.recorded(p, Step{Do: "see", On: &t}, false)
+	s.recorded(p, rec, Step{Do: "see", On: &t}, false)
 	return nil
 }
 
@@ -274,7 +297,7 @@ func (s *Service) tested(ctx context.Context, v testAsk) (map[string]bool, error
 	d := s.desk
 	switch v.Do {
 	case "record":
-		return ok, s.Record(ctx, v.place, v.Device, v.App)
+		return ok, s.Record(ctx, v.place, v.Device, v.App, nil)
 	case "step":
 		return ok, s.step(ctx, v.place, v.Step, v.Done)
 	case "undo":

@@ -119,15 +119,17 @@ func (s *Service) seen(udid, agent string, refs map[string]device.Element, touch
 	h.refs, h.stepped = refs, false
 }
 
-// Release ends a's use of udid, or of every device for "".
-func (s *Service) Release(agent, udid string) {
+// Release ends a's use of udid, or of every device for "", and says whether it had any.
+func (s *Service) Release(agent, udid string) (had bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, h := range s.holds {
 		if h.agent.ID == agent && agent != "" && (udid == "" || id == udid) {
 			h.free()
+			had = true
 		}
 	}
+	return had
 }
 
 // stepIn is what the user did from the page: take the device, give it back, or use it while the agent has it.

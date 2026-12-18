@@ -230,3 +230,23 @@ func TestSetupNamesTheNewestAvailableRuntimeAndANewEnoughNode(t *testing.T) {
 		}
 	}
 }
+
+func TestPicturesTakenAtOnceAreEachTheirOwnAndAskedForWhateverTheirPath(t *testing.T) {
+	s, _, _ := two(t)
+	seen := map[string]bool{}
+	for range 50 {
+		path, err := s.newShot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[path] {
+			t.Fatalf("%s twice", path)
+		}
+		seen[path] = true
+	}
+	const path = "/home/ana & co/#1 100%/device-1.png"
+	u, err := url.Parse(shotAt(path).URL)
+	if err != nil || u.Query().Get("path") != path {
+		t.Errorf("%v: asks for %q", err, u.Query().Get("path"))
+	}
+}

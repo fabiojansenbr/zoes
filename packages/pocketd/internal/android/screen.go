@@ -268,8 +268,13 @@ func (s *screen) serveInput(w http.ResponseWriter, r *http.Request) {
 		}
 		switch b[0] {
 		case tagTouch:
-			held, last.x, last.y = v.Type != "end", v.X, v.Y
-			err = s.touch(ctx, held, device.Point{X: v.X, Y: v.Y})
+			down := v.Type != "end"
+			last.x, last.y = v.X, v.Y
+			err = s.touch(ctx, down, device.Point{X: v.X, Y: v.Y})
+			// A lift the emulator never got is still owed when the page goes.
+			if down || err == nil {
+				held = down
+			}
 		case tagButton:
 			err = s.press(ctx, v.Button)
 		case tagKey:

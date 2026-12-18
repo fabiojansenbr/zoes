@@ -2,6 +2,7 @@ package device
 
 import (
 	"context"
+	"errors"
 	"math"
 	"time"
 )
@@ -45,14 +46,16 @@ func Gesture(ctx context.Context, a Act, touch func(ctx context.Context, p Phase
 			return err
 		}
 		pause(ctx, before)
+		var cut error
 		for i := 1; i <= steps; i++ {
-			if err := touch(ctx, Move, at(float64(i)/float64(steps))...); err != nil {
+			if cut = touch(ctx, Move, at(float64(i)/float64(steps))...); cut != nil {
 				break
 			}
 			pause(ctx, stepFor)
 		}
 		pause(ctx, rest)
-		return touch(context.WithoutCancel(ctx), End, at(1)...)
+		// The fingers are lifted either way, and a gesture cut short on the way is not one that was done.
+		return errors.Join(cut, touch(context.WithoutCancel(ctx), End, at(1)...))
 	}
 	line := func(k float64) []Point { return []Point{{from.X + (to.X-from.X)*k, from.Y + (to.Y-from.Y)*k}} }
 	switch a.Kind {

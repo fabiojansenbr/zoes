@@ -13,7 +13,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -210,7 +212,7 @@ func (s *Service) api(w http.ResponseWriter, r *http.Request, route string) {
 		case <-ctx.Done():
 		}
 	case "POST api/stop":
-		answer(w)(ok, d.Stop(ctx, udid))
+		answer(w)(ok, s.stop(ctx, d, udid))
 	case "GET api/app":
 		answer(w)(d.App(ctx, udid, q.Get("bundle")))
 	case "GET api/activity":
@@ -293,6 +295,24 @@ func (s *Service) start(d device.Driver, udid string) *start {
 	return st
 }
 
+// stop turns udid off. One that is coming on is stopped as far as it came, which ends its start, and again once the
+// start is over: a start that had nothing to stop yet would bring the device on after.
+func (s *Service) stop(ctx context.Context, d device.Driver, udid string) error {
+	s.mu.Lock()
+	st := s.starts[udid]
+	s.mu.Unlock()
+	if st == nil {
+		return d.Stop(ctx, udid)
+	}
+	_ = d.Stop(ctx, udid)
+	select {
+	case <-st.done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return d.Stop(ctx, udid)
+}
+
 // begin runs boot on udid, or finds the one already running, which fresh says.
 func (s *Service) begin(udid string, boot func(context.Context, string) error) (st *start, fresh bool) {
 	s.mu.Lock()
@@ -371,16 +391,33 @@ func (s *Service) screenshot(ctx context.Context, d device.Driver, udid string) 
 		return nil, err
 	}
 	if err := d.Screenshot(ctx, udid, path); err != nil {
+		os.Remove(path)
 		return nil, err
 	}
-	return &Shot{Path: path, URL: "api/file?path=" + path}, nil
+	return shotAt(path), nil
 }
 
+// shotAt is the picture at path as the page asks for it. A path may hold what means something else in a URL.
+func shotAt(path string) *Shot {
+	return &Shot{Path: path, URL: "api/file?path=" + url.QueryEscape(path)}
+}
+
+// newShot makes the file of a new picture, empty, so that two taken at once aren't one.
 func (s *Service) newShot() (string, error) {
 	if err := os.MkdirAll(s.shots(), 0o755); err != nil {
 		return "", err
 	}
-	return filepath.Join(s.shots(), fmt.Sprintf("device-%d.png", time.Now().UnixNano()/1e5)), nil
+	for {
+		path := filepath.Join(s.shots(), fmt.Sprintf("device-%d.png", time.Now().UnixNano()/1e5))
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return path, f.Close()
+	}
 }
 
 // file serves the PNGs the page shows: an app's icon in a simulator, or a screenshot.

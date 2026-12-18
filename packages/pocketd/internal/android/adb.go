@@ -110,7 +110,12 @@ func (m *Manager) App(ctx context.Context, udid, bundle string) (*device.App, er
 	if !bundlePattern.MatchString(bundle) {
 		return nil, nil
 	}
-	out, err := m.sh(ctx, udid, 10*time.Second, "dumpsys package "+quote(bundle)+" | grep -m1 versionName")
+	s, err := m.screen(udid)
+	if err != nil {
+		return nil, err
+	}
+	// grep fails where an app has no version, which is no reason to say nothing of it.
+	out, err := s.shell(ctx, 10*time.Second, "dumpsys package "+quote(bundle)+" | grep -m1 versionName")
 	if err != nil && out != "" {
 		return nil, err
 	}

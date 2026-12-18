@@ -12,7 +12,7 @@ const BESIDE = window.BESIDE = {
   all() { return [{ host: SIM.host, udid: SIM.udid }, ...this.list]; },
   // The devices on show next to the one this window is about.
   others() { return (TILE ? parent.BESIDE : this).all().filter(d => !here(d)); },
-  add(host, udid) {
+  add(host, udid, save = true) {
     if (TILE || this.has(host, udid) || (host === SIM.host && udid === SIM.udid)) return;
     if (this.list.length === MOST) return SIM.emit('toast', `${MOST + 1} devices at once is the most`);
     const el = document.createElement('iframe');
@@ -22,7 +22,7 @@ const BESIDE = window.BESIDE = {
     this.list.push(d);
     $('[data-beside]').appendChild(el);
     if (document.body.classList.contains('one')) this.at = d;
-    this.changed();
+    this.changed(save);
   },
   of(win) { return this.list.find(d => d.el.contentWindow === win) ?? null; },
   drop(win) {
@@ -35,7 +35,7 @@ const BESIDE = window.BESIDE = {
     this.changed();
   },
   // The device in win changed to another.
-  moved(win, host, udid) { const d = this.of(win); if (d) { Object.assign(d, { host, udid }); this.changed(); } },
+  moved(win, host, udid) { const d = this.of(win); if (d) { const save = d.host !== host || d.udid !== udid; Object.assign(d, { host, udid }); this.changed(save); } },
   show(d) { this.at = d; this.layout(); },
   inspects(win) { return inspectorOpen() && this.at === this.of(win); },
   inspect(win) {
@@ -43,8 +43,9 @@ const BESIDE = window.BESIDE = {
     this.at = this.of(win);
     openInspector(open);
   },
-  changed() {
-    localStorage.setItem('zoes-sim-beside', JSON.stringify(this.list.map(({ host, udid }) => ({ host, udid }))));
+  // Saved when the user changes what is on show, not when it is brought back: one that wasn't running then is still wanted.
+  changed(save = true) {
+    if (save) localStorage.setItem('zoes-sim-beside', JSON.stringify(this.list.map(({ host, udid }) => ({ host, udid }))));
     this.layout(true);
   },
   layout(changed = false) {
@@ -68,7 +69,7 @@ const BESIDE = window.BESIDE = {
     for (const { host, udid } of JSON.parse(localStorage.getItem('zoes-sim-beside') || '[]')) {
       const m = SIM.machine(host); if (!m?.online) continue;
       if (!m.devices) await (m.loading ?? SIM.load(m));
-      if (m.devices?.find(d => d.udid === udid)?.booted) this.add(host, udid);
+      if (m.devices?.find(d => d.udid === udid)?.booted) this.add(host, udid, false);
     }
   },
 };

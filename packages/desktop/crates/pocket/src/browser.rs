@@ -359,6 +359,11 @@ impl Desktop {
     }
 
     pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_tab(id, url, true, window, cx);
+    }
+
+    /// `browse`, the page taking the keys only when `keys`: one loading unasked leaves them where the user has them.
+    fn load_tab(&mut self, id: u64, url: String, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         // An error toast left up would keep the page under it parked through the retry.
         self.toasts.update(cx, |t, cx| t.clear_error(cx));
         let events = self.browsers.events.clone();
@@ -388,7 +393,9 @@ impl Desktop {
         match &b.page {
             Some(page) => {
                 page.load(&url);
-                page.take_keys();
+                if keys {
+                    page.take_keys();
+                }
             }
             None => match create() {
                 Ok(page) => {
@@ -399,7 +406,9 @@ impl Desktop {
                 Err(e) => self.fail(format!("Couldn't open the page: {e}"), cx),
             },
         }
-        window.focus(&self.browsers.focus, cx);
+        if keys {
+            window.focus(&self.browsers.focus, cx);
+        }
         cx.notify();
     }
 

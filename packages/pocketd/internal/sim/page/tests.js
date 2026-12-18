@@ -17,9 +17,8 @@ const TESTS = {
     } catch (e) { SIM.emit('toast', `Couldn't record: ${esc(e.message)}`); }
   },
   // Steps go one after the other: each waits for the one before to be done on the device.
-  step(step, done = false, dot = null) {
-    const place = at();
-    SIM.stepIn();
+  step(step, done = false, dot = null, place = at()) {
+    if (here(place)) SIM.stepIn();
     this.queue = this.queue.then(() => this.do('step', { step, done }, place)).catch(e => SIM.emit('toast', esc(e.message))).finally(() => dot?.remove());
   },
   // A tap or a hold on the screen while recording; what is under it is found out before it is done, so it can be told by name.
@@ -31,7 +30,10 @@ const TESTS = {
     this.step({ do: this.checking ? 'see' : held ? 'hold' : 'tap', x: p.x, y: p.y }, false, dot);
     if (this.checking) { this.checking = false; this.render(); }
   },
+  // What is typed belongs to the device it was typed on, even if another is on show when it is sent.
   type(text) {
+    if (this.typed && !here(this.typedAt)) this.flushTyped();
+    if (!this.typed) this.typedAt = at();
     this.typed += text;
     clearTimeout(this.typing);
     this.typing = setTimeout(() => this.flushTyped(), 350);
@@ -39,7 +41,7 @@ const TESTS = {
   flushTyped() {
     clearTimeout(this.typing);
     const text = this.typed; this.typed = '';
-    if (text) this.step({ do: 'type', text });
+    if (text) this.step({ do: 'type', text }, false, null, this.typedAt);
   },
   key(key) { this.flushTyped(); this.step({ do: 'key', key }); },
   shot() { this.flushTyped(); this.step({ do: 'shot' }, true); },
@@ -113,7 +115,7 @@ PANES.push({
           tell({ kind: 'sim.ask', text: `The test “${t.name}” (${t.id}) failed on ${SIM.device.name} (device ${dev}) at step ${r.step}, “${t.steps[r.step - 1]?.say}”: ${r.why}.${r.picture ? `\n\nThe screen it ended on: ${r.picture}` : ''}\n\nFind out why, fix it, and run the test again with device_test until it passes.` });
           return SIM.emit('toast', `${ic('check', 14)}Sent to the agent`);
         }
-        if (what === 'save') { const name = root.querySelector('[data-name]').value; await T.queue; await T.do('save', { name }); T.naming = false; return; }
+        if (what === 'save') { const name = root.querySelector('[data-name]').value, place = at(); await T.queue; await T.do('save', { name }, place); T.naming = false; return; }
         if (what === 'discard') { T.naming = T.checking = false; }
         await T.do(what, { id });
       } catch (err) { SIM.emit('toast', esc(err.message)); }

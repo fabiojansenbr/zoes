@@ -106,12 +106,19 @@ type Logged struct {
 
 // readLog is the last of a device's log, for an agent.
 func readLog(ctx context.Context, d device.Driver, udid string, q LogWant) (Logged, error) {
-	limit := min(500, cmp.Or(q.Limit, 100))
+	// What an agent sends isn't held to the tool's schema: below one is not asked for.
+	limit, minutes := 100, 5
+	if q.Limit > 0 {
+		limit = min(500, q.Limit)
+	}
+	if q.Minutes > 0 {
+		minutes = min(60, q.Minutes)
+	}
 	least := max(0, slices.Index(device.Levels, q.Level))
 	out := Logged{App: q.App, Lines: []string{}}
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	since := time.Now().Add(-time.Duration(min(60, cmp.Or(q.Minutes, 5))) * time.Minute)
+	since := time.Now().Add(-time.Duration(minutes) * time.Minute)
 	err := d.Logs(ctx, udid, device.LogAsk{App: q.App, Since: since}, func(l device.Line) {
 		if slices.Index(device.Levels, l.Level) < least || !strings.Contains(strings.ToLower(l.Text+" "+l.Tag), strings.ToLower(q.Contains)) {
 			return

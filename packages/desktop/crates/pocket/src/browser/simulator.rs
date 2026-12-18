@@ -39,6 +39,28 @@ fn page_url(url: &str, dark: bool, shown: Option<&Shown>) -> String {
     }
 }
 
+/// Where a new Devices tab goes.
+#[derive(Debug, PartialEq)]
+enum Spot {
+    /// Shown at a place, as any tab the user opens is.
+    Shown(Place),
+    /// In this pane behind the tab it shows.
+    Behind(PaneId),
+}
+
+/// Where an agent's device opens its tab, `place` being where the chat's pane `chat` opens what its + menu picks: there, but in the chat's own pane it would cover the chat, so it waits behind it.
+fn device_spot(chat: PaneId, place: Place) -> Spot {
+    match place {
+        Place::Pane(Some(pane)) if pane == chat => Spot::Behind(chat),
+        place => Spot::Shown(place),
+    }
+}
+
+/// Whether the devices' page loading in `tab` takes the keys: not in the tab an agent's device goes to, which the user didn't ask for.
+fn takes_keys(tab: u64, agents: Option<u64>) -> bool {
+    agents != Some(tab)
+}
+
 /// Whether a post from a page now at `at` speaks for the devices: any page may post, so only pocketd's own counts.
 fn trusted(at: Option<&str>, home: Option<&str>) -> bool {
     matches!((at, home), (Some(at), Some(home)) if at.starts_with(home))
@@ -58,7 +80,7 @@ impl Desktop {
             self.select_tab(pane, i, window, cx);
             return;
         }
-        self.new_sim_tab(&tree, place, cx);
+        self.new_sim_tab(&tree, Spot::Shown(place), cx);
         self.screen = Screen::Sessions;
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         self.save_soon(cx);
@@ -81,12 +103,15 @@ impl Desktop {
         Some((tab, pane, i))
     }
 
-    fn new_sim_tab(&mut self, tree: &str, place: Place, cx: &mut Context<Self>) -> u64 {
+    fn new_sim_tab(&mut self, tree: &str, spot: Spot, cx: &mut Context<Self>) -> u64 {
         let id = self.browsers.open();
         if let Some(b) = self.browsers.tabs.get_mut(&id) {
             (b.sim, b.loading) = (true, true);
         }
-        self.workspace(tree, cx, |w| w.open_web(id, place));
+        self.workspace(tree, cx, |w| match spot {
+            Spot::Shown(place) => w.open_web(id, place),
+            Spot::Behind(pane) => _ = w.tree.push(pane, Tab::Web(id)),
+        });
         id
     }
 
@@ -105,7 +130,7 @@ impl Desktop {
             }
             None => {
                 let place = self.beside_chat(Place::Pane(Some(chat)), cx);
-                self.new_sim_tab(&tree, place, cx)
+                self.new_sim_tab(&tree, device_spot(chat, place), cx)
             }
         };
         self.workspace(&tree, cx, |w| w.tree.focus(focused));
@@ -128,9 +153,10 @@ impl Desktop {
                     page.load(&page_url(&url, theme::is_dark(), Some(shown)));
                 }
                 let waiting: Vec<u64> = self.browsers.tabs.iter().filter(|(_, b)| b.sim && !on_it(b)).map(|(id, _)| *id).collect();
+                let agents = next.as_ref().map(|(tab, _)| *tab);
                 for id in waiting {
                     let shown = next.as_ref().filter(|(tab, _)| *tab == id).map(|(_, shown)| shown);
-                    self.browse(id, page_url(&url, theme::is_dark(), shown), window, cx);
+                    self.load_tab(id, page_url(&url, theme::is_dark(), shown), takes_keys(id, agents), window, cx);
                 }
             }
             Err(reason) => self.fail(format!("Couldn't open the devices: {reason}"), cx),
@@ -192,7 +218,9 @@ enum Ask {
 
 #[cfg(test)]
 mod tests {
-    use super::{Post, Shown, page_url, post, trusted};
+    use super::{Post, Shown, Spot, device_spot, page_url, post, takes_keys, trusted};
+    use workspace::Place;
+    use workspace::tree::Edge;
 
     #[test]
     fn the_page_follows_the_apps_appearance() {
@@ -213,6 +241,20 @@ mod tests {
         assert!(!trusted(Some("https://example.com/"), home));
         assert!(!trusted(None, home));
         assert!(!trusted(Some("http://127.0.0.1:7777/sim/t/"), None));
+    }
+
+    #[test]
+    fn an_agents_device_opens_beside_its_chat_and_never_over_it() {
+        assert_eq!(device_spot(1, Place::Pane(Some(2))), Spot::Shown(Place::Pane(Some(2))));
+        assert_eq!(device_spot(1, Place::Split(1, Edge::Right)), Spot::Shown(Place::Split(1, Edge::Right)));
+        assert_eq!(device_spot(1, Place::Pane(Some(1))), Spot::Behind(1), "with no room beside the chat, the tab waits behind it");
+    }
+
+    #[test]
+    fn a_page_loading_an_agents_device_leaves_the_keys_where_they_are() {
+        assert!(!takes_keys(3, Some(3)));
+        assert!(takes_keys(3, None), "the user opened it");
+        assert!(takes_keys(4, Some(3)), "another Devices tab, not the agent's");
     }
 
     #[test]

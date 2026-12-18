@@ -64,15 +64,15 @@ const LOGS = {
     if (!SIM.live) return;
     this.dying = feed(SIM.at(`api/crashes?udid=${encodeURIComponent(SIM.udid)}`), all => {
       all ??= [];
-      const fresh = this.seen ? all.filter(c => !this.seen.has(c.id)) : [];
+      const first = !this.seen, fresh = first ? [] : all.filter(c => !this.seen.has(c.id));
       this.seen = new Set(all.map(c => c.id));
       for (const c of fresh) {
         this.crashes.unshift(c);
         SIM.log('crash', `${c.app} ${c.hang ? 'stopped answering' : 'crashed'}`);
         SIM.emit('toast', `${ic('warn', 14)}${esc(c.app)} ${c.hang ? 'stopped answering' : 'crashed'}`);
       }
-      // What died before the page looked is only worth showing if it just did.
-      if (!this.crashes.length && !fresh.length) this.crashes = all.filter(c => Date.now() - c.at < 120000).slice(0, 1);
+      // What died before the page looked is only worth showing if it just did. Only then: later it would bring back one dismissed.
+      if (first && !this.crashes.length) this.crashes = all.filter(c => Date.now() - c.at < 120000).slice(0, 1);
       this.crashes.length = Math.min(this.crashes.length, 5);
       this.deaths();
     }, 3000);

@@ -2,6 +2,7 @@ package device
 
 import (
 	"context"
+	"errors"
 	"math"
 	"testing"
 )
@@ -45,6 +46,28 @@ func TestEveryGestureLiftsTheFingersWhereItEnds(t *testing.T) {
 	cancel()
 	if all := play(gone, Act{Kind: "drag", X2: 1}); all[len(all)-1].phase != End {
 		t.Error("a drag cut short leaves the finger down")
+	}
+}
+
+func TestAGestureCutShortSaysSoAndStillLiftsTheFingers(t *testing.T) {
+	lost := errors.New("the device went away")
+	for _, kind := range []string{"swipe", "drag", "pinch"} {
+		gone, cancel := context.WithCancel(t.Context())
+		cancel()
+		var all []Phase
+		err := Gesture(gone, Act{Kind: kind, X: .5, Y: .5, X2: .2, Y2: .9, Scale: 2}, func(_ context.Context, p Phase, _ ...Point) error {
+			all = append(all, p)
+			if p == Move && len(all) == 4 {
+				return lost
+			}
+			return nil
+		})
+		if !errors.Is(err, lost) {
+			t.Errorf("%s cut short answers %v", kind, err)
+		}
+		if len(all) != 5 || all[4] != End {
+			t.Errorf("%s cut short does %v", kind, all)
+		}
 	}
 }
 

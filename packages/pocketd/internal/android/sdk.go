@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -46,7 +47,7 @@ func (s sdk) emulator() string { return filepath.Join(s.root, "emulator", exe("e
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
 // find looks where the environment says the SDK is, then where Android Studio and the package managers put it. An SDK
-// with an emulator wins over one without.
+// with both the emulator and adb wins; failing that, one with an emulator wins over one without.
 func find(env []string, home string) sdk {
 	roots := []string{getenv(env, "ANDROID_HOME"), getenv(env, "ANDROID_SDK_ROOT")}
 	switch runtime.GOOS {
@@ -66,19 +67,25 @@ func find(env []string, home string) sdk {
 		}
 	}
 	s := sdk{avds: avdHomes(env, home)}
+	// A root that lacks a tool is kept only for when no later one has both.
+	emulatorOnly, adbOnly := "", ""
 	for _, r := range roots {
 		if r == "" {
 			continue
 		}
 		at := sdk{root: r}
-		if exists(at.emulator()) {
+		hasEmulator, hasADB := exists(at.emulator()), exists(at.adb())
+		switch {
+		case hasEmulator && hasADB:
 			s.root = r
 			return s
-		}
-		if s.root == "" && exists(at.adb()) {
-			s.root = r
+		case hasEmulator && emulatorOnly == "":
+			emulatorOnly = r
+		case hasADB && adbOnly == "":
+			adbOnly = r
 		}
 	}
+	s.root = cmp.Or(emulatorOnly, adbOnly)
 	return s
 }
 
@@ -86,8 +93,12 @@ func find(env []string, home string) sdk {
 func avdHomes(env []string, home string) []string {
 	var out []string
 	add := func(dir string, rest ...string) {
-		if dir != "" {
-			out = append(out, filepath.Join(append([]string{dir}, rest...)...))
+		if dir == "" {
+			return
+		}
+		// The order is the emulator's, so a home named twice keeps its first place.
+		if at := filepath.Join(append([]string{dir}, rest...)...); !slices.Contains(out, at) {
+			out = append(out, at)
 		}
 	}
 	add(getenv(env, "ANDROID_AVD_HOME"))
@@ -97,8 +108,7 @@ func avdHomes(env []string, home string) []string {
 	if runtime.GOOS == "linux" {
 		add(cmp.Or(getenv(env, "XDG_CONFIG_HOME"), filepath.Join(home, ".config")), ".android", "avd")
 	}
-	slices.Sort(out[1:])
-	return slices.Compact(out)
+	return out
 }
 
 type avd struct {
@@ -212,19 +222,27 @@ func (s sdk) create() (avd, error) {
 	}
 	img := images[0]
 	home := s.avds[0]
-	name, title := "", ""
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		return avd{}, err
+	}
+	name, title, dir := "", "", ""
 	for n := 1; ; n++ {
 		name, title = madePrefix+"Pixel_9", "Pixel 9"
 		if n > 1 {
 			name, title = fmt.Sprintf("%s_%d", name, n), fmt.Sprintf("%s (%d)", title, n)
 		}
-		if !exists(filepath.Join(home, name+".ini")) && !exists(filepath.Join(home, name+".avd")) {
+		if exists(filepath.Join(home, name+".ini")) {
+			continue
+		}
+		// Making the directory is what takes the name, so two devices made at once can't both have it.
+		dir = filepath.Join(home, name+".avd")
+		err := os.Mkdir(dir, 0o755)
+		if err == nil {
 			break
 		}
-	}
-	dir := filepath.Join(home, name+".avd")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return avd{}, err
+		if !errors.Is(err, fs.ErrExist) {
+			return avd{}, err
+		}
 	}
 	arch := map[string]string{"x86_64": "x86_64", "arm64-v8a": "arm64"}[img.abi]
 	play := map[bool]string{true: "yes", false: "no"}[strings.Contains(img.tag, "playstore")]
@@ -236,12 +254,17 @@ func (s sdk) create() (avd, error) {
 		"hw.keyboard=yes", "hw.mainKeys=no", "hw.gpu.enabled=yes", "hw.gpu.mode=auto", "hw.sensors.orientation=yes",
 		"hw.accelerometer=yes", "disk.dataPartition.size=6G", "fastboot.forceFastBoot=yes", "",
 	}, "\n")
-	if err := os.WriteFile(filepath.Join(dir, "config.ini"), []byte(config), 0o644); err != nil {
-		return avd{}, err
-	}
 	target := fmt.Sprintf("android-%d", img.api)
 	ini := fmt.Sprintf("avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/%s.avd\ntarget=%s\n", dir, name, target)
-	if err := os.WriteFile(filepath.Join(home, name+".ini"), []byte(ini), 0o644); err != nil {
+	err := os.WriteFile(filepath.Join(dir, "config.ini"), []byte(config), 0o644)
+	if err == nil {
+		if err = os.WriteFile(filepath.Join(home, name+".ini"), []byte(ini), 0o644); err != nil {
+			os.Remove(filepath.Join(home, name+".ini"))
+		}
+	}
+	if err != nil {
+		// Half a device left behind would keep its name from the next one.
+		os.RemoveAll(dir)
 		return avd{}, err
 	}
 	return avd{name: name, title: title, os: release(target), home: home}, nil

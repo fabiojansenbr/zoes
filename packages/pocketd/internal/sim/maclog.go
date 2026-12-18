@@ -97,13 +97,25 @@ func (m *mac) Logs(ctx context.Context, udid string, q device.LogAsk, on func(de
 	if !q.Follow || ctx.Err() != nil {
 		return err
 	}
+	return follow(ctx, last, live, done, on)
+}
+
+// follow gives on the live lines later than last, the ones the log read back didn't have, until the stream ends.
+func follow(ctx context.Context, last int64, live <-chan device.Line, done <-chan error, on func(device.Line)) error {
+	pass := func(l device.Line) {
+		if l.At > last {
+			on(l)
+		}
+	}
 	for {
 		select {
 		case l := <-live:
-			if l.At > last {
-				on(l)
-			}
+			pass(l)
 		case err := <-done:
+			// A stream that ended had written all its lines, and the last of them may still wait here.
+			for len(live) > 0 && ctx.Err() == nil {
+				pass(<-live)
+			}
 			return err
 		}
 	}

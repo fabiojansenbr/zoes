@@ -98,6 +98,13 @@ func (s *Service) pin(_ context.Context, p pinned) (prompt, error) {
 	if err != nil {
 		return prompt{}, err
 	}
+	// A picture of notes that weren't kept is no one's.
+	kept := false
+	defer func() {
+		if !kept {
+			os.Remove(path)
+		}
+	}()
 	if err := os.WriteFile(path, png, 0o600); err != nil {
 		return prompt{}, err
 	}
@@ -116,11 +123,10 @@ func (s *Service) pin(_ context.Context, p pinned) (prompt, error) {
 		}
 		fresh = append(fresh, Note{place: p.place, Device: p.Device, N: n.N, Text: text, On: n.On, Picture: path, At: time.Now().UnixMilli(), State: noteOpen})
 	}
-	for _, n := range fresh {
-		if err := d.putNote(n); err != nil {
-			return prompt{}, err
-		}
+	if err := d.putNotes(fresh); err != nil {
+		return prompt{}, err
 	}
+	kept = true
 	d.notes = append(d.notes, fresh...)
 	d.tell()
 	return prompt{sayNotes(fresh)}, nil
@@ -141,9 +147,30 @@ func sayNotes(notes []Note) string {
 	return b.String()
 }
 
+const putNote = `INSERT INTO device_notes (host, udid, n, note) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET note = excluded.note`
+
 // putNote writes one note. d.mu is held.
 func (d *desk) putNote(n Note) error {
-	return d.write(`INSERT INTO device_notes (host, udid, n, note) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET note = excluded.note`, n.Host, n.UDID, n.N, encode(n))
+	return d.write(putNote, n.Host, n.UDID, n.N, encode(n))
+}
+
+// putNotes writes the notes of one screen, all or none: some of them kept would come back with the next pocketd, on a
+// desk that never showed them. d.mu is held.
+func (d *desk) putNotes(notes []Note) error {
+	if d.db == nil {
+		return nil
+	}
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, n := range notes {
+		if _, err := tx.Exec(putNote, n.Host, n.UDID, n.N, encode(n)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // change runs do on note n of the device at p and keeps it, or drops it when do says so.

@@ -51,6 +51,38 @@ func TestTheSdkIsFoundWhereItIsWhenTheEnvironmentPointsNowhere(t *testing.T) {
 	}
 }
 
+func TestAnSdkWithBothToolsWinsOverOneThatLacksAdb(t *testing.T) {
+	home := t.TempDir()
+	half, whole := filepath.Join(home, "half"), filepath.Join(home, "whole")
+	write(t, sdk{root: half}.emulator(), "")
+	env := []string{"PATH=", "ANDROID_HOME=" + half, "ANDROID_SDK_ROOT=" + whole}
+	// Alone it is still found, for Setup to say what it lacks.
+	if s := find(env, home); s.root != half {
+		t.Fatalf("found %q", s.root)
+	}
+	write(t, sdk{root: whole}.emulator(), "")
+	write(t, sdk{root: whole}.adb(), "")
+	if s := find(env, home); s.root != whole {
+		t.Fatalf("found %q", s.root)
+	}
+}
+
+func TestDevicesAreLookedForInTheEmulatorsOrderAndNowhereTwice(t *testing.T) {
+	home := t.TempDir()
+	env := []string{
+		"ANDROID_AVD_HOME=" + filepath.Join(home, "z"),
+		"ANDROID_USER_HOME=" + filepath.Join(home, "y"),
+		"ANDROID_EMULATOR_HOME=" + filepath.Join(home, ".android"),
+	}
+	want := []string{filepath.Join(home, "z"), filepath.Join(home, "y", "avd"), filepath.Join(home, ".android", "avd")}
+	if runtime.GOOS == "linux" {
+		want = append(want, filepath.Join(home, ".config", ".android", "avd"))
+	}
+	if got := avdHomes(env, home); !slices.Equal(got, want) {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestOnlyDevicesWhoseFilesAreThereAreListed(t *testing.T) {
 	home := t.TempDir()
 	add := func(name, config string) {
@@ -93,6 +125,32 @@ func TestANewDeviceBootsTheNewestPhoneImageAndIsThenListed(t *testing.T) {
 	}
 	if got := s.list(); len(got) != 2 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestDevicesMadeAtOnceEachGetANameOfTheirOwn(t *testing.T) {
+	abi := map[string]string{"amd64": "x86_64", "arm64": "arm64-v8a"}[runtime.GOARCH]
+	root, avds := t.TempDir(), filepath.Join(t.TempDir(), "avd")
+	s := sdk{root: root, avds: []string{avds}}
+	write(t, filepath.Join(root, "system-images", "android-36", "google_apis", abi, "system.img"), "")
+	names := make([]string, 16)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range names {
+		wg.Go(func() {
+			<-start
+			a, err := s.create()
+			if err != nil {
+				t.Error(err)
+			}
+			names[i] = a.name
+		})
+	}
+	close(start)
+	wg.Wait()
+	slices.Sort(names)
+	if got := slices.Compact(slices.Clone(names)); len(got) != len(names) || len(s.list()) != len(names) {
+		t.Fatalf("%d devices are %v, %d listed", len(names), names, len(s.list()))
 	}
 }
 
@@ -176,6 +234,8 @@ func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
 type console struct {
 	mu    sync.Mutex
 	calls []string
+	// refuse is how many of the next calls fail, as one does that never got to the device.
+	refuse int
 }
 
 func (c *console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +246,8 @@ func (c *console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/grpc")
 	w.Header().Set("Trailer", "Grpc-Status")
-	defer w.Header().Set("Grpc-Status", "0")
+	status := "0"
+	defer func() { w.Header().Set("Grpc-Status", status) }()
 	body, _ := io.ReadAll(r.Body)
 	send := func(m msg) {
 		head := make([]byte, 5)
@@ -210,9 +271,17 @@ func (c *console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		note += " " + strconv.Itoa(f) + "=" + strconv.Itoa(int(n)) + string(data)
 	})
 	c.mu.Lock()
+	refused := c.refuse > 0
+	if refused {
+		c.refuse--
+		note = "refused " + note
+		status = "14"
+	}
 	c.calls = append(c.calls, note)
 	c.mu.Unlock()
-	send(nil)
+	if !refused {
+		send(nil)
+	}
 }
 
 func emulated(t *testing.T, token string) (*screen, *console) {
@@ -287,6 +356,38 @@ func TestThePagesInputReachesTheEmulatorAndAFingerIsNeverLeftDown(t *testing.T) 
 	eventually(t, func() bool { return calls() == want+" | sendTouch 1=25 2=100" }, calls)
 }
 
+func TestALiftTheEmulatorNeverGotIsSentAgainWhenThePageGoes(t *testing.T) {
+	s, c := emulated(t, "secret")
+	srv := httptest.NewServer(http.HandlerFunc(s.serveInput))
+	defer srv.Close()
+	ws, _, err := websocket.Dial(t.Context(), strings.Replace(srv.URL, "http", "ws", 1), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	// The screen is told of once its picture is here, which says which way up a touch goes.
+	if _, _, err := ws.Read(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	send := func(body string) {
+		if err := ws.Write(t.Context(), websocket.MessageBinary, append([]byte{tagTouch}, body...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := func() string { c.mu.Lock(); defer c.mu.Unlock(); return strings.Join(c.calls, " | ") }
+	send(`{"type":"begin","x":0.5,"y":0.25}`)
+	want := "sendTouch 1=25 2=100 4=1"
+	eventually(t, func() bool { return calls() == want }, calls)
+	c.mu.Lock()
+	c.refuse = 1
+	c.mu.Unlock()
+	send(`{"type":"end","x":0.5,"y":0.25}`)
+	want += " | refused sendTouch 1=25 2=100"
+	eventually(t, func() bool { return calls() == want }, calls)
+	ws.CloseNow()
+	eventually(t, func() bool { return calls() == want+" | sendTouch 1=25 2=100" }, calls)
+}
+
 func eventually(t *testing.T, ok func() bool, got func() string) {
 	t.Helper()
 	for end := time.Now().Add(3 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
@@ -321,6 +422,56 @@ func TestAnEmulatorThatDiedLeavesNoneRunning(t *testing.T) {
 	ln.Close()
 	if _, on := running()["zz_pixel"]; on {
 		t.Fatal("still running")
+	}
+}
+
+// upAs stands for an emulator that runs under name: the file it keeps while it does, and its console's port open.
+func upAs(t *testing.T, name string) net.Listener {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	write(t, filepath.Join(dir, "avd/running/pid_1.ini"), "port.serial="+port+"\navd.id="+name+"\ngrpc.port=8554\ngrpc.token=secret\n")
+	return ln
+}
+
+func TestAnEmulatorThatWontStopKeepsItsScreen(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the discovery directory is Linux's")
+	}
+	ln := upAs(t, "zz_stuck")
+	// An adb that can't reach the device, which is how an order to stop gets lost.
+	root := t.TempDir()
+	write(t, sdk{root: root}.emulator(), "")
+	write(t, sdk{root: root}.adb(), "#!/bin/sh\necho 'error: device offline' >&2\nexit 1\n")
+	m := New(func() []string { return []string{"PATH=", "ANDROID_HOME=" + root} }, t.TempDir())
+	udid := Prefix + "zz_stuck"
+	t.Cleanup(func() { m.drop(udid) })
+	s, err := m.screen(udid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Stop(t.Context(), udid); err == nil || !strings.Contains(err.Error(), "device offline") {
+		t.Fatalf("stopped: %v", err)
+	}
+	if again, _ := m.screen(udid); again != s {
+		t.Fatal("whoever watched it was cut off")
+	}
+	ln.Close()
+	if err := m.Stop(t.Context(), udid); err != nil || m.screens[udid] != nil {
+		t.Fatalf("one that is gone keeps its screen: %v", err)
+	}
+}
+
+func TestNoAppIsMadeUpForAnEmulatorThatIsOff(t *testing.T) {
+	m := New(func() []string { return nil }, t.TempDir())
+	if app, err := m.App(t.Context(), Prefix+"zz_off", "dev.zoes.demo"); err == nil {
+		t.Fatalf("%+v", app)
 	}
 }
 

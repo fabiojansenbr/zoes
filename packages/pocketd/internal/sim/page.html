@@ -408,17 +408,22 @@ const SIM = {
   },
   async recheck() {
     SETUP.checking = true; this.emit('setup');
-    const m = this.machine(SETUP.machine);
+    const host = SETUP.machine, platform = SETUP.platform, m = this.machine(host);
+    // A device picked meanwhile, or the other platform's tab, is what is wanted now: this check opens nothing then.
+    const still = () => this.status === 'setup' && SETUP.machine === host && SETUP.platform === platform;
     await this.loadSetup(m);
     SETUP.checking = false; this.emit('setup');
-    const st = m.setup?.find(s => s.platform === SETUP.platform);
-    if (st && ready(st)) this.settled(m, st);
+    const st = m.setup?.find(s => s.platform === platform);
+    if (still() && st && ready(st)) this.settled(m, st, still);
   },
   // Everything is there: show a device, making the first when the platform has none.
-  async settled(m, st) {
+  async settled(m, st, still) {
     await this.load(m);
+    if (!still()) return;
     const d = m.devices?.find(d => d.platform === st.platform);
     if (d) this.connect(m.id, d.udid);
+    // A list that didn't come is not an empty one: the setup stays, to be tried again.
+    else if (m.error) this.emit('toast', `Couldn't read the devices of ${m.id ? esc(m.name) : 'this machine'}`);
     else if (st.creates) this.create(m.id, st.platform);
     else this.fail('No simulators. Add one in Xcode › Window › Devices and Simulators.');
   },
@@ -449,6 +454,8 @@ const SIM = {
   async connect(host, udid) {
     this.close();
     const booted = this.machine(host)?.devices?.find(d => d.udid === udid)?.booted;
+    // Settings still on their way to the device before are not this one's.
+    if (this.host !== host || this.udid !== udid) Object.assign(this, { uiWant: {}, uiSending: new Set() });
     Object.assign(this, { host, udid, status: booted ? 'connecting' : 'booting', error: '', app: null, appInfo: null, cpu: [], mem: [], ui: null });
     if (TILE) parent.BESIDE.moved(window, host, udid);
     else { localStorage.setItem('zoes-sim-host', host); localStorage.setItem('zoes-sim-udid', udid); }
@@ -474,9 +481,11 @@ const SIM = {
     const { host, udid } = this, name = this.device?.name;
     this.close();
     this.status = 'stopping'; this.emit('device');
-    try { await post(this.at('api/stop', host), { udid }); } catch (e) { if (this.udid === udid) this.fail(e.message); return; }
+    // Another machine can have a device of the same id, and this one can have been turned on again.
+    const mine = () => this.host === host && this.udid === udid && this.status === 'stopping';
+    try { await post(this.at('api/stop', host), { udid }); } catch (e) { if (mine()) this.fail(e.message); return; }
     await this.load(this.machine(host));
-    if (this.udid === udid && this.status === 'stopping') this.fail(`${name} is off`);
+    if (mine()) this.fail(`${name} is off`);
   },
 
   // Who uses the device, and the agent's acts as it makes them.
@@ -607,7 +616,11 @@ const SIM = {
           else if (tag === 0x01) {
             const codec = 'avc1.' + [1, 2, 3].map(i => payload[i].toString(16).padStart(2, '0')).join('');
             const config = { codec, description: payload, optimizeForLatency: true };
-            if (!(await VideoDecoder.isConfigSupported(config)).supported) { ctl.abort(); return this.openFrames(canvas, shown); }
+            if (!(await VideoDecoder.isConfigSupported(config)).supported) {
+              // Closed while it was asked: the device on show now has a stream of its own.
+              if (ctl.signal.aborted || this.stream !== ctl) return;
+              ctl.abort(); return this.openFrames(canvas, shown);
+            }
             decoder?.close();
             decoder = new VideoDecoder({ output: draw, error: () => { keyed = false; } });
             decoder.configure(config);
@@ -704,19 +717,23 @@ const SIM = {
     if (this.uiSending.has(k)) return;
     this.uiSending.add(k);
     let sent = null;
-    const udid = this.udid;
-    while (this.udid === udid && this.uiWant[k] && this.uiWant[k].v !== sent?.v) {
-      const want = this.uiWant[k];
+    const udid = this.udid, wants = this.uiWant, sending = this.uiSending;
+    // Another device has wants of its own, which what is left of this one's must not touch.
+    const same = () => this.udid === udid && this.uiWant === wants;
+    while (same() && wants[k] && wants[k].v !== sent?.v) {
+      const want = wants[k];
       try { await post(this.at('api/ui'), { udid, option: k, value: want.v }); sent = want; this.log('ui', want.label); }
       catch {
-        delete this.uiWant[k];
-        if (sent && this.udid === udid) this.ui = { ...this.ui, [k]: sent.v };
-        else this.loadUi();
-        this.emit('ui-set', k); this.emit('toast', `Couldn't change ${esc(k.replace(/-/g, ' '))}`);
+        delete wants[k];
+        if (same()) {
+          if (sent) this.ui = { ...this.ui, [k]: sent.v };
+          else this.loadUi();
+          this.emit('ui-set', k); this.emit('toast', `Couldn't change ${esc(k.replace(/-/g, ' '))}`);
+        }
         break;
       }
     }
-    delete this.uiWant[k]; this.uiSending.delete(k);
+    delete wants[k]; sending.delete(k);
   },
 };
 
@@ -924,11 +941,18 @@ function wireScreen() {
   const scr = $('[data-scr]'), keys = $('[data-keys]'), kchip = $('[data-kchip]');
   // A phone showing this page has a keyboard of its own, which every tap on the device would bring up.
   if (matchMedia('(pointer:coarse)').matches) keys.inputMode = 'none';
-  let down = null, last = null, raf = 0, dot = null, since = 0, late = false, swiped = false;
+  let down = null, last = null, raf = 0, dot = null, since = 0, late = false, swiped = false, held = null;
   const at = e => { const r = scr.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
   const showDot = p => {
     if (!dot) { dot = document.createElement('span'); dot.className = 'touch'; scr.appendChild(dot); }
     dot.style.left = p.x * 100 + '%'; dot.style.top = p.y * 100 + '%';
+  };
+  // The finger went down on one device: another shown in its place meanwhile gets nothing of that gesture.
+  const gone = () => {
+    if (here(held)) return false;
+    cancelAnimationFrame(raf); raf = 0;
+    late = swiped = false; down = null; dot?.remove(); dot = null;
+    return true;
   };
   scr.addEventListener('pointerdown', e => {
     if (!SIM.live || e.button > 0) return;
@@ -936,21 +960,21 @@ function wireScreen() {
     e.preventDefault();
     keys.focus({ preventScroll: true });
     scr.setPointerCapture(e.pointerId);
-    down = last = at(e); since = Date.now();
+    down = last = at(e); since = Date.now(); held = { host: SIM.host, udid: SIM.udid };
     // While recording, a finger goes down only once it moves: a tap is done with what is under it known.
     late = !!recHere();
     if (!late) SIM.touch('begin', down.x, down.y);
     showDot(down);
   });
   scr.addEventListener('pointermove', e => {
-    if (!down) return;
+    if (!down || gone()) return;
     last = at(e); showDot(last);
     if (late && !TESTS.checking && Math.hypot(last.x - down.x, last.y - down.y) > .02) { late = false; swiped = true; TESTS.flushTyped(); SIM.touch('begin', down.x, down.y); }
     if (late) return;
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (down) SIM.touch('move', last.x, last.y); });
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (down && !gone()) SIM.touch('move', last.x, last.y); });
   });
   const end = () => {
-    if (!down) return;
+    if (!down || gone()) return;
     cancelAnimationFrame(raf); raf = 0;
     if (late) { late = false; TESTS.tap(down, Date.now() - since > 500); down = null; dot?.remove(); dot = null; return; }
     SIM.touch('end', last.x, last.y);
@@ -1021,6 +1045,8 @@ function deviceMenu(anchor, close, choose = null) {
   draw();
   m.draw = draw;
   SIM.refresh();
+  // In the page first: out of it the menu has no width to keep inside the window.
+  document.body.appendChild(m);
   const r = anchor.getBoundingClientRect();
   m.style.top = r.bottom + 6 + 'px';
   m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6)) + 'px';
@@ -1035,7 +1061,6 @@ function deviceMenu(anchor, close, choose = null) {
     else if (b.dataset.new) SIM.create(host, b.dataset.new);
     else if ('off' in b.dataset) SIM.shutDown();
   });
-  document.body.appendChild(m);
   return m;
 }
 

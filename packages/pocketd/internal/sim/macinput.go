@@ -31,6 +31,9 @@ const (
 	usageCommand = 227
 )
 
+// actWait is how long an act may take, keyWait how long a key stays down and how long the next one waits.
+const actWait, keyWait = 30 * time.Second, 12 * time.Millisecond
+
 type hid struct{ ws *websocket.Conn }
 
 func (h hid) send(ctx context.Context, tag byte, v any) error {
@@ -54,12 +57,12 @@ func (h hid) key(ctx context.Context, usage int, with ...int) error {
 		err = errors.Join(err, h.send(ctx, tagKey, map[string]any{"type": "down", "usage": u}))
 	}
 	err = errors.Join(err, h.send(ctx, tagKey, map[string]any{"type": "down", "usage": usage}))
-	wait(ctx, 12*time.Millisecond)
+	wait(ctx, keyWait)
 	err = errors.Join(err, h.send(ctx, tagKey, map[string]any{"type": "up", "usage": usage}))
 	for _, u := range with {
 		err = errors.Join(err, h.send(ctx, tagKey, map[string]any{"type": "up", "usage": u}))
 	}
-	wait(ctx, 12*time.Millisecond)
+	wait(ctx, keyWait)
 	return err
 }
 
@@ -77,7 +80,7 @@ func (m *mac) Act(ctx context.Context, udid string, a device.Act) error {
 	if !ok {
 		return errors.New("This simulator isn't started")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, actWait)
 	defer cancel()
 	ws, _, err := websocket.Dial(ctx, fmt.Sprintf("ws://127.0.0.1:%d/helper/%s/ws", port, udid), nil)
 	if err != nil {
@@ -119,9 +122,10 @@ func (m *mac) act(ctx context.Context, h hid, turn turn, udid string, a device.A
 	return device.ErrUnsupported
 }
 
-// enter types text where the cursor is, or pastes it when a US keyboard lacks one of its characters.
+// enter types text where the cursor is, or pastes it when a US keyboard lacks one of its characters or it is too long
+// to type in an act's time.
 func (m *mac) enter(ctx context.Context, h hid, udid, text string) error {
-	strokes, ok := typed(text)
+	strokes, ok := typable(text)
 	if !ok {
 		if err := m.copy(ctx, udid, text); err != nil {
 			return err
@@ -150,7 +154,7 @@ func (m *mac) copy(ctx context.Context, udid, text string) error {
 	cmd.Stdin = strings.NewReader(text)
 	if err := cmd.Run(); err != nil {
 		// It crashes outside the Mac's graphical session, as under a pocketd started over SSH.
-		return errors.New("This Mac's simctl couldn't paste. Text outside a US keyboard needs Zoes to run in the Mac's graphical session")
+		return errors.New("This Mac's simctl couldn't paste. Text that is long or outside a US keyboard needs Zoes to run in the Mac's graphical session")
 	}
 	return nil
 }
@@ -184,6 +188,16 @@ func accented(r rune) (strokes []stroke, ok bool) {
 		}
 	}
 	return nil, false
+}
+
+// typable is typed for text an act has the time to type. Each key takes its two waits at the least, so typing more
+// than fit would stop at the act's end with part of the text in the field.
+func typable(text string) ([]stroke, bool) {
+	strokes, ok := typed(text)
+	if !ok || time.Duration(len(strokes))*2*keyWait >= actWait {
+		return nil, false
+	}
+	return strokes, true
 }
 
 // typed is text as presses of a US keyboard; false when a character isn't on it.

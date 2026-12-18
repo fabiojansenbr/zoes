@@ -39,7 +39,7 @@ func (s *Service) Run(p place, id, app string, by *Agent) (*Run, error) {
 	if i < 0 {
 		return nil, errors.New("There is no such test")
 	}
-	if d.recs[p] != nil {
+	if d.recs[p] != nil || d.opening[p] {
 		return nil, errRecording
 	}
 	if r := d.runs[p]; r != nil && r.State == runGoing {
@@ -108,6 +108,14 @@ func (s *Service) Wait(ctx context.Context, r *Run, agent string) Run {
 func (s *Service) play(ctx context.Context, r *Run, t Test, who Agent, take bool) error {
 	ask := Ask{Agent: who, UDID: r.UDID}
 	if take {
+		// Set up before the device is taken: an open cut short may have taken it already.
+		defer func() {
+			// Past the run's own end, which may be why it ends.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
+			defer cancel()
+			var out map[string]bool
+			_ = s.Do(ctx, r.Host, "stop", ask, &out)
+		}()
 		for {
 			var out Opened
 			if err := s.Do(ctx, r.Host, "open", ask, &out); err != nil {
@@ -117,13 +125,6 @@ func (s *Service) play(ctx context.Context, r *Run, t Test, who Agent, take bool
 				break
 			}
 		}
-		defer func() {
-			// Past the run's own end, which may be why it ends.
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
-			defer cancel()
-			var out map[string]bool
-			_ = s.Do(ctx, r.Host, "stop", ask, &out)
-		}()
 	}
 	if err := s.begins(ctx, r, t, ask); err != nil {
 		return err

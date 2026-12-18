@@ -331,9 +331,9 @@ func freePort() (int, error) {
 
 func (m *Manager) Stop(ctx context.Context, udid string) error {
 	name := strings.TrimPrefix(udid, Prefix)
-	m.drop(udid)
 	e, on := running()[name]
 	if !on {
+		m.drop(udid)
 		return nil
 	}
 	s := m.sdk()
@@ -345,6 +345,9 @@ func (m *Manager) Stop(ctx context.Context, udid string) error {
 	if err != nil {
 		return err
 	}
+	// Only one that took the order loses its screen: one that didn't still runs, and whoever watches it goes on
+	// seeing it.
+	m.drop(udid)
 	// It saves a snapshot on the way out, and can't be started again before it is gone.
 	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
 		if _, on := running()[name]; !on {

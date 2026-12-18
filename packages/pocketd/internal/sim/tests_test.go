@@ -340,7 +340,7 @@ func TestAnAgentsActsAreRecordedToo(t *testing.T) {
 	do(t, s, "mac", "open", ask)
 	var snap Snapshot
 	s.Do(t.Context(), "mac", "snapshot", ask, &snap)
-	if err := s.Record(t.Context(), p, "iPhone", "dev.zoes.demo"); err != nil {
+	if err := s.Record(t.Context(), p, "iPhone", "dev.zoes.demo", nil); err != nil {
 		t.Fatal(err)
 	}
 	act := func(ref string, a device.Act) {
@@ -403,7 +403,7 @@ func TestOneTestAtATimeIsRecordedOrRunOnADevice(t *testing.T) {
 	if _, err := s.Run(p, test.ID, "", nil); err != errRecording {
 		t.Error(err)
 	}
-	if err := s.Record(t.Context(), p, "", ""); err != errRecording {
+	if err := s.Record(t.Context(), p, "", "", nil); err != errRecording {
 		t.Error(err)
 	}
 	if w := get(s, "POST", s.Path()+"api/tests", `{"udid":"avd:pixel","do":"save"}`); w.Code == 200 {
@@ -441,4 +441,105 @@ func TestThePageFollowsARecordingAndARun(t *testing.T) {
 	}) bool {
 		return len(v.Runs) == 1 && v.Runs[0].State == runPassed && v.Runs[0].Of == 5
 	})
+}
+
+func TestATestIsNotRecordedWhileAnotherRunsOrStartsOnTheDevice(t *testing.T) {
+	s, _ := keeping(t)
+	android, _ := shops(t, s)
+	test := signingIn(t, s)
+	p := place{"", "avd:pixel"}
+	// stuck holds the next app to open on the phone at its opening, until open closes; any after it opens at once.
+	stuck := func() (opening, open chan struct{}) {
+		opening, open = make(chan struct{}), make(chan struct{})
+		var held atomic.Bool
+		android.hears(func(what string) error {
+			if strings.HasPrefix(what, "restart") && held.CompareAndSwap(false, true) {
+				close(opening)
+				<-open
+			}
+			return nil
+		})
+		return opening, open
+	}
+	// A run that is opening its app: what it does next would be the new test's steps.
+	opening, open := stuck()
+	r, err := s.Run(p, test.ID, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-opening
+	if err := s.Record(t.Context(), p, "", "", nil); err == nil || !strings.Contains(err.Error(), "Signing in") {
+		t.Errorf("recording over a run: %v", err)
+	}
+	close(open)
+	if got := ended(t, s, r); got.State != runPassed {
+		t.Fatalf("%+v", got)
+	}
+	// A recording that is opening its app has the device already.
+	opening, open = stuck()
+	first := make(chan error, 1)
+	go func() { first <- s.Record(t.Context(), p, "", "dev.zoes.demo", nil) }()
+	<-opening
+	if err := s.Record(t.Context(), p, "", "dev.zoes.demo", nil); err != errRecording {
+		t.Errorf("two recordings at once: %v", err)
+	}
+	if _, err := s.Run(p, test.ID, "", nil); err != errRecording {
+		t.Errorf("a run over a recording about to start: %v", err)
+	}
+	close(open)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAStepOfARecordingThatEndedIsNoStepOfTheNextOne(t *testing.T) {
+	s, _ := keeping(t)
+	android, _ := shops(t, s)
+	p := place{"", "avd:pixel"}
+	if err := s.Record(t.Context(), p, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	tapping, tap := make(chan struct{}), make(chan struct{})
+	android.hears(func(what string) error {
+		if strings.HasPrefix(what, "tap") {
+			close(tapping)
+			<-tap
+		}
+		return nil
+	})
+	done := make(chan error, 1)
+	go func() { done <- s.step(t.Context(), p, Step{Do: "tap", X: .5, Y: .25}, false) }()
+	<-tapping
+	s.Discard(p)
+	if err := s.Record(t.Context(), p, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	close(tap)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if test, err := s.SaveTest(p, ""); err == nil {
+		t.Errorf("the new test has the old one's steps: %+v", test.Steps)
+	}
+}
+
+func TestAnAgentThatLostTheDeviceStartsNoRecordingOnIt(t *testing.T) {
+	s, _ := keeping(t)
+	_, iphone := shops(t, s)
+	ask, p := Ask{Agent: claude, UDID: udid}, place{"mac", udid}
+	do(t, s, "mac", "open", ask)
+	mac := s.Machines.(linked)["mac"]
+	if w := get(mac, "POST", mac.Path()+"api/hold", `{"udid":"`+udid+`","value":"take"}`); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	if err := s.Record(t.Context(), p, "iPhone", "dev.zoes.demo", &claude); err == nil || err.Error() != errTaken.Error() {
+		t.Errorf("recorded on a device the user had taken: %v", err)
+	}
+	if got := iphone.done(); strings.Contains(got, "restart") {
+		t.Errorf("did %s", got)
+	}
+	// Whoever is at the page has the device, and records on it.
+	if err := s.Record(t.Context(), p, "iPhone", "dev.zoes.demo", nil); err != nil {
+		t.Error(err)
+	}
 }

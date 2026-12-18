@@ -208,13 +208,14 @@ func testOnDevice(ctx context.Context, c *Call, p deviceArgs, host string, ask s
 	s, at, ok := c.Devices.Service, sim.At(host, ask.UDID), map[string]bool{"ok": true}
 	switch p.Action {
 	case "record":
-		// The app is opened as this agent, which must have the device.
+		// A look first, as any act after the user touched the device needs. The app then opens as this agent, which
+		// must still have the device.
 		var snap sim.Snapshot
 		if err := s.Do(ctx, host, "snapshot", ask, &snap); err != nil {
 			return nil, err
 		}
 		d, _, _ := find(ctx, c, host, ask.UDID)
-		return ok, s.Record(ctx, at, cmp.Or(d.Name, ask.UDID), p.App)
+		return ok, s.Record(ctx, at, cmp.Or(d.Name, ask.UDID), p.App, &ask.Agent)
 	case "check":
 		if p.Text == "" {
 			return nil, fail(orch.CodeInvalid, "Give the text to look for")
@@ -368,17 +369,29 @@ func openDevice(ctx context.Context, c *Call, _ deviceArgs, host string, ask sim
 	return map[string]any{"opened": d.Name, "os": d.OS, "platform": d.Platform}, nil
 }
 
-// hasArgs reports whether a call gave every one of keys, since a point of 0 is a point.
+// hasArgs reports whether a call gave every one of keys as a number, since a point of 0 is a point and a null is none:
+// it would be read as 0, the screen's edge.
 func hasArgs(args json.RawMessage, keys ...string) bool {
 	var given map[string]json.RawMessage
 	if json.Unmarshal(args, &given) != nil {
 		return false
 	}
-	return !slices.ContainsFunc(keys, func(k string) bool { return given[k] == nil })
+	return !slices.ContainsFunc(keys, func(k string) bool {
+		var n *float64
+		return json.Unmarshal(given[k], &n) != nil || n == nil
+	})
+}
+
+// onScreen reports whether every point a call gave is a part of the screen, which nothing checked for it.
+func onScreen(p deviceArgs) bool {
+	return !slices.ContainsFunc([]float64{p.X, p.Y, p.ToX, p.ToY}, func(v float64) bool { return !(v >= 0 && v <= 1) })
 }
 
 func actOnDevice(ctx context.Context, c *Call, p deviceArgs, host string, ask sim.Ask) (any, error) {
 	has := func(keys ...string) bool { return hasArgs(c.Args, keys...) }
+	if !onScreen(p) {
+		return nil, fail(orch.CodeInvalid, "x, y, toX and toY are parts of the screen, from 0 to 1")
+	}
 	switch p.Action {
 	case "tap", "double_tap", "hold", "drag", "pinch":
 		if p.Ref == "" && !has("x", "y") {
