@@ -471,3 +471,43 @@ func TestADeviceBeingTurnedOffIsNoOnesToTakeEvenWhenItsChatEnds(t *testing.T) {
 		t.Errorf("off, it is still held: %v", err)
 	}
 }
+
+func TestADeviceBeingErasedIsNoOnesToTakeEvenWhenItsChatEnds(t *testing.T) {
+	s, android, _ := two(t)
+	ask := Ask{Agent: claude, UDID: android.udid, Act: device.Act{Kind: "tap", X: .5, Y: .5}}
+	other := Ask{Agent: Agent{ID: "a2", Name: "Codex"}, UDID: android.udid}
+	do(t, s, "", "open", ask)
+	// Erased, it is still the agent's to use.
+	if err := do(t, s, "", "erase", ask); err != nil {
+		t.Fatal(err)
+	}
+	if err := do(t, s, "", "act", ask); err != nil {
+		t.Fatal(err)
+	}
+	erasing, erase := make(chan struct{}), make(chan struct{})
+	android.hears(func(what string) error {
+		if what == "erase" {
+			close(erasing)
+			<-erase
+		}
+		return nil
+	})
+	erased := make(chan error, 1)
+	go func() { erased <- do(t, s, "", "erase", ask) }()
+	<-erasing
+	// A second erase asked meanwhile is refused, and takes nothing from the first.
+	if err := do(t, s, "", "erase", ask); err == nil {
+		t.Error("erased a device that was being erased")
+	}
+	s.Closed(claude.ID)
+	if err := do(t, s, "", "open", other); err == nil {
+		t.Error("took a device that was about to be emptied")
+	}
+	close(erase)
+	if err := <-erased; err != nil {
+		t.Fatal(err)
+	}
+	if err := do(t, s, "", "open", other); err != nil {
+		t.Errorf("erased, it is still held: %v", err)
+	}
+}

@@ -30,11 +30,13 @@ type hold struct {
 	// touches counts those uses, to tell one that came while the screen was read.
 	stepped bool
 	touches int
-	// stopping is the agent turning the device off: it stays the agent's until that is over, even past its chat, or the
-	// next to take the device would have it go dark on them.
-	stopping bool
-	refs     map[string]device.Element
-	doing    doing
+	// busy counts what the agent is doing to the device that is no one else's to meet: turning it off, erasing it. It
+	// stays the agent's until that is over, even past its chat, or the next to take the device would have it go dark
+	// or empty on them. leave is the agent having let go meanwhile, which happens when it is over.
+	busy  int
+	leave bool
+	refs  map[string]device.Element
+	doing doing
 	// app is the one the agent last opened, and heard when the last crash it was told of was.
 	app   string
 	heard int64
@@ -62,14 +64,14 @@ func (s *Service) held(udid string) *hold {
 		h = &hold{news: make(chan struct{})}
 		s.holds[udid] = h
 	}
-	if h.agent.ID != "" && !h.stopping && time.Since(h.at) > idleAfter {
+	if h.agent.ID != "" && h.busy == 0 && time.Since(h.at) > idleAfter {
 		h.free()
 	}
 	return h
 }
 
 func (h *hold) free() {
-	h.agent, h.taken, h.stepped, h.stopping, h.refs, h.app = Agent{}, false, false, false, nil, ""
+	h.agent, h.taken, h.stepped, h.busy, h.leave, h.refs, h.app = Agent{}, false, false, 0, false, nil, ""
 	h.tell()
 }
 
@@ -122,26 +124,40 @@ func (s *Service) seen(udid, agent string, refs map[string]device.Element, touch
 	h.refs, h.stepped = refs, false
 }
 
-// Release ends a's use of udid, or of every device for "", and says whether it had any. One it is turning off stays
-// its own until it is off.
+// Release ends a's use of udid, or of every device for "", and says whether it had any. One it is turning off or
+// erasing stays its own until that is over, and is let go then.
 func (s *Service) Release(agent, udid string) (had bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, h := range s.holds {
-		if h.agent.ID == agent && agent != "" && (udid == "" || id == udid) && !h.stopping {
-			h.free()
-			had = true
+		if h.agent.ID != agent || agent == "" || udid != "" && id != udid {
+			continue
 		}
+		had = true
+		if h.busy > 0 {
+			h.leave = true
+			continue
+		}
+		h.free()
 	}
 	return had
 }
 
-// stopping marks udid as being turned off by agent, or no longer.
-func (s *Service) stopping(udid, agent string, on bool) {
+// busy marks agent as turning udid off or erasing it, and unmarks it when that is over: the device is let go then if
+// the agent let go of it meanwhile.
+func (s *Service) busy(udid, agent string, on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if h := s.held(udid); h.agent.ID == agent {
-		h.stopping = on
+	h := s.held(udid)
+	if h.agent.ID != agent {
+		return
+	}
+	if on {
+		h.busy++
+		return
+	}
+	if h.busy = max(0, h.busy-1); h.busy == 0 && h.leave {
+		h.free()
 	}
 }
 

@@ -199,8 +199,15 @@ func (s *Service) agent(w http.ResponseWriter, r *http.Request, verb string) {
 			if err := use(false, false); err != nil {
 				return nil, err
 			}
-			st, fresh := s.begin(udid, d.Erase)
+			// The erasing goes on past this call, and past the agent's chat: the device stays the agent's until it is
+			// over, or the next to take it would have it emptied under them.
+			s.busy(udid, ask.Agent.ID, true)
+			st, fresh := s.begin(udid, func(ctx context.Context, udid string) error {
+				defer s.busy(udid, ask.Agent.ID, false)
+				return d.Erase(ctx, udid)
+			})
 			if !fresh {
+				s.busy(udid, ask.Agent.ID, false)
 				return nil, errors.New("This device is still starting. Try again when it's on")
 			}
 			s.did(udid, "Erasing this device", nil)
@@ -218,9 +225,9 @@ func (s *Service) agent(w http.ResponseWriter, r *http.Request, verb string) {
 			if err := use(false, false); err != nil {
 				return nil, err
 			}
-			s.stopping(udid, ask.Agent.ID, true)
+			s.busy(udid, ask.Agent.ID, true)
 			err := s.stop(ctx, d, udid)
-			s.stopping(udid, ask.Agent.ID, false)
+			s.busy(udid, ask.Agent.ID, false)
 			s.Release(ask.Agent.ID, udid)
 			return ok, err
 		}
