@@ -18,9 +18,8 @@ const TESTS = {
   },
   // Steps go one after the other: each waits for the one before to be done on the device.
   step(step, done = false, dot = null, place = at()) {
+    // For a device no longer on show pocketd tells its agent, as it does of every step once it is done.
     if (here(place)) SIM.stepIn();
-    // Its agent has to look again all the same, with another device on show by now.
-    else post(SIM.at('api/hold', place.host), { udid: place.udid, value: 'touch' }).catch(() => {});
     this.queue = this.queue.then(() => this.do('step', { step, done }, place)).catch(e => SIM.emit('toast', esc(e.message))).finally(() => dot?.remove());
   },
   // A tap or a hold on the screen while recording; what is under it is found out before it is done, so it can be told by name.

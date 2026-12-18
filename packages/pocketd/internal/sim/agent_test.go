@@ -511,3 +511,26 @@ func TestADeviceBeingErasedIsNoOnesToTakeEvenWhenItsChatEnds(t *testing.T) {
 		t.Errorf("erased, it is still held: %v", err)
 	}
 }
+
+func TestWhatThePageDoesToADeviceMakesItsAgentLookAgain(t *testing.T) {
+	s, android, _ := two(t)
+	ask := Ask{Agent: claude, UDID: android.udid, Act: device.Act{Kind: "tap", X: .5, Y: .5}}
+	do(t, s, "", "open", ask)
+	for _, call := range []string{
+		`api/act|{"udid":"avd:pixel","act":{"kind":"key","key":"home"}}`,
+		`api/type|{"udid":"avd:pixel","value":"ana"}`,
+		`api/launch|{"udid":"avd:pixel","value":"dev.zoes.demo"}`,
+	} {
+		route, body, _ := strings.Cut(call, "|")
+		if err := do(t, s, "", "snapshot", ask); err != nil {
+			t.Fatal(err)
+		}
+		// The page said nothing of it beforehand, as when the device is no longer the one it shows.
+		if w := get(s, "POST", s.Path()+route, body); w.Code != 200 {
+			t.Fatalf("%s: %d %s", route, w.Code, w.Body)
+		}
+		if err := do(t, s, "", "act", ask); err == nil || err.Error() != errStepped.Error() {
+			t.Errorf("after %s the agent acted on what it knew from before: %v", route, err)
+		}
+	}
+}

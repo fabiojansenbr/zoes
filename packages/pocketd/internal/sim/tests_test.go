@@ -340,7 +340,7 @@ func TestAnAgentsActsAreRecordedToo(t *testing.T) {
 	do(t, s, "mac", "open", ask)
 	var snap Snapshot
 	s.Do(t.Context(), "mac", "snapshot", ask, &snap)
-	if err := s.Record(t.Context(), p, "iPhone", "dev.zoes.demo", nil); err != nil {
+	if err := s.Record(t.Context(), p, "iPhone", "dev.zoes.demo", &claude); err != nil {
 		t.Fatal(err)
 	}
 	act := func(ref string, a device.Act) {
@@ -549,7 +549,7 @@ func TestWhatAnAgentDidWhileARecordingEndedIsNoStepOfTheNextOne(t *testing.T) {
 	android, _ := shops(t, s)
 	ask, p := Ask{Agent: claude, UDID: "avd:pixel", Act: device.Act{Kind: "tap", X: .5, Y: .25}}, place{"", "avd:pixel"}
 	do(t, s, "", "open", ask)
-	if err := s.Record(t.Context(), p, "", "", nil); err != nil {
+	if err := s.Record(t.Context(), p, "", "", &claude); err != nil {
 		t.Fatal(err)
 	}
 	tapping, tap := make(chan struct{}), make(chan struct{})
@@ -562,7 +562,11 @@ func TestWhatAnAgentDidWhileARecordingEndedIsNoStepOfTheNextOne(t *testing.T) {
 	})
 	done := make(chan error, 1)
 	go func() { done <- s.Do(t.Context(), "", "act", ask, &Acted{}) }()
-	<-tapping
+	select {
+	case <-tapping:
+	case err := <-done:
+		t.Fatalf("the agent's tap never reached the device: %v", err)
+	}
 	s.Discard(p)
 	if err := s.Record(t.Context(), p, "", "", nil); err != nil {
 		t.Fatal(err)

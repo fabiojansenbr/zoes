@@ -203,6 +203,8 @@ func (s *Service) api(w http.ResponseWriter, r *http.Request, route string) {
 		return
 	}
 	ok := map[string]bool{"ok": true}
+	// What the page does to the device is the user's doing. Its agent is told once it is done, not only when the page
+	// says so beforehand: a screen the agent read while it was on its way is old by then.
 	switch r.Method + " " + route {
 	case "POST api/start":
 		st := s.start(d, udid)
@@ -242,11 +244,17 @@ func (s *Service) api(w http.ResponseWriter, r *http.Request, route string) {
 			reply(w, http.StatusBadRequest, errors.New("Nothing to type"))
 			return
 		}
-		answer(w)(ok, d.Act(ctx, udid, device.Act{Kind: "type", Text: body.Value}))
+		err := d.Act(ctx, udid, device.Act{Kind: "type", Text: body.Value})
+		s.stepIn(udid, "touch")
+		answer(w)(ok, err)
 	case "POST api/act":
-		answer(w)(ok, d.Act(ctx, udid, body.Act))
+		err := d.Act(ctx, udid, body.Act)
+		s.stepIn(udid, "touch")
+		answer(w)(ok, err)
 	case "POST api/launch":
-		answer(w)(ok, d.Launch(ctx, udid, body.Value, true))
+		err := d.Launch(ctx, udid, body.Value, true)
+		s.stepIn(udid, "touch")
+		answer(w)(ok, err)
 	case "GET api/watch":
 		s.watch(w, r, udid)
 	case "POST api/hold":

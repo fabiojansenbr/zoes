@@ -720,12 +720,14 @@ const SIM = {
     this.uiSending.add(k);
     let sent = null;
     const udid = this.udid, host = this.host, wants = this.uiWant, sending = this.uiSending;
-    // Another device has wants of its own, which what is left of this one's must not touch.
+    // What was chosen for this device still goes to it with another on show; only what is shown waits for it to be back.
     const same = () => this.uiWant === wants;
-    while (same() && wants[k] && wants[k].v !== sent?.v) {
+    while (wants[k] && wants[k].v !== sent?.v) {
       const want = wants[k];
       try { await post(this.at('api/ui', host), { udid, option: k, value: want.v }); sent = want; if (same()) this.log('ui', want.label); }
       catch {
+        // A newer value waits: it is tried, this one's failure being no word on it.
+        if (wants[k] !== want) continue;
         delete wants[k];
         if (same()) {
           if (sent) this.ui = { ...this.ui, [k]: sent.v };
