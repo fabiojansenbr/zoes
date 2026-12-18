@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Simulator</title>
+<title>Devices</title>
 <link rel="icon" href="data:,">
 <style>
 :root{
@@ -47,13 +47,14 @@ svg.ic{display:block;flex:none}
 .btn{height:28px;padding:0 11px;border-radius:8px;background:var(--fill2);display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500;white-space:nowrap;font-size:12.5px}
 .btn:hover{background:var(--fill3)}.btn:active{transform:scale(.98)}
 .btn.primary{background:var(--primary-bg);color:var(--primary)}.btn.primary:hover{background:var(--primary-hover)}
+.btn[hidden]{display:none}
 .tip{position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);white-space:nowrap;padding:4px 8px;border-radius:6px;background:var(--popover);color:var(--text);font-size:11.5px;font-weight:500;pointer-events:none;opacity:0;transition:opacity .12s ease-out;z-index:50;
   box-shadow:0 0 0 .5px var(--sep-strong),0 4px 12px var(--shadow)}
 .ib:hover .tip{opacity:1;transition-delay:.45s}
 .tip kbd{color:var(--t3);font:11px var(--sans);margin-left:6px}
 
 .sbar{height:42px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px 0 6px;box-shadow:inset 0 -1px 0 var(--line);background:var(--card)}
-body.needs-setup .sbar{display:none}
+body.needs-setup [data-tools-toggle],body.needs-setup .tools,body.needs-setup .who{display:none!important}
 .devbtn{height:30px;min-width:0;flex:0 1 auto;white-space:nowrap;display:flex;align-items:center;gap:7px;padding:0 8px 0 9px;border-radius:8px;color:var(--text);font-weight:500;max-width:320px}
 .devbtn:hover,.devbtn.on{background:var(--fill2)}
 .devbtn .os{color:var(--t3);font-weight:400;flex:none}
@@ -69,15 +70,16 @@ body.needs-setup .sbar{display:none}
 .simbody{flex:1;min-height:0;display:flex;position:relative}
 .stagec{flex:1;min-width:0;display:flex;flex-direction:column;background:radial-gradient(120% 90% at 50% 45%,var(--stage1) 0%,var(--stage2) 72%);position:relative}
 .sbody{flex:1;min-height:0;position:relative;display:grid;place-items:center;padding:16px 24px 8px}
-.sfoot{height:72px;flex:none;display:flex;align-items:flex-start;justify-content:center;padding-top:6px}
-.dock{display:flex;gap:2px;padding:4px;border-radius:14px;background:var(--dockbg);box-shadow:inset 0 0 0 .5px var(--hair),0 8px 24px var(--shadow)}
-.dock .ib{width:44px;height:34px;border-radius:10px}
+.sfoot{position:relative;height:72px;flex:none;display:flex;align-items:flex-start;justify-content:center;padding:6px 8px 0}
+.dock{display:flex;min-width:0;max-width:100%;gap:2px;padding:4px;border-radius:14px;background:var(--dockbg);box-shadow:inset 0 0 0 .5px var(--hair),0 8px 24px var(--shadow)}
+.dock .ib{flex:0 1 44px;min-width:0;width:44px;height:34px;border-radius:10px}
 .dock .tip{top:auto;bottom:calc(100% + 8px)}
 
 .dev{position:relative;background:#09090a;border-radius:var(--rad,60px);padding:var(--bez,12px);box-shadow:0 0 0 1.5px #2a2a2d,0 0 0 4px #111113,0 30px 70px rgba(0,0,0,.5);flex:none}
 .scr{position:relative;overflow:hidden;border-radius:var(--srad,48px);background:#000;touch-action:none;cursor:pointer;outline:none}
-.scr canvas,.scr img{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-user-drag:none;user-select:none;pointer-events:none}
-.scr canvas[hidden],.scr img[hidden]{display:none}
+.scr canvas{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-user-drag:none;user-select:none;pointer-events:none}
+/* Takes the keys while the device has them, so the system composes accents and pastes as in any field. */
+.scr textarea{position:absolute;left:50%;top:50%;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;outline:none;pointer-events:none}
 .veil{position:absolute;inset:0;display:grid;place-items:center;background:#0e0e10;color:#818181;font-size:12.5px;z-index:2;transition:opacity .25s ease-out}
 .veil.gone{opacity:0;pointer-events:none}
 .veil div{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:0 20px}
@@ -87,15 +89,29 @@ body.needs-setup .sbar{display:none}
 .flash{position:absolute;inset:0;background:#fff;z-index:4;pointer-events:none;animation:flash .35s ease-out forwards}
 @keyframes flash{from{opacity:.7}to{opacity:0}}
 
-.menu{position:absolute;z-index:60;min-width:280px;max-height:420px;overflow:auto;padding:5px;border-radius:12px;background:var(--menu);box-shadow:0 0 0 .5px var(--sep-strong),0 16px 40px var(--shadow);transform-origin:top left;animation:pop .16s var(--out)}
+.menu{position:absolute;z-index:60;min-width:min(280px,100vw - 12px);max-width:calc(100vw - 12px);max-height:420px;overflow:auto;padding:5px;border-radius:12px;background:var(--menu);box-shadow:0 0 0 .5px var(--sep-strong),0 16px 40px var(--shadow);transform-origin:top left;animation:pop .16s var(--out)}
 .menu h6{margin:6px 9px 4px;font-size:12px;color:var(--t4);font-weight:600}
 .mi{width:100%;height:34px;display:flex;align-items:center;gap:9px;padding:0 9px;border-radius:7px;color:var(--body)}
 .mi:hover{background:var(--fill2);color:var(--text)}
 .mi .os{color:var(--t4);margin-left:auto;font-size:12px;flex:none}
 .mi .ck{width:14px;flex:none;color:var(--text)}
 .mi.cur{color:var(--text)}
+.mi[disabled]{opacity:.5;pointer-events:none}
+.mi .dot{width:6px;height:6px;border-radius:50%;background:var(--success);flex:none}
+.menu h6{display:flex;gap:8px}.menu h6 span{margin-left:auto;font-weight:400}
+.menu hr{border:0;height:1px;margin:5px 9px;background:var(--line)}
+.menu .note{padding:4px 9px 8px 32px;font-size:12px;color:var(--t4);max-width:300px}
 
-.tools{width:clamp(248px,36%,300px);flex:none;display:flex;flex-direction:column;min-height:0;box-shadow:inset 1px 0 0 var(--line);background:var(--card)}
+/* Who has the device: the agent while it works, the user once they take it. */
+.who{flex:none;display:flex;align-items:center;gap:9px;min-height:40px;padding:6px 8px 6px 14px;background:var(--kchip-bg);box-shadow:inset 0 -1px 0 var(--line);font-size:12.5px;animation:fade .2s ease-out}
+.who[hidden]{display:none}
+.who.mine{background:var(--fill2)}
+.who b{font-weight:600;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.who .t{color:var(--t2);min-width:0}
+.who .btn{height:26px;margin-left:auto;flex:none}
+.touch.agent{background:rgba(124,133,227,.55);box-shadow:0 0 0 1px rgba(255,255,255,.5)}
+
+.tools{position:relative;z-index:1;width:clamp(248px,36%,300px);flex:none;display:flex;flex-direction:column;min-height:0;box-shadow:inset 1px 0 0 var(--line);background:var(--card)}
 .tools[hidden]{display:none}
 .tools-b{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 /* Each open section scrolls on its own: the log takes the room left, settings keep their height until space runs out. */
@@ -111,6 +127,15 @@ body.needs-setup .sbar{display:none}
 .sec.shut .sec-b{display:none}
 .sec-h .n{margin-left:auto;font-weight:500;color:var(--t4);font-size:12px}
 .sec-b{padding:0 16px 14px;min-height:0;overflow:auto;overscroll-behavior:contain}
+.tabs{flex:none;height:40px;display:flex;align-items:center;gap:2px;padding:0 10px;box-shadow:inset 0 -1px 0 var(--line)}
+.tabs button{height:26px;padding:0 9px;border-radius:7px;color:var(--t2);font-size:12.5px;font-weight:500;display:flex;align-items:center;gap:5px}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{background:var(--fill3);color:var(--text)}
+.bdg{min-width:16px;height:16px;padding:0 4px;border-radius:8px;display:grid;place-items:center;background:var(--fill4);color:var(--body);font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.bdg[hidden]{display:none}
+.bdg.warn{background:var(--waiting);color:#171717}.bdg.bad{background:#e5484d;color:#fff}
+.pane{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.pane[hidden]{display:none}
 .empty{padding:14px 0 6px;color:var(--t4);font-size:12.5px;text-align:center}
 .lt{display:grid;place-items:center;font-weight:700;color:#fff;background:linear-gradient(160deg,#4b5bd6,#2c3593)}
 .meter{display:flex;align-items:center;gap:12px;padding:6px 0}
@@ -141,8 +166,8 @@ body.needs-setup .sbar{display:none}
 input[type=range]{-webkit-appearance:none;appearance:none;width:110px;height:20px;background:none;margin:0}
 input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--action) var(--p,50%),var(--fill4) var(--p,50%))}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
-.toast{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);z-index:80;height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:17px;background:var(--popover);color:var(--text);font-weight:500;font-size:12.5px;
-  box-shadow:0 0 0 .5px var(--sep-strong),0 10px 30px var(--shadow);animation:toast .22s var(--out);white-space:nowrap}
+.toast{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);z-index:80;min-height:34px;width:max-content;max-width:calc(100% - 16px);display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:17px;background:var(--popover);color:var(--text);font-weight:500;font-size:12.5px;
+  box-shadow:0 0 0 .5px var(--sep-strong),0 10px 30px var(--shadow);animation:toast .22s var(--out)}
 @keyframes toast{from{opacity:0;transform:translate(-50%,6px)}}
 
 .setup{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:24px;overflow:auto;background:radial-gradient(120% 90% at 50% 45%,var(--stage1) 0%,var(--stage2) 72%)}
@@ -175,16 +200,16 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;heigh
 .ib[hidden]{display:none}
 /* A phone: the screen is the point, so no drawn bezel and little padding around it. */
 @media (max-width:520px){
-  .sbody{padding:6px 8px 4px}
-  .sfoot{height:54px;padding-top:2px}
-  .dev{padding:0;background:none;box-shadow:none}
+  body:not(.split) .sbody{padding:6px 8px 4px}
+  body:not(.split) .sfoot{height:54px;padding-top:2px}
+  body:not(.split) .dev{padding:0;background:none;box-shadow:none}
 }
 @media (max-width:760px){.kchip{padding:0 6px}.kchip span{display:none}}
 @media (max-width:560px){.appchip .v{display:none}}
 @media (max-width:420px){.devbtn .os{display:none}}
 @media (max-width:380px){.appchip{display:none!important}}
 /* Narrow: the inspector floats over the stage so the phone keeps its size. */
-@media (max-width:639px){
+@media (max-width:479px){
   .tools{position:absolute;top:0;right:0;bottom:0;width:min(300px,calc(100% - 40px));z-index:5;box-shadow:inset 1px 0 0 var(--line),-12px 0 32px var(--shadow);animation:slidein .2s var(--out)}
 }
 @media (hover:none){.tip{display:none}}
@@ -193,11 +218,17 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;heigh
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
 </style>
+<link rel="stylesheet" href="page/notes.css">
+<link rel="stylesheet" href="page/logs.css">
+<link rel="stylesheet" href="page/beside.css">
+<link rel="stylesheet" href="page/tests.css">
 </head>
 <body>
 <div class="sbar">
   <button class="ib" data-close hidden></button>
-  <button class="devbtn" data-devbtn></button>
+  <span data-bardev><button class="devbtn" data-devbtn></button></span>
+  <div class="shows" data-shows></div>
+  <button class="ib" data-add></button>
   <span class="appchip" data-appchip hidden></span>
   <span class="grow"></span>
   <span class="kchip" data-kchip></span>
@@ -205,21 +236,28 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;heigh
 </div>
 <div class="simbody">
   <div class="stagec" data-scope>
+    <div class="cap" data-cap><span data-capdev></span><span class="by" data-by></span><span class="grow"></span><button class="btn" data-hold hidden></button><button class="ib" data-inspect></button><button class="ib" data-shut></button></div>
+    <div class="who" data-who hidden></div>
     <div class="sbody" data-fitbox>
-      <div class="dev" data-dev><div class="scr" data-scr tabindex="0" aria-label="Simulator screen">
-        <canvas data-canvas></canvas><img data-mjpeg alt="" hidden>
-        <div class="veil" data-veil><div><span class="spin"></span><span data-veil-text>Connecting…</span></div></div>
+      <div class="dev" data-dev><div class="scr" data-scr>
+        <textarea data-keys aria-label="Device screen" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+        <canvas data-canvas></canvas>
+        <div class="veil" data-veil><div><span class="spin"></span><span data-veil-text>Connecting…</span><button class="btn" data-retry hidden>Try again</button></div></div>
       </div></div>
     </div>
     <div class="sfoot"><div class="dock" data-dock></div></div>
   </div>
-  <aside class="tools" data-toolspanel><div class="tools-b" data-toolsbody></div></aside>
+  <div class="beside" data-beside hidden></div>
+  <aside class="tools" data-toolspanel><div class="whose" data-whose></div><div class="tools-b" data-toolsbody></div></aside>
   <div class="setup" data-setup hidden></div>
 </div>
 <script>
 const P = {
   home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   shot:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  recents:'<rect x="5" y="5" width="14" height="14" rx="2.5"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  power:'<path d="M12 3v9"/><path d="M7 6.5a8 8 0 1 0 10 0"/>',
   rotate:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
   archive:'<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
 };
@@ -246,88 +284,224 @@ const SETTINGS = [
   { k: 'voiceover', label: 'VoiceOver', kind: 'toggle' },
 ];
 const SIZE_NAMES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'AX1', 'AX2', 'AX3', 'AX4', 'AX5'];
-const sizeLabel = v => SIZE_NAMES[SETTINGS[3].opts.indexOf(v)] ?? v;
+const SIZES = SETTINGS.find(s => s.k === 'text-size').opts;
+const sizeLabel = v => SIZE_NAMES[SIZES.indexOf(v)] ?? v;
 // US keyboard → HID usage (page 7)
-const HID = (() => {
-  const m = {};
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((c, i) => { m['Key' + c] = 4 + i; });
-  '1234567890'.split('').forEach((c, i) => { m['Digit' + c] = 30 + i; });
-  return Object.assign(m, { Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Space: 44, Minus: 45, Equal: 46, BracketLeft: 47, BracketRight: 48, Backslash: 49, Semicolon: 51, Quote: 52, Backquote: 53, Comma: 54, Period: 55, Slash: 56,
-    ArrowRight: 79, ArrowLeft: 80, ArrowDown: 81, ArrowUp: 82, ShiftLeft: 225, ShiftRight: 229 });
+// A key is known by what it types, never by where it sits: that follows the user's layout, and the app's own browser names
+// no position. Text goes as the presses a US keyboard types it with, [usage, shift, option], and what that lacks is pasted.
+const US = (() => {
+  const m = { ' ': [44, false], '\n': [40, false] };
+  'abcdefghijklmnopqrstuvwxyz'.split('').forEach((c, i) => { m[c] = [4 + i, false]; m[c.toUpperCase()] = [4 + i, true]; });
+  [['1234567890', '!@#$%^&*()', 30], ['-=[]\\', '_+{}|', 45], [";'`,./", ':"~<>?', 51]].forEach(([plain, shifted, at]) =>
+    plain.split('').forEach((c, i) => { m[c] = [at + i, false]; m[shifted[i]] = [at + i, true]; }));
+  return m;
 })();
+const SHIFT = 225, OPTION = 226;
+// The accents iOS takes from Option and a key, before the letter. Pasted, the letter would come with spaces around it.
+const MARKS = { '\u0301': [8, 'aeiou'], '\u0300': [53, 'aeiou'], '\u0302': [12, 'aeiou'], '\u0303': [17, 'ano'], '\u0308': [24, 'aeiou'] };
+function strokes(c, ios) {
+  if (c in US) return [US[c]];
+  const [letter, mark, more] = c.normalize('NFD'), low = letter.toLowerCase();
+  if (!ios || more) return null;
+  if (low === 'c' && mark === '\u0327') return [[6, c === 'Ç', true]];
+  return MARKS[mark]?.[1].includes(low) ? [[MARKS[mark][0], false, true], US[letter]] : null;
+}
+const KEYS = { Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Delete: 76, ArrowRight: 79, ArrowLeft: 80, ArrowDown: 81, ArrowUp: 82 };
+const STEP_KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'delete', Tab: 'tab', ArrowRight: 'right', ArrowLeft: 'left', ArrowDown: 'down', ArrowUp: 'up' };
 const getJSON = async (url, opts) => { const r = await fetch(url, opts); const body = await r.json(); if (!r.ok) throw new Error(body?.error ?? r.statusText); return body; };
 const post = (url, body) => getJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+// Reads one of pocketd's feeds, and opens it again when it drops, until closed.
+function feed(url, on, again = 1000) {
+  const to = new URL(url, location.href);
+  to.protocol = to.protocol === 'https:' ? 'wss:' : 'ws:';
+  let ws, shut = false;
+  const open = () => {
+    ws = new WebSocket(to);
+    ws.onmessage = e => on(JSON.parse(e.data));
+    ws.onclose = () => shut || setTimeout(() => shut || open(), again);
+  };
+  open();
+  return { close() { shut = true; ws.onmessage = null; ws.close(); } };
+}
 // Zoes takes what the page asks of the app (attach a screenshot, prompt the session's agent) over wry's ipc.
-const tell = msg => window.ipc?.postMessage(JSON.stringify(msg));
+// Shown beside another device, the page is a frame of that one's, which alone has it.
+const TILE = QS.has('tile');
+const tell = msg => (TILE ? parent : window).ipc?.postMessage(JSON.stringify(msg));
 
-const REQS = [
-  { k: 'xcode', name: 'Xcode', why: 'Builds your app and runs the simulator' },
-  { k: 'runtime', name: 'iOS Simulator', why: 'The iOS platform for Xcode', cmd: 'xcodebuild -downloadPlatform iOS' },
-  { k: 'node', name: 'Node.js', why: 'Streams the simulator to Zoes', cmd: 'brew install node' },
-];
-const SETUP = { have: {}, asked: false, checking: false };
-const setupOK = () => REQS.every(r => SETUP.have[r.k]);
+// What a platform still needs on the machine shown, as that machine told it.
+const SETUP = { machine: '', platform: '', asked: false, checking: false };
+const PLATFORM = { ios: 'iOS Simulator', android: 'Android emulator' };
+const ready = st => st.needs.every(n => n.found);
+const blocked = (st, n) => n.after && !st.needs.find(o => o.k === n.after)?.found;
 
-/* ================= the simulator ================= */
+/* ================= the machines and the device shown ================= */
 const SIM = {
-  devices: [], udid: null, status: 'idle', error: '', ws: null, es: null, stream: null, mjpeg: false,
+  machines: [], host: '', udid: null, status: 'idle', error: '', ws: null, es: null, watching: null, stream: null,
   screen: { width: 1206, height: 2622, orientation: 'portrait' },
   app: null, appInfo: null, cpu: [], mem: [], events: [], ui: null, uiWant: {}, uiSending: new Set(),
-  listener: null,
-  emit(what, arg) { this.listener?.(what, arg); },
+  agent: null, taken: false, doing: 0, touchedAt: 0,
+  listeners: [],
+  emit(what, arg) { for (const on of this.listeners) on(what, arg); },
   log(kind, text) { this.events.unshift({ kind, text, at: Date.now(), id: String(Math.random()) }); this.events.length = Math.min(this.events.length, 60); this.emit('events'); },
-  get device() { return this.devices.find(d => d.udid === this.udid); },
+  machine(id = this.host) { return this.machines.find(m => m.id === id); },
+  get device() { return this.machine()?.devices?.find(d => d.udid === this.udid); },
   get live() { return this.status === 'live'; },
+  get android() { return this.device?.platform === 'android'; },
+  // Another machine's devices answer at the same paths, below its own.
+  at(path, host = this.host) { return (host ? `at/${encodeURIComponent(host)}/` : '') + path; },
 
   async init() {
     this.timer ??= setInterval(() => this.sample(), 1000);
-    if (!(await this.checkSetup())) { this.status = 'setup'; this.emit('device'); return; }
-    this.devices = await getJSON('api/devices');
-    const saved = localStorage.getItem('zoes-sim-udid');
-    const first = this.devices.find(d => d.udid === saved) || this.devices.find(d => d.booted && /^iPhone/.test(d.name)) || this.devices.find(d => d.booted) || this.devices.find(d => /^iPhone/.test(d.name)) || this.devices[0];
-    if (first) await this.connect(first.udid);
-    else { this.status = 'error'; this.error = 'No simulators. Add one in Xcode › Window › Devices and Simulators.'; this.emit('device'); }
+    this.machines = await getJSON('api/machines');
+    this.emit('device');
+    const asked = this.asked();
+    const load = this.machines.filter(m => m.online).map(m => this.load(m));
+    // This machine is close, so it is worth a wait; the others are waited for only when a device there is the one wanted.
+    await load[0];
+    const saved = asked ?? { host: localStorage.getItem('zoes-sim-host') ?? '', udid: localStorage.getItem('zoes-sim-udid') };
+    const has = w => this.machine(w.host)?.devices?.some(d => d.udid === w.udid);
+    if (!has(saved) && saved.udid && this.machine(saved.host)?.online) await this.machine(saved.host).loading;
+    if (asked && !has(asked)) {
+      // A busy machine can miss one read of its devices, which doesn't mean this one left.
+      const m = this.machine(asked.host);
+      for (let i = 0; i < 3 && m?.online && !m.devices; i++) { await new Promise(r => setTimeout(r, 1000)); await this.load(m); }
+      if (!has(asked)) return this.fail(!m ? 'That machine is no longer linked' : !m.online ? `${m.name} is offline` : m.devices ? 'That device is gone' : `Couldn't read the devices of ${m.name || 'this machine'}`);
+    }
+    if (has(saved)) return this.connect(saved.host, saved.udid);
+    const pick = ds => ds.find(d => d.booted && /^iPhone/.test(d.name)) || ds.find(d => d.booted) || ds.find(d => /^iPhone/.test(d.name)) || ds[0];
+    const here = pick(this.machines[0].devices ?? []);
+    if (here) return this.connect('', here.udid);
+    await Promise.all(load);
+    const there = this.machines.find(m => pick(m.devices ?? []));
+    if (there) return this.connect(there.id, pick(there.devices).udid);
+    this.showSetup('');
+  },
+  // The device Zoes was told to show, when an agent opened one.
+  asked() { const h = new URLSearchParams(location.hash.slice(1)); return h.get('device') ? { host: h.get('host') ?? '', udid: h.get('device') } : null; },
+  fail(why) { this.status = 'error'; this.error = why; this.emit('device'); },
+  load(m) {
+    m.loading = getJSON(this.at('api/devices', m.id)).then(ds => { m.devices = ds; m.error = ''; }, e => { m.error = e.message; }).then(() => this.emit('machines'));
+    return m.loading;
+  },
+  async refresh() {
+    const now = await getJSON('api/machines').catch(() => this.machines);
+    this.machines = now.map(m => ({ ...this.machine(m.id), ...m }));
+    this.emit('machines');
+    for (const m of this.machines) if (m.online) { this.load(m); this.loadSetup(m); }
+  },
+  async loadSetup(m) {
+    const st = await getJSON(this.at('api/setup', m.id)).catch(() => null);
+    if (st) { m.setup = st; this.emit('machines'); }
   },
 
-  async checkSetup() {
-    SETUP.have = await getJSON('api/setup').catch(() => ({}));
-    return setupOK();
+  async showSetup(host, platform = '') {
+    this.close();
+    Object.assign(this, { host, udid: null, status: 'setup', app: null, appInfo: null, ui: null });
+    Object.assign(SETUP, { machine: host, platform, asked: false });
+    this.emit('device');
+    await this.loadSetup(this.machine(host));
+    const st = this.machine(host).setup;
+    if (this.status !== 'setup' || SETUP.machine !== host) return;
+    if (!st) return this.fail(`Couldn't read what ${this.machine(host).name} has`);
+    SETUP.platform ||= st[0].platform;
+    this.emit('setup');
   },
   async recheck() {
     SETUP.checking = true; this.emit('setup');
-    const ok = await this.checkSetup();
+    const m = this.machine(SETUP.machine);
+    await this.loadSetup(m);
     SETUP.checking = false; this.emit('setup');
-    if (ok) { SETUP.asked = false; setTimeout(() => this.init(), 700); }
+    const st = m.setup?.find(s => s.platform === SETUP.platform);
+    if (st && ready(st)) this.settled(m, st);
+  },
+  // Everything is there: show a device, making the first when the platform has none.
+  async settled(m, st) {
+    await this.load(m);
+    const d = m.devices?.find(d => d.platform === st.platform);
+    if (d) this.connect(m.id, d.udid);
+    else if (st.creates) this.create(m.id, st.platform);
+    else this.fail('No simulators. Add one in Xcode › Window › Devices and Simulators.');
+  },
+  async create(host, platform) {
+    try {
+      const d = await post(this.at('api/create', host), { platform });
+      await this.load(this.machine(host));
+      this.connect(host, d.udid);
+    } catch (e) { this.emit('toast', `Couldn't make a device: ${esc(e.message)}`); }
   },
   // Zoes only sends the prompt; it can't know when the agent is done, so the user checks again.
   askClaude() {
-    const todo = REQS.filter(r => r.cmd && !SETUP.have[r.k] && !(r.k === 'runtime' && !SETUP.have.xcode));
-    if (!todo.length) return;
+    const m = this.machine(SETUP.machine), st = m?.setup?.find(s => s.platform === SETUP.platform);
+    const todo = st?.needs.filter(n => !n.found && !blocked(st, n)) ?? [];
+    const cmds = todo.filter(n => n.cmd), asks = [...new Set(todo.filter(n => n.ask).map(n => n.ask))];
+    if (!cmds.length && !asks.length) return;
     SETUP.asked = true;
-    tell({ kind: 'sim.ask', text: `Install what the iOS Simulator in Zoes needs on this Mac: ${todo.map(r => `${r.name} (\`${r.cmd}\`)`).join(' and ')}.` });
+    const parts = [...(cmds.length ? [`Install what the ${PLATFORM[st.platform]} in Zoes needs: ${cmds.map(n => `${n.name} (\`${n.cmd}\`)`).join(' and ')}.`] : []), ...asks];
+    tell({ kind: 'sim.ask', text: (m.id ? `On the linked machine ${m.name}, not this one: ` : '') + parts.join(' ') });
     this.emit('setup');
   },
 
-  async connect(udid) {
-    this.ws?.close(); this.ws = null; this.es?.close(); this.stream?.abort();
-    const booted = this.devices.find(d => d.udid === udid)?.booted;
-    Object.assign(this, { udid, status: booted ? 'connecting' : 'booting', error: '', app: null, appInfo: null, cpu: [], mem: [], ui: null });
-    localStorage.setItem('zoes-sim-udid', udid);
+  close() {
+    this.ws?.close(); this.ws = null; this.es?.close(); this.watching?.close(); this.stream?.abort();
+    Object.assign(this, { agent: null, taken: false });
+    this.emit('who');
+  },
+  async connect(host, udid) {
+    this.close();
+    const booted = this.machine(host)?.devices?.find(d => d.udid === udid)?.booted;
+    Object.assign(this, { host, udid, status: booted ? 'connecting' : 'booting', error: '', app: null, appInfo: null, cpu: [], mem: [], ui: null });
+    if (TILE) parent.BESIDE.moved(window, host, udid);
+    else { localStorage.setItem('zoes-sim-host', host); localStorage.setItem('zoes-sim-udid', udid); }
     this.emit('device');
+    this.watch();
+    const still = () => this.host === host && this.udid === udid && this.status !== 'setup';
+    this.slow = false;
+    setTimeout(() => { if (still() && !this.live && this.status !== 'error') { this.slow = true; this.emit('device'); } }, 20000);
     try {
-      await post('api/start', { udid });
-      if (this.udid !== udid) return;
-      this.devices = await getJSON('api/devices');
+      await post(this.at('api/start'), { udid });
+      if (!still()) return;
+      await this.load(this.machine(host));
+      if (!still()) return;
       this.openSocket(); this.openAppState(); this.openStream();
       this.status = 'live'; this.emit('device');
       this.log('device', `Connected to ${this.device?.name}`);
       this.loadUi();
     } catch (e) {
-      if (this.udid !== udid) return;
-      this.status = 'error'; this.error = e.message; this.emit('device');
+      if (still()) this.fail(e.message);
     }
   },
-  helper(path) { return `helper/${this.udid}/${path}`; },
+  async shutDown() {
+    const { host, udid } = this, name = this.device?.name;
+    this.close();
+    this.status = 'stopping'; this.emit('device');
+    try { await post(this.at('api/stop', host), { udid }); } catch (e) { if (this.udid === udid) this.fail(e.message); return; }
+    await this.load(this.machine(host));
+    if (this.udid === udid && this.status === 'stopping') this.fail(`${name} is off`);
+  },
+
+  // Who uses the device, and the agent's acts as it makes them.
+  watch() {
+    let first = true;
+    this.watching = feed(this.at(`api/watch?udid=${encodeURIComponent(this.udid)}`), v => {
+      const was = this.agent;
+      Object.assign(this, { agent: v.agent, taken: v.taken });
+      if (!first && v.doing.seq !== this.doing && v.doing.text) {
+        this.log('agent', `${(v.agent ?? was)?.name ?? 'Agent'}: ${v.doing.text}`);
+        if (v.doing.x !== undefined) this.emit('agent-touch', v.doing);
+      }
+      this.doing = v.doing.seq; first = false;
+      this.emit('who');
+    });
+  },
+  hold(value) { return post(this.at('api/hold'), { udid: this.udid, value }).catch(e => this.emit('toast', esc(e.message))); },
+  // The agent has to look again after the user touched its device.
+  stepIn() {
+    if (!this.agent || this.taken || Date.now() - this.touchedAt < 300) return;
+    this.touchedAt = Date.now();
+    this.hold('touch');
+  },
+
+  helper(path) { return this.at(`helper/${encodeURIComponent(this.udid)}/${path}`); },
 
   openSocket() {
     const url = new URL(this.helper('ws'), location.href);
@@ -347,22 +521,56 @@ const SIM = {
     const out = new Uint8Array(body.length + 1); out[0] = tag; out.set(body, 1);
     this.ws.send(out);
   },
-  touch(type, x, y) { this.send(0x03, { type, x, y }); },
+  // An iPhone on its side still streams, and takes touches, as if upright: how far its picture is to be turned to be read.
+  turn() {
+    const { width, height, orientation } = this.screen;
+    return width > height || !/landscape/.test(orientation) ? 0 : orientation === 'landscape_right' ? -90 : 90;
+  },
+  touch(type, x, y) {
+    const turn = this.turn();
+    if (turn) [x, y] = turn > 0 ? [y, 1 - x] : [1 - y, x];
+    this.send(0x03, { type, x, y });
+  },
   key(type, usage) { this.send(0x06, { type, usage }); },
-  home() { this.send(0x04, { button: 'home' }); this.log('home', 'Home'); },
+  press(usage, shift, option) {
+    const held = [shift && SHIFT, option && OPTION].filter(Boolean);
+    for (const k of held) this.key('down', k);
+    this.key('down', usage); this.key('up', usage);
+    for (const k of held) this.key('up', k);
+  },
+  // Text and keys in the order they were typed: a press after a paste waits for it.
+  type(text) {
+    if (recHere()) { this.stepIn(); return TESTS.type(text); }
+    const all = text.length < 200 ? [...text.normalize('NFC')].map(c => strokes(c, !this.android)) : [null];
+    if (!all.includes(null)) return this.after(() => all.flat().forEach(k => this.press(...k)));
+    this.after(udid => post(this.at('api/type'), { udid, value: text }).catch(e => this.emit('toast', esc(e.message))), true);
+  },
+  after(run, pastes = false) {
+    const { host, udid } = this;
+    this.stepIn();
+    if (!this.typing && !pastes) return run(udid);
+    const last = this.typing = Promise.resolve(this.typing).then(() => this.host === host && this.udid === udid && run(udid)).finally(() => { if (this.typing === last) this.typing = null; });
+  },
+  button(button, name) {
+    if (recHere()) return TESTS.key(button);
+    this.stepIn(); this.send(0x04, { button }); this.log(button, name);
+  },
+  home() { this.button('home', 'Home'); },
   rotate() {
+    this.stepIn();
     const next = /portrait/.test(this.screen.orientation) ? 'landscape_left' : 'portrait';
+    if (recHere()) return TESTS.step({ do: 'rotate', orient: next });
     this.send(0x07, { orientation: next });
     this.log('rotate', next === 'portrait' ? 'Rotated to portrait' : 'Rotated to landscape');
   },
 
-  // H.264 decoded by WebCodecs where it can be, else MJPEG, which costs 5-10x the bandwidth.
+  // A Simulator here comes as H.264 where WebCodecs decodes it; all else as pictures at the pace the link carries.
   async openStream() {
-    const canvas = $('[data-canvas]'), img = $('[data-mjpeg]'), veil = $('[data-veil]');
+    const canvas = $('[data-canvas]'), veil = $('[data-veil]');
     const ctl = new AbortController();
     this.stream = ctl;
     const shown = () => veil.classList.add('gone');
-    if (!('VideoDecoder' in window)) return this.openMjpeg(img, canvas, shown);
+    if (this.host || this.android || !('VideoDecoder' in window)) return this.openFrames(canvas, shown);
     const ctx = canvas.getContext('2d');
     // Only the newest frame is drawn, once per display refresh; frames decoded in between are dropped unseen.
     let pending = null, painting = false;
@@ -399,7 +607,7 @@ const SIM = {
           else if (tag === 0x01) {
             const codec = 'avc1.' + [1, 2, 3].map(i => payload[i].toString(16).padStart(2, '0')).join('');
             const config = { codec, description: payload, optimizeForLatency: true };
-            if (!(await VideoDecoder.isConfigSupported(config)).supported) { ctl.abort(); return this.openMjpeg(img, canvas, shown); }
+            if (!(await VideoDecoder.isConfigSupported(config)).supported) { ctl.abort(); return this.openFrames(canvas, shown); }
             decoder?.close();
             decoder = new VideoDecoder({ output: draw, error: () => { keyed = false; } });
             decoder.configure(config);
@@ -420,25 +628,40 @@ const SIM = {
     }
     if (this.stream === ctl && this.live) setTimeout(() => this.stream === ctl && this.openStream(), 1000);
   },
-  openMjpeg(img, canvas, shown) {
-    canvas.hidden = true; img.hidden = false;
-    const ctl = { abort: () => { img.onerror = null; img.removeAttribute('src'); } };
-    img.onload = shown;
-    img.onerror = () => setTimeout(() => this.stream === ctl && this.live && this.openMjpeg(img, canvas, shown), 1000);
-    img.src = this.helper('stream.mjpeg');
-    this.stream = ctl;
+  // The other end sends more only as it hears each picture came.
+  openFrames(canvas, shown) {
+    const url = new URL(this.helper('frames'), location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(url), ctx = canvas.getContext('2d');
+    ws.binaryType = 'blob';
+    const ctl = this.stream = { abort: () => { ws.onclose = ws.onmessage = null; ws.close(); } };
+    let last = 0, n = 0;
+    ws.onmessage = async e => {
+      ws.send('');
+      const at = ++n;
+      const b = await createImageBitmap(e.data).catch(() => null);
+      if (!b) return;
+      if (at > last && this.stream === ctl) {
+        last = at;
+        if (canvas.width !== b.width || canvas.height !== b.height) { canvas.width = b.width; canvas.height = b.height; }
+        ctx.drawImage(b, 0, 0);
+        shown();
+      }
+      b.close();
+    };
+    ws.onclose = () => setTimeout(() => this.stream === ctl && this.live && this.openFrames(canvas, shown), 1000);
   },
-
   openAppState() {
     const udid = this.udid;
-    this.es = new EventSource(`appstate?device=${udid}`);
+    this.es = new EventSource(this.at(`appstate?device=${encodeURIComponent(udid)}`));
     this.es.onmessage = async e => {
       const a = JSON.parse(e.data);
       if (a.bundleId === this.app?.bundleId && a.pid === this.app?.pid) return;
       this.app = a; this.cpu = []; this.mem = [];
-      const home = a.bundleId === 'com.apple.springboard';
-      const info = home ? null : await getJSON(`api/app?udid=${udid}&bundle=${encodeURIComponent(a.bundleId)}`).catch(() => null);
+      const home = a.home || a.bundleId === 'com.apple.springboard';
+      const info = home ? null : await getJSON(this.at(`api/app?udid=${encodeURIComponent(udid)}&bundle=${encodeURIComponent(a.bundleId)}`)).catch(() => null);
       if (this.udid !== udid || this.app !== a) return;
+      if (info?.icon) info.icon = this.at(info.icon);
       this.appInfo = info;
       this.emit('app');
       this.log('app', home ? 'Home screen' : `Opened ${info?.name ?? a.bundleId}`);
@@ -448,7 +671,7 @@ const SIM = {
   async sample() {
     const pid = this.app?.pid;
     if (!pid || !this.appInfo || !this.live || document.hidden) return;
-    const a = await getJSON(`api/activity?pid=${pid}`).catch(() => null);
+    const a = await getJSON(this.at(`api/activity?udid=${encodeURIComponent(this.udid)}&pid=${pid}`)).catch(() => null);
     if (!a || this.app?.pid !== pid) return;
     this.cpu.push(a.cpu); this.mem.push(a.memMB);
     if (this.cpu.length > 60) { this.cpu.shift(); this.mem.shift(); }
@@ -458,17 +681,21 @@ const SIM = {
   async screenshot() {
     if (!this.live) return;
     this.emit('flash');
+    // Written down now, not when the picture is here: what is done meanwhile comes after it.
+    if (recHere()) TESTS.shot();
+    const small = thumb(), slow = setTimeout(() => this.emit('toast', 'Bringing the screenshot…'), 900);
     try {
-      const shot = await post('api/screenshot', { udid: this.udid });
-      tell({ kind: 'sim.shot', path: shot.path, thumb: thumb() });
+      const shot = await post(this.at('api/screenshot'), { udid: this.udid });
+      tell({ kind: 'sim.shot', path: shot.path, thumb: small });
       this.log('shot', 'Screenshot attached to chat');
       this.emit('toast', `${ic('check', 14)}Attached to chat`);
     } catch (e) { this.emit('toast', `Screenshot failed: ${esc(e.message)}`); }
+    finally { clearTimeout(slow); }
   },
 
   async loadUi() {
     const udid = this.udid;
-    const ui = await getJSON(`api/ui?udid=${udid}`).catch(() => null);
+    const ui = await getJSON(this.at(`api/ui?udid=${encodeURIComponent(udid)}`)).catch(() => null);
     if (ui && this.udid === udid) { this.ui = { ...ui, ...Object.fromEntries(Object.entries(this.uiWant).map(([k, w]) => [k, w.v])) }; this.emit('ui'); }
   },
   // Optimistic: the control flips at once; rapid changes to one setting coalesce into the latest value.
@@ -480,7 +707,7 @@ const SIM = {
     const udid = this.udid;
     while (this.udid === udid && this.uiWant[k] && this.uiWant[k].v !== sent?.v) {
       const want = this.uiWant[k];
-      try { await post('api/ui', { udid, option: k, value: want.v }); sent = want; this.log('ui', want.label); }
+      try { await post(this.at('api/ui'), { udid, option: k, value: want.v }); sent = want; this.log('ui', want.label); }
       catch {
         delete this.uiWant[k];
         if (sent && this.udid === udid) this.ui = { ...this.ui, [k]: sent.v };
@@ -504,12 +731,12 @@ function sparkline(series, max, color) {
 const letterTile = name => `<span class="lt">${esc((name ?? '?')[0])}</span>`;
 // System apps ship Apple's CGBI PNGs, which browsers can't decode; fall back to a letter tile.
 const appTile = info => info.icon ? `<img src="${esc(info.icon)}" alt="" onerror="this.outerHTML='${letterTile(info.name).replace(/"/g, '&quot;')}'">` : letterTile(info.name);
-const EV_ICON = { tap: 'tap', swipe: 'swipe', home: 'home', rotate: 'rotate', shot: 'shot', app: 'app', ui: 'sliders', device: 'phone' };
+const EV_ICON = { back: 'back', recents: 'recents', agent: 'spark', tap: 'tap', swipe: 'swipe', home: 'home', rotate: 'rotate', shot: 'shot', app: 'app', ui: 'sliders', device: 'phone' };
 
 const SEC_OPEN = JSON.parse(localStorage.getItem('zoes-sim-secs') || '{}');
 const section = (key, title, count) =>
   `<section class="sec${SEC_OPEN[key] === false ? ' shut' : ''}" data-sec="${key}"><button class="sec-h">${title}<span class="chev">${ic('chev', 13, 2)}</span>${count ? `<span class="n" data-n="${key}"></span>` : ''}</button><div class="sec-b" data-b="${key}"></div></section>`;
-const waiting = () => SIM.status === 'error' ? 'Simulator unavailable' : 'Waiting for the simulator';
+const waiting = () => SIM.status === 'error' ? 'Device unavailable' : 'Waiting for the device';
 const RENDER = {
   activity() {
     if (!SIM.appInfo) return `<div class="empty">${SIM.live ? 'Open an app to measure it' : 'Waiting for activity data'}</div>`;
@@ -526,7 +753,7 @@ const RENDER = {
   },
   sim() {
     if (!SIM.ui) return `<div class="empty">${SIM.live ? 'Reading settings…' : waiting()}</div>`;
-    return SETTINGS.map(s => {
+    return SETTINGS.filter(s => s.k in SIM.ui).map(s => {
       const v = SIM.ui[s.k];
       let ctl;
       if (s.kind === 'seg') ctl = `<div class="seg ctl">${s.opts.map(([val, l]) => `<button class="${v === val ? 'on' : ''}" data-set="${s.k}" data-val="${val}">${l}</button>`).join('')}</div>`;
@@ -557,12 +784,14 @@ function paintSet(k) {
 }
 // A small JPEG of the frame on screen, for the phone's attachment tile; the Mac reads the PNG itself.
 function thumb(side = 112) {
-  const canvas = $('[data-canvas]'), img = $('[data-mjpeg]');
-  const src = img.hidden ? canvas : img, w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  const src = $('[data-canvas]'), w = src.width, h = src.height;
   if (!w || !h) return undefined;
-  const k = side / Math.max(w, h), c = document.createElement('canvas');
-  c.width = Math.round(w * k); c.height = Math.round(h * k);
-  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  const k = side / Math.max(w, h), c = document.createElement('canvas'), dw = Math.round(w * k), dh = Math.round(h * k), turn = SIM.turn();
+  [c.width, c.height] = turn ? [dh, dw] : [dw, dh];
+  const ctx = c.getContext('2d');
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate(turn * Math.PI / 180);
+  ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
   return c.toDataURL('image/jpeg', 0.8);
 }
 const renderTools = () => Object.keys(RENDER).forEach(renderSec);
@@ -581,13 +810,32 @@ function wireTools(root) {
   });
   root.addEventListener('change', e => {
     const t = e.target.closest('[data-set]'); if (!t || t.tagName === 'BUTTON') return;
-    apply(t.dataset.set, t.type === 'range' ? SETTINGS[3].opts[Number(t.value)] : t.value);
+    apply(t.dataset.set, t.type === 'range' ? SIZES[Number(t.value)] : t.value);
   });
   root.addEventListener('input', e => {
     const t = e.target.closest('input[type=range]'); if (!t) return;
-    t.style.setProperty('--p', `${t.value / (SETTINGS[3].opts.length - 1) * 100}%`);
+    t.style.setProperty('--p', `${t.value / (SIZES.length - 1) * 100}%`);
     t.previousElementSibling.textContent = SIZE_NAMES[Number(t.value)];
   });
+}
+
+/* The inspector's panes. Device is here; each of the others is a file in page/, which adds itself. */
+const PANES = [{ key: 'device', title: 'Device', html: () => section('activity', 'Activity') + section('events', 'Event log', true) + section('sim', 'Settings') }];
+let pane = localStorage.getItem('zoes-sim-pane') ?? 'device';
+function showPane(key) {
+  pane = PANES.some(p => p.key === key) ? key : 'device';
+  localStorage.setItem('zoes-sim-pane', pane);
+  for (const el of document.querySelectorAll('[data-pane]')) el.hidden = el.dataset.pane !== pane;
+  for (const el of document.querySelectorAll('[data-tab]')) { el.classList.toggle('on', el.dataset.tab === pane); el.setAttribute('aria-selected', el.dataset.tab === pane); }
+  SIM.emit('pane', pane);
+}
+const badge = (key, text, kind = '') => { const b = $(`[data-badge="${key}"]`); b.textContent = text || ''; b.className = `bdg ${kind}`; b.hidden = !text; };
+function mountPanes(root) {
+  root.innerHTML = `<div class="tabs" role="tablist">${PANES.map(p => `<button data-tab="${p.key}" role="tab">${p.title}<span class="bdg" data-badge="${p.key}" hidden></span></button>`).join('')}</div>`
+    + PANES.map(p => `<div class="pane" data-pane="${p.key}" hidden>${p.html()}</div>`).join('');
+  for (const p of PANES) p.mount?.(root.querySelector(`[data-pane="${p.key}"]`));
+  root.querySelector('.tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) showPane(t.dataset.tab); });
+  showPane(pane);
 }
 
 function toast(html) {
@@ -602,30 +850,30 @@ function toast(html) {
 
 /* ================= setup ================= */
 function setupHTML() {
-  const xcodeMissing = !SETUP.have.xcode;
-  const blocked = r => r.k === 'runtime' && !SETUP.have.xcode;
-  const fixable = REQS.filter(r => r.cmd && !SETUP.have[r.k] && !blocked(r));
-  const rows = REQS.map(r => {
-    const v = SETUP.have[r.k];
-    const st = v ? seal(18) : ic('warn', 18);
-    const detail = v ? esc(v) : r.k === 'xcode' ? 'Install it from the App Store on this Mac' : blocked(r) ? 'Comes after Xcode' : esc(r.why);
-    const cmd = !v && r.cmd && !blocked(r) ? `<div class="cmd"><span class="ell">${esc(r.cmd)}</span><button data-copy-cmd="${esc(r.cmd)}">Copy</button></div>` : '';
-    const act = !v && r.k === 'xcode' ? `<button class="btn act" data-appstore>Open App Store</button>` : '';
-    return `<div class="req ${v ? 'ok' : 'miss'}"><span class="st">${st}</span><div class="rt"><b>${r.name}</b><span class="d">${detail}</span>${cmd}</div>${act}</div>`;
+  const m = SIM.machine(SETUP.machine), all = m?.setup ?? [], st = all.find(s => s.platform === SETUP.platform);
+  if (!st) return `<div class="setup-card"><span class="spin"></span></div>`;
+  const missing = st.needs.filter(n => !n.found);
+  const fixable = missing.filter(n => (n.cmd || n.ask) && !blocked(st, n));
+  const rows = st.needs.map(n => {
+    const held = blocked(st, n);
+    const detail = n.found ? esc(n.found) : held ? `Comes after ${esc(st.needs.find(o => o.k === n.after).name)}` : esc(n.why);
+    const cmd = !n.found && n.cmd && !held ? `<div class="cmd"><span class="ell">${esc(n.cmd)}</span><button data-copy-cmd="${esc(n.cmd)}">Copy</button></div>` : '';
+    const act = !n.found && n.act === 'appstore' && !m.id ? `<button class="btn act" data-appstore>Open App Store</button>` : '';
+    return `<div class="req ${n.found ? 'ok' : 'miss'}"><span class="st">${n.found ? seal(18) : ic('warn', 18)}</span><div class="rt"><b>${esc(n.name)}</b><span class="d">${detail}</span>${cmd}</div>${act}</div>`;
   }).join('');
-  const done = setupOK();
+  const done = !missing.length, where = m.id ? esc(m.name) : 'This machine';
   return `<div class="setup-card">
     <span class="setup-ic">${ic('phone', 22, 2)}</span>
-    <h2>${done ? 'All set' : 'Set up the Simulator'}</h2>
-    <p>${done ? 'Starting the simulator…' : `This Mac needs ${REQS.filter(r => !SETUP.have[r.k]).length > 1 ? 'a few things' : 'one more thing'} before Zoes can show its iOS Simulator.`}</p>
+    ${all.length > 1 ? `<div class="seg" style="margin-bottom:14px">${all.map(s => `<button class="${s === st ? 'on' : ''}" data-platform="${s.platform}">${s.platform === 'ios' ? 'iOS' : 'Android'}</button>`).join('')}</div>` : ''}
+    <h2>${done ? 'All set' : `Set up the ${PLATFORM[st.platform]}`}</h2>
+    <p>${done ? `${where} can run the ${PLATFORM[st.platform]}.` : `${where} needs ${missing.length > 1 ? 'a few things' : 'one more thing'} before Zoes can show its ${PLATFORM[st.platform]}s.`}</p>
     <div class="reqs">${rows}</div>
-    ${done ? '' : `<div class="setup-actions">
+    ${done ? `<div class="setup-actions"><button class="btn primary" data-recheck ${SETUP.checking ? 'disabled' : ''}>Open a device</button></div>` : `<div class="setup-actions">
       ${fixable.length ? `<button class="btn${SETUP.asked ? '' : ' primary'}" data-ask-claude>${claude(13)}${SETUP.asked ? 'Ask Claude again' : `Ask Claude to install ${fixable.length > 1 ? 'them' : 'it'}`}</button>` : ''}
       <button class="btn${SETUP.asked || !fixable.length ? ' primary' : ''}" data-recheck ${SETUP.checking ? 'disabled' : ''}>${SETUP.checking ? 'Checking…' : 'Check again'}</button>
-      ${QS.has('close') ? '<button class="btn" data-close-setup>Close</button>' : ''}
     </div>
     ${SETUP.asked ? `<div class="note">Sent to Claude in this session. Check again once it's done.</div>` : ''}
-    ${xcodeMissing ? `<div class="note">Xcode needs your Apple ID, so Claude can't install it for you.</div>` : ''}`}
+    ${missing.some(n => n.k === 'xcode') ? `<div class="note">Xcode needs your Apple ID, so Claude can't install it for you.</div>` : ''}`}
   </div>`;
 }
 function renderSetup() {
@@ -638,7 +886,7 @@ $('[data-setup]').addEventListener('click', e => {
   if (e.target.closest('[data-ask-claude]')) SIM.askClaude();
   else if (e.target.closest('[data-recheck]')) SIM.recheck();
   else if (e.target.closest('[data-appstore]')) tell({ kind: 'sim.appstore' });
-  else if (e.target.closest('[data-close-setup]')) tell({ kind: 'sim.close' });
+  else if (e.target.closest('[data-platform]')) { Object.assign(SETUP, { platform: e.target.closest('[data-platform]').dataset.platform, asked: false }); renderSetup(); }
   else { const c = e.target.closest('[data-copy-cmd]'); if (c) { navigator.clipboard?.writeText(c.dataset.copyCmd).then(() => toast(`${ic('check', 14)}Copied`), () => {}); } }
 });
 
@@ -650,25 +898,33 @@ function fitScreen() {
   const cs = getComputedStyle(box);
   const bw = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const bh = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const pad = matchMedia('(max-width:520px)').matches ? 0 : Math.round(Math.min(bw, bh) * 0.012 + 6);
+  const pad = matchMedia('(max-width:520px)').matches && !document.body.classList.contains('split') ? 0 : Math.round(Math.min(bw, bh) * 0.012 + 6);
   let h = bh - pad * 2, w = h * a;
   if (w > bw - pad * 2) { w = bw - pad * 2; h = w / a; }
   const short = Math.max(0, Math.min(w, h));
   scr.style.width = Math.max(0, w) + 'px'; scr.style.height = Math.max(0, h) + 'px';
-  scr.style.setProperty('--srad', short * 0.135 + 'px');
+  const turn = SIM.turn();
+  for (const el of scr.querySelectorAll('canvas')) el.style.cssText = turn ? `inset:auto;left:${(w - h) / 2}px;top:${(h - w) / 2}px;width:${h}px;height:${w}px;transform:rotate(${turn}deg)` : '';
+  // An emulator's picture has its corners, so only a little of them may go.
+  const round = SIM.android ? 0.06 : 0.135;
+  scr.style.setProperty('--srad', short * round + 'px');
   dev.style.setProperty('--bez', pad + 'px');
-  dev.style.setProperty('--rad', short * 0.135 + pad + 'px');
+  dev.style.setProperty('--rad', short * round + pad + 'px');
 }
 function syncVeil() {
   const veil = $('[data-veil]');
   if (!SIM.live) veil.classList.remove('gone');
-  const name = SIM.device?.name ?? 'simulator';
-  $('[data-veil-text]').textContent = SIM.status === 'booting' ? `Booting ${name}…` : SIM.status === 'error' ? SIM.error : `Connecting to ${name}…`;
+  const name = SIM.device?.name ?? 'the device';
+  $('[data-veil-text]').textContent = SIM.status === 'booting' ? `Booting ${name}…${SIM.slow ? ' A first start can take a few minutes.' : ''}` : SIM.status === 'stopping' ? `Shutting down ${name}…` : SIM.status === 'error' ? SIM.error : `Connecting to ${name}…${SIM.slow ? ' Its machine is busy.' : ''}`;
   veil.querySelector('.spin').style.display = SIM.status === 'error' ? 'none' : '';
+  $('[data-retry]').hidden = SIM.status !== 'error';
+  $('[data-retry]').textContent = / is off$/.test(SIM.error) ? 'Turn it on' : 'Try again';
 }
 function wireScreen() {
-  const scr = $('[data-scr]'), kchip = $('[data-kchip]');
-  let down = null, last = null, raf = 0, dot = null;
+  const scr = $('[data-scr]'), keys = $('[data-keys]'), kchip = $('[data-kchip]');
+  // A phone showing this page has a keyboard of its own, which every tap on the device would bring up.
+  if (matchMedia('(pointer:coarse)').matches) keys.inputMode = 'none';
+  let down = null, last = null, raf = 0, dot = null, since = 0, late = false, swiped = false;
   const at = e => { const r = scr.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
   const showDot = p => {
     if (!dot) { dot = document.createElement('span'); dot.className = 'touch'; scr.appendChild(dot); }
@@ -676,21 +932,29 @@ function wireScreen() {
   };
   scr.addEventListener('pointerdown', e => {
     if (!SIM.live || e.button > 0) return;
+    SIM.stepIn();
     e.preventDefault();
-    scr.focus({ preventScroll: true });
+    keys.focus({ preventScroll: true });
     scr.setPointerCapture(e.pointerId);
-    down = last = at(e);
-    SIM.touch('begin', down.x, down.y); showDot(down);
+    down = last = at(e); since = Date.now();
+    // While recording, a finger goes down only once it moves: a tap is done with what is under it known.
+    late = !!recHere();
+    if (!late) SIM.touch('begin', down.x, down.y);
+    showDot(down);
   });
   scr.addEventListener('pointermove', e => {
     if (!down) return;
     last = at(e); showDot(last);
+    if (late && !TESTS.checking && Math.hypot(last.x - down.x, last.y - down.y) > .02) { late = false; swiped = true; TESTS.flushTyped(); SIM.touch('begin', down.x, down.y); }
+    if (late) return;
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (down) SIM.touch('move', last.x, last.y); });
   });
   const end = () => {
     if (!down) return;
     cancelAnimationFrame(raf); raf = 0;
+    if (late) { late = false; TESTS.tap(down, Date.now() - since > 500); down = null; dot?.remove(); dot = null; return; }
     SIM.touch('end', last.x, last.y);
+    if (swiped) { swiped = false; TESTS.step({ do: 'swipe', x: down.x, y: down.y, x2: last.x, y2: last.y }, true); }
     const dx = last.x - down.x, dy = last.y - down.y;
     if (Math.hypot(dx, dy) < 0.012) SIM.log('tap', `Tap at ${down.x.toFixed(2)}, ${down.y.toFixed(2)}`);
     else SIM.log('swipe', `Swipe ${Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 'up' : 'down') : (dx < 0 ? 'left' : 'right')}`);
@@ -699,55 +963,128 @@ function wireScreen() {
   };
   scr.addEventListener('pointerup', end);
   scr.addEventListener('pointercancel', end);
-  scr.addEventListener('focus', () => kchip.classList.add('on'));
-  scr.addEventListener('blur', () => kchip.classList.remove('on'));
-  scr.addEventListener('keydown', e => {
-    if (e.metaKey && !e.shiftKey && e.code === 'KeyS') { e.preventDefault(); SIM.screenshot(); return; }
-    if (e.metaKey && e.shiftKey && e.code === 'KeyH') { e.preventDefault(); SIM.home(); return; }
-    const u = HID[e.code]; if (!u || e.metaKey || e.ctrlKey || e.altKey) return;
+  keys.addEventListener('focus', () => kchip.classList.add('on'));
+  keys.addEventListener('blur', () => kchip.classList.remove('on'));
+  keys.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    const k = e.key.toLowerCase();
+    if (e.metaKey && !e.shiftKey && k === 's') { e.preventDefault(); SIM.screenshot(); return; }
+    if (e.metaKey && e.shiftKey && k === 'h') { e.preventDefault(); SIM.home(); return; }
+    const u = KEYS[e.key]; if (!u || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault(); e.stopPropagation();
-    if (!e.repeat || u >= 79) SIM.key('down', u);
+    if (recHere() && STEP_KEYS[e.key]) return TESTS.key(STEP_KEYS[e.key]);
+    SIM.after(() => SIM.press(u, e.shiftKey && u === KEYS.Tab));
   });
-  scr.addEventListener('keyup', e => { const u = HID[e.code]; if (!u) return; e.preventDefault(); e.stopPropagation(); SIM.key('up', u); });
+  const typed = () => { const text = keys.value; keys.value = ''; if (text) SIM.type(text); };
+  keys.addEventListener('input', e => { if (!e.isComposing) typed(); });
+  keys.addEventListener('compositionend', typed);
 }
 function flash() { const s = $('[data-scr]'), f = document.createElement('div'); f.className = 'flash'; s.appendChild(f); setTimeout(() => f.remove(), 360); }
 
 /* A press on the trigger never reaches the outside-press handler, so a second press shuts it (DESIGN.md). */
 function popover(trigger, build) {
   let el = null;
-  const close = () => { el?.remove(); el = null; trigger.classList.remove('on'); document.removeEventListener('pointerdown', close); };
-  trigger.addEventListener('pointerdown', e => e.stopPropagation());
+  const close = () => { el?.remove(); el = null; trigger.classList.remove('on'); document.removeEventListener('pointerdown', away); removeEventListener('blur', close); };
+  // Any press outside shuts it: another popover's trigger, or the device in the next frame.
+  const away = e => { if (!el?.contains(e.target) && !trigger.contains(e.target)) close(); };
   trigger.addEventListener('click', () => {
     if (el) return close();
     el = build(close);
-    el.addEventListener('pointerdown', e => e.stopPropagation());
     trigger.classList.add('on');
-    document.addEventListener('pointerdown', close);
+    document.addEventListener('pointerdown', away);
+    addEventListener('blur', close);
   });
 }
-function deviceMenu(anchor, close) {
-  const booted = SIM.devices.filter(d => d.booted), off = SIM.devices.filter(d => !d.booted && /^iP(hone|ad)/.test(d.name)).slice(0, 8);
-  const cur = d => d.udid === SIM.udid;
-  const row = d => `<button class="mi${cur(d) ? ' cur' : ''}" data-pick="${d.udid}"><span class="ck">${cur(d) ? ic('check', 13, 2.4) : ''}</span><span class="ell">${esc(d.name)}</span><span class="os">${esc(d.os)}</span></button>`;
+function deviceMenu(anchor, close, choose = null) {
   const m = document.createElement('div');
   m.className = 'menu';
-  m.innerHTML = `${booted.length ? `<h6>Running</h6>${booted.map(row).join('')}` : ''}${off.length ? `<h6>Shut down</h6>${off.map(row).join('')}` : ''}`;
+  const cur = (at, d) => at.id === SIM.host && d.udid === SIM.udid;
+  const shown = (at, d) => cur(at, d) ? choose : BESIDE.others().some(o => o.host === at.id && o.udid === d.udid);
+  const row = (at, d) => `<button class="mi${cur(at, d) ? ' cur' : ''}" data-pick="${esc(d.udid)}" data-host="${esc(at.id)}"><span class="ck">${cur(at, d) ? ic('check', 13, 2.4) : ''}</span><span class="ell">${esc(d.name)}</span>${d.booted ? '<span class="dot" title="Running"></span>' : ''}<span class="os">${esc(d.os)}</span></button>`;
+  const act = (icon, text, attrs) => `<button class="mi" ${attrs}><span class="ck">${ic(icon, 13)}</span><span class="ell">${text}</span></button>`;
+  const group = at => {
+    const ds = (at.devices ?? []).filter(d => !shown(at, d)), off = ds.filter(d => !d.booted && (d.platform === 'android' || /^iP(hone|ad)/.test(d.name)));
+    const rows = [...ds.filter(d => d.booted), ...off.filter(d => d.platform === 'android'), ...off.filter(d => d.platform !== 'android').slice(0, 8)].map(d => row(at, d));
+    for (const st of choose ? [] : at.setup ?? []) {
+      if (!ready(st)) rows.push(act('plus', `Set up the ${PLATFORM[st.platform]}…`, `data-setup-for="${st.platform}" data-host="${esc(at.id)}"`));
+      else if (st.creates) rows.push(act('plus', `New ${PLATFORM[st.platform]}…`, `data-new="${st.platform}" data-host="${esc(at.id)}"`));
+    }
+    const note = !at.online ? '' : at.error ? esc(at.error) : !rows.length ? (at.devices ? (at.devices.length ? 'All on show' : 'No devices') : 'Looking for devices…') : '';
+    return `<h6>${esc(at.name)}${at.online ? '' : '<span>Offline</span>'}</h6>${rows.join('')}${note ? `<div class="note">${note}</div>` : ''}`;
+  };
+  let drawn;
+  // Redrawn only when it says something new: a button replaced between press and release loses its click.
+  const draw = () => {
+    const html = SIM.machines.map(group).join('') + (SIM.live && !choose ? `<hr>${act('power', `Shut down ${esc(SIM.device?.name)}`, 'data-off')}` : '');
+    if (html !== drawn) m.innerHTML = drawn = html;
+  };
+  draw();
+  m.draw = draw;
+  SIM.refresh();
   const r = anchor.getBoundingClientRect();
   m.style.top = r.bottom + 6 + 'px';
-  m.style.left = r.left + 'px';
-  m.addEventListener('click', e => { const p = e.target.closest('[data-pick]'); if (!p) return; close(); if (p.dataset.pick !== SIM.udid) SIM.connect(p.dataset.pick); });
+  m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6)) + 'px';
+  m.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    close();
+    const { pick, host, setupFor } = b.dataset;
+    if (choose) return choose(host, pick);
+    if (pick) { if (pick !== SIM.udid || host !== SIM.host || SIM.status === 'error') SIM.connect(host, pick); }
+    else if (setupFor) SIM.showSetup(host, setupFor);
+    else if (b.dataset.new) SIM.create(host, b.dataset.new);
+    else if ('off' in b.dataset) SIM.shutDown();
+  });
   document.body.appendChild(m);
   return m;
 }
 
+function renderWho() {
+  const el = $('[data-who]'), a = SIM.agent;
+  el.hidden = !a;
+  el.classList.toggle('mine', SIM.taken);
+  if (!a) return fitScreen();
+  const name = esc(SIM.device?.name ?? 'this device');
+  el.innerHTML = SIM.taken
+    ? `<b>You have ${name}</b><span class="t ell">${esc(a.name)} waits until you give it back</span><button class="btn primary" data-hold="give">Give back</button>`
+    : `${a.name === 'Claude' ? claude(13) : ic('phone', 13)}<b>${esc(a.name)} is using ${name}</b><span class="t ell">${esc(a.title ?? '')}</span><button class="btn" data-hold="take">Take over</button>`;
+  fitScreen();
+}
+function agentTouch(at) {
+  const dot = document.createElement('span');
+  dot.className = 'touch agent';
+  dot.style.left = at.x * 100 + '%'; dot.style.top = at.y * 100 + '%';
+  $('[data-scr]').appendChild(dot);
+  setTimeout(() => dot.classList.add('up'), 450);
+  setTimeout(() => dot.remove(), 700);
+}
+
 /* ================= mount ================= */
 const tb = (icon, tip, attr) => `<button class="ib" ${attr}>${ic(icon, 16)}<span class="tip">${tip}</span></button>`;
-let inspector = localStorage.getItem('zoes-sim-inspector') !== 'off';
+// Buttons a file in page/ adds below the device.
+const DOCK = [];
+let inspector = localStorage.getItem('zoes-sim-inspector') !== 'off', overlay = false;
+// In a narrow tab it is opened for the moment; that choice isn't saved, so widening restores the docked preference.
+const narrow = matchMedia('(max-width:639px)');
+const inspectorOpen = () => narrow.matches ? overlay : inspector;
+const inspecting = () => (TILE ? parent.BESIDE : BESIDE).inspects(window);
+function openInspector(open) {
+  if (narrow.matches) overlay = open;
+  else { inspector = open; localStorage.setItem('zoes-sim-inspector', open ? 'on' : 'off'); }
+  BESIDE.layout();
+}
+function showInspector() {
+  const open = inspecting(), panel = $('[data-toolspanel]'), was = !panel.hidden;
+  panel.hidden = !open; $('[data-tools-toggle]').classList.toggle('on', open);
+  fitScreen();
+  if (open !== was) SIM.emit('inspector');
+}
 
 function mount() {
   const devbtn = $('[data-devbtn]'), panel = $('[data-toolspanel]'), toggle = $('[data-tools-toggle]');
   devbtn.innerHTML = `${ic('phone', 15)}<span class="ell" data-devname></span><span class="os" data-devos></span>${ic('chev', 13, 2)}`;
-  $('[data-kchip]').innerHTML = `${ic('key', 13)}<span>Typing goes to the simulator</span>`;
+  $('[data-add]').innerHTML = `${ic('columns', 16)}<span class="tip">Show another device beside</span>`;
+  $('[data-kchip]').innerHTML = `${ic('key', 13)}<span>Typing goes to the device</span>`;
   toggle.innerHTML = `${ic('panel', 16)}<span class="tip">Inspector</span>`;
   // The phone app hides its own title bar and asks for the close button here, so the bar is one row.
   if (QS.has('close')) {
@@ -757,39 +1094,52 @@ function mount() {
     close.setAttribute('aria-label', 'Close');
     close.addEventListener('click', () => tell({ kind: 'sim.close' }));
   }
-  $('[data-dock]').innerHTML = tb('home', 'Home <kbd>⇧⌘H</kbd>', 'data-home') + tb('shot', 'Screenshot to chat <kbd>⌘S</kbd>', 'data-shot') + tb('rotate', 'Rotate', 'data-rotate');
-  $('[data-toolsbody]').innerHTML = section('activity', 'Activity') + section('events', 'Event log', true) + section('sim', 'Simulator');
-  // Narrow tabs open the inspector as an overlay; that choice isn't saved, so widening restores the docked preference.
-  const narrow = matchMedia('(max-width:639px)');
-  let overlay = false;
-  const showInspector = () => { const open = narrow.matches ? overlay : inspector; panel.hidden = !open; toggle.classList.toggle('on', open); fitScreen(); };
-  toggle.addEventListener('click', () => {
-    if (narrow.matches) overlay = !overlay;
-    else { inspector = !inspector; localStorage.setItem('zoes-sim-inspector', inspector ? 'on' : 'off'); }
-    showInspector();
-  });
-  narrow.addEventListener('change', () => { overlay = false; showInspector(); });
-  showInspector();
+  const added = DOCK.map(d => tb(d.icon, d.tip, `data-${d.key}`)).join('');
+  $('[data-dock]').innerHTML = tb('back', 'Back', 'data-back') + tb('home', 'Home <kbd>⇧⌘H</kbd>', 'data-home') + tb('recents', 'Recent apps', 'data-recents') + tb('shot', 'Screenshot to chat <kbd>⌘S</kbd>', 'data-shot') + tb('rotate', 'Rotate', 'data-rotate') + added;
+  for (const d of DOCK) $(`[data-${d.key}]`).addEventListener('click', d.run);
+  mountPanes($('[data-toolsbody]'));
+  toggle.addEventListener('click', () => BESIDE.inspect(window));
+  narrow.addEventListener('change', () => { overlay = false; BESIDE.layout(); });
+  if (!TILE) new ResizeObserver(() => BESIDE.layout()).observe($('.simbody'));
+  BESIDE.layout();
   $('[data-home]').addEventListener('click', () => SIM.home());
+  $('[data-back]').addEventListener('click', () => SIM.button('back', 'Back'));
+  $('[data-recents]').addEventListener('click', () => SIM.button('recents', 'Recent apps'));
+  $('[data-retry]').addEventListener('click', () => SIM.udid ? SIM.connect(SIM.host, SIM.udid) : SIM.init());
+  $('[data-who]').addEventListener('click', e => { const b = e.target.closest('[data-hold]'); if (b) SIM.hold(b.dataset.hold); });
+  addEventListener('hashchange', () => {
+    const w = SIM.asked();
+    if (!w || here(w)) return;
+    // An agent that opens a second device is testing on both: the first stays on show.
+    if (BESIDE.has(w.host, w.udid)) BESIDE.show(BESIDE.list.find(d => d.host === w.host && d.udid === w.udid));
+    else if (!TILE && SIM.agent && SIM.live) BESIDE.add(w.host, w.udid);
+    else SIM.init();
+  });
   $('[data-shot]').addEventListener('click', () => SIM.screenshot());
   $('[data-rotate]').addEventListener('click', () => SIM.rotate());
-  popover(devbtn, close => deviceMenu(devbtn, close));
+  let menu = null;
+  popover(devbtn, close => (menu = deviceMenu(devbtn, close)));
+  popover($('[data-add]'), close => (menu = deviceMenu($('[data-add]'), close, (host, udid) => BESIDE.add(host, udid))));
   wireTools(panel);
   wireScreen();
   new ResizeObserver(fitScreen).observe($('[data-fitbox]'));
 
   const header = () => {
-    $('[data-devname]').textContent = SIM.device?.name ?? 'No simulator';
-    $('[data-devos]').textContent = SIM.device?.os ?? '';
+    $('[data-devname]').textContent = SIM.device?.name ?? 'Choose a device';
+    $('[data-devos]').textContent = [SIM.device?.os, SIM.host && SIM.machine()?.name].filter(Boolean).join(' · ');
     const chip = $('[data-appchip]');
     chip.hidden = !SIM.appInfo;
     if (SIM.appInfo) chip.innerHTML = `${appTile(SIM.appInfo)}<span class="ell">${esc(SIM.appInfo.name)}</span><span class="v">${esc(SIM.appInfo.version ?? '')}</span>`;
-    ['[data-home]', '[data-shot]', '[data-rotate]'].forEach(s => { $(s).disabled = !SIM.live; });
+    ['[data-back]', '[data-home]', '[data-recents]', '[data-shot]', '[data-rotate]', ...DOCK.map(d => `[data-${d.key}]`)].forEach(s => { $(s).disabled = !SIM.live; });
+    ['[data-back]', '[data-recents]'].forEach(s => { $(s).hidden = !SIM.android; });
   };
   header(); syncVeil(); fitScreen(); renderTools(); renderSetup();
-  SIM.listener = (what, arg) => {
+  SIM.listeners.push((what, arg) => {
     if (what === 'device') { header(); syncVeil(); renderTools(); renderSetup(); }
     else if (what === 'setup') renderSetup();
+    else if (what === 'machines') { if (menu?.isConnected) menu.draw(); }
+    else if (what === 'who') renderWho();
+    else if (what === 'agent-touch') agentTouch(arg);
     else if (what === 'screen') fitScreen();
     else if (what === 'app') { header(); renderSec('activity'); }
     else if (what === 'activity') renderSec('activity');
@@ -798,11 +1148,21 @@ function mount() {
     else if (what === 'ui-set') paintSet(arg);
     else if (what === 'flash') flash();
     else if (what === 'toast') toast(arg);
-  };
+  });
 }
 
+// What this machine's pocketd keeps about the devices it shows: the notes pinned on them and the tests.
+const DESK = { notes: [], tests: [], recordings: [], runs: [] };
+const here = v => v.host === SIM.host && v.udid === SIM.udid;
+</script>
+<script src="page/notes.js"></script>
+<script src="page/logs.js"></script>
+<script src="page/beside.js"></script>
+<script src="page/tests.js"></script>
+<script>
 mount();
-SIM.init();
+feed('api/desk', v => { Object.assign(DESK, v); SIM.emit('desk'); });
+SIM.init().catch(e => SIM.fail(e.message)).then(() => BESIDE.restore());
 </script>
 </body>
 </html>

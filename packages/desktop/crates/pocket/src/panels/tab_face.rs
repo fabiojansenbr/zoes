@@ -111,7 +111,7 @@ pub(crate) fn panel_label(panel: Panel) -> &'static str {
         Panel::PullRequest => "Pull request",
         Panel::Browser => "Browser",
         Panel::Terminal => "Terminal",
-        Panel::Simulator => "Simulator",
+        Panel::Simulator => "Devices",
         Panel::Sidechat => "Sidechat",
     }
 }

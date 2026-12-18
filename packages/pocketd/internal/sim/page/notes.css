@@ -1,0 +1,45 @@
+/* A frozen screen with notes pinned on it, and the notes' pane. */
+.still{position:absolute;inset:0;z-index:5;cursor:crosshair;background:#000}
+.still.seen{cursor:default}
+.still img{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;-webkit-user-drag:none}
+.aim{position:absolute;border-radius:6px;background:rgba(124,133,227,.18);box-shadow:0 0 0 1.5px var(--action);pointer-events:none;transition:left .08s ease-out,top .08s ease-out,width .08s ease-out,height .08s ease-out}
+.aim[hidden]{display:none}
+.mark{position:absolute;border-radius:6px;box-shadow:0 0 0 2px var(--action),0 0 0 3px rgba(0,0,0,.35);pointer-events:none}
+.pin{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:var(--action);color:#fff;font:600 12px/22px var(--sans);text-align:center;box-shadow:0 0 0 2px #fff,0 2px 6px rgba(0,0,0,.4);z-index:1}
+.pin.on{transform:scale(1.15)}
+.sbody.frozen{z-index:6}
+.notecard{position:absolute;z-index:7;width:min(250px,calc(100% - 16px));padding:10px;border-radius:12px;background:var(--menu);box-shadow:0 0 0 .5px var(--sep-strong),0 16px 40px var(--shadow);animation:pop .16s var(--out)}
+.notecard .w{color:var(--t3);font-size:12px;margin:0 2px 6px}
+.notecard textarea{display:block;width:100%;height:64px;resize:none;padding:7px 9px;border:0;border-radius:8px;outline:none;background:var(--fill2);color:var(--text);font:13px/1.4 var(--sans);user-select:text;-webkit-user-select:text}
+.notecard textarea:focus{box-shadow:inset 0 0 0 1.5px var(--action)}
+.notecard .r{display:flex;gap:6px;margin-top:8px}
+.notecard .r .btn{height:26px}
+.stillbar{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 14px;min-height:42px;border-radius:14px;background:var(--dockbg);box-shadow:inset 0 0 0 .5px var(--hair),0 8px 24px var(--shadow);animation:fade .15s ease-out;min-width:0;max-width:100%}
+.stillbar span{color:var(--t2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stillbar .btn{flex:none;gap:0;height:32px;border-radius:10px}
+.stillbar i{font-style:normal}
+.sfoot.frozen{container-type:inline-size}
+@container (max-width:300px){.stillbar{padding-left:10px}.stillbar i,.stillbar .none{display:none}}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.sfoot.frozen .dock{display:none}
+.list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 10px 12px;display:flex;flex-direction:column;gap:2px}
+.hint{font:13px/1.5 var(--sans);margin:auto;padding:24px 18px;max-width:240px;text-align:center;color:var(--t3)}
+.hint b{display:block;color:var(--body);font-weight:600;margin-bottom:4px}
+.hint .btn{margin-top:12px}
+.nt{position:relative;display:flex;gap:10px;padding:9px 8px;border-radius:9px;width:100%}
+.nt:hover{background:var(--fill1)}
+.nt .num{flex:none;width:20px;height:20px;border-radius:50%;background:var(--action);color:#fff;font:600 11px/20px var(--sans);text-align:center}
+.nt.fixed .num{background:var(--success);display:grid;place-items:center}
+.nt.asks .num{background:var(--waiting);color:#171717}
+.nt .m{flex:1;min-width:0}
+.nt .tx{color:var(--text);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.nt.fixed .tx{color:var(--t2)}
+.nt .on{display:flex;align-items:center;gap:8px;height:22px;color:var(--t4);font-size:12px}
+.nt .re{margin-top:5px;padding:6px 9px;border-radius:8px;background:var(--fill1);color:var(--body);font-size:12.5px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.nt.asks .re{box-shadow:inset 2px 0 0 var(--waiting)}
+.nt .re b{font-weight:600}
+.nt .ac{display:flex;gap:4px;margin-left:auto;flex:none;opacity:0}
+.nt:hover .ac,.nt .ac:focus-within{opacity:1}
+@media (hover:none){.nt .ac{opacity:1}}
+.nt .ac button{height:20px;padding:0 7px;border-radius:6px;background:var(--fill2);color:var(--t2);font-size:11.5px;font-weight:500}
+.nt .ac button:hover{background:var(--fill3);color:var(--text)}

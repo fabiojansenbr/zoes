@@ -221,8 +221,10 @@ pub enum Event {
     /// What listens under a pocketd's terminals, sent whole on each change.
     Ports(Vec<crate::ports::Port>),
     Setup(crate::setup::Setup),
-    /// The Simulator page's URL, or why pocketd wouldn't serve it.
+    /// The devices page's URL, or why pocketd wouldn't serve it.
     SimOpened(Result<String, String>),
+    /// An agent opened a device, for the chat's side.
+    SimShow(crate::sim::Shown),
     /// pocketd's answer to the `port.stop` sent as `request`: the pid it stopped, or why it couldn't.
     PortStopped {
         request: String,

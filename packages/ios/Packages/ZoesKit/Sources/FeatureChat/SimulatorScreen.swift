@@ -6,13 +6,13 @@ import SwiftUI
     import WebKit
 #endif
 
-/// The Mac's iOS Simulator page, which pocketd serves and the desktop shows in a tab.
+/// The page of a machine's Simulators and emulators, which pocketd serves and the desktop shows in a tab.
 struct SimulatorPage: Identifiable {
     let url: URL
     var id: URL { url }
 }
 
-/// What the Simulator page asks of the chat.
+/// What the devices page asks of the chat.
 enum SimulatorPost: Equatable {
     /// A screenshot saved on the Mac at `path`, with a small JPEG for the tile.
     case shot(path: String, thumbnail: Data?)
@@ -61,7 +61,7 @@ struct SimulatorScreen: View {
                 .overlay {
                     if let failure {
                         VStack(spacing: Space.m) {
-                            Text("Couldn't load the Simulator").font(Typography.headline).foregroundStyle(Palette.text.color)
+                            Text("Couldn't load the devices").font(Typography.headline).foregroundStyle(Palette.text.color)
                             Text(failure).font(Typography.footnote).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center)
                             HStack(spacing: Space.l) {
                                 Button("Close") { dismiss() }

@@ -117,7 +117,7 @@ private struct HostedChat: View {
             items.append(ChatMenuItem(title: "Pull request", icon: .prOpen) { open(.pullRequest(mac: mac, tree: cwd, chat: agentId)) })
         }
         if host.hello?.has(Caps.sim) == true, !Composer.observeOnly(host.hello?.scopes ?? []) {
-            items.append(ChatMenuItem(title: "Simulator", icon: .phone) { openSimulator() })
+            items.append(ChatMenuItem(title: "Devices", icon: .phone) { openSimulator() })
         }
         return items
     }
@@ -126,7 +126,7 @@ private struct HostedChat: View {
         Task {
             do {
                 guard let url = try await host.simulatorPage(dark: colorScheme == .dark) else {
-                    return toast = Toast("The Simulator opens over Tailscale only")
+                    return toast = Toast("Devices open over Tailscale only")
                 }
                 simulator = SimulatorPage(url: url)
             } catch {

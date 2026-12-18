@@ -169,11 +169,12 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 			browserHint += " on zoes-direct"
 		}
 		browserHint += ". For passwords, tokens and codes, call request_secret and use_secret. Never ask for them in chat text. Use another browser only if the user requests one."
+		deviceHint := " To run or test a mobile app on an iOS Simulator or Android emulator, here or on a linked machine, find the device_ tools with tool_search \"device\" and start with device_list; the user watches the device beside this chat."
 		res.Result = map[string]any{
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo":      map[string]any{"name": "zoes", "version": s.Version},
-			"instructions":    browserHint + " For delegation, call orchestrator_capabilities first. Use tool_search to discover more Zoes tools. The chat draws images. Whenever you make, take or find an image the user should see (a screenshot, a picture you drew, a chart), show it: put ![alt](/absolute/path.png) in your final reply as its own paragraph, with a blank line before and after; wrap a path with spaces in angle brackets, ![alt](</my shot.png>). Naming the path or linking it doesn't show it.",
+			"instructions":    browserHint + deviceHint + " For delegation, call orchestrator_capabilities first. Use tool_search to discover more Zoes tools. The chat draws images. Whenever you make, take or find an image the user should see (a screenshot, a picture you drew, a chart), show it: put ![alt](/absolute/path.png) in your final reply as its own paragraph, with a blank line before and after; wrap a path with spaces in angle brackets, ![alt](</my shot.png>). Naming the path or linking it doesn't show it.",
 		}
 	case "ping":
 		res.Result = map[string]any{}

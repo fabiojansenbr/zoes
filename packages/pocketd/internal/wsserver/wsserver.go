@@ -167,6 +167,8 @@ type Server struct {
 	// Sim serves sim.v1 and its page under sim.Prefix, on SimPort's loopback listener; nil serves neither.
 	Sim     *sim.Service
 	SimPort func() int
+	// SimShows carries the devices agents open to the clients that show them; nil tells none.
+	SimShows *hub.Hub
 
 	// Skills keeps what skills.list last found; nil serves none.
 	Skills *skills.Store
@@ -249,6 +251,7 @@ type conn struct {
 	stopLocals        func()
 	stopRegistry      func()
 	stopPorts         func()
+	stopSim           func()
 	stopBots          func()
 	pushBotsAgain     func()
 	// botFiles are the files for bots this conn has part of, by file id; marked the bots whose marks changed since this
@@ -622,6 +625,7 @@ func (c *conn) helloAreas() {
 	c.helloFiles()
 	c.helloPush()
 	c.helloPorts()
+	c.helloSim()
 }
 
 // closeAreas runs once the socket is gone.
@@ -641,6 +645,7 @@ func (c *conn) closeAreas() {
 	}
 	c.closeCloud()
 	c.closePorts()
+	c.closeSim()
 }
 
 // notImplemented answers a phone verb whose handler hasn't landed.

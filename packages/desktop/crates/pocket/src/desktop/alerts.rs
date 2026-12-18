@@ -471,6 +471,7 @@ impl Desktop {
                 cx.notify();
             }
             Event::SimOpened(url) => self.sim_opened(url, window, cx),
+            Event::SimShow(shown) => self.show_device(shown, cx),
             Event::RetitleFailed(reason) => {
                 self.fail(format!("Couldn't regenerate the title: {reason}"), cx);
                 cx.notify();

@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use web::media::Clip;
-use workspace::{Place, Tab, tree::PaneId};
+use workspace::Place;
 
 pub(super) struct Driver {
     agent: String,
@@ -89,17 +89,6 @@ impl Desktop {
                 let _ = stop.send(());
             }
         }
-    }
-
-    /// The pane showing the calling chat, be it its own tab or one of its owner's opened on it.
-    pub(crate) fn caller_pane(&self, agent: &str, cx: &App) -> Option<PaneId> {
-        let terminal = &self.agents.get(agent)?.terminal_id;
-        self.workspaces
-            .read(cx)
-            .get(&self.session_tree(cx)?)?
-            .shown()
-            .into_iter()
-            .find_map(|(pane, tab)| matches!(tab, Tab::Term(id) if self.delegated_term(id) == *terminal).then_some(pane))
     }
 
     pub(crate) fn credential_page(&self, agent: &str) -> Option<(u64, Rc<Surface>)> {

@@ -1,0 +1,41 @@
+/* Several devices at once. Each beside the first is this page again in a frame, with its stage, dock and inspector alone. */
+.beside{display:contents}
+.beside[hidden],.beside iframe[hidden],.stagec[hidden]{display:none}
+.beside iframe{flex:1 1 0;min-width:0;height:100%;border:0;border-left:1px solid var(--split);background:var(--stage2)}
+body.one .beside iframe{border-left:0}
+:root{--split:#333337}:root.light{--split:#d2d2d7}
+
+.cap{display:none;container-type:inline-size;flex:none;height:38px;align-items:center;gap:4px;padding:0 6px;background:var(--card);box-shadow:inset 0 -1px 0 var(--line);position:relative;z-index:1}
+body.many .cap{display:flex}
+.cap .devbtn{height:26px;padding:0 6px 0 8px;font-size:12.5px}
+.cap .devbtn>svg:first-child{display:none}
+.cap .ib{width:26px;height:26px}
+.cap .btn{gap:0;height:24px;padding:0 9px;border-radius:7px;font-size:12px;flex:none}
+.cap.driven{background:linear-gradient(var(--kchip-bg),var(--kchip-bg)) var(--card)}
+.cap.used .devbtn .os{display:none}
+.cap .by{display:flex;align-items:center;gap:6px;min-width:0;color:var(--t2);font-size:12.5px}
+/* With several on show the inspector says whose it is. */
+.whose{display:none;flex:none;height:38px;align-items:center;gap:7px;padding:0 16px;font-size:12.5px;box-shadow:inset 0 -1px 0 var(--line)}
+body.split .whose{display:flex}
+.whose b{font-weight:600}.whose svg{color:var(--t3)}
+@container (max-width:330px){.cap .devbtn .os,.cap .by .ell{display:none}}
+@container (max-width:250px){.cap.used .devbtn{padding-right:2px}.cap.used .devbtn>svg,.cap .btn span{display:none}}
+
+[data-capdev],[data-bardev]{display:contents}
+.shows{display:none;align-items:center;gap:2px;min-width:0;padding-left:8px}
+body.many .shows{display:flex}
+body.one .shows{padding-left:0}
+.shows .n{color:var(--t2);font-weight:500;white-space:nowrap}
+.shows button{height:28px;min-width:0;padding:0 10px;border-radius:8px;color:var(--t2);font-size:12.5px;font-weight:500;display:flex;align-items:center}
+.shows button:hover{color:var(--text)}
+.shows button.on{background:var(--fill3);color:var(--text)}
+body.tile .sbar,body.many .sbar [data-tools-toggle],body.many .sbar .appchip,body.many .sbar .kchip,body.many .who{display:none!important}
+
+/* One flat stage and a shadow that ends inside it, so no device's light stops at its neighbour's edge. */
+body.split .stagec,body.split .setup{background:var(--stage2)}
+body.split .sbody{padding:14px 14px 8px}
+body.split .dev{box-shadow:0 0 0 1.5px #2a2a2d,0 0 0 4px #111113,0 6px 14px rgba(0,0,0,.22)}
+body.split .scr:focus-within{box-shadow:0 0 0 1.5px var(--action)}
+body.split .dock .ib{flex-basis:36px}
+@media (max-width:479px){body.one .tools{top:38px}}
+body.split .tools{position:relative;width:var(--tw);animation:none;box-shadow:inset 1px 0 0 var(--line)}

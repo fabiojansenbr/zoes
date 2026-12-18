@@ -1,0 +1,30 @@
+/* The app's log, and the apps that crashed. */
+.tools.wide{width:clamp(280px,44%,480px)}
+.lbar{flex:none;display:flex;align-items:center;gap:6px;padding:8px 10px;box-shadow:inset 0 -1px 0 var(--line)}
+.lbar input{flex:1 0 64px;min-width:64px;width:0;height:26px;padding:0 9px;border:0;border-radius:7px;outline:none;background:var(--fill2);color:var(--text);font:12.5px var(--sans);user-select:text;-webkit-user-select:text}
+.lbar input:focus{box-shadow:inset 0 0 0 1.5px var(--action)}
+.lbar .sel{height:26px;flex:0 1 auto;min-width:0}.lbar .sel:nth-of-type(2){flex:none}
+.lbar .ib{width:26px;height:26px}
+.crashes{flex:none;max-height:45%;overflow:auto;overscroll-behavior:contain}
+.crash{margin:8px 10px 0;padding:10px 12px;border-radius:10px;background:rgba(229,72,77,.1);box-shadow:inset 0 0 0 .5px rgba(229,72,77,.35)}
+.crash:last-child{margin-bottom:8px}
+.crash .h{display:flex;align-items:center;gap:8px;font-weight:600}
+.crash .h svg{color:#e5484d}
+.crash .h time{margin-left:auto;font:11.5px var(--mono);color:var(--t3)}
+.crash .wt{margin-top:4px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.crash .wh{margin-top:2px;font:11.5px/1.45 var(--mono);color:var(--t2);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.crash pre{margin:8px 0 0;padding:8px 10px;max-height:180px;overflow:auto;border-radius:8px;background:var(--cmdbg);font:11px/1.5 var(--mono);color:var(--body);user-select:text;-webkit-user-select:text}
+.crash .h .ib{width:24px;height:24px;margin:-4px -6px -4px 0;flex:none}.crash .h .ib svg{color:inherit}
+.crash .a{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.crash .a .btn{height:26px}
+.lines{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 0 8px;font:11.5px/1.5 var(--mono)}
+.ll{display:flex;gap:8px;padding:1px 12px 1px 10px;border-left:2px solid transparent;color:var(--body);user-select:text;-webkit-user-select:text}
+.ll:hover{background:var(--fill1)}
+.ll time{flex:none;color:var(--t4)}
+.ll span{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.ll span b{font-weight:500;color:var(--t3);margin-right:6px}
+.ll.debug{color:var(--t3)}
+.ll.warn{border-color:var(--waiting)}
+.ll.error,.ll.fatal{border-color:#e5484d;background:rgba(229,72,77,.07);color:var(--text)}
+.held{position:absolute;right:16px;bottom:14px;z-index:2}
+.pane{position:relative}

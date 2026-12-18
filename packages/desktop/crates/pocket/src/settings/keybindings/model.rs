@@ -90,7 +90,7 @@ fn panel_label(a: &dyn gpui_kit::Action) -> Option<&'static str> {
         workspace::Panel::PullRequest => "Pull request panel",
         workspace::Panel::Browser => "Browser panel",
         workspace::Panel::Terminal => "Terminal panel",
-        workspace::Panel::Simulator => "Simulator panel",
+        workspace::Panel::Simulator => "Devices panel",
         workspace::Panel::Sidechat => "New sidechat",
     })
 }

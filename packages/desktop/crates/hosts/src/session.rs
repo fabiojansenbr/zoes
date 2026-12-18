@@ -198,6 +198,14 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         }
         // Kept under the host, whose Ports panel places each `cwd` itself.
         Event::Ports(_) => {}
+        Event::SimShow(shown) => {
+            // A device on a host of the host's own is past what this machine's page reaches.
+            if !shown.host.is_empty() {
+                return false;
+            }
+            t(&mut shown.agent);
+            shown.host = host.into();
+        }
         Event::WorktreeInspected { request, .. } => t(request),
         Event::WorktreeDeleted { request, reply } => {
             t(request);
@@ -724,6 +732,12 @@ mod tests {
         let mut asked = Event::Asked(agents::Permission { request_id: "q1".into(), agent_id: "a1".into(), ..Default::default() });
         assert!(tag_event("devbox", &mut asked));
         assert!(matches!(asked, Event::Asked(p) if p.request_id == "devbox/q1" && p.agent_id == "devbox/a1"));
+
+        let device = |host: &str| Event::SimShow(agents::sim::Shown { agent: "a1".into(), host: host.into(), udid: "U1".into() });
+        let mut shown = device("");
+        assert!(tag_event("devbox", &mut shown));
+        assert!(matches!(shown, Event::SimShow(s) if s.agent == "devbox/a1" && s.host == "devbox"), "its own device is the host's here");
+        assert!(!tag_event("devbox", &mut device("its-host")), "this machine reaches no host of a host");
 
         let mut names = Event::Names(HashMap::from([("/home/me/app".into(), "App".into())]));
         assert!(tag_event("devbox", &mut names));

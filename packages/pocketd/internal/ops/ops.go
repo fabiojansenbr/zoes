@@ -241,6 +241,8 @@ type Server struct {
 		Dialable(port int) ([]proto.Port, error)
 	}
 	Own func() []int
+	// Phones serves this machine's Simulators and emulators on a conn that sim.dial gave up to it; nil refuses them.
+	Phones func(c net.Conn)
 
 	tunnels atomic.Int32
 }
@@ -439,6 +441,11 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 				c.Send(refused(m.ID, err))
 			}
 			return
+		case "sim.dial":
+			if s.simDial(c, m) {
+				return
+			}
+			continue
 		case "port.dial":
 			if s.portDial(c, m) {
 				return

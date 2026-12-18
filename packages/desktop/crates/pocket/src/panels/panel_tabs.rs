@@ -54,7 +54,7 @@ impl Desktop {
         self.focus_or_open(panel, Place::Pane(Some(here)), window, cx);
     }
 
-    /// A browser, a terminal or the Simulator: focused where one is, else opened at `place`.
+    /// A browser, a terminal or the devices: focused where one is, else opened at `place`.
     fn focus_or_open(&mut self, panel: Panel, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.place(cx) else { return };
         let tabs = self.workspace(&tree, cx, |w| {
@@ -101,6 +101,17 @@ impl Desktop {
         self.panel_opened(panel, cx);
         self.save_soon(cx);
         cx.notify();
+    }
+
+    /// The pane showing the calling chat, be it its own tab or one of its owner's opened on it.
+    pub(crate) fn caller_pane(&self, agent: &str, cx: &App) -> Option<PaneId> {
+        let terminal = &self.agents.get(agent)?.terminal_id;
+        self.workspaces
+            .read(cx)
+            .get(&self.session_tree(cx)?)?
+            .shown()
+            .into_iter()
+            .find_map(|(pane, tab)| matches!(tab, Tab::Term(id) if self.delegated_term(id) == *terminal).then_some(pane))
     }
 
     /// A + menu on a chat's pane opens what it picks in the pane beside the chat.

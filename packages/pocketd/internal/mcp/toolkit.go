@@ -104,6 +104,7 @@ type Schedules interface {
 // Call is one tool call: who made it and with what.
 type Call struct {
 	Browser *browser.Bridge
+	Devices *Devices
 	Context context.Context
 	Host    Host
 	Grant   Grant
@@ -153,6 +154,8 @@ type Toolkit struct {
 	// Pages is where html_render keeps the pages it writes.
 	Pages   string
 	Browser *browser.Bridge
+	// Devices is the Simulators and emulators agents use; nil refuses the device tools.
+	Devices *Devices
 
 	mu     sync.Mutex
 	loaded map[string]map[string]bool // by terminal
@@ -165,7 +168,7 @@ func NewToolkit(h Host) *Toolkit {
 	}
 	// Call answers tool_search itself; this entry only lists it.
 	k.tools["tool_search"] = Tool{Name: "tool_search", Group: "A",
-		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork, browser). The tools found are listed for this session from then on.",
+		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork, browser, devices). The tools found are listed for this session from then on.",
 		Schema:      `{"type":"object","required":["query"],"properties":{"query":{"type":"string"}}}`}
 	return k
 }
@@ -240,7 +243,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		return failure(&orch.Failure{Code: orch.CodeNotFound, Message: "Unknown tool " + name}), false
 	}
 	ctx = orch.AgentContext(ctx)
-	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages, Browser: k.Browser})
+	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages, Browser: k.Browser, Devices: k.Devices})
 	if err != nil {
 		return failure(err), false
 	}

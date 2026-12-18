@@ -2,13 +2,14 @@ use crate::add_to_chat::default_target;
 use crate::chat::Route;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
+use agents::sim::Shown;
 use gpui_kit::*;
 use std::path::PathBuf;
-use workspace::{Place, Tab};
+use workspace::{Place, Tab, tree::PaneId};
 
 const XCODE: &str = "macappstore://apps.apple.com/app/xcode/id497799835";
 
-/// What the Simulator's page asks of the app.
+/// What the devices' page asks of the app.
 #[derive(Debug, PartialEq)]
 enum Post {
     Shot(PathBuf),
@@ -27,58 +28,112 @@ fn post(body: &str) -> Option<Post> {
     }
 }
 
-fn page_url(url: &str, dark: bool) -> String {
-    format!("{url}?theme={}", if dark { "dark" } else { "light" })
+/// The page, on `shown` when an agent opened a device. The page reads it from the hash, so one already up changes device without loading again.
+fn page_url(url: &str, dark: bool, shown: Option<&Shown>) -> String {
+    let page = format!("{url}?theme={}", if dark { "dark" } else { "light" });
+    match shown {
+        Some(s) => {
+            format!("{page}#{}", url::form_urlencoded::Serializer::new(String::new()).append_pair("host", &s.host).append_pair("device", &s.udid).finish())
+        }
+        None => page,
+    }
 }
 
-/// Whether a post from a page now at `at` speaks for the Simulator: any page may post, so only pocketd's own counts.
+/// Whether a post from a page now at `at` speaks for the devices: any page may post, so only pocketd's own counts.
 fn trusted(at: Option<&str>, home: Option<&str>) -> bool {
     matches!((at, home), (Some(at), Some(home)) if at.starts_with(home))
 }
 
 impl Desktop {
-    /// The Simulator's tab: shown where it is, else opened at `place`.
+    /// The Devices tab: shown where it is, else opened at `place`.
     pub(crate) fn open_simulator(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         if !self.agents.sim_offered() {
-            self.fail("This Mac's Zoes can't show the Simulator yet. Update Zoes and try again.", cx);
+            self.fail("This machine's Zoes can't show devices yet. Update Zoes and try again.", cx);
             return cx.notify();
         }
         let Some(tree) = self.place(cx) else { return };
-        let sims: Vec<u64> = self.browsers.tabs.iter().filter(|(_, b)| b.sim).map(|(id, _)| *id).collect();
         // Asked again each time: pocketd's token changes when it restarts, which leaves an open tab on a dead page.
         self.outbox.local.sim_open();
-        if let Some((pane, i)) = self.workspace(&tree, cx, |w| w.tree.find(|t| matches!(t, Tab::Web(id) if sims.contains(id)))) {
+        if let Some((_, pane, i)) = self.sim_tab(&tree, cx) {
             self.select_tab(pane, i, window, cx);
             return;
         }
-        let id = self.browsers.open();
-        if let Some(b) = self.browsers.tabs.get_mut(&id) {
-            (b.sim, b.loading) = (true, true);
-        }
-        self.workspace(&tree, cx, |w| w.open_web(id, place));
+        self.new_sim_tab(&tree, place, cx);
         self.screen = Screen::Sessions;
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         self.save_soon(cx);
         cx.notify();
     }
 
-    /// pocketd's answer to `sim.open`: the Simulator's tabs not on that page yet load it.
+    /// The Devices tab of `tree`'s workspace, and where it is.
+    fn sim_tab(&mut self, tree: &str, cx: &mut Context<Self>) -> Option<(u64, PaneId, usize)> {
+        let sims: Vec<u64> = self.browsers.tabs.iter().filter(|(_, b)| b.sim).map(|(id, _)| *id).collect();
+        let mut tab = 0;
+        let (pane, i) = self.workspace(tree, cx, |w| {
+            w.tree.find(|t| match t {
+                Tab::Web(id) if sims.contains(id) => {
+                    tab = *id;
+                    true
+                }
+                _ => false,
+            })
+        })?;
+        Some((tab, pane, i))
+    }
+
+    fn new_sim_tab(&mut self, tree: &str, place: Place, cx: &mut Context<Self>) -> u64 {
+        let id = self.browsers.open();
+        if let Some(b) = self.browsers.tabs.get_mut(&id) {
+            (b.sim, b.loading) = (true, true);
+        }
+        self.workspace(tree, cx, |w| w.open_web(id, place));
+        id
+    }
+
+    /// Shows the device an agent opened beside its chat, if that chat is on screen. The keys stay where the user has them.
+    pub(crate) fn show_device(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        let Some(chat) = self.caller_pane(&shown.agent, cx).filter(|_| self.agents.sim_offered()) else { return };
+        let Some(tree) = self.place(cx) else { return };
+        let focused = self.focused_pane(cx);
+        let id = match self.sim_tab(&tree, cx) {
+            Some((id, pane, i)) => {
+                // In the chat's own pane it would cover the chat.
+                if pane != chat {
+                    self.workspace(&tree, cx, |w| w.tree.select(pane, i));
+                }
+                id
+            }
+            None => {
+                let place = self.beside_chat(Place::Pane(Some(chat)), cx);
+                self.new_sim_tab(&tree, place, cx)
+            }
+        };
+        self.workspace(&tree, cx, |w| w.tree.focus(focused));
+        self.browsers.sim_next = Some((id, shown));
+        self.outbox.local.sim_open();
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    /// pocketd's answer to `sim.open`: the Devices tabs not on that page yet load it, and the one an agent's device goes to shows it.
     pub(crate) fn sim_opened(&mut self, url: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
         match url {
             Ok(url) => {
                 self.browsers.sim_url = Some(url.clone());
-                let waiting: Vec<u64> = self
-                    .browsers
-                    .tabs
-                    .iter()
-                    .filter(|(_, b)| b.sim && !trusted(b.page.as_ref().and_then(|p| p.url()).as_deref(), Some(&url)))
-                    .map(|(id, _)| *id)
-                    .collect();
+                let next = self.browsers.sim_next.take();
+                let on_it = |b: &super::Browser| trusted(b.page.as_ref().and_then(|p| p.url()).as_deref(), Some(&url));
+                if let Some((id, shown)) = &next
+                    && let Some(page) = self.browsers.tabs.get(id).filter(|b| on_it(b)).and_then(|b| b.page.as_ref())
+                {
+                    page.load(&page_url(&url, theme::is_dark(), Some(shown)));
+                }
+                let waiting: Vec<u64> = self.browsers.tabs.iter().filter(|(_, b)| b.sim && !on_it(b)).map(|(id, _)| *id).collect();
                 for id in waiting {
-                    self.browse(id, page_url(&url, theme::is_dark()), window, cx);
+                    let shown = next.as_ref().filter(|(tab, _)| *tab == id).map(|(_, shown)| shown);
+                    self.browse(id, page_url(&url, theme::is_dark(), shown), window, cx);
                 }
             }
-            Err(reason) => self.fail(format!("Couldn't open the Simulator: {reason}"), cx),
+            Err(reason) => self.fail(format!("Couldn't open the devices: {reason}"), cx),
         }
         cx.notify();
     }
@@ -137,16 +192,22 @@ enum Ask {
 
 #[cfg(test)]
 mod tests {
-    use super::{Post, page_url, post, trusted};
+    use super::{Post, Shown, page_url, post, trusted};
 
     #[test]
     fn the_page_follows_the_apps_appearance() {
-        assert_eq!(page_url("http://127.0.0.1:7777/sim/t/", true), "http://127.0.0.1:7777/sim/t/?theme=dark");
-        assert_eq!(page_url("http://127.0.0.1:7777/sim/t/", false), "http://127.0.0.1:7777/sim/t/?theme=light");
+        assert_eq!(page_url("http://127.0.0.1:7777/sim/t/", true, None), "http://127.0.0.1:7777/sim/t/?theme=dark");
+        assert_eq!(page_url("http://127.0.0.1:7777/sim/t/", false, None), "http://127.0.0.1:7777/sim/t/?theme=light");
     }
 
     #[test]
-    fn only_pocketds_own_page_speaks_for_the_simulator() {
+    fn an_agents_device_is_named_in_the_hash() {
+        let shown = Shown { agent: "a1".into(), host: "mac mini".into(), udid: "avd:Pixel&9".into() };
+        assert_eq!(page_url("http://h/sim/t/", true, Some(&shown)), "http://h/sim/t/?theme=dark#host=mac+mini&device=avd%3APixel%269");
+    }
+
+    #[test]
+    fn only_pocketds_own_page_speaks_for_the_devices() {
         let home = Some("http://127.0.0.1:7777/sim/t/");
         assert!(trusted(Some("http://127.0.0.1:7777/sim/t/?theme=dark"), home));
         assert!(!trusted(Some("https://example.com/"), home));

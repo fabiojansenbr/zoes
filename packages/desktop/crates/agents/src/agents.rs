@@ -25,7 +25,7 @@ pub mod providers;
 pub mod queue;
 pub mod registry;
 pub mod setup;
-mod sim;
+pub mod sim;
 pub mod tickets;
 pub mod updates;
 pub mod workspace;
@@ -426,6 +426,7 @@ impl Agents {
             | Event::PortStopped { .. }
             | Event::Browser(_)
             | Event::SimOpened(_)
+            | Event::SimShow(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
             Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) | Event::Down => {}
@@ -607,7 +608,7 @@ impl Agents {
         self.caps.iter().any(|c| c == RETITLE_CAP) && !self.observe_only()
     }
 
-    /// pocketd streams this Mac's iOS Simulator to a page.
+    /// pocketd shows this machine's Simulators and emulators, and its hosts', on a page.
     pub fn sim_offered(&self) -> bool {
         self.caps.iter().any(|c| c == SIM_CAP) && !self.observe_only()
     }

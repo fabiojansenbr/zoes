@@ -11,6 +11,7 @@ pub enum Panel {
     PullRequest,
     Browser,
     Terminal,
+    /// iOS Simulators and Android emulators.
     Simulator,
     /// A new chat beside the one on screen.
     Sidechat,
@@ -29,7 +30,7 @@ impl Panel {
         Self::ALL.get(usize::from(n).checked_sub(1)?).copied()
     }
 
-    /// Whether the panel is a tab of its own (one per workspace), unlike a browser or a terminal, which are as many tabs as are opened, and the Simulator, a page in a browser tab.
+    /// Whether the panel is a tab of its own (one per workspace), unlike a browser or a terminal, which are as many tabs as are opened, and the devices, a page in a browser tab.
     pub fn is_tab(self) -> bool {
         !matches!(self, Panel::Browser | Panel::Terminal | Panel::Simulator | Panel::Sidechat)
     }

@@ -24,7 +24,7 @@ struct Look {
     url: String,
     /// Whether the system browser would load the same page: not a host's, whose `localhost` it can't reach.
     external: bool,
-    /// The Simulator's page draws its own bar.
+    /// The devices' page draws its own bar.
     sim: bool,
     back: bool,
     forward: bool,

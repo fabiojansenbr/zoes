@@ -56,6 +56,7 @@ import (
 	"pocketd/internal/lock"
 	"pocketd/internal/logfile"
 	"pocketd/internal/machinepolicy"
+	"pocketd/internal/mcp"
 	sessionmove "pocketd/internal/move"
 	"pocketd/internal/names"
 	"pocketd/internal/ops"
@@ -525,9 +526,11 @@ func serve(sock, handed string) error {
 		}
 		return sessionmove.Ignored(sessionmove.Local(user, config.SharedHome(), d.LoginEnv), tree)
 	}
-	if runtime.GOOS == "darwin" {
-		ws.Sim, ws.SimPort = sim.New(d.LoginEnv, filepath.Join(home, "sim")), func() int { return live.Load().Port() }
+	ws.Sim, ws.SimPort, ws.SimShows = sim.New(d.LoginEnv, filepath.Join(home, "sim")), func() int { return live.Load().Port() }, hub.New()
+	if err := ws.Sim.Keep(db); err != nil {
+		return err
 	}
+	o.tools.Devices = &mcp.Devices{Service: ws.Sim, Show: ws.ShowDevice, Approve: approveDevice(d.Broker)}
 	go ws.Ports.Run(ctx)
 	direct.Handler = ws.DirectHandler()
 	lan.Handler = ws
@@ -568,6 +571,7 @@ func serve(sock, handed string) error {
 			hm.TaskLinked(call, p.MachineID)
 		}
 		ws.BotWork, ws.AskingBot, hm.BotsWork = hm.BotWork, hm.AskingBot, botStore.Touch
+		ws.Sim.Machines = deviceHosts{hm}
 		hm.Start(ctx)
 		go remote.watch(ctx)
 	}
@@ -588,6 +592,7 @@ func serve(sock, handed string) error {
 	o.engine.OnClosed = func(id string) {
 		closed(id)
 		ws.DropLent(id)
+		go ws.Sim.Closed(id)
 		if row, _ := o.store.Session(id); row != nil {
 			go ws.AgentClosed(id, row.Cwd, row.Terminal)
 		}
@@ -834,6 +839,7 @@ func serve(sock, handed string) error {
 		// A desktop that deletes a worktree here itself asks which its subagents left too.
 		SubagentWorktrees: ws.SubagentWorktrees,
 		Ports:             ws.Ports,
+		Phones:            ws.Sim.Tunnel,
 		Own: func() []int {
 			own := []int{phonePort(), listenPort(ownerLn), listenPort(o.ln)}
 			for _, addr := range slices.Concat(direct.Bound(), lan.Bound()) {
