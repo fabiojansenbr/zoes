@@ -248,8 +248,13 @@ func TestAnAgentAskingAgainAboutARunThatEndedMeanwhileIsToldHowItWent(t *testing
 	if got := s.Wait(gone, first, claude.ID); got.State != runGoing {
 		t.Fatalf("%+v", got)
 	}
+	// Another that stopped waiting for it, and what the user ran there since, take nothing from the first.
+	s.Wait(gone, first, "another")
 	close(slow)
 	<-first.done
+	if since, err := s.Run(p, test.ID, "", nil); err != nil || ended(t, s, since).State == runGoing {
+		t.Fatalf("%v", err)
+	}
 	starts := func() int { return strings.Count(android.done(), "restart") }
 	before := starts()
 	again, err := s.Run(p, test.ID, "", &claude)

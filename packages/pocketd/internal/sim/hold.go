@@ -107,18 +107,16 @@ func (s *Service) use(udid string, a Agent, open, look bool) error {
 }
 
 // seen is the screen as a just read it, from before the user's touch number touches: an agent that has it knows what
-// the user did. One the user touched since is old already, and an agent that lost the device has no use for it.
+// the user did. One the user touched since is old already, and must not stand in for a later read's; an agent that lost
+// the device has no use for it.
 func (s *Service) seen(udid, agent string, refs map[string]device.Element, touches int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.held(udid)
-	if h.agent.ID != agent {
+	if h.agent.ID != agent || h.touches != touches {
 		return
 	}
-	h.refs = refs
-	if h.touches == touches {
-		h.stepped = false
-	}
+	h.refs, h.stepped = refs, false
 }
 
 // Release ends a's use of udid, or of every device for "".

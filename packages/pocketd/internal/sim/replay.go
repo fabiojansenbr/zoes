@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -23,10 +24,14 @@ func (s *Service) Run(p place, id, app string, by *Agent) (*Run, error) {
 	d := s.desk
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	// The run ended after its agent stopped waiting: this ask is for how it went.
-	if r := d.runs[p]; r != nil && by != nil && r.owes == by.ID && r.Test == id && r.State != runGoing {
-		r.owes = ""
-		if time.Since(time.UnixMilli(r.At+r.MS)) < owedFor {
+	maps.DeleteFunc(d.left, func(_ waiter, r *Run) bool {
+		return r.State != runGoing && time.Since(time.UnixMilli(r.At+r.MS)) >= owedFor
+	})
+	if by != nil {
+		// The run ended after its agent stopped waiting: this ask is for how it went.
+		w := waiter{p, id, by.ID}
+		if r := d.left[w]; r != nil && r.State != runGoing {
+			delete(d.left, w)
 			return r, nil
 		}
 	}
@@ -89,12 +94,13 @@ func (s *Service) Wait(ctx context.Context, r *Run, agent string) Run {
 	case <-r.done:
 	case <-ctx.Done():
 	}
-	s.desk.mu.Lock()
-	defer s.desk.mu.Unlock()
-	if r.State == runGoing {
-		r.owes = agent
-	} else if r.owes == agent {
-		r.owes = ""
+	d := s.desk
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if w := (waiter{r.place, r.Test, agent}); agent != "" && r.State == runGoing {
+		d.left[w] = r
+	} else if d.left[w] == r {
+		delete(d.left, w)
 	}
 	return *r
 }

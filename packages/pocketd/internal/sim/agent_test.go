@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"pocketd/internal/device"
 )
@@ -146,8 +145,7 @@ func TestOnlyAScreenReadAnewLetsAnAgentActAfterTheUserSteppedIn(t *testing.T) {
 	android.mu.Lock()
 	android.blind = nil
 	android.screen = func([]string) []device.Element {
-		go touch()
-		time.Sleep(50 * time.Millisecond)
+		touch()
 		return []device.Element{el("button", "Sign in", .25, .5, .5, .1)}
 	}
 	android.mu.Unlock()

@@ -39,6 +39,8 @@ type desk struct {
 	// recs is the tests being recorded, and runs the last one repeated on each device.
 	recs map[place]*recording
 	runs map[place]*Run
+	// left is the runs agents stopped waiting for: each is told how its own went, whatever ran there since.
+	left map[waiter]*Run
 	// news closes when the page has something new to show.
 	news chan struct{}
 }
@@ -52,7 +54,7 @@ type told struct {
 }
 
 func newDesk() *desk {
-	return &desk{recs: map[place]*recording{}, runs: map[place]*Run{}, news: make(chan struct{})}
+	return &desk{recs: map[place]*recording{}, runs: map[place]*Run{}, left: map[waiter]*Run{}, news: make(chan struct{})}
 }
 
 // tell wakes the pages watching. d.mu is held.
