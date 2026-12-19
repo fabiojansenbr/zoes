@@ -11,6 +11,12 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	gmtext "github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
+
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 )
@@ -1016,30 +1022,55 @@ func RenderedPage(items []proto.Item, path string) bool {
 	})
 }
 
-// pageRef is a Markdown link, [text](dest) or [text](<dest>) with an optional title, its text holding at most one level
-// of brackets, or else a code span. The first group is an image's "!".
-var pageRef = regexp.MustCompile("(!?)\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]\\((?:<([^<>\n]+)>|((?:\\\\[()]|[^()\\s]|\\((?:\\\\[()]|[^()\\s])*\\))+))(?:\\s+[\"'(][^\n]*?)?\\)|`([^`\n]+)`")
-
-var (
-	// mdEscape is a backslash escape, which Markdown reads as the character after it.
-	mdEscape = regexp.MustCompile("\\\\([!-/:-@\\[-`{-~])")
-	// fileScheme and lineSuffix are what a link to a file may carry around its path.
-	fileScheme = regexp.MustCompile(`(?i)^file://`)
-	lineSuffix = regexp.MustCompile(`(:[0-9]+){1,2}$`)
-	// fence opens or closes a fenced code block, perhaps in a quote or a list item.
-	fence = regexp.MustCompile("^(?:[\\s>]|[-*+]\\s|[0-9]+[.)]\\s)*(```+|~~~+)(.*)$")
-)
+// markdown reads a reply with the extensions the phone's parser has on. What counts as a link decides what a phone may
+// read, so a parser answers that, not a pattern.
+var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote)).Parser()
 
 // LinksPage says whether the agent's reply offers the file at path as a link or a path in a code span, the two things a
 // phone opens on a tap. A page written by a shell command has no html_render call to name it. What the user wrote, what a
-// tool printed, a fenced code block and an image's source offer nothing.
+// tool printed, a code block and an image's source offer nothing.
 func LinksPage(items []proto.Item, path string) bool {
 	return slices.ContainsFunc(items, func(it proto.Item) bool {
-		return it.Kind == "assistant" && slices.ContainsFunc(pageRef.FindAllStringSubmatch(outsideFences(it.Text), -1), func(m []string) bool {
-			return m[1] == "" && linkedFile(mdEscape.ReplaceAllString(m[2]+m[3], "$1")+m[4]) == path
-		})
+		// Only a reply that may name a page is worth parsing.
+		return it.Kind == "assistant" && strings.Contains(strings.ToLower(it.Text), ".htm") && links(it.Text, path)
 	})
 }
+
+// links says whether the Markdown text has a link or a code span naming the file at path.
+func links(text, path string) bool {
+	source, found := []byte(text), false
+	_ = ast.Walk(markdown.Parse(gmtext.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		var link string
+		switch n := n.(type) {
+		case *ast.Link:
+			link = string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(n.Destination))))
+		case *ast.AutoLink:
+			link = string(n.URL(source))
+		case *ast.CodeSpan:
+			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+				if t, ok := c.(*ast.Text); ok {
+					link += string(t.Segment.Value(source))
+				}
+			}
+		default:
+			return ast.WalkContinue, nil
+		}
+		if found = linkedFile(link) == path; found {
+			return ast.WalkStop, nil
+		}
+		return ast.WalkContinue, nil
+	})
+	return found
+}
+
+var (
+	// fileScheme and lineSuffix are what a link to a file may carry around its path.
+	fileScheme = regexp.MustCompile(`(?i)^file://`)
+	lineSuffix = regexp.MustCompile(`(:[0-9]+){1,2}$`)
+)
 
 // linkedFile is the path a link names, as the phone reads it (MarkdownLink.target): no file://, #heading or :line:col,
 // then percent-decoded.
@@ -1050,27 +1081,6 @@ func linkedFile(link string) string {
 		return decoded
 	}
 	return path
-}
-
-// outsideFences is Markdown without its fenced code blocks, whose text is shown and never a link. One left open runs to
-// the end.
-func outsideFences(text string) string {
-	var out strings.Builder
-	open := ""
-	for line := range strings.Lines(text) {
-		m := fence.FindStringSubmatch(strings.TrimRight(line, "\r\n"))
-		switch {
-		case open != "":
-			if m != nil && strings.HasPrefix(m[1], open) && strings.TrimSpace(m[2]) == "" {
-				open = ""
-			}
-		case m != nil && (m[1][0] == '~' || !strings.Contains(m[2], "`")):
-			open = m[1]
-		default:
-			out.WriteString(line)
-		}
-	}
-	return out.String()
 }
 
 // imageDest is the destination of a Markdown image, ![alt](dest) or ![alt](<dest>).
