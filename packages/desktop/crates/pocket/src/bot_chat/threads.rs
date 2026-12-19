@@ -489,11 +489,9 @@ impl Desktop {
             let reply_to = cx.listener(move |this, _: &ClickEvent, window, cx| this.quote_thread(&task, &e.id, &excerpt, window, cx));
             // Inside a run there is no line, so the message shows its own Reply while the pointer is on it.
             let (under, reply_here) = if leads {
-                let button = ui::icon_button_sized(SharedString::from(format!("reply-{group}")), "reply-back", 28., TEXT_2)
-                    .invisible()
-                    .group_hover(group.clone(), |s| s.visible())
-                    .on_click(reply_to);
-                (None, Some(button))
+                let button = ui::icon_button_sized(SharedString::from(format!("reply-{group}")), "reply-back", 28., TEXT_2).on_click(reply_to);
+                // What hides is the holder, so a background on it hides too.
+                (None, Some(div().invisible().group_hover(group.clone(), |s| s.visible()).child(button)))
             } else {
                 (Some(self.bot_under(&group, &text, e.at, mine, Some(reply_to), cx)), None)
             };
@@ -510,7 +508,7 @@ impl Desktop {
             } else {
                 let body = super::message::reply_surface(self.bot_text(&group, &text, &context, cx), super::logic::Run::default());
                 // Over the corner of the text, which keeps its full width.
-                let reply_here = reply_here.map(|b| div().absolute().top_0().right_0().rounded_full().bg(theme::POPOVER).child(b));
+                let reply_here = reply_here.map(|b| b.absolute().top_0().right_0().rounded_full().bg(theme::POPOVER));
                 div().relative().flex().flex_col().child(body).children(files).children(under).children(reply_here)
             };
             messages.push(div().group(group).w_full().flex_none().child(message));
