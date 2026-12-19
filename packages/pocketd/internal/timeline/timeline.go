@@ -982,14 +982,19 @@ func (t *Timeline) Before(beforeSeq int64, limit int, subagents bool) (items []p
 	return append([]proto.Item(nil), items...), len(items) < len(earlier)
 }
 
-// RenderedPage checks the result of a successful Zoes html_render call, never a
-// path mentioned in a message, proposed in the input or returned by another tool.
-func (t *Timeline) RenderedPage(path string) bool {
+// ShowsPage says whether this conversation offers the page at path: html_render showed it, or the agent's reply links it.
+func (t *Timeline) ShowsPage(path string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return RenderedPage(t.items, path)
+	return ShowsPage(t.items, path)
 }
 
+func ShowsPage(items []proto.Item, path string) bool {
+	return RenderedPage(items, path) || LinksPage(items, path)
+}
+
+// RenderedPage checks the result of a successful Zoes html_render call, never a
+// path proposed in the input or returned by another tool.
 func RenderedPage(items []proto.Item, path string) bool {
 	return slices.ContainsFunc(items, func(it proto.Item) bool {
 		c := it.Call
@@ -1008,6 +1013,26 @@ func RenderedPage(items []proto.Item, path string) bool {
 			return json.Unmarshal([]byte(*c.Output), &result) == nil && result.Path == path
 		}
 		return false
+	})
+}
+
+// pageRef is a Markdown link, [text](dest) or [text](<dest>) with an optional title, its text holding at most one level
+// of brackets, or else a code span. The first group is an image's "!".
+var pageRef = regexp.MustCompile("(!?)\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]\\((?:<([^<>\n]+)>|((?:[^()\\s]|\\([^()\\s]*\\))+))(?:\\s+[\"'(][^\n]*?)?\\)|`([^`\n]+)`")
+
+// LinksPage says whether the agent's reply offers the file at path as a link or a path in a code span, the two things a
+// phone opens on a tap. A page written by a shell command has no html_render call to name it. What the user wrote, what a
+// tool printed and an image's source offer nothing.
+func LinksPage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		return it.Kind == "assistant" && slices.ContainsFunc(pageRef.FindAllStringSubmatch(it.Text, -1), func(m []string) bool {
+			// As the phone reads a link (MarkdownLink.target): no file://, no #heading, then percent-decoded.
+			dest, _, _ := strings.Cut(strings.TrimPrefix(m[2]+m[3]+m[4], "file://"), "#")
+			if decoded, err := url.PathUnescape(dest); err == nil {
+				dest = decoded
+			}
+			return m[1] == "" && dest == path
+		})
 	})
 }
 

@@ -938,3 +938,30 @@ func TestRenderedPageUsesOnlyTheResultEvenInOlderTranscripts(t *testing.T) {
 		t.Fatal("accepted a malformed result")
 	}
 }
+
+func TestAPageIsOfferedOnlyByALinkOrCodeSpanInTheAgentsReply(t *testing.T) {
+	const page = "/home/me/Downloads/my page(1).html"
+	for _, c := range []struct {
+		name, kind, text string
+		want             bool
+	}{
+		{"a link", "assistant", "**[Open it](/home/me/Downloads/my%20page(1).html)**", true},
+		{"a link in angle brackets", "assistant", "[Open it](</home/me/Downloads/my page(1).html>)", true},
+		{"a file URL", "assistant", "[Open it](file:///home/me/Downloads/my%20page(1).html)", true},
+		{"a link to a heading", "assistant", "[Open it](/home/me/Downloads/my%20page(1).html#plans)", true},
+		{"a titled link", "assistant", `[Open it](/home/me/Downloads/my%20page(1).html "The page")`, true},
+		{"brackets in the text", "assistant", "[Open [v2]](/home/me/Downloads/my%20page(1).html)", true},
+		{"a linked picture", "assistant", "[![shot](/tmp/a.png)](/home/me/Downloads/my%20page(1).html)", true},
+		{"after another link", "assistant", "See [notes](/tmp/a.md), then [it](/home/me/Downloads/my%20page(1).html).", true},
+		{"a code span", "assistant", "Saved to `/home/me/Downloads/my page(1).html`.", true},
+		{"an image", "assistant", "![Open it](/home/me/Downloads/my%20page(1).html)", false},
+		{"plain text", "assistant", "Saved to /home/me/Downloads/my page(1).html", false},
+		{"a link to its folder", "assistant", "[Open it](/home/me/Downloads/)", false},
+		{"a link to a longer path", "assistant", "[Open it](/mnt/home/me/Downloads/my%20page(1).html)", false},
+		{"the user's link", "user", "[Open it](/home/me/Downloads/my%20page(1).html)", false},
+	} {
+		if got := LinksPage([]proto.Item{{Kind: c.kind, Text: c.text}}, page); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
