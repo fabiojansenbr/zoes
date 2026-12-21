@@ -180,6 +180,10 @@ func TestALongChatOpensWholeAndOutlivesRestarts(t *testing.T) {
 		h.eventually("the whole chat", func() bool { items = wholeTimeline(p, chat); return holdsLastWords(items) })
 		return items
 	}
+	// Read as it comes: asking for all of it over and over while it opens leaves the client too far behind to keep.
+	phone.WaitWithin(30*time.Second, "the chat's last words", func(m Message) bool {
+		return m.Type == "agent.stream" && strings.Contains(m.Raw, lastWords)
+	})
 	first := whole(phone)
 	t.Logf("opened %d MB in %v: %s", len(raw)>>20, time.Since(at).Round(time.Millisecond), sum(first))
 	if os.Getenv("E2E_CHAT") == "" && len(first) < 3*1500 {
