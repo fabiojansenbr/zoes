@@ -622,13 +622,14 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 				replay = read
 			}
 			pr.tailed.Store(read)
-			events := turns.Map(line)
-			if g, ok := claude.Goal(line); ok {
+			said := claude.Parse(line)
+			events := turns.MapLine(said)
+			if g, ok := said.Goal(); ok {
 				pr.a.SetGoal(g)
 			}
-			if model := claude.Model(line); model != "" {
+			if model := said.Model(); model != "" {
 				pr.a.SetModel(model)
-				if u, ok := claude.Tokens(line); ok {
+				if u, ok := said.Tokens(); ok {
 					used, window = u, claude.ContextWindow(model, hookModel, u)
 				}
 			}

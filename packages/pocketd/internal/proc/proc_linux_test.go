@@ -24,6 +24,9 @@ func TestSplitDropsTitleFill(t *testing.T) {
 	}
 }
 
+// groupUnder walks root's tree anew: what a Group must agree with.
+func groupUnder(pgid, root int) ([]int, error) { return walk(pgid, root) }
+
 func TestAGroupFindsItsMembersUnderItsShell(t *testing.T) {
 	pgid := start(t, "sh", "-c", "sleep 10 & sleep 10 & wait").Process.Pid
 	var g Group

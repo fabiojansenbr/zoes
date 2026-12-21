@@ -17,4 +17,5 @@ type Proc struct {
 	// only the kernel's name, and a read a moment later has the rest. A process that is ending, or stuck, can show none
 	// for longer, so a reader that waits for the rest bounds the wait.
 	Partial bool
+	unnamed bool // Argv is the kernel's name
 }
