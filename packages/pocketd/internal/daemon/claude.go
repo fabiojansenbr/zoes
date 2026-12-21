@@ -555,6 +555,10 @@ func (d *Daemon) tail(pr *presence, path, hookModel string, resumed bool, shown 
 	return d.tailWithin(pr, path, hookModel, resumed, shown, span{})
 }
 
+// replayPatience is how long, in all, reading what a transcript already holds waits for clients to take its items. A
+// client that stopped reading costs it once, and is dropped as it would be without the wait.
+const replayPatience = time.Second
+
 // span bounds what tailWithin reads of a transcript shared with a fork.
 type span struct {
 	// upTo, when set, is where the lines followed end: a forked transcript
@@ -611,7 +615,11 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		var read int64
 		used, window := int64(-1), int64(0)
 		var turns claude.Turns
+		patience := replayPatience
 		claude.Tail(ctx, path, func(line []byte) {
+			if read < replay {
+				patience -= d.Agents.Drain(ctx, patience)
+			}
 			pr.tailing.Lock()
 			defer pr.tailing.Unlock()
 			read += int64(len(line)) + 1

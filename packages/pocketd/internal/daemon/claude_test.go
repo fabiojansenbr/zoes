@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/broker"
 	"pocketd/internal/claude"
+	"pocketd/internal/hub"
 	"pocketd/internal/ops"
 	"pocketd/internal/peer"
 	"pocketd/internal/proc"
@@ -108,6 +110,31 @@ func TestSessionStartBindsTheClaudeThatSentIt(t *testing.T) {
 	hook(pid+1, sessionStart("s2", transcript(t, "nested")))
 	if a, _ := agentIn(d, term); a.ProviderSessionID != "s1" {
 		t.Fatalf("a nested claude's hook took the agent: %+v", a)
+	}
+}
+
+func TestAClientReadingAlongIsNotDroppedAsALongTranscriptOpens(t *testing.T) {
+	d, h := newDaemon(t), hub.New()
+	d.Agents = agent.NewRegistry(h)
+	_, pr := claudeIn(t, d)
+	const said = 1600 // past what the hub keeps for a client
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	os.WriteFile(path, []byte(strings.Repeat(userLine("hi")+"\n", said)+userLine("the last")+"\n"), 0o600)
+	msgs, stop := h.Subscribe()
+	defer stop()
+	hookFrom(d, pr, sessionStart("s1", path))
+	for limit := time.After(20 * time.Second); ; time.Sleep(100 * time.Microsecond) {
+		select {
+		case raw, ok := <-msgs:
+			if !ok {
+				t.Fatal("the client was dropped")
+			}
+			if bytes.Contains(raw, []byte("the last")) && bytes.Contains(raw, []byte("agent.stream")) {
+				return
+			}
+		case <-limit:
+			t.Fatal("the last prompt never came")
+		}
 	}
 }
 

@@ -2,8 +2,10 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
+	"time"
 )
 
 const buffer = 1024
@@ -52,6 +54,30 @@ func (h *Hub) Publish(msg any) { h.publish(msg, false) }
 // PublishSubagent sends a sub-agent's item only to SubscribeSubagents, so
 // clients that predate them don't show its work as the agent's own.
 func (h *Hub) PublishSubagent(msg any) { h.publish(msg, true) }
+
+// Drain waits until no subscriber is more than half a buffer behind, up to limit or ctx's end, and returns how long it
+// waited. What publishes a long run of messages at once calls it between them, so a subscriber that is reading isn't dropped.
+func (h *Hub) Drain(ctx context.Context, limit time.Duration) time.Duration {
+	if limit <= 0 || !h.behind() {
+		return 0
+	}
+	start := time.Now()
+	for h.behind() && time.Since(start) < limit && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	return time.Since(start)
+}
+
+func (h *Hub) behind() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.subs {
+		if len(ch) > buffer/2 {
+			return true
+		}
+	}
+	return false
+}
 
 func (h *Hub) publish(msg any, subagent bool) {
 	raw, err := json.Marshal(msg)
