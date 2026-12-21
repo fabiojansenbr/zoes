@@ -162,7 +162,8 @@ func TestALongChatOpensWholeAndOutlivesRestarts(t *testing.T) {
 	h := Start(t, launchReady(""), func(h *Harness) { h.resume = true })
 	phone := h.Owner()
 	raw := longChat(t, 1500)
-	project := filepath.Join(h.ClaudeDir, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(h.Home, "-"))
+	home, _ := filepath.EvalSymlinks(h.Home)
+	project := filepath.Join(h.ClaudeDir, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(home, "-"))
 	os.MkdirAll(project, 0o700)
 	const session = "11111111-2222-3333-4444-555555555555"
 	if err := os.WriteFile(filepath.Join(project, session+".jsonl"), raw, 0o600); err != nil {

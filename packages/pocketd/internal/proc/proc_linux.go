@@ -457,12 +457,13 @@ func ReadArgv(pid int) (Proc, error) {
 	if serr != nil {
 		return Proc{}, serr
 	}
-	return Proc{Pid: pid, Argv: []string{s.comm}, Partial: err == nil && len(b) == 0 && s.state != 'Z', unnamed: true}, nil
+	// An Env that is empty, not nil: WithEnv has none to read.
+	return Proc{Pid: pid, Argv: []string{s.comm}, Env: []string{}, Partial: err == nil && len(b) == 0 && s.state != 'Z'}, nil
 }
 
 // WithEnv is p, as ReadArgv read it, with its environment. One read by the kernel's name has none.
 func WithEnv(p Proc) Proc {
-	if p.Env == nil && !p.unnamed && p.Pid > 0 {
+	if p.Env == nil && p.Pid > 0 {
 		env, _ := os.ReadFile("/proc/" + strconv.Itoa(p.Pid) + "/environ")
 		p.Env = split(env)
 	}
