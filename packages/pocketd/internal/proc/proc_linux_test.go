@@ -134,6 +134,20 @@ func TestAGroupFindsAMemberLeftToInitUnseenByItsNextRescan(t *testing.T) {
 	}
 }
 
+func TestAFirstLookReadsEveryProcessOnce(t *testing.T) {
+	if _, err := lastPid(); err != nil {
+		t.Skip("this kernel doesn't tell its last pid")
+	}
+	pgid := start(t, "sleep", "30").Process.Pid
+	var g Group
+	if _, err := g.Members(pgid, pgid, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if g.read.After(g.found) {
+		t.Fatal("the look read every process again after finding its tree among them")
+	}
+}
+
 func TestAGroupWhoseRescanTookAnothersReadIsDueAgainARescanAfterThatRead(t *testing.T) {
 	pgid := start(t, "sh", "-c", `sleep 1; sh -c "sleep 30 &"; exec sleep 30`).Process.Pid
 	var g, other Group

@@ -187,12 +187,13 @@ type Group struct {
 func (g *Group) Members(pgid, root int, now time.Time) ([]int, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	began := time.Now()
 	under, err := g.under(pgid, root, now)
 	if err == nil && !g.mayBeOutside(pgid, under, now) {
 		g.pgid, g.members = pgid, under
 		return under, nil
 	}
-	all, read, err := g.everywhere(pgid, under, now)
+	all, read, err := g.everywhere(pgid, under, now, began)
 	if err != nil {
 		return nil, err
 	}
@@ -366,9 +367,10 @@ func treeOf(root int, since time.Time) (tree []int, at int, err error) {
 }
 
 // everywhere lists group pgid's live processes wherever they are, in pid order, and when every process was read for it.
-// A look that is only due for its rescan may take a read made for another Group since its own; any other reads now.
-func (g *Group) everywhere(pgid int, under []int, now time.Time) ([]int, time.Time, error) {
-	var since time.Time
+// A look that is only due for its rescan may take a read made for another Group since its own; any other takes only
+// one made since it began, as finding its tree makes.
+func (g *Group) everywhere(pgid int, under []int, now, began time.Time) ([]int, time.Time, error) {
+	since := began
 	if g.looked && pgid == g.pgid && !g.outside && len(under) > 0 && now.Sub(g.scanned) >= GroupRescan {
 		since = g.read
 	}
