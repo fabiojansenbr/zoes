@@ -146,23 +146,31 @@ func TestAClientReadingAlongIsNotDroppedAsALongTranscriptOpens(t *testing.T) {
 			msgs, stop := subscribe()
 			defer stop()
 			hookFrom(d, pr, sessionStart("s1", path))
-			for limit := time.After(20 * time.Second); ; {
-				// A client slower than the replay, at a pace no timer stretches: a sleep this short can take ten times as long.
-				for took := time.Now(); time.Since(took) < 100*time.Microsecond; {
-				}
-				select {
-				case raw, ok := <-msgs:
-					if !ok {
-						t.Fatal("the client was dropped")
-					}
-					if bytes.Contains(raw, []byte("the last")) && bytes.Contains(raw, []byte("agent.stream")) {
-						return
-					}
-				case <-limit:
-					t.Fatal("the last item never came")
-				}
+			if problem := readAlongToTheLast(msgs); problem != "" {
+				t.Fatal(problem)
 			}
 		})
+	}
+}
+
+// readAlongToTheLast takes msgs as a client slower than a replay does, until the item that says "the last", and says
+// what kept it from that item.
+func readAlongToTheLast(msgs <-chan []byte) (problem string) {
+	for limit := time.After(20 * time.Second); ; {
+		// At a pace no timer stretches: a sleep this short can take ten times as long.
+		for took := time.Now(); time.Since(took) < 100*time.Microsecond; {
+		}
+		select {
+		case raw, ok := <-msgs:
+			if !ok {
+				return "the client was dropped"
+			}
+			if bytes.Contains(raw, []byte("the last")) && bytes.Contains(raw, []byte("agent.stream")) {
+				return ""
+			}
+		case <-limit:
+			return "the last item never came"
+		}
 	}
 }
 

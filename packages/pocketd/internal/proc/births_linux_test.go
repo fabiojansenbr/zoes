@@ -75,6 +75,9 @@ func TestAThreadIsNoProcess(t *testing.T) {
 }
 
 func TestGroupsReadTheirTreesAgainPastMoreBirthsThanKept(t *testing.T) {
+	if _, err := lastPid(); err != nil {
+		t.Skip("this kernel doesn't tell its last pid")
+	}
 	var b births
 	if _, _, known := b.look(0); known {
 		t.Fatal("a first look knew what came before it")

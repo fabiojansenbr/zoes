@@ -586,17 +586,20 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		// A call's sub-agents are read only once the call is in, and before what follows it, so their items sit under it.
 		var replaying atomic.Bool
 		var record func([]timeline.Event)
+		// What a sub-agent already wrote comes at once too.
+		replayed := func(events []timeline.Event) {
+			d.Agents.Drain(ctx, replayPatience)
+			record(events)
+		}
 		record = func(events []timeline.Event) {
 			for _, e := range events {
 				pr.a.Record(e)
 				if e.Kind == "tool_start" {
-					// What its sub-agent already wrote comes at once too.
-					subs.Spawned(e.ToolUseID, func(events []timeline.Event) {
-						if replaying.Load() {
-							d.Agents.Drain(ctx, replayPatience)
-						}
-						record(events)
-					})
+					add := record
+					if replaying.Load() {
+						add = replayed
+					}
+					subs.Spawned(e.ToolUseID, add)
 				}
 				if e.Kind == "tool_background" && e.Run != "" {
 					subs.Workflow(e.ToolUseID, e.Run)
@@ -605,7 +608,7 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		}
 		if shown > 0 {
 			items, _ := pr.a.Timeline.PageWithSubagents(0, math.MaxInt)
-			subs.Restored(items, record)
+			subs.Restored(items, replayed)
 		}
 		subagents := make(chan struct{})
 		kick := make(chan struct{}, 1)

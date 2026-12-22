@@ -197,7 +197,8 @@ func (g *Group) Members(pgid, root int, now time.Time) ([]int, error) {
 		return nil, err
 	}
 	g.read = read
-	g.looked, g.pgid, g.members, g.scanned = true, pgid, all, now
+	// The read may be another Group's, from a while ago: the next is due a rescan after it was made.
+	g.looked, g.pgid, g.members, g.scanned = true, pgid, all, now.Add(-time.Since(read))
 	g.outside = slices.ContainsFunc(all, func(pid int) bool { return !slices.Contains(under, pid) })
 	return all, nil
 }

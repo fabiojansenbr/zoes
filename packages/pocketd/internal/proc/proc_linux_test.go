@@ -134,6 +134,31 @@ func TestAGroupFindsAMemberLeftToInitUnseenByItsNextRescan(t *testing.T) {
 	}
 }
 
+func TestAGroupWhoseRescanTookAnothersReadIsDueAgainARescanAfterThatRead(t *testing.T) {
+	pgid := start(t, "sh", "-c", `sleep 1; sh -c "sleep 30 &"; exec sleep 30`).Process.Pid
+	var g, other Group
+	at := time.Now()
+	eventually(t, "the shell and its first sleep, under it", func() bool {
+		got, _ := g.Members(pgid, pgid, at)
+		return len(got) == 2 && !g.outside
+	})
+	// Another Group reads every process before the member is left to init, three seconds ago by the clock.
+	elsewhere := start(t, "sleep", "30").Process.Pid
+	if _, err := other.Members(elsewhere, elsewhere, at); err != nil {
+		t.Fatal(err)
+	}
+	all := leftOutside(t, pgid, 2)
+	table.mu.Lock()
+	g.read, g.found, table.read = g.read.Add(-4*time.Second), g.found.Add(-4*time.Second), table.read.Add(-3*time.Second)
+	table.mu.Unlock()
+	if got, _ := g.Members(pgid, pgid, at.Add(GroupRescan)); !slices.Equal(got, []int{pgid}) {
+		t.Fatalf("a rescan by a read from before the member left = %v, want only the shell", got)
+	}
+	if got, _ := g.Members(pgid, pgid, at.Add(GroupRescan+2*time.Second+100*time.Millisecond)); !slices.Equal(got, all) {
+		t.Fatalf("a rescan after that read = %v, want %v", got, all)
+	}
+}
+
 func TestDescendantsReachTheRootsGrandchildren(t *testing.T) {
 	root := start(t, "sh", "-c", `sh -c "sleep 10 & wait" & wait`).Process.Pid
 	var tree []int
