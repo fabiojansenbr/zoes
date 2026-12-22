@@ -264,7 +264,7 @@ impl ComposerState {
         cx.notify();
     }
 
-    /// Digits pick unless they're typed into the answer, Enter advances from outside it, Esc goes back unless it clears.
+    /// Digits pick unless they're typed into the answer, Enter advances from outside it unless a focused link claimed it, Esc goes back unless it clears.
     fn wizard_key(&mut self, asked: &Rc<Asked>, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.answer.read(cx);
         let focused = input.focus_handle(cx).is_focused(window);
@@ -282,7 +282,7 @@ impl ComposerState {
             return cx.stop_propagation();
         }
         match key {
-            "enter" if !focused => {
+            "enter" if !focused && !window.default_prevented() => {
                 self.wizard_advance(asked, window, cx);
                 cx.stop_propagation();
             }

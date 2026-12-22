@@ -69,6 +69,7 @@ const LINUX_BASE: &[(&str, &str, &str)] = &[
     ("ctrl-[", "Outdent", "Text fields"),
     ("ctrl-a", "Select all", "Text fields"),
     ("ctrl-c", "Copy", "Text fields"),
+    ("ctrl-insert", "Copy", "Text fields"),
     ("ctrl-x", "Cut", "Text fields"),
     ("ctrl-v", "Paste", "Text fields"),
     ("ctrl-z", "Undo", "Text fields"),
