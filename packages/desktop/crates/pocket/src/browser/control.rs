@@ -1,12 +1,15 @@
-//! One private tab per session, tied to the caller and to the local socket.
-//! Never acquire a tab by URL or by focus: either could be the user's.
+//! One private tab per session, tied to the caller and to the socket of the
+//! pocketd it runs under, this machine's or a host's. A host's agent gets the
+//! host's `localhost`, never this machine's or its network. Never acquire a tab by URL or by focus: either could be the user's.
 use super::Surface;
 use crate::desktop::Desktop;
-use agents::browser::{self, Request};
+use crate::side_panel::ports::{Opens, opens};
+use agents::browser::{self, Reply, Request};
 use futures::channel::oneshot;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use std::{
+    path::PathBuf,
     rc::{Rc, Weak},
     time::{Duration, Instant},
 };
@@ -64,6 +67,36 @@ fn web_page(url: &str) -> Option<url::Url> {
     (matches!(url.scheme(), "http" | "https") && url.username().is_empty() && url.password().is_none()).then_some(url)
 }
 
+/// Why an agent on the host `name` may not open `url`, if it may not. `ports` is how the host's own servers open here.
+fn off_limits(url: &str, name: &str, ports: &Opens) -> Option<String> {
+    if web::is_loopback(url) {
+        return match ports {
+            _ if !web::AGENTS_REACH_HOSTS => Some(format!("Only Zoes on Linux opens {name}'s localhost for its agents. Public sites open here.")),
+            Opens::Not(why) => Some(why.clone()),
+            _ => None,
+        };
+    }
+    web::is_local(url)
+        .then(|| format!("{url} is on the network of the user's computer, not {name}'s. For a server on {name}, use its localhost. Public sites also open."))
+}
+
+/// Hands the agent on `host` the file at `path` here: a copy in the host's own files, as it can't read this machine's.
+/// The one here goes once copied, and stays for the user when it couldn't be.
+fn deliver(path: PathBuf, host: Option<&str>) -> Result<PathBuf, String> {
+    let Some(host) = host else { return Ok(path) };
+    let sent = match hosts::remote::connected(host) {
+        Some(client) => client.send_file(&path, "attachments/browser").map_err(|e| e.to_string()),
+        None => Err("lost the host".into()),
+    };
+    match sent {
+        Ok(there) => {
+            let _ = std::fs::remove_file(&path);
+            Ok(there.into())
+        }
+        Err(e) => Err(format!("Couldn't copy it to the agent's machine ({e}). It is on the user's computer at {}", path.display())),
+    }
+}
+
 impl Drop for Driver {
     fn drop(&mut self) {
         if let Some(page) = self.page.upgrade() {
@@ -73,9 +106,12 @@ impl Drop for Driver {
 }
 
 impl Desktop {
-    pub(crate) fn disconnect_browser(&mut self, cx: &mut Context<Self>) {
+    /// Takes the tabs from the agents of `host`, or this machine's, whose pocketd went away.
+    pub(crate) fn disconnect_browser(&mut self, host: Option<&str>, cx: &mut Context<Self>) {
         for b in self.browsers.tabs.values_mut() {
-            b.stop_driver()
+            if b.driver.as_ref().is_some_and(|d| hosts::session::untag(&d.agent).0 == host) {
+                b.stop_driver()
+            }
         }
         cx.notify();
     }
@@ -148,23 +184,44 @@ impl Desktop {
         }
     }
 
+    /// How to answer `req`: through the pocketd that sent it. `None` once its host is unlinked, with nobody to answer.
+    pub(crate) fn browser_reply(&self, req: &Request) -> Option<Reply> {
+        Some(self.outbox.of_agent(&req.agent_id)?.browser_reply(req))
+    }
+
+    /// `off_limits` for `url` asked by `agent`; this machine's own agents open any.
+    fn refused_address(&self, agent: &str, url: &str) -> Option<String> {
+        let host = hosts::session::untag(agent).0?;
+        let name = self.host_name(host);
+        off_limits(url, &name, &opens(Some((host, &name)), self.fleet.hosts.links.online(host), &self.fleet.hosts.previews, web::AGENTS_REACH_HOSTS))
+    }
+
     pub(crate) fn browser_request(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
         if req.tool == browser::CANCEL {
             return self.cancel_browser_request(&req, cx);
         }
         if req.expired() {
-            return self.outbox.local.browser_reply(&req).refuse("Browser request expired");
+            if let Some(reply) = self.browser_reply(&req) {
+                reply.refuse("Browser request expired");
+            }
+            return;
         }
         if matches!(req.tool.as_str(), "request_secret" | "use_secret") {
             return self.private_request(req, window, cx);
         }
-        let reply = self.outbox.local.browser_reply(&req);
+        let Some(reply) = self.browser_reply(&req) else { return };
+        let host = hosts::session::untag(&req.agent_id).0.map(str::to_owned);
+        if req.tool == "browser_open"
+            && let Some(why) = req.args["url"].as_str().and_then(|url| self.refused_address(&req.agent_id, url))
+        {
+            return reply.refuse(&why);
+        }
         let tab = self.browsers.tabs.iter().find_map(|(&id, b)| b.driver.as_ref().filter(|d| d.agent == req.agent_id).map(|_| id));
         let Some(id) = tab else {
             if req.tool != "browser_open" {
                 return reply.refuse("Use browser_open first");
             }
-            let Some(pane) = self.caller_pane(&req.agent_id, cx) else { return reply.refuse("Show the calling chat on this desktop first") };
+            let Some(pane) = self.caller_pane(&req.agent_id, cx) else { return reply.refuse(browser::NOT_SHOWN) };
             if self.overlay.is_some() {
                 return reply.refuse("Dismiss the open dialog before opening a browser");
             }
@@ -176,6 +233,7 @@ impl Desktop {
             let id = self.browsers.open();
             let Some(b) = self.browsers.tabs.get_mut(&id) else { return reply.refuse("Cannot open the browser") };
             b.private = true;
+            b.reach = host.filter(|_| web::AGENTS_REACH_HOSTS).map(|host| web::Reach { host });
             b.controlled.set(true);
             self.browse(id, "about:blank".into(), window, cx);
             let Some(b) = self.browsers.tabs.get_mut(&id) else { return reply.refuse("Cannot open the browser") };
@@ -224,7 +282,7 @@ impl Desktop {
             cx.notify();
             let task = cx.spawn(async move |this, cx| {
                 let (clip, cut) = recording.task.await;
-                let result = cx.background_spawn(async move { clip.finish().await }).await;
+                let result = cx.background_spawn(async move { deliver(clip.finish().await?, host.as_deref()) }).await;
                 let result = result.map(|path| match cut {
                     Some(why) => json!({"path":path,"endedEarly":why}),
                     None => json!({"path":path}),
@@ -327,7 +385,7 @@ impl Desktop {
             let work = async {
                 if req.tool == "browser_screenshot" {
                     let data = page.capture_viewport(false).await?;
-                    cx.background_spawn(async move { web::media::save_png(data) }).await.map(|path| json!({"path":path}))
+                    cx.background_spawn(async move { deliver(web::media::save_png(data)?, host.as_deref()) }).await.map(|path| json!({"path":path}))
                 } else {
                     page.browser_command_with_motion(&req.tool, &req.args, reduced).await
                 }
@@ -340,7 +398,31 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::web_page;
+    use super::{deliver, off_limits, web_page};
+    use crate::side_panel::ports::Opens;
+
+    #[test]
+    fn a_hosts_agent_opens_its_own_localhost_and_public_sites_but_not_this_network() {
+        let here = Opens::Host(web::Reach { host: "devbox".into() });
+        let refused = |url: &str| off_limits(url, "Devbox", &here);
+        assert_eq!(refused("https://zoes.dev"), None);
+        for url in ["http://192.168.0.1", "http://0.0.0.0:3000", "http://router/", "http://nas.local"] {
+            assert!(refused(url).is_some_and(|why| why.contains("Devbox")), "{url}");
+        }
+        assert_eq!(refused("http://localhost:3000").is_none(), web::AGENTS_REACH_HOSTS);
+        assert!(off_limits("http://localhost:3000", "Devbox", &Opens::Not("Devbox is offline".into())).is_some());
+        assert_eq!(off_limits("https://zoes.dev", "Devbox", &Opens::Not("Devbox is offline".into())), None);
+    }
+
+    #[test]
+    fn a_file_that_cannot_reach_the_agents_host_stays_and_is_named() {
+        let file = std::env::temp_dir().join(format!("zoes-deliver-{}", std::process::id()));
+        std::fs::write(&file, "png").unwrap();
+        assert_eq!(deliver(file.clone(), None), Ok(file.clone()));
+        let why = deliver(file.clone(), Some("nowhere")).unwrap_err();
+        assert!(why.contains(&*file.to_string_lossy()) && file.exists(), "{why}");
+        std::fs::remove_file(file).unwrap();
+    }
 
     #[test]
     fn an_agent_goes_along_only_to_web_pages_without_credentials() {

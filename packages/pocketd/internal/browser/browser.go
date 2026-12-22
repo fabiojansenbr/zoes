@@ -1,4 +1,5 @@
-// Package browser routes an MCP request to the local desktop that owns the tab.
+// Package browser routes an MCP request to the desktop that owns the tab: one on
+// this machine, or one that linked to it as a host.
 // Requests never go through the shared event stream or the transcript store.
 package browser
 
@@ -37,6 +38,10 @@ const Cancel = "browser_cancel"
 
 // The desktop went with the request in hand, so nobody knows how far it got.
 const gone = "The browser desktop disconnected before confirming this, so it may still have taken effect"
+
+// NotShown is what a desktop answers when it doesn't show the calling chat, so
+// the tab or card belongs on another. The desktops send these words.
+const NotShown = "Show the calling chat on this desktop first"
 
 type pending struct {
 	desktop *Desktop
@@ -110,6 +115,8 @@ func (b *Bridge) settle(id string, p pending, result Result) {
 	p.reply <- result
 }
 
+// Call asks the desktop holding agent's tab. With none yet, it asks each one,
+// the last to connect first, until one shows the chat.
 func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
 	timeout := 15 * time.Second
 	if tool == "browser_open" || tool == "request_secret" {
@@ -117,13 +124,28 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	b.mu.Lock()
+	desktops := slices.Clone(b.desktops)
+	b.mu.Unlock()
+	slices.Reverse(desktops)
+	if len(desktops) == 0 {
+		return nil, errors.New("Open this chat in the Zoes desktop app, up to date, on this computer or one linked to it")
+	}
+	var value json.RawMessage
+	err := errors.New(NotShown)
+	for _, d := range desktops {
+		if value, err = b.ask(ctx, d, agent, tool, args); err == nil || err.Error() != NotShown {
+			break
+		}
+	}
+	return value, err
+}
+
+// ask sends one request to the desktop holding agent's tab, or to next when none does.
+func (b *Bridge) ask(ctx context.Context, next *Desktop, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
 	deadline, _ := ctx.Deadline()
 	req := Request{"browser.request", rand.Text(), agent, tool, args, deadline.UnixMilli()}
 	b.mu.Lock()
-	if len(b.desktops) == 0 {
-		b.mu.Unlock()
-		return nil, errors.New("Open this chat on a local Zoes desktop with browser control")
-	}
 	if b.busy[agent] {
 		b.mu.Unlock()
 		return nil, errors.New("Wait for this chat's browser request to finish")
@@ -155,7 +177,7 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		}
 	}
 	if d == nil {
-		d = b.desktops[len(b.desktops)-1]
+		d = next
 		// Navigation may time out with a usable tab still on this desktop.
 		if tool == "browser_open" {
 			b.owners[agent] = d
@@ -190,7 +212,7 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	case <-d.Done:
 		return nil, errors.New(gone)
 	case result := <-reply:
-		if tool == "browser_stop" || result.Error == "Use browser_open first" {
+		if tool == "browser_stop" || result.Error == "Use browser_open first" || result.Error == NotShown {
 			b.mu.Lock()
 			delete(b.owners, agent)
 			b.mu.Unlock()

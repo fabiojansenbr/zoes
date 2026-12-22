@@ -220,3 +220,38 @@ func TestApprovedCommandStaysWithItsDesktopWithoutATab(t *testing.T) {
 		t.Fatal("reused approval")
 	}
 }
+
+func TestAChatOpensOnTheDesktopThatShowsIt(t *testing.T) {
+	var b Bridge
+	var asked []string
+	connect := func(name string, shows bool) {
+		d := &Desktop{}
+		d.Send = func(_ context.Context, r Request) error {
+			asked = append(asked, name)
+			if !shows {
+				b.Answer(d, r.ID, Result{Error: NotShown})
+			} else {
+				b.Answer(d, r.ID, Result{Value: json.RawMessage(`"` + name + `"`)})
+			}
+			return nil
+		}
+		b.Connect(d)
+	}
+	call := func(tool string) (string, error) {
+		asked = nil
+		v, err := b.Call(t.Context(), "a", tool, nil)
+		return string(v), err
+	}
+	connect("away", false)
+	if _, err := call("browser_open"); err == nil || err.Error() != NotShown {
+		t.Fatalf("no desktop shows the chat: %v", err)
+	}
+	connect("linked", true)
+	connect("newest", false)
+	if got, err := call("browser_open"); err != nil || got != `"linked"` || strings.Join(asked, " ") != "newest linked" {
+		t.Fatalf("opened on %s, asking %v: %v", got, asked, err)
+	}
+	if got, err := call("browser_snapshot"); err != nil || got != `"linked"` || len(asked) != 1 {
+		t.Fatalf("the tab moved to %s, asking %v: %v", got, asked, err)
+	}
+}

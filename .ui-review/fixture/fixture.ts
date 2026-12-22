@@ -35,6 +35,8 @@
 // FIXTURE_HOST_DELAY_MS delays each of devbox's replies, as a host over a real link answers.
 // FIXTURE_HOST_AGENTS=1 (with FIXTURE_HOST_FILES) also serves devbox's agent websocket, logged to pocketd-frames-devbox-ws.jsonl: a create there
 // starts an agent and echoes its prompt. devbox lists no terminals, so its chat doesn't open.
+// FIXTURE_HOST_BROWSER=1 (with FIXTURE_HOST_AGENTS and FIXTURE_ONE_SIDEBAR) has devbox's agent "search" use the desktop's browser once its chat is on
+// screen, its localhost:5173 being a page only devbox serves, behind a SOCKS port as pocketd's; each answer goes to stdout.
 // FIXTURE_HOST_LOCALS=1 (with FIXTURE_HOST_AGENTS) has devbox's pocketd keep Locals (locals.v1): it lists them and makes, renames and deletes them.
 // FIXTURE_CHAT=host-images (with FIXTURE_ONE_SIDEBAR and FIXTURE_MOVE=moved) gives the session on devbox a chat whose images are only there.
 // FIXTURE_HOST_WRITE_FAILS=1 refuses each file written to devbox's attachments folder.
@@ -540,7 +542,7 @@ const deleteTree = (f: { path: string; deleteBranch?: boolean }) => {
 };
 
 type HostTarget = { kind: "alias"; name: string; port?: number; user?: string } | { kind: "address"; addr: string; port: number; user?: string; keyFile?: string };
-type Host = { id: string; name: string; target: HostTarget; windows?: boolean; boat?: string; socket: string; link: { state: string; version?: string; uptime?: number; failure?: string } };
+type Host = { id: string; name: string; target: HostTarget; windows?: boolean; boat?: string; preview?: number; socket: string; link: { state: string; version?: string; uptime?: number; failure?: string } };
 const hostEntry = (id: string, name: string, target: HostTarget, link: Host["link"]): Host => ({ id, name, target, socket: join(pocket, "hosts", `${id}.sock`), link });
 const ONLINE = { state: "online", version: "1.4.2", uptime: 3 * 86_400 };
 const hosts: Host[] = process.env.FIXTURE_MACHINES ? [
@@ -1313,6 +1315,60 @@ if (process.env.FIXTURE_HOST_FILES) {
 // devbox's terminals: one per agent it starts, announced to each connection that listed them.
 const hostTerms: { id: string; cmd: string; args: string[]; cwd: string; local: string }[] = ONE_SIDEBAR ? [{ id: "search", cmd: "claude", args: [], cwd: "/home/dev/code/app-android-search", local: "" }] : [];
 const hostConns = new Set<{ write(s: string): unknown }>();
+
+// devbox's agent at the desktop's browser, for FIXTURE_HOST_BROWSER.
+const hostBrowserWaits = new Map<string, (result: any) => void>();
+let hostBrowserRan = false;
+const driveFromHost = async (ws: Ws) => {
+  if (hostBrowserRan) return;
+  hostBrowserRan = true;
+  let calls = 0;
+  const ask = (tool: string, args: object = {}) => new Promise<any>((done) => {
+    const id = `host-browser-${calls++}`;
+    hostBrowserWaits.set(id, done);
+    ws.send(JSON.stringify({ type: "browser.request", id, agentId: "search", tool, args, deadline: Date.now() + 30_000 }));
+  });
+  const log = (step: string, result: any) => console.log(`[devbox browser] ${step}: ${JSON.stringify(result).slice(0, 400)}`);
+  const open = () => ask("browser_open", { url: "http://localhost:5173/" });
+  let opened = await open();
+  while (opened.error?.startsWith("Show the calling chat")) await new Promise((r) => setTimeout(r, 500)), (opened = await open());
+  log("open", opened);
+  const steps: [string, object][] = [
+    ["browser_snapshot", {}],
+    ["browser_act", { action: "fill", selector: "#name", value: "Ada" }],
+    ["browser_act", { action: "click", selector: "#greet" }],
+    ["browser_snapshot", {}],
+    ["browser_screenshot", {}],
+    ["browser_open", { url: "http://192.168.0.1/" }],
+    ["browser_open", { url: "http://0.0.0.0:5173/" }],
+    ["request_secret", { command: ["/bin/cat"], fieldRef: "", secretRef: "zs_test", scope: "s", label: "Token", reason: "To sign in" }],
+    ["browser_record", { action: "start" }],
+    ["browser_act", { action: "scroll", delta: 200 }],
+    ["browser_record", { action: "stop" }],
+    ["browser_stop", {}],
+  ];
+  for (const [tool, args] of steps) {
+    await new Promise((r) => setTimeout(r, 300));
+    log(`${tool} ${JSON.stringify(args)}`, await ask(tool, args));
+  }
+  log("done", {});
+};
+// pocketd's preview port, reaching devbox's loopback: whatever a page asks for there is devbox's one page.
+const hostPreview = process.env.FIXTURE_HOST_BROWSER ? 24000 + (port % 1000) : undefined;
+if (hostPreview) {
+  const page = `<!doctype html><title>Devbox app</title><h1>Served by devbox</h1><input id="name"><button id="greet" onclick="out.textContent='Hello '+document.getElementById('name').value">Greet</button><p id="out"></p><div style="height:2000px"></div>`;
+  createServer((c) => {
+    let stage = 0;
+    c.on("error", () => {});
+    c.on("data", () => {
+      if (stage === 0) c.write(Buffer.from([5, 0]));
+      else if (stage === 1) c.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+      else c.end(`HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${page.length}\r\nConnection: close\r\n\r\n${page}`);
+      stage++;
+    });
+  }).listen(hostPreview, "127.0.0.1");
+  Object.assign(hosts.find((h) => h.id === "devbox") ?? {}, { preview: hostPreview });
+}
 if (process.env.FIXTURE_HOST_AGENTS) {
   const log = process.env.FIXTURE_LOG?.replace(/\.jsonl$/, "-devbox-ws.jsonl");
   const agents: typeof summaries = ONE_SIDEBAR ? [{ ...summaries[0], id: "search", terminalId: "search", cwd: "/home/dev/code/app-android-search", title: process.env.FIXTURE_MOVE === "moved" ? summaries[0].title : "Search sessions on every machine", status: "idle", chatOnly: true }] : [];
@@ -1331,9 +1387,11 @@ if (process.env.FIXTURE_HOST_AGENTS) {
       message(ws, raw) {
         const f = JSON.parse(raw.toString());
         if (log) appendFileSync(log, raw + "\n");
+        if (f.type === "browser.result") return hostBrowserWaits.get(f.id)?.(f.result);
         if (f.type === "hello") {
+          if (process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1")) setTimeout(() => driveFromHost(ws as unknown as Ws), 500);
           devboxSockets.add(ws as unknown as Ws);
-          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_HOST_BROWSER && f.caps?.includes("browser.v1") ? ["browser.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
           ws.send(JSON.stringify({ type: "agent.list", agents }));
           if (ONE_SIDEBAR) ws.send(JSON.stringify({ type: "agent.providers", providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) }));
           if (process.env.FIXTURE_HOST_LOCALS) ws.send(JSON.stringify({ type: "local.list", locals }));

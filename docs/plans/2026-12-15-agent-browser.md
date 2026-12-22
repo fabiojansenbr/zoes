@@ -2,11 +2,11 @@
 
 ## Goal
 
-A user asks the agent to test a web app. The user sees the page beside the chat, can intervene, and receives evidence from that very tab. Linux uses the embedded Chromium build, macOS uses WKWebView and Windows uses WebView2. Each desktop talks to its local pocketd. Phone and remote-host connections cannot claim these requests.
+A user asks the agent to test a web app. The user sees the page beside the chat, can intervene, and receives evidence from that very tab. Linux uses the embedded Chromium build, macOS uses WKWebView and Windows uses WebView2. Each desktop talks to its local pocketd and, since [Agents on a host](#agents-on-a-host), to the pocketd of each host it links over SSH. Phones cannot claim these requests.
 
 ## Delivery plan
 
-1. Add discoverable browser tools to the existing authenticated MCP server. Derive the session from the caller's terminal. Route a request to one local owner desktop over the existing socket with a negotiated capability, a unique ID, a deadline and at most one outstanding call per session. Never broadcast it to phones or save it in the event log.
+1. Add discoverable browser tools to the existing authenticated MCP server. Derive the session from the caller's terminal. Route a request to one owner desktop over the existing socket with a negotiated capability, a unique ID, a deadline and at most one outstanding call per session. Never broadcast it to phones or save it in the event log.
 2. Open a private tab directly for the visible calling session. Show an agent indicator and a stop button. Keep normal tabs, profiles and downloads out of scope. Stop control on request, close or disconnect. Keep main-frame navigation to HTTP(S) (see [Sharing the tab](#sharing-the-tab)). Pause access when the tab is hidden.
 3. Use CEF's in-process DevTools observer, WebView2's protocol API and WKWebView's script and snapshot APIs. Do not expose an HTTP debugging port or an arbitrary script/protocol tool. List visible controls and page text, act on a reference or unique CSS selector, emulate a viewport and collect recent console diagnostics. Treat page content as untrusted. Keep password values out of text snapshots.
 4. Save a PNG of the current viewport and record short, bounded MP4 demonstrations with FFmpeg. Report missing support and errors. Keep image bytes out of the socket and give the agent the local path. Screenshots and recordings can include any visible information.
@@ -38,11 +38,25 @@ The agent and its user share one tab, so the user can step in when the agent mee
 
 WKWebView and WebView2 learn of the user's input from a script in the page. A page can fake it, so it only holds the agent back and never opens a local address.
 
+## Agents on a host
+
+An agent that runs on an SSH host opens its tab in the desktop that shows its chat, as one on this machine does.
+
+- **Routing.** The desktop offers `browser.v1` to a host's pocketd too, over the link it already has. With several desktops linked, pocketd asks each one, the last to connect first, until one shows the chat; the tab then stays there. The answer goes back to the pocketd that asked. A dropped link ends only that host's tabs.
+- **`localhost` is the host's.** Chromium (Zoes on Linux) sends the tab's loopback through the host's preview port, in a private profile of its own. Without that port the page fails; it never falls back to this machine's servers. WKWebView and WebView2 tabs open public sites only.
+- **This machine's network is off limits.** `browser_open` refuses private addresses, `.local` names and `0.0.0.0` for a host's agent, and no page takes its tab there. The user still can. As elsewhere, this goes by the name in the address: a public name that resolves to a private address isn't caught.
+- **Files.** A screenshot or clip is copied to `attachments/browser` in pocketd's folder on the host, and the agent gets that path. If the copy fails, the file stays here and the error names it.
+- **Secrets.** A page's field works as for a local agent. A `command` destination is refused, since it would run here rather than on the host.
+
+Not covered: Windows hosts, whose owner connection is TCP, and Cloud machines.
+
 ## Repeatable checks
+
+- `.ui-review/scenarios/host-agent-browser.txt` has a host's agent use the browser. The fixture prints each answer as `[devbox browser]`.
 
 - From `packages/pocketd`, run `go test ./e2e -run TestABrowserTool` on Unix for the MCP round trip. Use `go test -race ./internal/browser ./internal/mcp ./internal/wsserver -run 'TestBrowser|TestOnlyTheChosen'` for routing and permission tests.
 - From `packages/desktop` on macOS or Windows, run `cargo run -p web --example browser_control`. On Linux add `--features cef` and point `LD_LIBRARY_PATH` at the directory containing `libcef.so`. This starts a temporary loopback fixture and a real browser. It exercises the form, console, viewport, PNG and MP4 capture, then checks that controls stop working after release.
 
 ## Follow-up
 
-Multi-host routing needs explicit target and artifact transfer semantics. Cross-origin sign-in, interacting inside nested frames, and attaching to an existing personal tab are outside this first delivery.
+A host's `localhost` in WKWebView and WebView2 tabs. Cross-origin sign-in, interacting inside nested frames, and attaching to an existing personal tab are outside this first delivery.

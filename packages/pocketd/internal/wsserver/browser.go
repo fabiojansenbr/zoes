@@ -13,8 +13,9 @@ import (
 	"pocketd/internal/proto"
 )
 
-// Linux and macOS identify the owner by PID. The Windows desktop
-// authenticates with its owner token over a local AF_UNIX socket.
+// Linux and macOS identify the owner by PID, which for a desktop linked over SSH
+// is its sshd's. The Windows desktop authenticates with its owner token over a
+// local AF_UNIX socket.
 func browserOwner(who peer.Principal, ctx context.Context) bool {
 	if who.Kind != peer.Owner {
 		return false

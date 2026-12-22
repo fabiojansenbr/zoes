@@ -2,7 +2,7 @@
 //! travel over the local link. A credential is never a chat draft.
 use crate::{desktop::Desktop, util::now_ms};
 use agents::{
-    browser::Request,
+    browser::{NOT_SHOWN, Request},
     credential::{self, Lease, Session, Value},
 };
 use gpui_kit::{
@@ -48,7 +48,19 @@ impl Card {
     }
 }
 
+/// Whether `req` names a program of a host's: it would run here, on a machine its agent isn't on.
+fn runs_elsewhere(req: &Request) -> bool {
+    hosts::session::untag(&req.agent_id).0.is_some() && !req.args["command"].is_null()
+}
+
 impl Desktop {
+    /// Tells `agent`'s pocketd how its private request went.
+    fn answer_private(&self, agent: &str, request: &str, ok: bool) {
+        if let Some(out) = self.outbox.of_agent(agent) {
+            out.browser_result(request, Ok(json!({"ok":ok})));
+        }
+    }
+
     fn private_visible(&self, agent: &str, cx: &App) -> bool {
         !self.agents.observe_only()
             && self.overlay.is_none()
@@ -57,13 +69,16 @@ impl Desktop {
     }
 
     pub(crate) fn private_request(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
-        let out = self.outbox.local.clone();
+        let Some(out) = self.outbox.of_agent(&req.agent_id) else { return };
         let refuse = || out.browser_result(&req.id, Ok(json!({"ok":false})));
-        if !self.private_visible(&req.agent_id, cx) {
-            return refuse();
-        }
         if req.tool == "use_secret" {
+            if !self.private_visible(&req.agent_id, cx) {
+                return refuse();
+            }
             return self.use_private(req, cx);
+        }
+        if !self.private_visible(&req.agent_id, cx) || runs_elsewhere(&req) {
+            return out.browser_result(&req.id, Err(NOT_SHOWN.into()));
         }
         let Some(summary) = self.agents.get(&req.agent_id) else { return refuse() };
         let session = Session::from(summary);
@@ -105,7 +120,7 @@ impl Desktop {
     fn show_private(&mut self, req: Request, session: Session, destination: Destination, window: &mut Window, cx: &mut Context<Self>) {
         let id = req.agent_id.clone();
         if req.expired() || !self.private_visible(&id, cx) || !self.agents.get(&id).is_some_and(|s| session == Session::from(s)) {
-            return self.outbox.local.browser_result(&req.id, Ok(json!({"ok":false})));
+            return self.answer_private(&id, &req.id, false);
         }
         let input = cx.new(|cx| {
             InputState::new(window, cx).masked(true).placeholder("Enter privately").validate(|text, _| text.len() <= 1024 && !text.contains(['\r', '\n', '\0']))
@@ -134,7 +149,7 @@ impl Desktop {
                 let asking = matches!(card.state, State::Asking(_));
                 card.state = State::Expired;
                 if asking {
-                    d.outbox.local.browser_result(&request, Ok(json!({"ok":false})));
+                    d.answer_private(&agent, &request, false);
                 }
                 cx.notify();
             })
@@ -156,7 +171,7 @@ impl Desktop {
         let reference = card.reference().to_owned();
         let scope = card.request.args["scope"].as_str().unwrap_or_default().to_owned();
         card.state = State::Ready(Lease::new(reference.clone(), scope, value, Instant::now()));
-        self.outbox.local.browser_result(request, Ok(json!({"ok":true})));
+        self.answer_private(id, request, true);
         self.private_timer(id.into(), reference, credential::LIFETIME, true, cx);
         cx.notify()
     }
@@ -164,7 +179,12 @@ impl Desktop {
     /// Ends `request`, whose caller has gone: an interrupted tool must not leave an actionable card behind. A value on
     /// its way to its destination isn't recalled, and answers once it is done.
     pub(crate) fn withdraw_private(&mut self, agent: &str, request: &str, cx: &mut Context<Self>) {
-        let refuse = || self.outbox.local.browser_result(request, Ok(json!({"ok":false})));
+        let out = self.outbox.of_agent(agent);
+        let refuse = || {
+            if let Some(out) = &out {
+                out.browser_result(request, Ok(json!({"ok":false})));
+            }
+        };
         if self.chats.validating_private.get(agent).is_some_and(|id| id == request) {
             self.chats.validating_private.remove(agent);
             refuse();
@@ -182,19 +202,21 @@ impl Desktop {
 
     pub(crate) fn cancel_private(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(request) = self.chats.validating_private.remove(id) {
-            self.outbox.local.browser_result(&request, Ok(json!({"ok":false})));
+            self.answer_private(id, &request, false);
         }
         if let Some(card) = self.chats.private.remove(id) {
             if matches!(card.state, State::Asking(_)) {
-                self.outbox.local.browser_result(&card.request.id, Ok(json!({"ok":false})));
+                self.answer_private(id, &card.request.id, false);
             }
             cx.notify();
         }
     }
 
-    pub(crate) fn clear_private(&mut self, cx: &mut Context<Self>) {
-        self.chats.validating_private.clear();
-        for card in self.chats.private.values_mut() {
+    /// Ends the requests of `host`'s agents, or this machine's, whose pocketd went away.
+    pub(crate) fn clear_private(&mut self, host: Option<&str>, cx: &mut Context<Self>) {
+        let theirs = |agent: &str| hosts::session::untag(agent).0 == host;
+        self.chats.validating_private.retain(|agent, _| !theirs(agent));
+        for (_, card) in self.chats.private.iter_mut().filter(|(agent, _)| theirs(agent)) {
             card.state = State::Expired;
         }
         cx.notify();
@@ -209,7 +231,7 @@ impl Desktop {
     }
 
     fn use_private(&mut self, req: Request, cx: &mut Context<Self>) {
-        let out = self.outbox.local.clone();
+        let Some(out) = self.outbox.of_agent(&req.agent_id) else { return };
         let refuse = || out.browser_result(&req.id, Ok(json!({"ok":false})));
         let Some(card) = self.chats.private.get_mut(&req.agent_id) else { return refuse() };
         if !self.agents.get(&req.agent_id).is_some_and(|s| card.current(s)) {
@@ -333,5 +355,22 @@ impl Desktop {
                 .child(actions),
         );
         Some(div().flex().justify_center().px(px(20.)).pb(px(14.)).child(block))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::runs_elsewhere;
+    use agents::browser::Request;
+    use serde_json::json;
+
+    #[test]
+    fn a_hosts_program_never_takes_a_secret_here() {
+        let request = |agent: &str, args| Request { id: "1".into(), agent_id: agent.into(), tool: "request_secret".into(), args, deadline: 0 };
+        // pocketd sends the destination not asked for as null or empty.
+        let (program, field) = (json!({"command":["/bin/cat"],"fieldRef":""}), json!({"command":null,"fieldRef":"f1"}));
+        assert!(runs_elsewhere(&request("devbox/a1", program.clone())));
+        assert!(!runs_elsewhere(&request("devbox/a1", field)));
+        assert!(!runs_elsewhere(&request("a1", program)));
     }
 }
