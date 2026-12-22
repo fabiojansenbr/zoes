@@ -23,7 +23,7 @@ pub use link::link_at;
 pub use offscreen::{Button, Cursor, Frame, Input, Mods};
 pub use page::{Edit, Event, Page, Parent, Rect};
 #[cfg(chromium)]
-pub use page::{Gpu, Texture, pump, set_gpu, set_profile, set_reach, set_waker, subprocess};
+pub use page::{Gpu, Texture, pump, set_draw_limit, set_gpu, set_profile, set_reach, set_waker, subprocess};
 pub use pick::Element;
 pub use reach::{REACHES_HOSTS, Reach};
 
@@ -54,9 +54,11 @@ mod no_engine {
 
     pub fn set_reach(_: &str, _: Option<u16>) {}
 
+    pub fn set_draw_limit(_: Option<u32>) {}
+
     pub fn pump() -> std::time::Duration {
         std::time::Duration::from_secs(3600)
     }
 }
 #[cfg(not(chromium))]
-pub use no_engine::{pump, set_profile, set_reach, set_waker, subprocess};
+pub use no_engine::{pump, set_draw_limit, set_profile, set_reach, set_waker, subprocess};

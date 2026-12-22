@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub use engine::{Gpu, pump, set_gpu, set_profile, set_reach, set_waker, subprocess};
+pub use pace::set_draw_limit;
 
 /// No range: an input method's text goes where the caret is. CEF reads a null range as the empty one at 0.
 const NO_RANGE: cef::Range = cef::Range { from: u32::MAX, to: u32::MAX };
@@ -105,6 +106,8 @@ struct Shared {
     downloads: Cell<bool>,
     /// When the user last pressed, typed or edited in the page.
     touched: Cell<Option<Instant>>,
+    /// When the user's input last went to the page.
+    input: Cell<Option<Instant>>,
     pace: pace::Pace,
 }
 
@@ -112,6 +115,11 @@ impl Shared {
     fn touch(&self) {
         self.touched.set(Some(Instant::now()));
         self.control.steer.touch();
+    }
+
+    /// Frames a second the app takes of the page while it draws it.
+    fn seen(&self) -> i32 {
+        pace::seen(self.input.get().map(|at| at.elapsed()), self.control.steer.recording())
     }
 
     /// Whether the page painted a frame the app hasn't drawn yet.
@@ -162,7 +170,7 @@ fn open(url: &str, shared: &Rc<Shared>, context: Option<&cef::RequestContext>) -
     let gpu = engine::gpu();
     let window = WindowInfo { windowless_rendering_enabled: 1, shared_texture_enabled: gpu.is_some() as _, ..Default::default() };
     *shared.gpu.borrow_mut() = gpu;
-    let settings = BrowserSettings { windowless_frame_rate: shared.pace.rate(), ..Default::default() };
+    let settings = BrowserSettings { windowless_frame_rate: shared.pace.opened(shared.seen()), ..Default::default() };
     let mut client = handlers::client(shared.clone());
     cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, context.cloned().as_mut())
         .ok_or_else(|| Error("Chromium didn't open the page".into()))
@@ -214,6 +222,7 @@ impl Page {
             saving: RefCell::default(),
             downloads: Cell::new(true),
             touched: Cell::new(None),
+            input: Cell::new(None),
             pace: Default::default(),
         });
         let browser = open(url, &shared, context.as_ref())?;
@@ -409,9 +418,9 @@ impl Page {
         self.shared.frame.take()
     }
 
-    /// The app is drawing the page, so it paints at its full rate.
+    /// The app is drawing the page, so it paints as often as the app draws.
     fn drawn(&self) {
-        if let Some(rate) = self.shared.pace.drawn()
+        if let Some(rate) = self.shared.pace.drawn(self.shared.seen())
             && let Some(host) = self.host()
         {
             host.set_windowless_frame_rate(rate);
@@ -434,6 +443,7 @@ impl Page {
 
     pub fn send(&self, input: Input) {
         let Some(host) = self.host() else { return };
+        self.shared.input.set(Some(Instant::now()));
         let mouse = |x: f32, y: f32, flags: u32| MouseEvent { x: x.round() as _, y: y.round() as _, modifiers: flags };
         let kind = |b: Button| match b {
             Button::Left => MouseButtonType::LEFT,
