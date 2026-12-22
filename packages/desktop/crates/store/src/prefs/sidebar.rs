@@ -37,10 +37,23 @@ pub enum InboxSort {
     Oldest,
 }
 
+/// Where the sidebar keeps the page buttons, and with them how it lists projects.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Pages {
+    /// A rail of their own at the window's left; projects list as the user sorts them.
+    #[default]
+    Rail,
+    /// A bar under the list; projects and their threads list by recency, those at work first.
+    Bottom,
+}
+
 /// Sidebar and inbox.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(default)]
 pub struct Sidebar {
+    #[serde(deserialize_with = "crate::lenient")]
+    pub pages: Pages,
     #[serde(deserialize_with = "crate::lenient")]
     pub sort: SessionSort,
     pub details: Details,
@@ -65,6 +78,7 @@ pub struct Sidebar {
 impl Default for Sidebar {
     fn default() -> Self {
         Self {
+            pages: Pages::default(),
             sort: SessionSort::default(),
             details: Details::default(),
             jump_hints: true,
@@ -86,6 +100,12 @@ mod tests {
     fn an_unknown_sort_falls_back_alone() {
         let s: Sidebar = serde_json::from_str(r#"{"sort":"random","jump_hints":false,"inbox_filter":"needsYou"}"#).unwrap();
         assert_eq!((s.sort, s.jump_hints), (SessionSort::Newest, false));
+    }
+
+    #[test]
+    fn the_page_buttons_place_is_kept_and_an_unknown_one_falls_back_to_the_rail() {
+        let pages = |json: &str| serde_json::from_str::<Sidebar>(json).unwrap().pages;
+        assert_eq!([r#"{"pages":"bottom"}"#, r#"{"pages":"top"}"#, "{}"].map(pages), [Pages::Bottom, Pages::Rail, Pages::Rail]);
     }
 
     #[test]

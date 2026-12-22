@@ -41,7 +41,8 @@ impl EventEmitter<HeaderEvent> for ProjectsHeader {}
 
 #[derive(PartialEq)]
 pub(crate) struct HeaderFrame {
-    pub(crate) sort: Sort,
+    /// How the user has the list sorted; `None` where the sidebar sorts it itself.
+    pub(crate) sort: Option<Sort>,
     pub(crate) group_by: GroupBy,
     pub(crate) host: Option<String>,
 }
@@ -243,7 +244,9 @@ impl ProjectsHeader {
                 .flex()
                 .flex_col()
                 .child(submenu("aside-group-by", "metric-layers", "Group by", OrganizeMenu::GroupBy))
-                .child(submenu("aside-sort", "arrow-down-wide-narrow", if by_project { "Sort projects" } else { "Sort sessions" }, OrganizeMenu::Sort))
+                .when(sort.is_some(), |d| {
+                    d.child(submenu("aside-sort", "arrow-down-wide-narrow", if by_project { "Sort projects" } else { "Sort sessions" }, OrganizeMenu::Sort))
+                })
                 .when(by_project, |d| {
                     d.child(ui::menu_divider())
                         .child(action("aside-new-group", "folder-plus", "New group", HeaderEvent::NewGroup))
@@ -267,12 +270,12 @@ impl ProjectsHeader {
                             ui::menu_pick_text(format!("aside-group-by-{label}"), i18n::t(label), g == group_by).on_click(pick(HeaderEvent::GroupBy(g)))
                         })))
                     }
-                    OrganizeMenu::Sort => {
+                    OrganizeMenu::Sort => sort.map(|sort| {
                         let sorts = [(Sort::Manual, "Manual"), (Sort::Name, "Name"), (Sort::Recent, "Recent activity")];
-                        Some(panel.mt(px(32.)).children(sorts.map(|(s, label)| {
+                        panel.mt(px(32.)).children(sorts.map(|(s, label)| {
                             ui::menu_pick_text(format!("aside-sort-{label}"), i18n::t(label), s == sort).on_click(pick(HeaderEvent::Sort(s)))
-                        })))
-                    }
+                        }))
+                    }),
                 };
             let body = div()
                 .id("aside-organize-box")

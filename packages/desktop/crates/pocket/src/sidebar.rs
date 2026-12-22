@@ -1,6 +1,7 @@
 pub(crate) mod aside;
 pub(crate) mod column;
 pub(crate) mod drawer;
+mod facts;
 mod filter;
 pub(crate) mod fold;
 pub(crate) mod header;
@@ -10,6 +11,7 @@ pub(crate) mod merged;
 pub(crate) mod open;
 mod project_preview;
 pub(crate) mod rail;
+mod recency;
 pub(crate) mod rename;
 mod reorder;
 pub(crate) mod row_menu;
@@ -31,6 +33,7 @@ use crate::sidebar::fold::{Closing, Fold};
 use crate::sidebar::header::{HeaderEvent, ProjectsHeader};
 use crate::sidebar::machine_menu::MachineMenu;
 use crate::sidebar::rail::Rail;
+use crate::sidebar::recency::Recency;
 use crate::sidebar::rename::Rename;
 use crate::sidebar::reorder::Reorder;
 use crate::sidebar::sections::{Kind, Organize, TreeRow};
@@ -38,7 +41,7 @@ use crate::sidebar::sessions::SessionList;
 use crate::sidebar::tree_card::Hover;
 use crate::spaces::Space;
 use crate::status::{self, Card};
-use crate::util::{ago_long, basename, now_ms};
+use crate::util::basename;
 use agents::Agents;
 use agents::hosts::Link;
 use aside::{AsideFrame, Body, CardFrame, MachineMark, RowMark, SidebarEvent, Tools, TreeFrame};
@@ -48,6 +51,7 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+use store::prefs::sidebar::Pages;
 use theme::*;
 
 /// Whether `cards` hold a Bot's session, which marks its checkout's row with the bot icon.
@@ -203,6 +207,7 @@ pub struct Sidebar {
     pub(crate) header: Entity<ProjectsHeader>,
     pub(crate) organize: Organize,
     pub(crate) closing: Closing,
+    recency: Recency,
     /// Set only while the sidebar draws; see `Desktop::placed`.
     pub(crate) placement: RefCell<Option<Placement>>,
     frame: Option<AsideFrame>,
@@ -234,6 +239,7 @@ impl Sidebar {
             header,
             organize: Organize::default(),
             closing: Closing::default(),
+            recency: Recency::default(),
             placement: RefCell::default(),
             frame: None,
             lead: Glide::default().response(LEAD_RESPONSE),
@@ -444,7 +450,26 @@ impl Desktop {
         if self.screen == Screen::Settings {
             return 0.;
         }
-        lead_width(self.sidebar.read(cx).lead.at(), RAIL + self.aside_width())
+        lead_width(self.sidebar.read(cx).lead.at(), self.rail_width() + self.aside_width())
+    }
+
+    /// Whether the page buttons have the rail to themselves, rather than a bar under the sidebar's list.
+    pub(super) fn has_rail(&self) -> bool {
+        self.store.sidebar.pages == Pages::Rail
+    }
+
+    /// Whether the sidebar lists projects by recency, those at work first, rather than as the user sorts them.
+    pub(super) fn by_recency(&self) -> bool {
+        !self.has_rail()
+    }
+
+    pub(super) fn rail_width(&self) -> f32 {
+        if self.has_rail() { RAIL } else { 0. }
+    }
+
+    /// The rail as a column of its own.
+    pub(super) fn rail_column(&self, cx: &App) -> Option<Div> {
+        self.has_rail().then(|| div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL))))
     }
 
     /// The lead column: the rail and the sidebar beside it, and nothing in Focus. They keep their width as it narrows,
@@ -464,11 +489,13 @@ impl Desktop {
                 self.sync_aside(cx);
             }
         }
-        let rail = div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL)));
+        let rail = self.rail_column(cx);
         let column = if listed {
             let head = region::cached(&self.sidebar, StyleRefinement::default().w(px(wide)).flex_none().h(px(HEADER)));
             let list = region::cached(&self.bot_screens.list, StyleRefinement::default().w(px(wide)).flex_1().min_h_0());
-            div().w(px(wide)).h_full().flex().flex_col().child(head).child(list).into_any_element()
+            let pages =
+                (!self.has_rail()).then(|| div().flex_none().px(px(8.)).pb(px(10.)).bg(nav_fill()).child(rail::bottom_bar(&self.sidebar.read(cx).rail)));
+            div().w(px(wide)).h_full().flex().flex_col().child(head).child(list).children(pages).into_any_element()
         } else {
             region::cached(&self.sidebar, region::column(wide))
         };
@@ -478,9 +505,9 @@ impl Desktop {
             .flex()
             .flex_none()
             .h_full()
-            .w(px(lead_width(at, RAIL + wide)))
+            .w(px(lead_width(at, self.rail_width() + wide)))
             .overflow_hidden()
-            .when(out, |d| d.child(rail).child(side))
+            .when(out, |d| d.children(rail).child(side))
             .when(lights_drawn_in_lead(HAS_LIGHTS, at), |d| d.child(drawer::drawn_lights(self.store.appearance.zoom_factor(), window)))
     }
 
@@ -498,7 +525,10 @@ impl Desktop {
     pub(crate) fn sync_aside(&self, cx: &mut Context<Self>) {
         self.machine_menu_set(cx);
         self.projects_header(cx);
-        let frame = self.placed(cx, |cx| self.aside_frame(false, cx));
+        let frame = self.placed(cx, |cx| {
+            self.sync_recency(cx);
+            self.aside_frame(false, cx)
+        });
         self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
     }
 
@@ -514,7 +544,8 @@ impl Desktop {
         let reduce_motion = cx.reduce_motion();
         let query = self.sidebar.read(cx).query(cx);
         let sidebar = self.sidebar.read(cx);
-        let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.layout, sidebar.lead.at(), sidebar.drawer.open);
+        let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.has_rail(), self.layout, sidebar.lead.at(), sidebar.drawer.open);
+        let pages = (!self.has_rail()).then(|| sidebar.rail.clone());
         AsideFrame {
             width: self.aside_width(),
             // The session pane already leaves an 8px gutter beside the docked sidebar.
@@ -523,9 +554,11 @@ impl Desktop {
             reduce_motion,
             scratch: if head_only { None } else { self.scratch_frame(&query, cx) },
             body: if head_only { Body::Empty(String::new()) } else { self.body_frame(&query, cx) },
-            collapse: title.toggle,
+            toggle: title.toggle,
+            pages,
+            by_recency: self.by_recency(),
             rule: title.rule,
-            head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
+            head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.has_rail(), self.store.appearance.zoom_factor()),
             tools: self
                 .tools_in_aside(cx)
                 .then(|| Tools { unseen: crate::inbox::count(&self.agents), inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx) }),
@@ -566,16 +599,19 @@ impl Desktop {
         let key = row.key.as_str();
         let selected = current == Some(key);
         let hovered = self.sidebar.read(cx).hover.shows(key).is_some();
-        let when = || self.tree_cards(p, key, cx).iter().map(|c| c.at).max().map(|at| ago_long(at, now_ms())).filter(|w| !w.is_empty());
         let lit = self.sidebar.read(cx).lit(cx, self.aside.merges.id_of(p), Some(key));
         let base = |label: String, state, mark, pr, renames, menus, shows_pr: bool| TreeFrame {
             project: p.to_string(),
             key: key.to_string(),
             was: row_was(&self.renames, key, &label),
-            card: hovered.then(|| CardFrame {
-                pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
-                when: when(),
-                ticket: crate::bots::origin::tree_ticket_line(&self.agents, key),
+            card: hovered.then(|| {
+                let cards = self.tree_cards(p, key, cx);
+                CardFrame {
+                    pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
+                    when: facts::last_moved(&cards),
+                    ticket: crate::bots::origin::tree_ticket_line(&self.agents, key),
+                    facts: if self.has_rail() { vec![] } else { self.tree_facts(p, row, cards, cx) },
+                }
             }),
             label,
             tip: row.tip.clone(),
