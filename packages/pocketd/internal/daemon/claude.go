@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"pocketd/internal/claude"
@@ -555,8 +556,8 @@ func (d *Daemon) tail(pr *presence, path, hookModel string, resumed bool, shown 
 	return d.tailWithin(pr, path, hookModel, resumed, shown, span{})
 }
 
-// replayPatience is how long, in all, reading what a transcript already holds waits for clients to take its items. A
-// client that stopped reading costs it once, and is dropped as it would be without the wait.
+// replayPatience is how long, in all, reading what transcripts already hold waits for each client that falls behind,
+// until it catches up. A client that stopped reading costs it once, and is dropped as it would be without the wait.
 const replayPatience = time.Second
 
 // span bounds what tailWithin reads of a transcript shared with a fork.
@@ -583,12 +584,19 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		defer close(done)
 		subs := claude.NewSubagents(path)
 		// A call's sub-agents are read only once the call is in, and before what follows it, so their items sit under it.
+		var replaying atomic.Bool
 		var record func([]timeline.Event)
 		record = func(events []timeline.Event) {
 			for _, e := range events {
 				pr.a.Record(e)
 				if e.Kind == "tool_start" {
-					subs.Spawned(e.ToolUseID, record)
+					// What its sub-agent already wrote comes at once too.
+					subs.Spawned(e.ToolUseID, func(events []timeline.Event) {
+						if replaying.Load() {
+							d.Agents.Drain(ctx, replayPatience)
+						}
+						record(events)
+					})
 				}
 				if e.Kind == "tool_background" && e.Run != "" {
 					subs.Workflow(e.ToolUseID, e.Run)
@@ -615,10 +623,10 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		var read int64
 		used, window := int64(-1), int64(0)
 		var turns claude.Turns
-		patience := replayPatience
 		claude.Tail(ctx, path, func(line []byte) {
+			replaying.Store(read < replay)
 			if read < replay {
-				patience -= d.Agents.Drain(ctx, patience)
+				d.Agents.Drain(ctx, replayPatience)
 			}
 			pr.tailing.Lock()
 			defer pr.tailing.Unlock()

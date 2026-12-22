@@ -55,7 +55,7 @@ func TestASubagentsItemReachesOnlySubscribersThatTakeThem(t *testing.T) {
 	}
 }
 
-func TestDrainWaitsForASubscriberFarBehindUntilItCatchesUpOrTheLimit(t *testing.T) {
+func TestDrainWaitsForASubscriberFarBehindUntilItCatchesUpOrItsPatienceIsSpent(t *testing.T) {
 	h := New()
 	ch, _ := h.Subscribe()
 	for range buffer / 2 {
@@ -76,5 +76,72 @@ func TestDrainWaitsForASubscriberFarBehindUntilItCatchesUpOrTheLimit(t *testing.
 	time.AfterFunc(10*time.Millisecond, func() { <-ch })
 	if d := h.Drain(t.Context(), time.Minute); d == 0 || d > 10*time.Second {
 		t.Fatalf("waited %v for one that caught up", d)
+	}
+}
+
+func TestASubscriberThatStoppedReadingCostsDrainItsPatienceOnce(t *testing.T) {
+	h := New()
+	h.Subscribe()
+	reading, _ := h.Subscribe()
+	for range buffer/2 + 1 {
+		h.Publish(1)
+		<-reading
+	}
+	if d := h.Drain(t.Context(), 20*time.Millisecond); d < 20*time.Millisecond {
+		t.Fatalf("waited only %v for one that doesn't read", d)
+	}
+	if d := h.Drain(t.Context(), 20*time.Millisecond); d != 0 {
+		t.Fatalf("waited %v more for one whose patience was spent", d)
+	}
+	for range buffer/2 + 1 {
+		h.Publish(1)
+	}
+	time.AfterFunc(10*time.Millisecond, func() { <-reading })
+	if d := h.Drain(t.Context(), time.Minute); d == 0 || d > 10*time.Second {
+		t.Fatalf("waited %v for the one that reads, beside one that stopped", d)
+	}
+}
+
+func TestASubscriberThatReadsTooSlowlySpendsItsPatienceToo(t *testing.T) {
+	h := New()
+	ch, _ := h.Subscribe()
+	for range buffer / 2 {
+		h.Publish(1)
+	}
+	// Reads so slowly that Drain has to wait for every item.
+	go func() {
+		for t.Context().Err() == nil {
+			if len(ch) > buffer/2 {
+				<-ch
+			}
+			time.Sleep(100 * time.Microsecond)
+		}
+	}()
+	var waited time.Duration
+	for range 400 {
+		h.Publish(1)
+		waited += h.Drain(t.Context(), 20*time.Millisecond)
+	}
+	if waited < 20*time.Millisecond || waited > 100*time.Millisecond {
+		t.Fatalf("waited %v in all for one with 20ms of patience", waited)
+	}
+}
+
+func TestDrainsThatWaitAtOnceSpendASubscribersPatienceOnce(t *testing.T) {
+	h := New()
+	h.Subscribe()
+	for range buffer/2 + 1 {
+		h.Publish(1)
+	}
+	waited := make(chan time.Duration)
+	for range 4 {
+		go func() { waited <- h.Drain(t.Context(), 100*time.Millisecond) }()
+	}
+	var longest time.Duration
+	for range 4 {
+		longest = max(longest, <-waited)
+	}
+	if longest < 90*time.Millisecond {
+		t.Fatalf("four at once waited only %v for one with 100ms of patience", longest)
 	}
 }

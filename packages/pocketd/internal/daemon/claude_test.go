@@ -114,27 +114,55 @@ func TestSessionStartBindsTheClaudeThatSentIt(t *testing.T) {
 }
 
 func TestAClientReadingAlongIsNotDroppedAsALongTranscriptOpens(t *testing.T) {
-	d, h := newDaemon(t), hub.New()
-	d.Agents = agent.NewRegistry(h)
-	_, pr := claudeIn(t, d)
 	const said = 1600 // past what the hub keeps for a client
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	os.WriteFile(path, []byte(strings.Repeat(userLine("hi")+"\n", said)+userLine("the last")+"\n"), 0o600)
-	msgs, stop := h.Subscribe()
-	defer stop()
-	hookFrom(d, pr, sessionStart("s1", path))
-	for limit := time.After(20 * time.Second); ; time.Sleep(100 * time.Microsecond) {
-		select {
-		case raw, ok := <-msgs:
-			if !ok {
-				t.Fatal("the client was dropped")
+	line := func(text string) string {
+		return `{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"` + text + `"}]}}` + "\n"
+	}
+	for _, c := range []struct {
+		name        string
+		ofASubagent bool
+	}{
+		{name: "the agent's own"},
+		{name: "a sub-agent's", ofASubagent: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, h := newDaemon(t), hub.New()
+			d.Agents = agent.NewRegistry(h)
+			_, pr := claudeIn(t, d)
+			dir := t.TempDir()
+			path := filepath.Join(dir, "s.jsonl")
+			if c.ofASubagent {
+				os.MkdirAll(filepath.Join(dir, "s", "subagents"), 0o700)
+				os.WriteFile(filepath.Join(dir, "s", "subagents", "agent-a1.meta.json"), []byte(`{"toolUseId":"t1"}`), 0o600)
+				os.WriteFile(filepath.Join(dir, "s", "subagents", "agent-a1.jsonl"), []byte(strings.Repeat(line("hi"), said)+line("the last")), 0o600)
+				os.WriteFile(path, []byte(userLine("go")+"\n"+`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Task","input":{}}]}}`+"\n"), 0o600)
+			} else {
+				os.WriteFile(path, []byte(strings.Repeat(userLine("hi")+"\n", said)+userLine("the last")+"\n"), 0o600)
 			}
-			if bytes.Contains(raw, []byte("the last")) && bytes.Contains(raw, []byte("agent.stream")) {
-				return
+			subscribe := h.Subscribe
+			if c.ofASubagent {
+				subscribe = h.SubscribeSubagents
 			}
-		case <-limit:
-			t.Fatal("the last prompt never came")
-		}
+			msgs, stop := subscribe()
+			defer stop()
+			hookFrom(d, pr, sessionStart("s1", path))
+			for limit := time.After(20 * time.Second); ; {
+				// A client slower than the replay, at a pace no timer stretches: a sleep this short can take ten times as long.
+				for took := time.Now(); time.Since(took) < 100*time.Microsecond; {
+				}
+				select {
+				case raw, ok := <-msgs:
+					if !ok {
+						t.Fatal("the client was dropped")
+					}
+					if bytes.Contains(raw, []byte("the last")) && bytes.Contains(raw, []byte("agent.stream")) {
+						return
+					}
+				case <-limit:
+					t.Fatal("the last item never came")
+				}
+			}
+		})
 	}
 }
 
