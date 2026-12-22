@@ -20,6 +20,7 @@ mod input;
 mod library;
 #[cfg(target_os = "macos")]
 mod nsapp;
+mod pace;
 #[cfg(target_os = "macos")]
 use framework as library;
 
@@ -104,12 +105,18 @@ struct Shared {
     downloads: Cell<bool>,
     /// When the user last pressed, typed or edited in the page.
     touched: Cell<Option<Instant>>,
+    pace: pace::Pace,
 }
 
 impl Shared {
     fn touch(&self) {
         self.touched.set(Some(Instant::now()));
         self.control.steer.touch();
+    }
+
+    /// Whether the page painted a frame the app hasn't drawn yet.
+    fn undrawn(&self) -> bool {
+        self.fresh.get() || self.frame.borrow().is_some()
     }
 
     fn show(&self, frame: crate::Frame) {
@@ -155,7 +162,7 @@ fn open(url: &str, shared: &Rc<Shared>, context: Option<&cef::RequestContext>) -
     let gpu = engine::gpu();
     let window = WindowInfo { windowless_rendering_enabled: 1, shared_texture_enabled: gpu.is_some() as _, ..Default::default() };
     *shared.gpu.borrow_mut() = gpu;
-    let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
+    let settings = BrowserSettings { windowless_frame_rate: shared.pace.rate(), ..Default::default() };
     let mut client = handlers::client(shared.clone());
     cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, context.cloned().as_mut())
         .ok_or_else(|| Error("Chromium didn't open the page".into()))
@@ -207,6 +214,7 @@ impl Page {
             saving: RefCell::default(),
             downloads: Cell::new(true),
             touched: Cell::new(None),
+            pace: Default::default(),
         });
         let browser = open(url, &shared, context.as_ref())?;
         engine::PAGES.set(engine::PAGES.get() + 1);
@@ -224,6 +232,7 @@ impl Page {
     /// The page's newest frame on the GPU, and the open popup's with where it sits; `None` while frames come as
     /// pixels ([`Self::take_frame`]).
     pub fn textures(&self) -> Option<(Texture, Option<(Texture, Rect)>)> {
+        self.drawn();
         if self.shared.failed.replace(false) {
             self.reopen_without_textures();
             return None;
@@ -396,7 +405,17 @@ impl Page {
 
     /// The newest picture of the page, if it drew one since the last taken.
     pub fn take_frame(&self) -> Option<crate::Frame> {
+        self.drawn();
         self.shared.frame.take()
+    }
+
+    /// The app is drawing the page, so it paints at its full rate.
+    fn drawn(&self) {
+        if let Some(rate) = self.shared.pace.drawn()
+            && let Some(host) = self.host()
+        {
+            host.set_windowless_frame_rate(rate);
+        }
     }
 
     pub fn cursor(&self) -> Cursor {
