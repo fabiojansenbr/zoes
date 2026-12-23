@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.104
+
+- A message from another session reaches an agent while it works (#993): (4b31ec2b4)
+- An animated page paints half as often while the Zoes window is out of focus (#985): (c29c096e9)
+- feat(desktop): remember effort for each model in the picker (#992): (03e98d234)
+- Zoes docs link to matching sections and export Markdown for agents (#991): (740b15a68)
+- Undecodable input method text no longer crashes the app on Linux (#990): (cc49fefe4)
+- The chat queue tray folds to one line (#989): (d8a6ad636)
+- A page animating in the browser redraws only its own pane (#983): (34224117d)
+- Sidebar has a New session row, three groupings, and drags that slide (#978): (59d600161)
+- The update cover opens onto an app that is ready to use (#982): (f138ce5e2)
+- Show token usage under completed replies (#979): (7c19cf840)
+- Android emulators on the Simulator canvas play smoothly (#975): (7c504892c)
+
 ## 0.1.103
 
 - Windows releases sign their update manifest again (#973): (3b481ece9)
