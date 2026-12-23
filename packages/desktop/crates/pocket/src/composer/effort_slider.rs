@@ -48,7 +48,8 @@ pub(crate) struct EffortSlider {
     labels: Vec<SharedString>,
     /// The level last committed here. It outlives the drag: a chat's effort takes a poll to come back, and the thumb
     /// would spring back to the old one until then.
-    picked: Option<String>,
+    pub(super) picked: Option<String>,
+    pub(super) commit_unchanged: bool,
     /// The level the labels and colour name: the committed one, or the one under a drag.
     shown: Option<usize>,
     was: Option<(Option<usize>, Instant)>,
@@ -133,18 +134,17 @@ impl EffortSlider {
         self.drag.is_some()
     }
 
-    /// Ends a drag on the level it shows, and names that level if it isn't the one the drag started on.
+    /// A preview can select a different model even when the thumb stays put.
     pub(crate) fn release(&mut self) -> Option<String> {
         let drag = self.drag.take()?;
         let i = self.shown?;
         self.target = self.place(i);
-        (Some(i) != drag.from).then(|| self.commit(i))
+        (self.commit_unchanged || Some(i) != drag.from).then(|| self.commit(i))
     }
 
-    /// Moves to level `i`, and names it if it wasn't the level already.
     pub(crate) fn choose(&mut self, i: usize, now: Instant, burst: bool) -> Option<String> {
         self.target = self.place(i);
-        if Some(i) == self.shown {
+        if Some(i) == self.shown && !self.commit_unchanged {
             return None;
         }
         self.show(Some(i), now, burst);
@@ -341,6 +341,15 @@ mod tests {
         s.press(0.5, false, now);
         s.drag_to(0.52, now);
         assert_eq!(s.release(), None, "it ended on the level it started on");
+    }
+
+    #[test]
+    fn picking_the_level_a_preview_already_shows_still_chooses_the_model() {
+        let (mut s, now) = slider("high");
+        s.commit_unchanged = true;
+        s.press(0.5, true, now);
+        assert_eq!(s.release().as_deref(), Some("high"));
+        assert_eq!(s.choose(2, now, true).as_deref(), Some("high"));
     }
 
     #[test]

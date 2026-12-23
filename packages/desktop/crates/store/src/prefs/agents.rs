@@ -96,8 +96,13 @@ pub struct Agents {
     pub start_as_chat: bool,
     /// By provider.
     pub providers: BTreeMap<String, Provider>,
-    /// Models starred in the model panel, as (provider, model), oldest first.
+    /// Models starred without an effort, as (provider, model), oldest first.
     pub favorites: Vec<(String, String)>,
+    /// Keep triples separate so builds expecting pairs can still read desktop.json.
+    pub effort_favorites: Vec<(String, String, String)>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(rename = "model_efforts")]
+    pub last_effort_by_model: BTreeMap<String, BTreeMap<String, String>>,
     /// Models last picked in the model panel, as (provider, model), newest first.
     pub recent: Vec<(String, String)>,
 }
@@ -118,6 +123,8 @@ impl Default for Agents {
             start_as_chat: true,
             providers: BTreeMap::new(),
             favorites: Vec::new(),
+            effort_favorites: Vec::new(),
+            last_effort_by_model: BTreeMap::new(),
             recent: Vec::new(),
         }
     }
@@ -252,16 +259,39 @@ impl Agents {
         }
     }
 
-    pub fn is_favorite(&self, provider: &str, model: &str) -> bool {
-        self.favorites.iter().any(|(p, m)| p == provider && m == model)
+    pub fn remember_effort(&mut self, provider: &str, model: &str, effort: &str) {
+        if !effort.is_empty() {
+            self.last_effort_by_model.entry(provider.into()).or_default().insert(model.into(), effort.into());
+        }
     }
 
-    /// Stars `provider`'s `model`, or takes its star off.
-    pub fn toggle_favorite(&mut self, provider: &str, model: &str) {
-        if self.is_favorite(provider, model) {
-            self.favorites.retain(|(p, m)| p != provider || m != model);
-        } else {
+    pub fn model_effort(&self, provider: &str, model: &str) -> Option<&String> {
+        self.last_effort_by_model.get(provider)?.get(model)
+    }
+
+    pub fn favorites(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.favorites
+            .iter()
+            .map(|(p, m)| (p.as_str(), m.as_str(), ""))
+            .chain(self.effort_favorites.iter().map(|(p, m, e)| (p.as_str(), m.as_str(), e.as_str())))
+    }
+
+    pub fn is_favorite(&self, provider: &str, model: &str, effort: &str) -> bool {
+        self.favorites().any(|item| item == (provider, model, effort))
+    }
+
+    /// A star with no effort keeps the old pair format.
+    pub fn toggle_favorite(&mut self, provider: &str, model: &str, effort: &str) {
+        if self.is_favorite(provider, model, effort) {
+            if effort.is_empty() {
+                self.favorites.retain(|(p, m)| p != provider || m != model);
+            } else {
+                self.effort_favorites.retain(|(p, m, e)| p != provider || m != model || e != effort);
+            }
+        } else if effort.is_empty() {
             self.favorites.push((provider.into(), model.into()));
+        } else {
+            self.effort_favorites.push((provider.into(), model.into(), effort.into()));
         }
     }
 
@@ -546,22 +576,51 @@ mod tests {
     #[test]
     fn a_starred_model_comes_off_when_starred_again_and_others_keep_their_place() {
         let mut agents = Agents::default();
-        agents.toggle_favorite("claude", "opus");
-        agents.toggle_favorite("codex", "opus");
-        agents.toggle_favorite("claude", "haiku");
-        assert!(agents.is_favorite("codex", "opus"));
-        agents.toggle_favorite("claude", "opus");
-        assert!(!agents.is_favorite("claude", "opus"));
+        agents.toggle_favorite("claude", "opus", "");
+        agents.toggle_favorite("codex", "opus", "");
+        agents.toggle_favorite("claude", "haiku", "");
+        assert!(agents.is_favorite("codex", "opus", ""));
+        agents.toggle_favorite("claude", "opus", "");
+        assert!(!agents.is_favorite("claude", "opus", ""));
         assert_eq!(agents.favorites, [("codex".to_string(), "opus".to_string()), ("claude".to_string(), "haiku".to_string())]);
+    }
+
+    #[test]
+    fn the_last_effort_for_each_model_survives_a_restart() {
+        let mut agents = Agents::default();
+        agents.remember_effort("codex", "astra", "high");
+        agents.remember_effort("codex", "sol", "low");
+        agents.remember_effort("codex", "astra", "xhigh");
+        agents.remember_effort("other", "astra", "medium");
+        agents.remember_effort("pi", "", "high");
+        let saved: Agents = serde_json::from_str(&serde_json::to_string(&agents).unwrap()).unwrap();
+        assert_eq!(saved.model_effort("codex", "astra").map(String::as_str), Some("xhigh"));
+        assert_eq!(saved.model_effort("codex", "sol").map(String::as_str), Some("low"));
+        assert_eq!(saved.model_effort("other", "astra").map(String::as_str), Some("medium"));
+        assert_eq!(saved.model_effort("codex", "new"), None);
+        assert_eq!(saved.model_effort("pi", "").map(String::as_str), Some("high"));
+    }
+
+    #[test]
+    fn favorites_remember_distinct_efforts_and_load_older_pairs() {
+        let mut agents: Agents = serde_json::from_str(r#"{"favorites":[["claude","opus"]]}"#).unwrap();
+        agents.toggle_favorite("codex", "astra", "high");
+        agents.toggle_favorite("codex", "astra", "xhigh");
+        let mut saved: Agents = serde_json::from_str(&serde_json::to_string(&agents).unwrap()).unwrap();
+        assert!(saved.is_favorite("claude", "opus", ""));
+        assert!(saved.is_favorite("codex", "astra", "high"));
+        saved.toggle_favorite("codex", "astra", "high");
+        assert!(!saved.is_favorite("codex", "astra", "high"));
+        assert!(saved.is_favorite("codex", "astra", "xhigh"));
     }
 
     #[test]
     fn favorites_survive_a_save_and_a_file_from_before_them_has_none() {
         let mut agents = Agents::default();
-        agents.toggle_favorite("claude", "opus");
+        agents.toggle_favorite("claude", "opus", "");
         let saved: Agents = serde_json::from_str(&serde_json::to_string(&agents).unwrap()).unwrap();
-        assert!(saved.is_favorite("claude", "opus"));
-        agents.toggle_favorite("opencode", "opencode/big-pickle");
+        assert!(saved.is_favorite("claude", "opus", ""));
+        agents.toggle_favorite("opencode", "opencode/big-pickle", "");
         assert_eq!(agents.favorites[1], ("opencode".to_string(), "opencode/big-pickle".to_string()));
         let old: Agents = serde_json::from_str("{}").unwrap();
         assert!(old.favorites.is_empty());

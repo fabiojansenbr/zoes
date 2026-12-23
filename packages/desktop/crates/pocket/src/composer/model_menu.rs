@@ -1,6 +1,6 @@
 use super::effort_menu::{Effort, choice_menu};
 use super::effort_slider::{self, effort_slider};
-use super::{Composer, ComposerEvent, Held, Menu, launch};
+use super::{Composer, ComposerEvent, Draft, Drafted, Held, Menu, launch};
 use crate::desktop::Desktop;
 use crate::modals::new_session::picker::menu_input;
 use crate::models::{by_upstream, couldnt_list, effort_label, listed_agents, model_options, model_or_default, not_found};
@@ -15,19 +15,21 @@ use gpui_kit::*;
 use std::hash::Hash;
 use std::rc::Rc;
 use store::LaunchPick;
-use store::prefs::agents::{Provider, RECENT};
+use store::prefs::agents::{Agents, Provider, RECENT};
 use theme::*;
 
 pub(crate) const ROW: f32 = 34.;
 pub(crate) const GAP: f32 = 2.;
 pub(crate) const PAD: f32 = 5.;
 const PANEL_WIDTH: f32 = 340.;
-/// The list's height over the effort slider; it takes whatever room the panel has left.
+const SIDE_WIDTH: f32 = 288.;
+const SIDE_GAP: f32 = 6.;
+const TITLE_HEIGHT: f32 = 38.;
 const LIST_HEIGHT: f32 = 264.;
 const SEARCH_HEIGHT: f32 = 44.;
 /// One height whatever the panel shows: it hangs above the pill, so growing would slide the rail under a still pointer
 /// and point it at another agent.
-const PANEL_HEIGHT: f32 = SEARCH_HEIGHT + LIST_HEIGHT + effort_slider::HEIGHT;
+const PANEL_HEIGHT: f32 = SEARCH_HEIGHT + LIST_HEIGHT;
 const TAB: f32 = 36.;
 const TAB_GAP: f32 = 4.;
 const RAIL_PAD: f32 = 6.;
@@ -81,7 +83,7 @@ pub(crate) fn model_effort_pill(provider: &str, model: String, effort: Option<St
 }
 
 /// A model the panel lists; the favorites mix providers.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct Entry {
     pub(crate) provider: String,
     pub(crate) value: String,
@@ -91,6 +93,22 @@ pub(crate) struct Entry {
     /// Its agent isn't installed, so it's listed but can't be picked.
     pub(crate) missing: bool,
     pub(crate) starred: bool,
+    pub(crate) effort: String,
+}
+
+pub(crate) enum Preview {
+    Row(Entry),
+    Running(Entry),
+}
+
+impl Entry {
+    fn previewed(&self, draft: &Draft) -> bool {
+        matches!(&draft.preview, Some(Preview::Row(e)) if e.provider == self.provider && e.value == self.value && e.effort == self.effort)
+    }
+
+    fn preferred_effort(&self, agents: &Agents, levels: &[String]) -> Option<String> {
+        std::iter::once(&self.effort).chain(agents.model_effort(&self.provider, &self.value)).find(|level| levels.contains(level)).cloned()
+    }
 }
 
 /// What the panel lists, models under who serves them, and the line of the model in use.
@@ -102,8 +120,12 @@ pub(crate) struct Listed {
 /// The panel's `Listed`, kept from one frame to the next.
 pub(crate) type KeptList = Memo<Listed>;
 
-/// Picks the model of a line that was clicked.
-pub(crate) type Choose<V = Desktop> = Rc<dyn Fn(&mut V, &Entry, &mut Context<V>)>;
+pub(crate) enum Selection {
+    Row,
+    Slider(String),
+}
+
+pub(crate) type Choose<V = Desktop> = Rc<dyn Fn(&mut V, &Entry, Selection, &mut Context<V>)>;
 
 pub(crate) type Star<V = Desktop> = Rc<dyn Fn(&mut V, &Entry, &mut Context<V>)>;
 
@@ -115,17 +137,33 @@ pub(crate) struct RailTab {
     pub(crate) dim: bool,
 }
 
-/// The panel the model pill opens: `rail` beside a search, the models, a `note` on them, the effort slider and a row
-/// for each of the model's settings.
-pub(crate) fn panel(rail: Div, search: &Entity<InputState>, list: Div, note: Option<String>, effort: Option<Stateful<Div>>, settings: Vec<Effort>) -> Div {
+pub(crate) fn popup<V: Drafted>(id: &'static str, panel: Div, close: fn(&mut V, &mut Context<V>), cx: &mut Context<V>) -> Div {
+    let menu = div()
+        .id(id)
+        // Menus hang over the page. Without this a click also lands on what the menu covers.
+        .occlude()
+        .child(panel)
+        .on_hover(cx.listener(|this, over: &bool, _, cx| {
+            let draft = this.draft();
+            if !over && !draft.slider.borrow().dragging() && draft.preview.take().is_some() {
+                cx.notify();
+            }
+        }))
+        .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| close(this, cx)));
+    // Reserve room when snapping to the window so opening the slider never shifts the row under the pointer.
+    div().w(px(PANEL_WIDTH + SIDE_GAP + SIDE_WIDTH)).flex().child(menu)
+}
+
+/// The model panel shares its side space between effort and setting choices.
+pub(crate) fn panel(rail: Div, search: &Entity<InputState>, list: Div, note: Option<String>, effort: Option<Div>, settings: Vec<Effort>) -> Div {
     let (rows, lists): (Vec<_>, Vec<_>) = settings.into_iter().map(|e| (e.row, e.list)).unzip();
     let levels = lists.into_iter().flatten().next();
     let row = (!rows.is_empty()).then(|| div().flex_none().p(px(PAD)).flex().flex_col().gap(px(GAP)).border_t(px(0.5)).border_color(SEPARATOR).children(rows));
     let note = note.map(|n| div().flex_none().px(px(PAD + 10.)).pb(px(10.)).text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(n));
-    let column = div().flex_1().min_w_0().flex().flex_col().child(menu_input("search", search)).child(list).children(note).children(effort).children(row);
+    let column = div().flex_1().min_w_0().flex().flex_col().child(menu_input("search", search)).child(list).children(note).children(row);
     let panel = ui::pop(div()).w(px(PANEL_WIDTH)).h(px(PANEL_HEIGHT)).flex_none().flex().overflow_hidden().child(rail).child(column);
     // The list sits inside this box, not over its edge: a press outside the box closes the menu, and the box keeps the list on screen.
-    div().flex().items_end().gap(px(6.)).child(panel).children(levels)
+    div().flex().items_end().gap(px(SIDE_GAP)).child(panel).children(levels.or(effort))
 }
 
 /// What the panel says where its list would be.
@@ -135,27 +173,40 @@ pub(crate) fn empty_list(note: String) -> Div {
 
 /// The panel's list. An agent can list hundreds of models, so only the lines in view are built: `mixed` is whether each
 /// row names its agent, and `choose` what a click on a model does.
-pub(crate) fn model_list<V: 'static>(
+pub(crate) fn model_list<V: Drafted>(
     id: &'static str,
     listed: Rc<Listed>,
     mixed: bool,
+    effort: Option<&EffortData>,
     scroll: &UniformListScrollHandle,
     (choose, star): (Choose<V>, Star<V>),
     cx: &mut Context<V>,
 ) -> Div {
+    let star_target = effort.map(|e| e.entry.clone());
     let pitch = ROW + GAP;
     let count = listed.lines.len();
-    let line = move |_: &mut V, i: usize, cx: &mut Context<V>| {
+    let line = move |this: &mut V, i: usize, cx: &mut Context<V>| {
         let line = div().w_full().h(px(pitch));
         match &listed.lines[i] {
             Line::Heading(name) => line.child(header(name)),
             Line::Pick(entry) => {
-                let row = model_row(id, i, entry, listed.on == Some(i), mixed, star.clone(), cx);
-                let (choose, listed) = (choose.clone(), listed.clone());
+                let preview = entry.previewed(this.draft());
+                let target = if preview { star_target.as_ref().unwrap_or(entry) } else { entry };
+                let row = model_row(id, i, target, listed.on == Some(i), mixed, star.clone(), cx).when(preview, |d| d.bg(FILL_2));
+                let (choose, hovered, picked) = (choose.clone(), listed.clone(), listed.clone());
+                let row = row.on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                    let draft = this.draft();
+                    if !preview && !draft.slider.borrow().dragging() {
+                        let Line::Pick(model) = &hovered.lines[i] else { return };
+                        draft.preview = Some(Preview::Row(model.clone()));
+                        draft.reset_slider();
+                        cx.notify();
+                    }
+                }));
                 line.child(row.when(!entry.missing, |row| {
                     row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        if let Line::Pick(entry) = &listed.lines[i] {
-                            choose(this, entry, cx);
+                        if let Line::Pick(entry) = &picked.lines[i] {
+                            choose(this, entry, Selection::Row, cx);
                         }
                     }))
                 }))
@@ -204,11 +255,13 @@ pub(crate) fn model_row<V: 'static>(id: &'static str, i: usize, entry: &Entry, o
             }))
     });
     let label = div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(entry.label.clone());
+    let detail =
+        (mixed && starred && !entry.effort.is_empty()).then(|| div().flex_none().text_color(TEXT_3).child(i18n::t(&effort_label(&entry.effort)).to_string()));
     let lead = mixed.then(|| provider_icon(&entry.provider, 14., TEXT_3));
     if entry.missing {
         let why = not_found(&entry.provider);
         // Only the name dims: the star still takes the favorite off.
-        let dimmed = div().flex_1().min_w_0().flex().items_center().gap(px(8.)).opacity(0.3).children(lead).child(label);
+        let dimmed = div().flex_1().min_w_0().flex().items_center().gap(px(8.)).opacity(0.3).children(lead).child(label).children(detail);
         return row((id, i), on)
             .group(ROW_GROUP)
             .pr(px(6.))
@@ -218,7 +271,7 @@ pub(crate) fn model_row<V: 'static>(id: &'static str, i: usize, entry: &Entry, o
             .children(toggle)
             .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx));
     }
-    row((id, i), on).group(ROW_GROUP).pr(px(6.)).children(lead).child(label).child(check(on)).children(toggle)
+    row((id, i), on).group(ROW_GROUP).pr(px(6.)).children(lead).child(label).children(detail).child(check(on)).children(toggle)
 }
 
 /// Empties the panel's search and gives it the keys.
@@ -255,19 +308,19 @@ fn entries(provider: &str, models: &[ListedModel], current: &str) -> Vec<Entry> 
             upstream: upstream.into(),
             missing: false,
             starred: false,
+            effort: String::new(),
         })
         .collect()
 }
 
 /// The `saved` models of the agents `shown`, under the names their agents' `models` give them.
-fn saved_entries<'m>(saved: &[(String, String)], shown: &[&str], models: impl Fn(&str) -> &'m [ListedModel]) -> Vec<Entry> {
+fn saved_entries<'a, 'm>(saved: impl Iterator<Item = (&'a str, &'a str, &'a str)>, shown: &[&str], models: impl Fn(&str) -> &'m [ListedModel]) -> Vec<Entry> {
     saved
-        .iter()
-        .filter(|(provider, _)| shown.contains(&provider.as_str()))
-        .map(|(provider, model)| {
-            let listed = models(provider).iter().find(|m| m.value == *model);
+        .filter(|(provider, _, _)| shown.contains(provider))
+        .map(|(provider, model, effort)| {
+            let listed = models(provider).iter().find(|m| m.value == model);
             let (label, upstream) = listed.map_or_else(|| (model_or_default(model), String::new()), |m| (m.name.clone(), m.upstream.clone()));
-            Entry { provider: provider.clone(), value: model.clone(), label, upstream, missing: false, starred: false }
+            Entry { provider: provider.into(), value: model.into(), label, upstream, missing: false, starred: false, effort: effort.into() }
         })
         .collect()
 }
@@ -295,10 +348,15 @@ fn empty_note(viewed: &str, name: &str, searching: bool, installed: bool, loadin
     }
 }
 
+pub(crate) fn model_checked(lines: &[Line<Entry>], matches_model: impl Fn(&Entry) -> bool, effort: Option<&str>) -> Option<usize> {
+    let exact = effort.and_then(|level| checked(lines, |e| e.effort == level && matches_model(e)));
+    exact.or_else(|| checked(lines, |e| e.effort.is_empty() && matches_model(e)))
+}
+
 /// The line of the model a launch of `pick` runs: the one picked, else `settings`' for its agent.
-fn launching_line(lines: &[Line<Entry>], pick: &LaunchPick, settings: &str) -> Option<usize> {
+fn launching_line(lines: &[Line<Entry>], pick: &LaunchPick, settings: &str, effort: Option<&str>) -> Option<usize> {
     let runs = if pick.model.is_empty() { settings } else { &pick.model };
-    checked(lines, |e| e.provider == pick.provider && e.value == runs)
+    model_checked(lines, |e| e.provider == pick.provider && e.value == runs, effort)
 }
 
 /// Where `agent`'s tab sits in the rail that lists the `offered` agents and `current` under Favorites.
@@ -368,10 +426,73 @@ pub(crate) enum Models {
     Nothing(String),
 }
 
+impl Listed {
+    fn preview(&self, draft: &Draft) -> Option<usize> {
+        draft.preview.as_ref()?;
+        checked(&self.lines, |e| e.previewed(draft))
+    }
+
+    pub(crate) fn hovered<'a>(&'a self, draft: &'a Draft) -> Option<Hovered<'a>> {
+        if let Some(Preview::Running(entry)) = &draft.preview {
+            return Some(Hovered { entry, current: true, center: SEARCH_HEIGHT + ROW / 2. });
+        }
+        let i = self.preview(draft)?;
+        let Line::Pick(entry) = &self.lines[i] else { return None };
+        let offset = f32::from(draft.scroll.0.borrow().base_handle.offset().y);
+        let center = SEARCH_HEIGHT + PAD + i as f32 * (ROW + GAP) + ROW / 2. + offset;
+        (!entry.missing).then_some(Hovered { entry, current: self.on == Some(i), center })
+    }
+}
+
+pub(crate) struct Hovered<'a> {
+    pub(crate) entry: &'a Entry,
+    pub(crate) current: bool,
+    center: f32,
+}
+
+impl Hovered<'_> {
+    pub(crate) fn effort_data(self, agents: &Agents, draft: &Draft, levels: Vec<String>, on: Option<String>) -> Option<EffortData> {
+        let Self { entry, current, center } = self;
+        if levels.is_empty() {
+            return None;
+        }
+        let mut entry = entry.clone();
+        let on = if current { on } else { entry.preferred_effort(agents, &levels).or(on) };
+        if !entry.starred {
+            entry.effort = draft.slider.borrow().picked.clone().or_else(|| on.clone()).unwrap_or_default();
+            entry.starred = agents.is_favorite(&entry.provider, &entry.value, &entry.effort);
+        }
+        Some(EffortData { entry, current, center, levels, on })
+    }
+}
+
 pub(crate) struct EffortData {
-    pub(crate) word: &'static str,
+    pub(crate) entry: Entry,
+    pub(crate) current: bool,
+    pub(crate) center: f32,
     pub(crate) levels: Vec<String>,
     pub(crate) on: Option<String>,
+}
+
+impl EffortData {
+    pub(crate) fn side<V: 'static>(&self, id: &'static str, draft: &Draft, pick: launch::Pick<V>, cx: &mut Context<V>) -> Div {
+        let word = providers::known(&self.entry.provider).effort_word;
+        draft.slider.borrow_mut().commit_unchanged = !self.current;
+        let slider = effort_slider(id, word, (&self.levels, self.on.as_ref()), &draft.slider, pick, cx);
+        let title = div()
+            .h(px(TITLE_HEIGHT))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .child(provider_icon(&self.entry.provider, 15., TEXT_2))
+            .child(div().truncate().child(self.entry.label.clone()));
+        let height = TITLE_HEIGHT + effort_slider::HEIGHT;
+        let bottom = (PANEL_HEIGHT - self.center - height / 2.).clamp(0., PANEL_HEIGHT - height);
+        ui::pop(div()).w(px(SIDE_WIDTH)).mb(px(bottom)).flex_none().flex().flex_col().child(title).child(slider)
+    }
 }
 
 impl Composer {
@@ -384,15 +505,7 @@ impl Composer {
             cx.listener(move |this, _: &MouseDownEvent, window, cx| this.toggle_model(&provider, project.as_deref(), window, cx)),
         );
         let menu = launch.panel.as_ref().map(|data| {
-            let menu = div()
-                .id("composer-model-menu")
-                // Menus hang over the page; without this a click on one also lands on what it covers.
-                .occlude()
-                .child(self.model_panel(launch, data, cx))
-                .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.draft.menu = None;
-                    cx.notify();
-                }));
+            let menu = popup("composer-model-menu", self.model_panel(launch, data, cx), |this, cx| _ = this.shut_menu(cx), cx);
             ui::dropdown(36., ui::menu_in("composer-model-menu-in", menu))
         });
         div().relative().child(chip).children(menu)
@@ -405,31 +518,24 @@ impl Composer {
         }
     }
 
-    /// The rail, the viewed entry's models and the picked model's efforts and settings; only picking a model switches agent.
     fn model_panel(&self, launch: &Launch, data: &PanelData, cx: &mut Context<Self>) -> Div {
         let (pick, project) = (&launch.pick, &launch.project);
         let (search, view) = (self.search.clone(), self.draft.view_of());
         let rail = model_rail(&data.viewed, &data.tabs, &view.rail, Rc::new(|_: &mut Self, entry, cx| cx.emit(ComposerEvent::Viewed(entry))), cx);
+        let (from, repo) = (pick.clone(), project.clone());
+        let choose: Choose<Self> = Rc::new(move |_, entry, selection, cx| {
+            cx.emit(ComposerEvent::Picked { entry: entry.clone(), selection, from: from.clone(), project: repo.clone() })
+        });
         let list = match &data.models {
             Models::Nothing(note) => empty_list(note.clone()),
             Models::Listed(listed) => {
-                let (from, project) = (pick.clone(), project.clone());
-                let choose: Choose<Self> = Rc::new(move |_, entry, cx| {
-                    cx.emit(ComposerEvent::Picked {
-                        provider: entry.provider.clone(),
-                        model: entry.value.clone(),
-                        from: from.clone(),
-                        project: project.clone(),
-                    })
-                });
-                let star: Star<Self> = Rc::new(|_, entry, cx| cx.emit(ComposerEvent::Starred { provider: entry.provider.clone(), model: entry.value.clone() }));
-                model_list("composer-model-row", listed.clone(), data.viewed == FAVORITES, &view.scroll, (choose, star), cx)
+                let star: Star<Self> = Rc::new(|_, entry, cx| cx.emit(ComposerEvent::Starred(entry.clone())));
+                model_list("composer-model-row", listed.clone(), data.viewed == FAVORITES, data.effort.as_ref(), &view.scroll, (choose.clone(), star), cx)
             }
         };
         let effort = data.effort.as_ref().map(|e| {
-            let (current, project) = (pick.clone(), project.clone());
-            let choose: launch::Pick<Self> = Rc::new(move |this, effort, cx| this.adjusted(project.clone(), LaunchPick { effort, ..current.clone() }, cx));
-            effort_slider("composer-effort", e.word, (&e.levels, e.on.as_ref()), &view.slider, choose, cx)
+            let entry = e.entry.clone();
+            e.side("composer-effort", &self.draft, Rc::new(move |this, effort, cx| choose(this, &entry, Selection::Slider(effort), cx)), cx)
         });
         let hidden = effort.is_none().then(|| effort_slider::hand_back(&view.slider, search.read(cx).focus_handle(cx))).flatten();
         let settings = data.settings.iter().enumerate().map(|(i, s)| {
@@ -508,7 +614,7 @@ impl Desktop {
         let (model, effort) = pill_label(&self.agent_name(&pick.provider), pick, &self.store.agents.provider(&pick.provider), &levels, names);
         let detail: Vec<String> = effort.into_iter().chain(settings_shown(pick, self.launch_settings(&pick.provider, &pick.model))).collect();
         let open = c.read(cx).draft.menu == Some(Menu::Model);
-        let panel = open.then(|| self.launch_panel(c, pick, project.as_deref(), &levels, names, cx));
+        let panel = open.then(|| self.launch_panel(c, pick, project.as_deref(), cx));
         Launch { pick: pick.clone(), project, model, detail: (!detail.is_empty()).then(|| detail.join(" \u{b7} ")), panel }
     }
 
@@ -522,16 +628,24 @@ impl Desktop {
             ComposerEvent::Opened => {}
             ComposerEvent::ModelsOpened { provider, project } => self.models_opened(&held, provider, project.as_deref(), cx),
             ComposerEvent::Viewed(entry) => self.view_models(&held, entry, cx),
-            ComposerEvent::Picked { provider, model, from, project } => {
+            ComposerEvent::Picked { entry, selection, from, project } => {
+                let (provider, model) = (&entry.provider, &entry.value);
                 let base = from.switched(provider);
-                // An effort the new model lacks would still be sent, though its chip no longer shows it.
-                let effort = if self.launch_efforts(provider, model).contains(&base.effort) { base.effort.clone() } else { String::new() };
+                let levels = self.launch_efforts(provider, model);
+                let effort =
+                    self.picked_effort(entry, selection, &levels).or_else(|| levels.contains(&base.effort).then(|| base.effort.clone())).unwrap_or_default();
                 self.model_used(provider, model, cx);
                 let pick = LaunchPick { effort, ..base.on_model(model, self.launch_settings(provider, model)) };
-                c.update(cx, |c, _| c.draft.choose(project.clone(), pick));
+                c.update(cx, |c, cx| {
+                    if matches!(selection, Selection::Slider(_)) {
+                        c.adjusted(project.clone(), pick, cx);
+                    } else {
+                        c.choose(project.clone(), pick, cx);
+                    }
+                });
                 cx.notify();
             }
-            ComposerEvent::Starred { provider, model } => self.star_model(provider, model, cx),
+            ComposerEvent::Starred(entry) => self.star_model(entry, cx),
             ComposerEvent::Attach => {
                 let c = c.clone();
                 self.pick_path(false, window, cx, move |_, paths, _, cx| {
@@ -545,8 +659,17 @@ impl Desktop {
         }
     }
 
-    pub(crate) fn star_model(&mut self, provider: &str, model: &str, cx: &mut Context<Self>) {
-        self.store.agents.toggle_favorite(provider, model);
+    pub(crate) fn picked_effort(&mut self, entry: &Entry, selection: &Selection, levels: &[String]) -> Option<String> {
+        let effort = match selection {
+            Selection::Slider(level) => level.clone(),
+            Selection::Row => entry.preferred_effort(&self.store.agents, levels)?,
+        };
+        self.store.agents.remember_effort(&entry.provider, &entry.value, &effort);
+        Some(effort)
+    }
+
+    pub(crate) fn star_model(&mut self, entry: &Entry, cx: &mut Context<Self>) {
+        self.store.agents.toggle_favorite(&entry.provider, &entry.value, &entry.effort);
         self.store.save();
         cx.notify();
     }
@@ -581,6 +704,7 @@ impl Desktop {
         (
             self.models.revision,
             &agents.favorites,
+            &agents.effort_favorites,
             &agents.recent,
             &agents.disabled,
             self.store.hidden(project),
@@ -596,7 +720,7 @@ impl Desktop {
             matching(
                 entries
                     .into_iter()
-                    .map(|e| Entry { missing: !self.installed(&e.provider), starred: self.store.agents.is_favorite(&e.provider, &e.value), ..e })
+                    .map(|e| Entry { missing: !self.installed(&e.provider), starred: self.store.agents.is_favorite(&e.provider, &e.value, &e.effort), ..e })
                     .collect(),
                 query,
                 viewed == FAVORITES,
@@ -606,8 +730,9 @@ impl Desktop {
             return lines(viewed, found(entries(viewed, self.offered_models(viewed), current)));
         }
         let shown = self.store.agents.favored(&self.agents, self.store.hidden(project));
-        let saved = |models: &[(String, String)]| found(saved_entries(models, &shown, |p| self.offered_models(p)));
-        favorite_lines(saved(&self.store.agents.favorites), saved(&self.store.agents.recent))
+        let favorites = saved_entries(self.store.agents.favorites(), &shown, |p| self.offered_models(p));
+        let recent = self.store.agents.recent.iter().map(|(p, m)| (p.as_str(), m.as_str(), ""));
+        favorite_lines(found(favorites), found(saved_entries(recent, &shown, |p| self.offered_models(p))))
     }
 
     pub(crate) fn no_models_note(&self, viewed: &str, query: &str) -> String {
@@ -619,24 +744,30 @@ impl Desktop {
         self.models.failure(viewed).map(|why| couldnt_list(&self.agent_name(viewed), why))
     }
 
-    fn launch_panel(&self, c: &Entity<Composer>, pick: &LaunchPick, project: Option<&str>, levels: &[String], names: &[ListedModel], cx: &App) -> PanelData {
+    fn launch_panel(&self, c: &Entity<Composer>, pick: &LaunchPick, project: Option<&str>, cx: &App) -> PanelData {
         let draft = &c.read(cx).draft;
         let viewed = draft.viewing.unwrap_or(&pick.provider);
         let query = c.read(cx).search.read(cx).value();
         // With no pick, the session starts on Settings' model.
-        let settings = self.store.agents.provider(&pick.provider).model;
-        let listed = draft.listed.get((viewed, &*query, &pick.provider, &pick.model, &settings, self.lines_from(project)), || {
+        let app = self.store.agents.provider(&pick.provider);
+        let settings = &app.model;
+        let levels = self.launch_efforts(&pick.provider, &pick.model);
+        let shown = effort_shown(pick, &app, &levels, self.offered_models(&pick.provider))
+            .map(String::as_str)
+            .or_else(|| (!pick.effort.is_empty() && levels.is_empty()).then_some(pick.effort.as_str()));
+        let listed = draft.listed.get((viewed, &*query, &pick.provider, &pick.model, shown, settings, self.lines_from(project)), || {
             let lines = self.model_lines(viewed, if viewed == pick.provider { &pick.model } else { "" }, &query, project);
-            Listed { on: launching_line(&lines, pick, &settings), lines }
+            Listed { on: launching_line(&lines, pick, settings, shown), lines }
+        });
+        let effort = listed.hovered(draft).and_then(|hover| {
+            let entry = hover.entry;
+            let levels = self.launch_efforts(&entry.provider, &entry.value);
+            let preview = LaunchPick { model: entry.value.clone(), ..pick.switched(&entry.provider) };
+            let on = effort_shown(&preview, &self.store.agents.provider(&entry.provider), &levels, self.offered_models(&entry.provider)).cloned();
+            hover.effort_data(&self.store.agents, draft, levels, on)
         });
         let models = if listed.lines.is_empty() { Models::Nothing(self.no_models_note(viewed, &query)) } else { Models::Listed(listed) };
-        // Another entry lists other models, but the efforts and settings below would still be the picked model's.
         let own = viewed == pick.provider;
-        let effort = (own && !levels.is_empty()).then(|| EffortData {
-            word: providers::known(&pick.provider).effort_word,
-            levels: levels.to_vec(),
-            on: effort_shown(pick, &self.store.agents.provider(&pick.provider), levels, names).cloned(),
-        });
         let settings = if own { self.launch_settings(&pick.provider, &pick.model).to_vec() } else { Vec::new() };
         PanelData { viewed: viewed.into(), tabs: self.rail_tabs(project, &pick.provider), models, effort, settings, note: self.models_note(viewed) }
     }
@@ -654,7 +785,7 @@ mod tests {
 
     fn entry(provider: &str, value: &str, label: &str) -> Entry {
         let upstream = value.split_once('/').map_or("", |(who, _)| who).into();
-        Entry { provider: provider.into(), value: value.into(), label: label.into(), upstream, missing: false, starred: false }
+        Entry { provider: provider.into(), value: value.into(), label: label.into(), upstream, missing: false, starred: false, effort: String::new() }
     }
 
     fn listed(upstream: &str, value: &str, name: &str) -> ListedModel {
@@ -666,11 +797,66 @@ mod tests {
     }
 
     #[test]
+    fn the_preview_belongs_to_the_hovered_list_even_when_search_reuses_the_row() {
+        use super::{Draft, Listed, Rc};
+        let list = |name| Rc::new(Listed { lines: vec![Line::Pick(entry("claude", name, name))], on: None });
+        let opus = list("opus");
+        let mut draft = Draft { preview: Some(super::Preview::Row(entry("claude", "opus", "Opus"))), ..Default::default() };
+        assert_eq!(opus.hovered(&draft).map(|h| (h.entry.value.as_str(), h.current)), Some(("opus", false)));
+        assert!(list("opus").hovered(&draft).is_some(), "choosing an effort rebuilds the list");
+        assert!(list("sonnet").hovered(&draft).is_none());
+        draft.view("codex");
+        assert!(opus.hovered(&draft).is_none());
+    }
+
+    #[test]
+    fn a_filtered_out_agent_default_loses_its_slider() {
+        let draft = super::Draft { preview: Some(super::Preview::Row(entry("pi", "", "Agent default"))), ..Default::default() };
+        assert!(super::Listed { lines: vec![], on: None }.hovered(&draft).is_none());
+    }
+
+    #[test]
+    fn preview_follows_the_model_when_recent_reorders() {
+        let (a, b) = (entry("codex", "astra", "Astra"), entry("codex", "sol", "Sol"));
+        let draft = super::Draft { preview: Some(super::Preview::Row(b.clone())), ..Default::default() };
+        let after = super::Listed { lines: favorite_lines(vec![], vec![b, a]), on: None };
+        assert_eq!(after.preview(&draft), Some(1));
+    }
+
+    #[test]
+    fn an_exact_favorite_is_checked_over_an_older_pair() {
+        let saved = saved_entries([("claude", "opus", ""), ("claude", "opus", "high")].into_iter(), &["claude"], |_| &[]);
+        assert_eq!(launching_line(&favorite_lines(saved, vec![]), &pick("claude", "opus", "high"), "", Some("high")), Some(1));
+    }
+
+    #[test]
+    fn returning_to_a_model_recalls_its_effort_unless_a_favorite_names_another() {
+        let mut agents = super::Agents::default();
+        agents.remember_effort("codex", "astra", "xhigh");
+        agents.remember_effort("claude", "opus", "low");
+        let mut astra = entry("codex", "astra", "Astra");
+        let levels = ["low".into(), "high".into(), "xhigh".into()];
+        assert_eq!(astra.preferred_effort(&agents, &levels).as_deref(), Some("xhigh"));
+        assert_eq!(astra.preferred_effort(&agents, &levels[..2]), None);
+        astra.effort = "high".into();
+        assert_eq!(astra.preferred_effort(&agents, &levels).as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn favorites_of_one_model_check_only_the_selected_effort() {
+        let favorites = [("claude", "opus", "high"), ("claude", "opus", "max")];
+        let saved = saved_entries(favorites.into_iter(), &["claude"], |_| &[]);
+        let lines = favorite_lines(saved, vec![entry("claude", "opus", "Opus")]);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(launching_line(&lines, &pick("claude", "opus", "max"), "", Some("max")), Some(1));
+        assert_eq!(launching_line(&lines, &pick("claude", "opus", "low"), "", Some("low")), None);
+    }
+
+    #[test]
     fn favorites_list_only_enabled_agents_under_their_own_names() {
-        let favorites =
-            [("claude".to_string(), "opus".to_string()), ("codex".to_string(), "sol".to_string()), ("claude".to_string(), "claude-gone-9".to_string())];
+        let favorites = [("claude", "opus", ""), ("codex", "sol", ""), ("claude", "claude-gone-9", "")];
         let models = [listed("", "opus", "Opus")];
-        let found = |query: &str| labels(matching(saved_entries(&favorites, &["claude"], |_| &models), query, true));
+        let found = |query: &str| labels(matching(saved_entries(favorites.into_iter(), &["claude"], |_| &models), query, true));
         assert_eq!(found(""), [("Opus".to_string()), super::model_or_default("claude-gone-9")]);
         assert_eq!(found("opu"), ["Opus"]);
     }
@@ -869,11 +1055,11 @@ mod tests {
     #[test]
     fn the_line_checked_is_the_model_a_launch_runs() {
         let listed = lines("claude", vec![entry("claude", "haiku", "Haiku"), entry("claude", "opus", "Opus")]);
-        assert_eq!(launching_line(&listed, &pick("claude", "opus", ""), "haiku"), Some(1));
-        assert_eq!(launching_line(&listed, &pick("claude", "", ""), "haiku"), Some(0), "with none picked, Settings' model");
-        assert_eq!(launching_line(&listed, &pick("codex", "opus", ""), ""), None, "another agent's list");
+        assert_eq!(launching_line(&listed, &pick("claude", "opus", ""), "haiku", None), Some(1));
+        assert_eq!(launching_line(&listed, &pick("claude", "", ""), "haiku", None), Some(0), "with none picked, Settings' model");
+        assert_eq!(launching_line(&listed, &pick("codex", "opus", ""), "", None), None, "another agent's list");
         let own_default = lines("hermes", vec![entry("hermes", "", "Agent default")]);
-        assert_eq!(launching_line(&own_default, &pick("hermes", "", ""), ""), Some(0));
+        assert_eq!(launching_line(&own_default, &pick("hermes", "", ""), "", None), Some(0));
     }
 
     #[test]

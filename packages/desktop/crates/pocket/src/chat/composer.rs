@@ -694,7 +694,10 @@ fn hang<V: 'static>(id: &'static str, menu: impl IntoElement, close: fn(&mut V, 
         .occlude()
         .child(menu)
         .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| close(this, cx)));
-    let menu = ui::menu_in(SharedString::from(format!("{id}-in")), menu);
+    above(ui::menu_in(SharedString::from(format!("{id}-in")), menu))
+}
+
+fn above(menu: impl IntoElement) -> Div {
     div()
         .absolute()
         .top(px(-6.))
@@ -1112,11 +1115,20 @@ impl Desktop {
                     self.chats.composer.update(cx, |c, _| (c.draft.menu != Some(Menu::Model) && c.draft.toggle(Menu::Model), c.search.clone()));
                 if opened {
                     focus_search(&search, window, cx);
-                    self.chat_models_opened(agent, cx);
+                    self.chat_models_opened(agent, local == Local::Effort, cx);
                 }
             }
-            (Local::Model, model) => self.outbox.settings(agent, model, ""),
-            (Local::Effort, effort) => self.outbox.settings(agent, "", effort),
+            (Local::Model, model) => {
+                let effort = self
+                    .agents
+                    .get(agent)
+                    .and_then(|a| self.store.agents.model_effort(&a.provider, model).filter(|level| self.efforts_on(&a.provider, model).contains(level)));
+                self.outbox.settings(agent, model, effort.map_or("", String::as_str));
+            }
+            (Local::Effort, effort) => {
+                self.remember_chat_effort(agent, effort, cx);
+                self.outbox.settings(agent, "", effort);
+            }
             (Local::Compact, _) => self.chat_command(agent, Command::Compact, cx),
             (Local::New, _) => self.new_chat_tab(Place::Pane(None), cx),
             (Local::Btw, "") => {}

@@ -1,14 +1,14 @@
-use super::{ChatBoxEvent, ComposerState, hang};
+use super::{ChatBoxEvent, ComposerState, above};
 use crate::composer::effort_menu::{Effort, choice_menu};
-use crate::composer::effort_slider::{self, effort_slider};
+use crate::composer::effort_slider;
 use crate::composer::model_menu::{
-    Choose, EffortData, Entry, FAVORITES, Listed, Models, RailTab, Star, View, empty_list, focus_search, model_effort_pill, model_list, model_rail,
-    panel as model_panel_of,
+    Choose, EffortData, Entry, FAVORITES, Listed, Models, Preview, RailTab, Selection, Star, View, empty_list, focus_search, model_checked, model_effort_pill,
+    model_list, model_rail, panel as model_panel_of, popup,
 };
 use crate::composer::{self, Held, Menu, launch};
 use crate::desktop::Desktop;
 use crate::models::effort_label;
-use crate::pick_menu::{Line, checked};
+use crate::pick_menu::Line;
 use agents::{ListedModel, ModelSetting, Summary};
 use gpui_kit::*;
 use std::rc::Rc;
@@ -52,7 +52,9 @@ fn unlisted_running<'a>(agent: &'a Summary, own: &[ListedModel]) -> &'a str {
 /// The line of the model `agent` runs, among `own`, its provider's models, or listed as it is.
 fn running_line(lines: &[Line<Entry>], agent: &Summary, own: &[ListedModel]) -> Option<usize> {
     let running: Vec<&str> = own.iter().filter(|m| runs(agent, m)).map(|m| m.value.as_str()).chain(agent.model.as_deref()).collect();
-    checked(lines, |e| e.provider == agent.provider && running.contains(&e.value.as_str()))
+    let model = own.iter().find(|m| runs(agent, m));
+    let effort = running_effort(agent, model.map_or(&[], |m| m.efforts.as_slice()), model.map(|m| m.default_effort.as_str()));
+    model_checked(lines, |e| e.provider == agent.provider && running.contains(&e.value.as_str()), effort)
 }
 
 pub(crate) struct Pill {
@@ -83,9 +85,9 @@ struct Setting {
 pub(crate) enum Model {
     Opened(String),
     Viewed(&'static str),
-    Picked { agent: String, provider: String, entry: Entry },
+    Picked { agent: String, provider: String, entry: Entry, selection: Selection },
     Starred(Entry),
-    Effort { agent: String, effort: String },
+    Effort { agent: String, entry: Entry, effort: String },
     Option { agent: String, setting: String, value: String },
 }
 
@@ -113,7 +115,10 @@ impl ComposerState {
                 cx.notify();
             }),
         );
-        let menu = pill.panel.as_ref().map(|panel| hang("chat-model-menu", self.model_panel(pill, panel, cx), Self::close_menu, cx));
+        let menu = pill.panel.as_ref().map(|panel| {
+            let menu = popup("chat-model-menu-out", self.model_panel(pill, panel, cx), Self::close_menu, cx);
+            above(ui::menu_in("chat-model-menu-in", menu))
+        });
         div().relative().min_w_0().flex_shrink(1.).child(chip).children(menu)
     }
 
@@ -121,22 +126,31 @@ impl ComposerState {
         let (rail_scroll, slider, search) = (self.draft.rail.clone(), self.draft.slider.clone(), self.search.clone());
         let view: View<Self> = Rc::new(|_, entry, cx| cx.emit(ChatBoxEvent::Model(Model::Viewed(entry))));
         let rail = model_rail(&panel.viewed, &panel.tabs, &rail_scroll, view, cx);
+        let (agent, provider) = (pill.agent.clone(), pill.provider.clone());
+        let choose: Choose<Self> = Rc::new(move |this, entry, selection, cx| {
+            if matches!(selection, Selection::Row) {
+                this.close_menu(cx);
+            }
+            let event = Model::Picked { agent: agent.clone(), provider: provider.clone(), entry: entry.clone(), selection };
+            cx.emit(ChatBoxEvent::Model(event));
+        });
         let list = match &panel.models {
             Models::Nothing(note) => empty_list(note.clone()),
             Models::Listed(listed) => {
-                let (agent, provider) = (pill.agent.clone(), pill.provider.clone());
-                let choose: Choose<Self> = Rc::new(move |this, entry, cx| {
-                    cx.emit(ChatBoxEvent::Model(Model::Picked { agent: agent.clone(), provider: provider.clone(), entry: entry.clone() }));
-                    this.close_menu(cx);
-                });
                 let star: Star<Self> = Rc::new(|_, entry, cx| cx.emit(ChatBoxEvent::Model(Model::Starred(entry.clone()))));
-                model_list("chat-model-row", listed.clone(), panel.viewed == FAVORITES, &self.draft.scroll, (choose, star), cx)
+                model_list("chat-model-row", listed.clone(), panel.viewed == FAVORITES, panel.effort.as_ref(), &self.draft.scroll, (choose.clone(), star), cx)
             }
         };
         let effort = panel.effort.as_ref().map(|e| {
-            let agent = pill.agent.clone();
-            let pick: launch::Pick<Self> = Rc::new(move |_, effort, cx| cx.emit(ChatBoxEvent::Model(Model::Effort { agent: agent.clone(), effort })));
-            effort_slider("chat-effort", e.word, (&e.levels, e.on.as_ref()), &slider, pick, cx)
+            let (agent, entry, current) = (pill.agent.clone(), e.entry.clone(), e.current);
+            let pick: launch::Pick<Self> = Rc::new(move |this, effort, cx| {
+                if current {
+                    cx.emit(ChatBoxEvent::Model(Model::Effort { agent: agent.clone(), entry: entry.clone(), effort }));
+                } else {
+                    choose(this, &entry, Selection::Slider(effort), cx);
+                }
+            });
+            e.side("chat-effort", &self.draft, pick, cx)
         });
         let hidden = effort.is_none().then(|| effort_slider::hand_back(&slider, search.read(cx).focus_handle(cx))).flatten();
         let menus = panel.settings.iter().enumerate().map(|(i, s)| {
@@ -159,26 +173,32 @@ impl Desktop {
         let name = pill_name(agent, self.models_of(&agent.provider)).unwrap_or(name);
         let picks = !view_only && self.agents.settings_offered();
         let open = picks && composer.read(cx).menu_open(&agent.id, Menu::Model);
-        let panel = open.then(|| self.chat_panel(agent, &levels, default, composer, cx));
+        let panel = open.then(|| self.chat_panel(agent, composer, cx));
         Pill { agent: agent.id.clone(), provider: agent.provider.clone(), name, effort, picks, panel }
     }
 
-    fn chat_panel(&self, agent: &Summary, levels: &[String], default: Option<&str>, composer: &Entity<ComposerState>, cx: &App) -> Panel {
+    fn chat_panel(&self, agent: &Summary, composer: &Entity<ComposerState>, cx: &App) -> Panel {
         let c = composer.read(cx);
         let viewed = c.draft.viewing.unwrap_or(agent.provider.as_str());
         let project = self.chat_project(agent, cx);
         let query = c.search.read(cx).value();
-        let listed = c.draft.listed.get((viewed, &*query, &agent.provider, &agent.model, self.lines_from(project.as_deref())), || {
+        let listed = c.draft.listed.get((viewed, &*query, &agent.provider, &agent.model, &agent.effort, self.lines_from(project.as_deref())), || {
             self.chat_listed(agent, viewed, &query, project.as_deref())
+        });
+        let model = agent.model.as_deref().unwrap_or_default();
+        let effort = listed.hovered(&c.draft).and_then(|hover| {
+            let entry = hover.entry;
+            if entry.provider != agent.provider {
+                return None;
+            }
+            let target = if hover.current { model } else { &entry.value };
+            let levels = self.efforts_on(&agent.provider, target);
+            let default = self.listed_model(&agent.provider, target).map(|m| m.default_effort.as_str());
+            let on = running_effort(agent, &levels, default).map(String::from);
+            hover.effort_data(&self.store.agents, &c.draft, levels, on)
         });
         let models = if listed.lines.is_empty() { Models::Nothing(self.no_models_note(viewed, &query)) } else { Models::Listed(listed) };
         let own = viewed == agent.provider;
-        let effort = (own && !levels.is_empty()).then(|| EffortData {
-            word: agents::providers::known(&agent.provider).effort_word,
-            levels: levels.to_vec(),
-            on: running_effort(agent, levels, default).map(String::from),
-        });
-        let model = agent.model.as_deref().unwrap_or_default();
         let settings = if own { self.listed_model(&agent.provider, model).map_or(&[][..], |m| &m.settings) } else { &[] };
         let settings = settings
             .iter()
@@ -193,11 +213,19 @@ impl Desktop {
     }
 
     /// The chat's model panel just opened on the agent with this `id`.
-    pub(super) fn chat_models_opened(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn chat_models_opened(&mut self, id: &str, show_effort: bool, cx: &mut Context<Self>) {
         let Some((provider, project)) = self.agents.get(id).map(|a| (a.provider.clone(), self.chat_project(a, cx))) else { return };
         self.models_opened(&Held::Chat, &provider, project.as_deref(), cx);
         let Some(agent) = self.agents.get(id) else { return };
-        if let Some(on) = self.chat_listed(agent, &provider, "", project.as_deref()).on {
+        let listed = self.chat_listed(agent, &provider, "", project.as_deref());
+        if show_effort {
+            let entry = match listed.on.map(|i| &listed.lines[i]) {
+                Some(Line::Pick(e)) => Preview::Row(e.clone()),
+                _ => Preview::Running(Entry { provider: provider.clone(), label: self.agent_name(&provider), ..Entry::default() }),
+            };
+            self.chats.composer.update(cx, |c, _| c.draft.preview = Some(entry));
+        }
+        if let Some(on) = listed.on {
             self.chats.composer.read(cx).draft.scroll.scroll_to_item(on, ScrollStrategy::Center);
         }
     }
@@ -209,18 +237,35 @@ impl Desktop {
         Listed { on: running_line(&lines, agent, own), lines }
     }
 
+    pub(super) fn remember_chat_effort(&mut self, id: &str, effort: &str, cx: &mut Context<Self>) {
+        let Some(agent) = self.agents.get(id) else { return };
+        let model = agent.model.as_deref().unwrap_or_default();
+        let key = self.offered_models(&agent.provider).iter().find(|m| runs(agent, m)).map_or(model, |m| m.value.as_str());
+        if self.efforts_on(&agent.provider, key).iter().any(|level| level == effort) {
+            let key = key.to_owned();
+            self.store.agents.remember_effort(&agent.provider, &key, effort);
+            self.save_soon(cx);
+        }
+    }
+
     pub(super) fn on_model(&mut self, ev: &Model, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            Model::Opened(id) => self.chat_models_opened(id, cx),
+            Model::Opened(id) => self.chat_models_opened(id, false, cx),
             Model::Viewed(entry) => self.view_models(&Held::Chat, entry, cx),
-            Model::Picked { agent, provider, entry } if *provider == entry.provider => {
+            Model::Picked { agent, provider, entry, selection } if *provider == entry.provider => {
                 self.chats.composer.update(cx, |c, _| c.transfers.remove(agent));
-                self.outbox.settings(agent, &entry.value, "");
+                let levels = self.efforts_on(provider, &entry.value);
+                let level = self.picked_effort(entry, selection, &levels);
+                self.outbox.settings(agent, &entry.value, level.as_deref().unwrap_or_default());
                 self.model_used(&entry.provider, &entry.value, cx);
             }
             Model::Picked { agent, entry, .. } => self.select_context(agent, entry, window, cx),
-            Model::Starred(entry) => self.star_model(&entry.provider, &entry.value, cx),
-            Model::Effort { agent, effort } => self.outbox.settings(agent, "", effort),
+            Model::Starred(entry) => self.star_model(entry, cx),
+            Model::Effort { agent, entry, effort } => {
+                self.store.agents.remember_effort(&entry.provider, &entry.value, effort);
+                self.save_soon(cx);
+                self.outbox.settings(agent, "", effort);
+            }
             Model::Option { agent, setting, value } => self.outbox.option(agent, setting, value),
         }
         cx.notify();
@@ -235,7 +280,15 @@ mod tests {
     fn the_line_checked_is_the_model_the_chat_runs() {
         let listed = |value: &str, resolved: &str| ListedModel { value: value.into(), resolved: resolved.into(), ..ListedModel::default() };
         let line = |provider: &str, value: &str| {
-            Line::Pick(Entry { provider: provider.into(), value: value.into(), label: String::new(), upstream: String::new(), missing: false, starred: false })
+            Line::Pick(Entry {
+                provider: provider.into(),
+                value: value.into(),
+                label: String::new(),
+                upstream: String::new(),
+                missing: false,
+                starred: false,
+                effort: String::new(),
+            })
         };
         let agent = Summary { provider: "claude".into(), model: Some("claude-opus-5-5".into()), ..Default::default() };
         let own = [listed("sonnet", "claude-sonnet-5"), listed("opus", "claude-opus-5-5")];
@@ -246,6 +299,22 @@ mod tests {
     }
 
     #[test]
+    fn a_favorite_matches_the_effort_the_chat_inherits() {
+        let agent = Summary { provider: "claude".into(), model: Some("opus".into()), ..Default::default() };
+        let model = ListedModel { value: "opus".into(), default_effort: "high".into(), efforts: vec!["high".into()], ..Default::default() };
+        let lines = [Line::Pick(Entry {
+            provider: "claude".into(),
+            value: "opus".into(),
+            label: "Opus".into(),
+            upstream: String::new(),
+            missing: false,
+            starred: true,
+            effort: "high".into(),
+        })];
+        assert_eq!(running_line(&lines, &agent, &[model]), Some(0));
+    }
+
+    #[test]
     fn a_running_model_its_list_lacks_is_listed_and_checked() {
         let agent = Summary { provider: "pi".into(), model: Some("claude-sonnet-4-6".into()), ..Default::default() };
         let listed = |value: &str| ListedModel { value: value.into(), resolved: value.into(), ..ListedModel::default() };
@@ -253,7 +322,15 @@ mod tests {
         assert_eq!(unlisted_running(&agent, &[listed("claude-sonnet-4-6")]), "", "a listed one needs no extra line");
         assert_eq!(unlisted_running(&Summary { model: None, ..agent.clone() }, &[]), "");
         let line = |value: &str| {
-            Line::Pick(Entry { provider: "pi".into(), value: value.into(), label: String::new(), upstream: String::new(), missing: false, starred: false })
+            Line::Pick(Entry {
+                provider: "pi".into(),
+                value: value.into(),
+                label: String::new(),
+                upstream: String::new(),
+                missing: false,
+                starred: false,
+                effort: String::new(),
+            })
         };
         assert_eq!(running_line(&[line("claude-sonnet-4-6"), line("")], &agent, &[listed("")]), Some(0));
     }

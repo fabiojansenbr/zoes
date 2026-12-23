@@ -40,8 +40,8 @@ pub(crate) enum ComposerEvent {
     Opened,
     ModelsOpened { provider: String, project: Option<String> },
     Viewed(&'static str),
-    Picked { provider: String, model: String, from: LaunchPick, project: Option<String> },
-    Starred { provider: String, model: String },
+    Picked { entry: model_menu::Entry, selection: model_menu::Selection, from: LaunchPick, project: Option<String> },
+    Starred(model_menu::Entry),
     Attach,
     Unsaved(&'static str, String),
 }
@@ -246,6 +246,7 @@ pub(crate) struct Draft {
     pub(crate) rail: ScrollHandle,
     /// What the model menu lists.
     pub(crate) listed: model_menu::KeptList,
+    pub(crate) preview: Option<model_menu::Preview>,
     pub(crate) effort: effort_menu::EffortMenu,
     pub(crate) slider: Rc<RefCell<effort_slider::EffortSlider>>,
     revealed: Vec<String>,
@@ -291,8 +292,9 @@ impl Draft {
         PanelView { scroll: self.scroll.clone(), rail: self.rail.clone(), slider: self.slider.clone(), effort: self.effort.clone() }
     }
 
-    /// Lists `entry`'s models in the model panel; the efforts are the last entry's.
+    /// Lists `entry`'s models in the model panel.
     pub(crate) fn view(&mut self, entry: &'static str) {
+        self.preview = None;
         self.viewing = Some(entry);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.effort.fold();
@@ -304,11 +306,16 @@ impl Draft {
         self.viewing = None;
         (self.scroll, self.rail) = Default::default();
         self.effort = Default::default();
+        self.preview = None;
+        self.reset_slider();
+        self.menu.is_some()
+    }
+
+    fn reset_slider(&mut self) {
         // The slider may hold the keys: its handle outlives the reset so the prompt's handoff can still take them back.
         let focus = self.slider.borrow_mut().focus.take();
         self.slider = Default::default();
         self.slider.borrow_mut().focus = focus;
-        self.menu.is_some()
     }
 
     /// Opens or closes the chat's account popover, with every email in it masked again.
