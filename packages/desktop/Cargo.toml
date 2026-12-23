@@ -187,6 +187,8 @@ gpui-base = { path = "vendor/gpui-base" }
 # gpui-fast-wgpu 0.1.24 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux), inside rounded
 # clips too, and sharing its device, so the in-app browser's Chromium frames stay on the GPU; upstream has no equivalent.
 gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
+# zed-xim 0.3.0 dropping input-method text it can't decode, where it panicked; drop once upstream does.
+zed-xim = { path = "vendor/zed-xim" }
 
 # macOS's default "unpacked" leaves every build's .o files in target/debug/deps, which Cargo never removes.
 # No debug info: with it, "packed" runs dsymutil after every link, 73s for pocket-desktop alone.
