@@ -40,6 +40,15 @@ pub(super) fn client(shared: Rc<Shared>) -> Client {
     )
 }
 
+/// Slows the page down when it paints over a frame the app never drew, unless an agent records it; see [`super::pace`].
+fn pace(shared: &Shared, browser: Option<&Browser>) {
+    if let Some(rate) = shared.pace.painted(shared.undrawn(), shared.control.steer.recording(), shared.seen())
+        && let Some(host) = browser.and_then(|b| b.host())
+    {
+        host.set_windowless_frame_rate(rate);
+    }
+}
+
 fn text(s: Option<&CefString>) -> String {
     s.map(|s| s.to_string()).unwrap_or_default()
 }
@@ -143,8 +152,9 @@ wrap_render_handler! {
             self.shared.popup_at.set(rect.map(|r| (r.x, r.y)));
         }
 
-        fn on_accelerated_paint(&self, _browser: Option<&mut Browser>, type_: PaintElementType, _dirty_rects: Option<&[Rect]>, info: Option<&AcceleratedPaintInfo>) {
+        fn on_accelerated_paint(&self, browser: Option<&mut Browser>, type_: PaintElementType, _dirty_rects: Option<&[Rect]>, info: Option<&AcceleratedPaintInfo>) {
             let shared = &self.shared;
+            pace(shared, browser.as_deref());
             let (Some(info), Some((device, queue))) = (info, shared.gpu.borrow().clone()) else { return };
             // SAFETY: called inside CEF's callback for this frame, which keeps the DMA-BUF valid until it returns; the
             // device is the app's, and the import waits for its copy to finish.
@@ -171,6 +181,7 @@ wrap_render_handler! {
             if buffer.is_null() || width <= 0 || height <= 0 {
                 return;
             }
+            pace(&self.shared, browser.as_deref());
             let len = width as usize * height as usize * 4;
             // SAFETY: CEF keeps `buffer`, width × height BGRA pixels, valid for this call.
             let bgra = unsafe { std::slice::from_raw_parts(buffer, len) }.to_vec();

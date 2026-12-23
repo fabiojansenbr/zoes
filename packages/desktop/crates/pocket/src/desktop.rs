@@ -212,7 +212,7 @@ impl Desktop {
         let pair = cx.new(|_| PairPhone::default());
         let pair_subs = cx.subscribe_in(&pair, window, Self::on_pair_event);
         let notch = Notch::new(window, cx);
-        let browsers = Browsers::new(window, cx);
+        let (browsers, browsers_subs) = Browsers::new(window, cx);
         // Read before updates and the star record this launch.
         let (welcome, welcome_subs) = match crate::welcome::greets(&store).then(|| Self::greet(window, cx)) {
             Some((welcome, subs)) => (Some(welcome), Some(subs)),
@@ -272,6 +272,7 @@ impl Desktop {
         _subs.extend(fleet_subs);
         _subs.extend(bot_screens_subs);
         _subs.extend(chips_subs);
+        _subs.push(browsers_subs);
         _subs.extend(chat_subs);
         _subs.extend(chats_subs);
         _subs.extend(panels_subs);

@@ -142,7 +142,7 @@ pub struct Browsers {
 }
 
 impl Browsers {
-    pub fn new(window: &mut Window, cx: &mut Context<Desktop>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Subscription) {
         let (events, mut rx) = unbounded();
         cx.spawn_in(window, async move |this, cx| {
             while let Some((id, ev, previewed)) = rx.next().await {
@@ -174,7 +174,10 @@ impl Browsers {
             }
         })
         .detach();
-        Self {
+        // A page paints no more often than the window is drawn, and GPUI draws one out of focus less often.
+        web::set_draw_limit(draw_limit(window.is_window_active()));
+        let focus = cx.observe_window_activation(window, |_, window, _| web::set_draw_limit(draw_limit(window.is_window_active())));
+        let this = Self {
             tabs: HashMap::new(),
             next: 0,
             panes: HashMap::new(),
@@ -187,7 +190,8 @@ impl Browsers {
             covered: false,
             toasted: false,
             preview: Default::default(),
-        }
+        };
+        (this, focus)
     }
 
     pub(crate) fn open(&mut self) -> u64 {
@@ -648,6 +652,12 @@ pub(crate) fn pump(cx: &mut App) {
     .detach();
 }
 
+/// The most often GPUI draws the window a second, while it holds it back: one out of focus.
+fn draw_limit(active: bool) -> Option<u32> {
+    let every = WindowOptions::default().inactive_frame_interval.filter(|_| !active)?;
+    Some((1. / every.as_secs_f64()).round() as u32)
+}
+
 fn web(t: &Tab) -> Option<u64> {
     if let Tab::Web(id) = t { Some(*id) } else { None }
 }
@@ -666,8 +676,14 @@ pub(crate) fn shot(tiff: &[u8]) -> Option<Arc<RenderImage>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Browser, shot};
+    use super::{Browser, draw_limit, shot};
     use std::io::Cursor;
+
+    #[test]
+    fn a_window_out_of_focus_limits_pages_to_how_often_gpui_draws_it() {
+        assert_eq!(draw_limit(true), None);
+        assert_eq!(draw_limit(false), Some(30));
+    }
 
     #[test]
     fn a_tab_is_named_by_its_page_title_then_its_host() {
