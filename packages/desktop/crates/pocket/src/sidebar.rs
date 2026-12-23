@@ -13,6 +13,7 @@ pub(crate) mod rail;
 mod recency;
 pub(crate) mod rename;
 mod reorder;
+mod row_age;
 pub(crate) mod row_menu;
 mod scratch;
 pub(crate) mod sections;
@@ -598,6 +599,7 @@ impl Desktop {
             mark,
             pr,
             diff: None,
+            age: None,
             lit,
             renames,
             menus,
@@ -615,7 +617,8 @@ impl Desktop {
                     RowMark::Status
                 };
                 let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals);
-                TreeFrame { diff, sub, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
+                let age = row_age::row_age(&cards, state, crate::util::now_ms());
+                TreeFrame { diff, sub, age, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {
                 let own = row.kind == Kind::Own;
@@ -627,7 +630,8 @@ impl Desktop {
                     Some(project) if own => (project, Some(self.local_name(key))),
                     sub => (self.local_name(key), sub),
                 };
-                TreeFrame { sub, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
+                let age = row_age::row_age(&cards, state, crate::util::now_ms());
+                TreeFrame { sub, age, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
             }
         }
     }

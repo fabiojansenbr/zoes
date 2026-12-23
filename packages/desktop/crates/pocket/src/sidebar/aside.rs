@@ -102,6 +102,8 @@ pub(crate) struct TreeFrame {
     pub(crate) mark: RowMark,
     pub(crate) pr: Option<(&'static str, Token)>,
     pub(crate) diff: Option<(usize, usize)>,
+    /// How long ago its sessions last moved, as "5m". In the frame as text, so the row redraws when it changes.
+    pub(crate) age: Option<String>,
     pub(crate) was: Option<(String, Instant)>,
     pub(crate) lit: bool,
     pub(crate) renames: bool,
@@ -389,6 +391,7 @@ impl Sidebar {
         let label = with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key));
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on(key);
         let button = menu_button(key, menu.clone(), rf.menu.as_ref(), f.renames, Self::send, cx);
+        let age = f.age.clone().map(|age| div().flex_none().text_size(px(ui::SIDEBAR_META_TEXT)).text_color(TEXT_3).child(age).into_any_element());
         let trail = if worktree {
             let diff = f.diff.map(|(added, removed)| {
                 ui::meta_diff(added, removed, ui::SIDEBAR_META_TEXT)
@@ -396,9 +399,9 @@ impl Sidebar {
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenChanges)))
                     .into_any_element()
             });
-            Some(ui::row_trail(diff, vec![button], open))
+            Some(ui::row_trail(beside(diff, age), vec![button], open))
         } else {
-            f.menus.then(|| ui::row_trail(None, vec![button], open))
+            (f.menus || age.is_some()).then(|| ui::row_trail(age, vec![button], open))
         };
         let glyph = if worktree { WORKTREE_ICON } else { LOCAL_ICON };
         let (target, path, renames, kind) = (f.project.clone(), f.key.clone(), f.renames, f.kind);
@@ -984,6 +987,14 @@ impl ProjectFrame {
 /// `rows` drawn `room` taller than they are, or shorter: the box round them follows a project carried in or out.
 fn roomy(rows: impl IntoElement, room: f32) -> Div {
     div().child(rows).when(room > 0., |d| d.pb(px(room))).when(room < 0., |d| d.mb(px(room)))
+}
+
+/// Two trail marks as one: `first`, then `second` after it, or whichever of them there is.
+fn beside(first: Option<AnyElement>, second: Option<AnyElement>) -> Option<AnyElement> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(div().flex().items_center().gap(px(6.)).child(a).child(b).into_any_element()),
+        (a, b) => a.or(b),
+    }
 }
 
 #[cfg(test)]

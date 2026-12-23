@@ -346,6 +346,7 @@ impl Desktop {
             mark: RowMark::Status,
             pr: None,
             diff: None,
+            age: super::row_age::row_age(&cards, rolled_state(&cards), crate::util::now_ms()),
             was: None,
             lit: self.sidebar.read(cx).lit(cx, p, Some(p)),
             renames: false,
