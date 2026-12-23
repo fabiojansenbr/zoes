@@ -115,8 +115,9 @@ func (b *Bridge) settle(id string, p pending, result Result) {
 	p.reply <- result
 }
 
-// Call asks the desktop holding agent's tab. With none yet, it asks each one,
-// the last to connect first, until one shows the chat.
+// Call asks the desktop holding agent's tab first, then each other one once, the
+// last to connect first, until one shows the chat. A secret's fill goes only to
+// the desktop that approved it.
 func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
 	timeout := 15 * time.Second
 	if tool == "browser_open" || tool == "request_secret" {
@@ -126,23 +127,27 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	defer cancel()
 	b.mu.Lock()
 	desktops := slices.Clone(b.desktops)
+	owner := b.owners[agent]
 	b.mu.Unlock()
-	slices.Reverse(desktops)
 	if len(desktops) == 0 {
 		return nil, errors.New("Open this chat in the Zoes desktop app, up to date, on this computer or one linked to it")
+	}
+	slices.Reverse(desktops)
+	if i := slices.Index(desktops, owner); i > 0 {
+		desktops = slices.Insert(slices.Delete(desktops, i, i+1), 0, owner)
 	}
 	var value json.RawMessage
 	err := errors.New(NotShown)
 	for _, d := range desktops {
-		if value, err = b.ask(ctx, d, agent, tool, args); err == nil || err.Error() != NotShown {
+		if value, err = b.ask(ctx, d, agent, tool, args); err == nil || err.Error() != NotShown || tool == "use_secret" {
 			break
 		}
 	}
 	return value, err
 }
 
-// ask sends one request to the desktop holding agent's tab, or to next when none does.
-func (b *Bridge) ask(ctx context.Context, next *Desktop, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
+// ask sends one request to d, or for a fill to the desktop that approved it.
+func (b *Bridge) ask(ctx context.Context, d *Desktop, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
 	deadline, _ := ctx.Deadline()
 	req := Request{"browser.request", rand.Text(), agent, tool, args, deadline.UnixMilli()}
 	b.mu.Lock()
@@ -160,7 +165,6 @@ func (b *Bridge) ask(ctx context.Context, next *Desktop, agent, tool string, arg
 		Ref   string `json:"secretRef"`
 		Scope string `json:"scope"`
 	}
-	d := b.owners[agent]
 	if tool == "use_secret" || tool == "request_secret" {
 		if json.Unmarshal(args, &target) != nil {
 			b.mu.Unlock()
@@ -176,12 +180,9 @@ func (b *Bridge) ask(ctx context.Context, next *Desktop, agent, tool string, arg
 			delete(b.approvals, target.Ref)
 		}
 	}
-	if d == nil {
-		d = next
-		// Navigation may time out with a usable tab still on this desktop.
-		if tool == "browser_open" {
-			b.owners[agent] = d
-		}
+	// Navigation may time out with a usable tab still on this desktop.
+	if tool == "browser_open" {
+		b.owners[agent] = d
 	}
 	reply := make(chan Result, 1)
 	b.waiting[req.ID] = pending{desktop: d, agent: agent, reply: reply}
@@ -212,7 +213,8 @@ func (b *Bridge) ask(ctx context.Context, next *Desktop, agent, tool string, arg
 	case <-d.Done:
 		return nil, errors.New(gone)
 	case result := <-reply:
-		if tool == "browser_stop" || result.Error == "Use browser_open first" || result.Error == NotShown {
+		// A desktop that doesn't show the chat can still hold its tab: only opening one elsewhere moves it.
+		if tool == "browser_stop" || result.Error == "Use browser_open first" || result.Error == NotShown && tool == "browser_open" {
 			b.mu.Lock()
 			delete(b.owners, agent)
 			b.mu.Unlock()
