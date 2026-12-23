@@ -5,16 +5,19 @@ use std::hash::Hash;
 use std::time::{Duration, Instant};
 use theme::SPRING;
 
-/// Long enough for `SPRING` to settle, so a fold's rows stay drawn until it has closed over them.
+pub(super) const BOUNCE: SpringConfig = SpringConfig { damping: SPRING.damping * 0.7, ..SPRING };
+
+/// Long enough for both springs to settle, so a fold's rows stay drawn until it has closed over them.
 pub(super) const SHUTTING: Duration = Duration::from_millis(500);
 
-/// A sidebar fold: a project's trees, a group's projects, Pinned, or Sessions.
+/// A sidebar fold: a project's trees, a group's projects, Pinned, Chats, or a status lane.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Fold {
     Project(String),
     Group(u32),
     Pinned,
     Scratch,
+    Lane(store::sections::Lane),
 }
 
 /// Folds shut a moment ago.
@@ -49,16 +52,35 @@ pub(super) fn stacked(heights: impl IntoIterator<Item = f32>, gap: f32) -> f32 {
 
 /// `rows` springing open to `height` and shut to nothing, clipped while they move; wrapped, since a height can't clip its own padding.
 pub(super) fn springing(id: impl Into<ElementId>, open: bool, height: f32, rows: Div) -> SpringAnimationElement<Div> {
-    div()
-        .flex()
-        .flex_col()
-        .child(rows)
-        .with_spring(id, SpringAnimation::new(SPRING).to(open), move |d, t| if t.0 < 1. { d.h(px(height * t.0)).overflow_hidden() } else { d })
+    div().flex().flex_col().child(rows).with_spring(id, SpringAnimation::new(SPRING).to(open), move |d, t| reveal(d, height, t.0))
+}
+
+pub(super) fn reveal(rows: Div, height: f32, progress: f32) -> Div {
+    let (clip, rebound) = dimensions(height, progress);
+    let rows = rows.mb(px(rebound));
+    if let Some(h) = clip { rows.h(px(h)).overflow_hidden() } else { rows }
+}
+
+fn dimensions(height: f32, progress: f32) -> (Option<f32>, f32) {
+    let visible = progress.clamp(0., 1.);
+    // Cap the rebound so a tall group can't push its neighbours far away.
+    let rebound = (progress - visible) * height.min(2. * ui::SIDEBAR_ROW_H);
+    ((visible < 1.).then_some(height * visible), rebound)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Closing, Fold, stacked};
+    use super::{Closing, Fold, dimensions, stacked};
+
+    #[test]
+    fn a_folding_group_clips_its_rows_and_bounds_the_rebound_at_both_ends() {
+        let cap = ui::SIDEBAR_ROW_H / 2.;
+        assert_eq!(dimensions(400., -0.25), (Some(0.), -cap));
+        assert_eq!(dimensions(400., 0.5), (Some(200.), 0.));
+        assert_eq!(dimensions(400., 1.), (None, 0.));
+        assert_eq!(dimensions(400., 1.25), (None, cap));
+        assert_eq!(dimensions(32., 1.25), (None, 8.));
+    }
 
     #[test]
     fn a_fold_just_shut_keeps_its_rows_drawn_and_others_stay_hidden() {

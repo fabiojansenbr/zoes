@@ -110,7 +110,7 @@ pub(crate) fn bar(
     let none = count.as_deref() == Some("No results");
     // Glass over the chat, blurred where the renderer can blur, so what scrolls under the bar still shows through.
     let shown = match cfg!(target_os = "macos") {
-        true => ui::pop(div()).bg(Hsla::from(POPOVER).opacity(BAR_ALPHA)).backdrop_blur(px(POPOVER_BLUR)),
+        true => ui::frosted(ui::pop(div()), Hsla::from(POPOVER).opacity(BAR_ALPHA)),
         false => ui::pop(div()),
     };
     let shown = shown

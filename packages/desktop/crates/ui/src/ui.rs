@@ -81,12 +81,18 @@ pub fn side<E: Styled>(e: E) -> E {
 /// How opaque a menu is over the user's background image.
 const POPOVER_OVER_IMAGE: f32 = 0.65;
 
+/// The translucent window already tints the backdrop. Keep 40% of the overlay tint even at minimum opacity for contrast.
+pub fn frosted<E: Styled>(e: E, tint: Hsla) -> E {
+    let tint = if see_through() { tint.opacity(0.3 + 0.25 * window_fill().a) } else { tint };
+    e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
+}
+
 /// Floating menus and popovers.
 pub fn pop<E: Styled>(e: E) -> E {
     // Only the Metal renderer blurs; elsewhere the glass tint would leave the menu see-through.
     let e = match (cfg!(target_os = "macos"), image_behind(), is_dark()) {
-        (true, true, _) => e.bg(Hsla::from(POPOVER).opacity(POPOVER_OVER_IMAGE)).backdrop_blur(px(POPOVER_BLUR)),
-        (true, false, true) => e.bg(POPOVER_GLASS).backdrop_blur(px(POPOVER_BLUR)),
+        (true, true, _) => frosted(e, Hsla::from(POPOVER).opacity(POPOVER_OVER_IMAGE)),
+        (true, false, true) => frosted(e, POPOVER_GLASS.into()),
         _ => e.bg(POPOVER),
     };
     float(e)
@@ -99,7 +105,7 @@ const SHEET_OPACITY: f32 = 0.92;
 pub fn sheet<E: Styled>(e: E) -> E {
     let e = if cfg!(target_os = "macos") && (image_behind() || is_dark()) {
         let tint = if is_dark() { POPOVER_GLASS.into() } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
-        e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
+        frosted(e, tint)
     } else {
         e.bg(POPOVER)
     };
@@ -608,43 +614,38 @@ pub fn repo_tile(mark: &Mark, size: f32, selected: bool) -> Div {
 }
 
 const ROW_GROUP: &str = "sidebar-row";
+const ROW_PAD: f32 = 6.;
+const ROW_GAP: f32 = 7.;
+const ROW_MARK_SIZE: f32 = 20.;
+pub const SIDEBAR_LABEL_X: f32 = ROW_PAD + ROW_MARK_SIZE + ROW_GAP;
 pub const SIDEBAR_ROW_H: f32 = 32.;
+pub const SIDEBAR_ROW_TEXT: f32 = 13.;
+pub const SIDEBAR_META_TEXT: f32 = 12.;
 
 fn sidebar_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
     control(div().id(id))
         .group(ROW_GROUP)
         .h(px(SIDEBAR_ROW_H))
-        .px(px(6.))
+        .px(px(ROW_PAD))
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(7.))
+        .gap(px(ROW_GAP))
         .rounded(px(8.))
-        .text_size(px(13.))
+        .text_size(px(SIDEBAR_ROW_TEXT))
         .font_weight(FontWeight::NORMAL)
         .cursor_pointer()
         .when(selected, |d| d.bg(FILL_4))
         .when(!selected, |d| d.hover(|s| s.bg(FILL_2)))
 }
 
-const ROW_MARK_SIZE: f32 = 20.;
-
-/// A `chevron` takes the mark's place while the row is hovered.
 pub fn repo_row(id: impl Into<ElementId>, chevron: Option<Stateful<Div>>, name: &str, mark: &Mark, selected: bool) -> Stateful<Div> {
-    let mark = repo_tile(mark, ROW_MARK_SIZE, false);
-    let lead = match chevron {
-        Some(c) => div()
-            .relative()
-            .flex_none()
-            .child(mark.group_hover(ROW_GROUP, |s| s.opacity(0.)))
-            .child(c.absolute().inset_0().opacity(0.).group_hover(ROW_GROUP, |s| s.opacity(1.))),
-        None => mark,
-    };
-    sidebar_row(id, selected).child(lead).child(div().flex_1().min_w_0().truncate().child(name.to_string()))
+    let title = div().flex_1().min_w_0().flex().items_center().child(div().min_w_0().truncate().child(name.to_string())).children(chevron);
+    sidebar_row(id, selected).child(repo_tile(mark, ROW_MARK_SIZE, false)).child(title)
 }
 
 pub fn chevron(id: impl Into<ElementId>, open: bool) -> Stateful<Div> {
-    div().id(id).size(px(ROW_MARK_SIZE)).flex().flex_none().items_center().justify_center().rounded(px(5.)).hover(|s| s.bg(FILL_3)).child(icon(
+    div().id(id).size(px(ROW_MARK_SIZE)).flex().flex_none().items_center().justify_center().child(icon(
         if open { "chevron-down" } else { "chevron-right" },
         12.,
         TEXT_4,
@@ -667,7 +668,7 @@ pub fn status_mark(id: impl Into<ElementId>, state: Option<State>, still: bool) 
 /// A folded row's status glyph, preceded by how many share that status when more than one.
 pub fn tally(id: impl Into<ElementId>, state: State, count: usize) -> Option<AnyElement> {
     let glyph = indicator(id, Some(state))?;
-    let count = (count > 1).then(|| div().text_size(px(11.)).text_color(TEXT_3).child(count.to_string()));
+    let count = (count > 1).then(|| div().text_size(px(SIDEBAR_META_TEXT)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(count.to_string()));
     Some(div().flex().items_center().gap(px(5.)).children(count).child(glyph).into_any_element())
 }
 
@@ -875,43 +876,45 @@ pub fn group_box() -> Div {
 }
 
 pub fn group_head() -> Div {
-    div().h(px(32.)).px(px(10.)).flex().flex_none().items_center().gap(px(8.)).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT)
+    div()
+        .h(px(32.))
+        .px(px(10.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(SIDEBAR_ROW_TEXT))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(TEXT)
+}
+
+pub fn section_label(label: &'static str) -> Div {
+    div().text_size(px(SIDEBAR_META_TEXT)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(label)
 }
 
 pub fn group_count(n: usize) -> Div {
-    div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(n.to_string())
+    div().text_size(px(SIDEBAR_META_TEXT)).font_weight(FontWeight::MEDIUM).text_color(TEXT_3).child(n.to_string())
 }
 
 const SECTION_HEAD: &str = "section-head";
 
-/// A folding `group_head` on the sidebar: `lead`, swapped for a chevron while hovered, then `name` and its `trail`, shown while hovered or `held`.
-pub fn section_head(
-    id: impl Into<ElementId>,
-    lead: impl IntoElement,
-    name: impl IntoElement,
-    open: bool,
-    trail: Option<AnyElement>,
-    held: bool,
-) -> Stateful<Div> {
-    let chevron = icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3);
-    let lead = div()
-        .relative()
-        .size(px(16.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .child(div().flex().items_center().group_hover(SECTION_HEAD, |s| s.opacity(0.)).child(lead))
-        .child(div().absolute().inset_0().flex().items_center().justify_center().opacity(0.).group_hover(SECTION_HEAD, |s| s.opacity(1.)).child(chevron));
+pub fn section_head(id: impl Into<ElementId>, lead: impl IntoElement, name: Div, open: bool, trail: Option<AnyElement>, held: bool) -> Stateful<Div> {
+    let control = || div().flex().flex_none().items_center().when(!held, |d| d.opacity(0.).group_hover(SECTION_HEAD, |s| s.opacity(1.)));
+    let title = div().flex_1().min_w_0().flex().items_center().gap(px(4.)).child(name.min_w_0().truncate()).child(control().child(icon(
+        if open { "chevron-down" } else { "chevron-right" },
+        12.,
+        TEXT_3,
+    )));
     group_head()
         .id(id)
         .group(SECTION_HEAD)
-        .pr(px(5.))
+        .px(px(ROW_PAD))
+        .gap(px(ROW_GAP))
         .rounded(px(8.))
         .cursor_pointer()
-        .child(lead)
-        .child(div().flex_1().min_w_0().truncate().child(name))
-        .children(trail.map(|t| div().flex_none().when(!held, |d| d.opacity(0.).group_hover(SECTION_HEAD, |s| s.opacity(1.))).child(t)))
+        .child(div().size(px(ROW_MARK_SIZE)).flex().flex_none().items_center().justify_center().child(lead))
+        .child(title)
+        .children(trail.map(|t| control().child(t)))
 }
 
 fn session_line() -> Div {
@@ -1374,17 +1377,8 @@ pub fn palette_row(
 }
 
 fn menu_item(id: impl Into<ElementId>, icon_name: &str, label: &str, tint: Token, hover: Token) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(32.))
-        .px(px(10.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(10.))
-        .rounded(px(8.))
+    menu_pick_base(id)
         .cursor_pointer()
-        .text_size(px(13.5))
         .hover(move |s| s.bg(hover))
         .child(icon(icon_name, 14., tint))
         .child(div().flex_1().min_w_0().truncate().child(t(label).to_string()))
@@ -1406,19 +1400,30 @@ pub fn menu_pick(id: impl Into<ElementId>, lead: impl IntoElement, label: &str, 
 
 /// A `menu_pick` row that can't be picked: no pointer, no hover.
 pub fn menu_pick_inert(id: impl Into<ElementId>, lead: impl IntoElement, label: &str, chosen: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(32.))
-        .px(px(10.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(10.))
-        .rounded(px(8.))
-        .text_size(px(13.5))
+    menu_pick_base(id)
         .child(div().w(px(14.)).flex().flex_none().justify_center().child(lead))
         .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
         .when(chosen, |d| d.child(icon("check", 13., TEXT_2)))
+}
+
+pub fn menu_pick_text(id: impl Into<ElementId>, label: &str, chosen: bool) -> Stateful<Div> {
+    menu_pick_base(id)
+        .cursor_pointer()
+        .hover(|s| s.bg(FILL_2))
+        .justify_between()
+        .whitespace_nowrap()
+        .child(label.to_string())
+        .child(icon("check", 13., TEXT_2).when(!chosen, |i| i.invisible()))
+}
+
+pub const MENU_ROW_H: f32 = 32.;
+
+pub fn scale_menu_row(row: Stateful<Div>, scale: f32) -> Stateful<Div> {
+    row.h(px(MENU_ROW_H * scale)).px(px(10. * scale)).gap(px(10. * scale)).text_size(px(13.5 * scale))
+}
+
+fn menu_pick_base(id: impl Into<ElementId>) -> Stateful<Div> {
+    scale_menu_row(div().id(id).flex().flex_none().items_center().rounded(px(8.)), 1.)
 }
 
 /// A menu's small heading over the rows under it.

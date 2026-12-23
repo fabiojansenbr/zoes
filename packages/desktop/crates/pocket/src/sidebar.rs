@@ -8,6 +8,7 @@ pub(crate) mod host;
 pub(crate) mod machine_menu;
 pub(crate) mod merged;
 pub(crate) mod open;
+mod project_preview;
 pub(crate) mod rail;
 pub(crate) mod rename;
 mod reorder;
@@ -18,7 +19,7 @@ pub(crate) mod sessions;
 mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
+use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, Layout, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
 use crate::desktop::project::Placement;
 use crate::git_ui::pull_requests;
 use crate::glide::Glide;
@@ -47,7 +48,6 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use store::sections::Sort;
 use theme::*;
 
 /// Whether `cards` hold a Bot's session, which marks its checkout's row with the bot icon.
@@ -199,6 +199,7 @@ pub struct Sidebar {
     pub(crate) rename: Option<Rename>,
     /// Which row's hover card shows.
     pub(crate) hover: Hover,
+    preview: project_preview::ProjectPreview,
     pub(crate) header: Entity<ProjectsHeader>,
     pub(crate) organize: Organize,
     pub(crate) closing: Closing,
@@ -229,6 +230,7 @@ impl Sidebar {
             agent_cli: cx.new(|_| crate::agent_cli::AgentCli::new(agent_skips)),
             rename: None,
             hover: Hover::default(),
+            preview: Default::default(),
             header,
             organize: Organize::default(),
             closing: Closing::default(),
@@ -277,6 +279,7 @@ impl Sidebar {
 
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
         cx.notify();
+        self.preview = Default::default();
         self.menu_at = None;
         self.rail.update(cx, |r, cx| r.shut(cx));
         self.inbox.update(cx, |i, cx| i.shut(cx));
@@ -322,6 +325,10 @@ impl Desktop {
                 self.store.sections.sort = *sort;
                 self.store.save();
             }
+            HeaderEvent::GroupBy(group_by) => {
+                self.store.sections.group_by = *group_by;
+                self.store.save();
+            }
             HeaderEvent::FoldAll(fold) => {
                 let ids: Vec<String> = self.aside.merges.projects().iter().map(|m| m.id.clone()).collect();
                 let folds: Vec<Fold> =
@@ -345,7 +352,6 @@ impl Desktop {
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),
-            SidebarEvent::Palette => self.open(Overlay::Palette, window, cx),
             SidebarEvent::Bell => self.toggle_inbox(cx),
             SidebarEvent::Collapse => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
             SidebarEvent::ToggleProject(p) => {
@@ -370,15 +376,8 @@ impl Desktop {
                 self.store.save();
                 cx.notify();
             }
-            SidebarEvent::DropProject { path, onto, section } => {
-                if self.store.sections.sort == Sort::Manual {
-                    self.store.move_project(path, onto);
-                }
-                self.drop_into(path, *section);
-                cx.notify();
-            }
-            SidebarEvent::DropInto { path, section } => {
-                self.drop_into(path, *section);
+            SidebarEvent::DropInto { path, section, beside } => {
+                self.drop_into(path, *section, beside.as_ref());
                 cx.notify();
             }
             SidebarEvent::TogglePins => {
@@ -389,16 +388,21 @@ impl Desktop {
                 self.store.save();
                 cx.notify();
             }
-            SidebarEvent::ToggleGroup { id, clicks } => {
-                // A double-click's second click undoes the fold its first made.
+            SidebarEvent::ToggleGroup(id) => {
                 self.store.sections.toggle_group(*id);
                 if self.store.sections.group(*id).is_some_and(|g| g.folded) {
                     self.sidebar.update(cx, |s, cx| s.close(Fold::Group(*id), cx));
                 }
                 self.store.save();
-                if *clicks > 1 {
-                    return self.start_group_rename(*id, window, cx);
+                cx.notify();
+            }
+            SidebarEvent::NewSession => self.start_session_action(window, cx),
+            SidebarEvent::ToggleLane(lane) => {
+                self.store.sections.toggle_lane(*lane);
+                if self.store.sections.lane_folded(*lane) {
+                    self.sidebar.update(cx, |s, cx| s.close(Fold::Lane(*lane), cx));
                 }
+                self.store.save();
                 cx.notify();
             }
             SidebarEvent::ToggleScratch => {
@@ -513,6 +517,8 @@ impl Desktop {
         let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.layout, sidebar.lead.at(), sidebar.drawer.open);
         AsideFrame {
             width: self.aside_width(),
+            // The session pane already leaves an 8px gutter beside the docked sidebar.
+            right_pad: if self.screen == Screen::Sessions && self.layout == Layout::Sidebars { 0. } else { 8. },
             seam: self.overlay.is_none(),
             reduce_motion,
             scratch: if head_only { None } else { self.scratch_frame(&query, cx) },
@@ -520,11 +526,10 @@ impl Desktop {
             collapse: title.toggle,
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
-            tools: self.tools_in_aside(cx).then(|| Tools {
-                search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).unwrap_or_default(),
-                unseen: crate::inbox::count(&self.agents),
-                inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx),
-            }),
+            tools: self
+                .tools_in_aside(cx)
+                .then(|| Tools { unseen: crate::inbox::count(&self.agents), inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx) }),
+            new_keys: crate::settings::hint(&crate::actions::StartSession, cx),
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),

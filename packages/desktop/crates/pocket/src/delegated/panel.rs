@@ -68,7 +68,7 @@ pub(crate) fn material(reduce_transparency: bool, macos: bool) -> Material {
 fn shell(material: Material) -> Div {
     let shell = div().rounded(px(R_POPOVER)).shadow(vec![ui::ring(SEPARATOR, 0.5), ui::shadow(SHADOW, 18., 50.)]);
     match material {
-        Material::Glass => shell.bg(Hsla::from(POPOVER).opacity(GLASS_OPACITY)).backdrop_blur(px(POPOVER_BLUR)),
+        Material::Glass => ui::frosted(shell, Hsla::from(POPOVER).opacity(GLASS_OPACITY)),
         Material::Solid => shell.bg(POPOVER),
     }
 }
