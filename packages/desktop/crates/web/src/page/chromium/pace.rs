@@ -23,8 +23,18 @@ impl Pace {
         if self.slow.get() { UNSEEN } else { FULL }
     }
 
-    /// The page painted over a frame the app never drew. The rate to paint at from now on, when that changes it.
-    pub(super) fn replaced(&self) -> Option<i32> {
+    /// The page painted, `over` a frame the app never drew, and `recording` while an agent records it. The rate to
+    /// paint at from now on, when that changes it.
+    pub(super) fn painted(&self, over: bool, recording: bool) -> Option<i32> {
+        // A recording takes the page's frames 12 times a second whether or not the app draws them.
+        if recording {
+            return self.drawn();
+        }
+        if over { self.replaced() } else { None }
+    }
+
+    /// The page painted over a frame the app never drew.
+    fn replaced(&self) -> Option<i32> {
         let undrawn = self.undrawn.get().saturating_add(1);
         self.undrawn.set(undrawn);
         (undrawn >= PATIENCE && !self.slow.replace(true)).then_some(UNSEEN)
@@ -61,6 +71,32 @@ mod tests {
             assert_eq!(pace.replaced(), None);
             assert_eq!(pace.drawn(), None);
         }
+        assert_eq!(pace.rate(), FULL);
+    }
+
+    #[test]
+    fn a_page_an_agent_records_keeps_its_full_rate_while_nobody_draws_it() {
+        let pace = Pace::default();
+        assert!((0..PATIENCE * 3).all(|_| pace.painted(true, true).is_none()), "never slowed");
+        assert_eq!(pace.rate(), FULL);
+    }
+
+    #[test]
+    fn a_recording_brings_a_slowed_page_back_to_full_rate_and_its_end_lets_it_slow_again() {
+        let pace = Pace::default();
+        (0..PATIENCE).for_each(|_| {
+            pace.painted(true, false);
+        });
+        assert_eq!(pace.rate(), UNSEEN);
+        assert_eq!(pace.painted(true, true), Some(FULL), "at the first frame of the recording");
+        let changes: Vec<_> = (0..PATIENCE).filter_map(|_| pace.painted(true, false)).collect();
+        assert_eq!(changes, [UNSEEN]);
+    }
+
+    #[test]
+    fn a_frame_the_app_drew_counts_for_nothing() {
+        let pace = Pace::default();
+        assert!((0..PATIENCE * 3).all(|_| pace.painted(false, false).is_none()));
         assert_eq!(pace.rate(), FULL);
     }
 }

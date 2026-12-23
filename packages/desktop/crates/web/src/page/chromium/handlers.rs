@@ -40,10 +40,9 @@ pub(super) fn client(shared: Rc<Shared>) -> Client {
     )
 }
 
-/// Slows the page down when it paints over a frame the app never drew; see [`super::pace`].
+/// Slows the page down when it paints over a frame the app never drew, unless an agent records it; see [`super::pace`].
 fn pace(shared: &Shared, browser: Option<&Browser>) {
-    if shared.undrawn()
-        && let Some(rate) = shared.pace.replaced()
+    if let Some(rate) = shared.pace.painted(shared.undrawn(), shared.control.steer.recording())
         && let Some(host) = browser.and_then(|b| b.host())
     {
         host.set_windowless_frame_rate(rate);
