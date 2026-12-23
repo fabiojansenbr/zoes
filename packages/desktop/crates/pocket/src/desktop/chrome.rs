@@ -344,7 +344,8 @@ pub(crate) const TOGGLE: f32 = 28.;
 /// rail, so the rail's toggle and the collapsed page's stay in one place.
 pub(crate) const TOGGLE_AT: f32 = (RAIL - TOGGLE) / 2.;
 
-/// The sidebar toggle the rail holds at its top where no traffic lights hold the corner.
+/// The sidebar toggle in the window's corner: at the rail's top where no traffic lights hold it, else in the sidebar's
+/// title bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum RailToggle {
     Hide,
@@ -369,8 +370,8 @@ pub(crate) fn rail_toggle(has_lights: bool, layout: Layout) -> Option<RailToggle
 /// The sidebar's stretch of the title bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct AsideTitle {
-    /// It holds the sidebar toggle.
-    pub(crate) toggle: bool,
+    /// The sidebar toggle it holds.
+    pub(crate) toggle: Option<RailToggle>,
     /// It draws the title bar's rule.
     pub(crate) rule: bool,
 }
@@ -378,11 +379,12 @@ pub(crate) struct AsideTitle {
 /// The sidebar's stretch of the title bar, with the lead column `lead` of the way out or the sidebar in the `drawer`.
 /// Where the sidebar sits in the window (`Sidebars`, or the lead column sliding), the rule meets the rail's and the page's
 /// in one line across the window. In the drawer it runs across the drawer with the rail's (`rail_rule`), but beside
-/// traffic lights, whose top strip stays unruled. The toggle shows only where traffic lights hold the corner, since
-/// elsewhere the rail holds it (`rail_toggle`).
-pub(crate) fn aside_title(has_lights: bool, layout: Layout, lead: f32, drawer: bool) -> AsideTitle {
+/// traffic lights, whose top strip stays unruled. Where no traffic lights hold the corner the `rail` holds the toggle
+/// (`rail_toggle`), or the sidebar does without one.
+pub(crate) fn aside_title(has_lights: bool, rail: bool, layout: Layout, lead: f32, drawer: bool) -> AsideTitle {
     let in_window = layout == Layout::Sidebars || lead > 0.;
-    AsideTitle { toggle: has_lights && in_window, rule: in_window || (drawer && !has_lights) }
+    let toggle = if has_lights { in_window.then_some(RailToggle::Hide) } else { rail_toggle(false, layout).filter(|_| !rail) };
+    AsideTitle { toggle, rule: in_window || (drawer && !has_lights) }
 }
 
 /// Whether the rail draws the title bar's rule: everywhere but the drawer's top strip beside traffic lights, which holds
@@ -391,11 +393,15 @@ pub(crate) fn rail_rule(has_lights: bool, drawer: bool) -> bool {
     !(has_lights && drawer)
 }
 
-/// The left padding of the sidebar's title bar, which overhangs the rail by `RAIL` less the 15pt it is drawn out: past the
-/// traffic lights and the toggle that follows them, or the sidebar's own 8pt inset where the window has no lights and the
-/// rail holds the toggle, matching the 8pt on its right.
-pub(crate) fn aside_head_pad(has_lights: bool, zoom: f32) -> f32 {
-    if has_lights { lights(true, zoom) - RAIL - 15. } else { 8. }
+/// The left padding of the sidebar's title bar, which starts past the `rail` when there is one: past the traffic lights
+/// and the toggle that follows them, drawn 15pt out. Without lights, the sidebar's own 8pt inset where the rail holds the
+/// toggle, matching the 8pt on its right, or `TOGGLE_AT` where the title bar starts with it.
+pub(crate) fn aside_head_pad(has_lights: bool, rail: bool, zoom: f32) -> f32 {
+    match (has_lights, rail) {
+        (true, _) => lights(true, zoom) - if rail { RAIL } else { 0. } - 15.,
+        (false, true) => 8.,
+        (false, false) => TOGGLE_AT,
+    }
 }
 
 /// Whether the page bar's sidebar toggle shows in Focus, with the lead column `lead` wide. Beside traffic lights, always.
@@ -716,11 +722,19 @@ mod tests {
     fn the_sidebar_title_bar_draws_its_rule_wherever_the_sidebar_sits_in_the_window_and_its_toggle_only_beside_traffic_lights() {
         let title = |toggle, rule| AsideTitle { toggle, rule };
         let mac = [(Layout::Sidebars, 0., false), (Layout::Focus, 0.5, false), (Layout::Focus, 0., false), (Layout::Focus, 0., true)]
-            .map(|(l, lead, drawer)| aside_title(true, l, lead, drawer));
-        assert_eq!(mac, [title(true, true), title(true, true), title(false, false), title(false, false)]);
+            .map(|(l, lead, drawer)| aside_title(true, true, l, lead, drawer));
+        let hide = Some(RailToggle::Hide);
+        assert_eq!(mac, [title(hide, true), title(hide, true), title(None, false), title(None, false)]);
         let other = [(Layout::Sidebars, 0., false), (Layout::Focus, 0.5, false), (Layout::Focus, 0., false), (Layout::Focus, 0., true)]
-            .map(|(l, lead, drawer)| aside_title(false, l, lead, drawer));
-        assert_eq!(other, [title(false, true), title(false, true), title(false, false), title(false, true)]);
+            .map(|(l, lead, drawer)| aside_title(false, true, l, lead, drawer));
+        assert_eq!(other, [title(None, true), title(None, true), title(None, false), title(None, true)]);
+    }
+
+    #[test]
+    fn without_a_rail_the_sidebar_title_bar_holds_the_toggle_in_the_drawer_too() {
+        let toggles = |lights| [(Layout::Sidebars, 1., false), (Layout::Focus, 0., true)].map(|(l, lead, d)| aside_title(lights, false, l, lead, d).toggle);
+        assert_eq!(toggles(false), [Some(RailToggle::Hide), Some(RailToggle::Show)]);
+        assert_eq!(toggles(true), [Some(RailToggle::Hide), None], "a mac's drawer shows only the lights");
     }
 
     #[test]
@@ -730,7 +744,8 @@ mod tests {
 
     #[test]
     fn the_sidebar_title_starts_past_the_lights_and_their_toggle_or_close_to_the_edge_without_them() {
-        assert_eq!([aside_head_pad(true, 1.), aside_head_pad(false, 1.), aside_head_pad(false, 2.)], [28., 8., 8.]);
+        assert_eq!([aside_head_pad(true, true, 1.), aside_head_pad(false, true, 1.), aside_head_pad(false, true, 2.)], [28., 8., 8.]);
+        assert_eq!([aside_head_pad(true, false, 1.), aside_head_pad(false, false, 1.)], [28. + RAIL, TOGGLE_AT], "past the rail's room when it is gone");
     }
 
     #[test]

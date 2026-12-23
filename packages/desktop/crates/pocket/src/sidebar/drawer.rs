@@ -2,7 +2,7 @@
 //! over the page, traffic lights and all, and they leave again once the pointer does.
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{HAS_LIGHTS, LIGHTS_AT, RAIL, Screen, lights_hidden};
+use crate::desktop::chrome::{HAS_LIGHTS, LIGHTS_AT, Screen, lights_hidden};
 use crate::region;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -196,7 +196,7 @@ impl Desktop {
             self.sync_rail(cx);
             self.sync_aside(cx);
             let wide = self.aside_width();
-            let width = RAIL + wide;
+            let width = self.rail_width() + wide;
             div()
                 .id("drawer")
                 .occlude()
@@ -212,7 +212,7 @@ impl Desktop {
                 // Typing in its filter would otherwise read as the pointer leaving.
                 .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(|this, on: &bool, _, cx| this.point_drawer(Spot::Drawer, *on, cx)))
-                .child(div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL))))
+                .children(self.rail_column(cx))
                 .child(div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide))))
                 .when(hidden, |d| d.child(drawn_lights(self.store.appearance.zoom_factor(), window)))
                 .with_animation(

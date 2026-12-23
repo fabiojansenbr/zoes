@@ -28,10 +28,6 @@ fn button(id: impl Into<ElementId>, name: &str, active: bool, side: f32) -> Stat
     slot(id, active, side).child(icon(name, if side > 32. { 18. } else { 17. }, if active { TEXT } else { TEXT_2 }))
 }
 
-fn nav_button(id: impl Into<ElementId>, name: &str, active: bool) -> Stateful<Div> {
-    button(id, name, active, NAV_SLOT)
-}
-
 pub(crate) fn tipped(button: Stateful<Div>, tip: impl Into<SharedString>) -> Stateful<Div> {
     let tip: SharedString = tip.into();
     let tip = SharedString::from(i18n::t(&tip).to_string());
@@ -67,8 +63,23 @@ pub(crate) struct RailFrame {
     update_ready: Option<String>,
     /// Each page's name, icon and screen, and whether its button carries the amber dot (Bots: a bot needs you).
     pub(crate) pages: Vec<(&'static str, &'static str, Screen, bool)>,
+    /// Drawn as a bar under the sidebar's list, rather than as a column.
+    pub(crate) bottom: bool,
     /// The sidebar toggle in the title bar's stretch above the rail, where no traffic lights hold it.
     pub(crate) toggle: Option<RailToggle>,
+}
+
+/// How tall the page buttons' bar under the sidebar's list is.
+const BAR: f32 = 46.;
+
+/// The page buttons as a bar the sidebar's width.
+pub(crate) fn bottom_bar(rail: &Entity<Rail>) -> AnyElement {
+    crate::region::cached(rail, StyleRefinement::default().w_full().flex_none().h(px(BAR)))
+}
+
+/// A button's side in the bottom bar, so that `count` of them fit the narrowest sidebar.
+fn bar_slot(count: usize) -> f32 {
+    if count > 5 { 30. } else { NAV_SLOT }
 }
 
 /// The global rail at the window's left in every layout but Focus and on every screen but Settings: global pages,
@@ -95,9 +106,9 @@ impl Rail {
         }
     }
 
-    fn update_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn update_button(&self, side: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let arrow = div().rounded_full().border(px(1.5)).border_color(ACCENT_FILL).child(icon("arrow-up", 16., ACCENT_FILL));
-        let button = slot("rail-update", self.update_open, NAV_SLOT).child(arrow).when(!self.update_open, |b| tipped(b, "Update ready"));
+        let button = slot("rail-update", self.update_open, side).child(arrow).when(!self.update_open, |b| tipped(b, "Update ready"));
         ui::popover_trigger(
             button,
             self.update_open,
@@ -108,7 +119,8 @@ impl Rail {
         )
     }
 
-    fn update_menu(&self, version: &str, cx: &mut Context<Self>) -> Div {
+    /// The menu of the update button, hung beside the rail or above the bottom bar.
+    fn update_menu(&self, version: &str, bottom: bool, cx: &mut Context<Self>) -> Div {
         let title = div()
             .flex()
             .flex_col()
@@ -140,9 +152,47 @@ impl Rail {
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.shut(cx)));
         div()
             .absolute()
-            .left(px(RAIL))
-            .bottom_0()
+            .map(|d| if bottom { d.left_0().bottom(px(NAV_SLOT + 6.)) } else { d.left(px(RAIL)).bottom_0() })
             .child(deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(1))
+    }
+}
+
+impl Rail {
+    /// Each page's button, then Settings'.
+    fn buttons(&self, f: &RailFrame, side: f32, cx: &mut Context<Self>) -> (Vec<Stateful<Div>>, Stateful<Div>) {
+        let pages = f
+            .pages
+            .iter()
+            .map(|&(name, icon, screen, needs_you)| {
+                tipped(button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen, side), name)
+                    .when(needs_you, |d| d.relative().child(ui::dot(7., WAITING).absolute().top(px(4.)).right(px(4.))))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
+            })
+            .collect();
+        let settings =
+            tipped(button("nav-settings", "settings", false, side), "Settings").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Settings)));
+        (pages, settings)
+    }
+
+    fn bar(&self, f: &RailFrame, cx: &mut Context<Self>) -> Div {
+        let side = bar_slot(1 + f.pages.len() + usize::from(f.update_ready.is_some()));
+        let (pages, settings) = self.buttons(f, side, cx);
+        let update = f.update_ready.as_deref().map(|version| {
+            let button = self.update_button(side, cx);
+            div().relative().ml_auto().child(button).when(self.update_open, |d| d.child(self.update_menu(version, true, cx)))
+        });
+        div()
+            .relative()
+            .size_full()
+            .pt(px(BAR - NAV_SLOT))
+            .px(px(2.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .child(div().absolute().top_0().left(px(6.)).right(px(6.)).h(px(1.)).bg(SEPARATOR))
+            .child(settings)
+            .children(pages)
+            .children(update)
     }
 }
 
@@ -150,17 +200,10 @@ impl Render for Rail {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div().size_full().flex().flex_col();
         let Some(f) = self.frame.as_ref() else { return root };
-        let pages: Vec<_> = f
-            .pages
-            .iter()
-            .map(|&(name, icon, screen, needs_you)| {
-                tipped(nav_button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen), name)
-                    .when(needs_you, |d| d.relative().child(ui::dot(7., WAITING).absolute().top(px(4.)).right(px(4.))))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
-            })
-            .collect();
-        let settings =
-            tipped(nav_button("nav-settings", "settings", false), "Settings").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Settings)));
+        if f.bottom {
+            return root.child(self.bar(f, cx));
+        }
+        let (pages, settings) = self.buttons(f, NAV_SLOT, cx);
         let foot = div()
             .relative()
             .flex_none()
@@ -170,7 +213,7 @@ impl Render for Rail {
             .flex_col()
             .gap(px(6.))
             .when_some(f.update_ready.as_deref(), |d, version| {
-                d.child(self.update_button(cx)).when(self.update_open, |d| d.child(self.update_menu(version, cx)))
+                d.child(self.update_button(NAV_SLOT, cx)).when(self.update_open, |d| d.child(self.update_menu(version, false, cx)))
             })
             .child(settings);
         let fill = div().absolute().inset_0().bg(nav_fill());
@@ -216,6 +259,7 @@ impl Desktop {
                 Update::Ready { version } => Some(version.clone()),
                 _ => None,
             },
+            bottom: !self.has_rail(),
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen, p.screen == Screen::Bots && needs_you)).collect(),
             toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
@@ -236,5 +280,16 @@ impl Desktop {
             RailEvent::RestartToUpdate => self.restart_to_update(cx),
             RailEvent::ToggleSidebar => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bar_slot;
+
+    #[test]
+    fn every_button_the_bottom_bar_can_hold_fits_the_narrowest_sidebar() {
+        // 240pt less the sidebar's padding and the bar's.
+        assert!((1..=6).all(|n| bar_slot(n) * n as f32 + 5. * (n - 1) as f32 <= 220.));
     }
 }

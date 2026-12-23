@@ -4,7 +4,9 @@ use crate::modals::form::shared;
 use crate::removal::dispose;
 use crate::sidebar::aside::{ScratchFrame, ScratchRow};
 use crate::sidebar::fold::Fold;
+use crate::sidebar::recency::Key;
 use crate::sidebar::sections::matches;
+use crate::sidebar::tree_card::project_row;
 use crate::sidebar::{rolled_state, row_was};
 use crate::spaces::unadded;
 use crate::status::Card;
@@ -24,7 +26,10 @@ impl Desktop {
             .filter(|p| filter.admits_key(p))
             .filter(|p| !filtering || matches(&thread_title(&self.cards(p, cx)), query) || matches(p, query))
             .collect();
-        let rows: Vec<String> = rows.into_iter().chain(loose.iter().cloned()).collect();
+        let mut rows: Vec<String> = rows.into_iter().chain(loose.iter().cloned()).collect();
+        if self.by_recency() {
+            self.sidebar.read(cx).recency.sort(&mut rows, |p| Key::Project(p.clone()));
+        }
         if filtering && rows.is_empty() {
             return None;
         }
@@ -36,6 +41,7 @@ impl Desktop {
                 .enumerate()
                 .map(|(ix, p)| {
                     let selected = current.as_deref() == Some(p.as_str());
+                    let hovered = self.by_recency() && self.sidebar.read(cx).hover.shows(&project_row(p)).is_some();
                     if loose.contains(p) {
                         let cards = self.cards(p, cx);
                         let title = thread_title(&cards);
@@ -45,6 +51,7 @@ impl Desktop {
                             state: rolled_state(&cards),
                             was: row_was(&self.renames, p, &title),
                             folder: short_folder(&tilde(p)),
+                            card: hovered.then(|| self.thread_card(p, &title, cx)),
                             title,
                         }
                     } else {
@@ -56,6 +63,7 @@ impl Desktop {
                             state: rolled_state(&self.cards(p, cx)),
                             was: row_was(&self.renames, p, &name),
                             renames: self.agents.names_offered(),
+                            card: hovered.then(|| self.thread_card(p, &name, cx)),
                             name,
                         }
                     }

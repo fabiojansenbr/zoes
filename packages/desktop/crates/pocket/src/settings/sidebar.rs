@@ -4,10 +4,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::t;
 use store::Store;
-use store::prefs::sidebar::{Details, InboxSort, SessionSort};
+use store::prefs::sidebar::{Details, InboxSort, Pages, SessionSort};
 use theme::*;
 
 const SORTS: [SessionSort; 4] = [SessionSort::Newest, SessionSort::Status, SessionSort::Activity, SessionSort::Name];
+const PAGES: [Pages; 2] = [Pages::Rail, Pages::Bottom];
 const INBOX_SORTS: [InboxSort; 3] = [InboxSort::Urgent, InboxSort::Newest, InboxSort::Oldest];
 
 type Detail = (&'static str, fn(&mut Details) -> &mut bool);
@@ -22,6 +23,16 @@ fn details(s: &Store) -> String {
 }
 
 pub(super) const ROWS: &[Setting] = &[
+    Setting::choice(
+        "sidebar-pages",
+        "Sidebar",
+        "Sidebar style",
+        &["Side rail", "Bottom bar"],
+        Look::Segmented,
+        |s| s.sidebar.pages as usize,
+        |s, i| s.sidebar.pages = PAGES[i],
+    )
+    .hint("Bottom bar moves the page buttons under the list, and lists projects by recent activity with working agents first"),
     Setting::choice(
         "session-sort",
         "Session list",

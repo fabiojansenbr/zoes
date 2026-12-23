@@ -6,7 +6,9 @@ use crate::sidebar::aside::{
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
+use crate::sidebar::recency::Key;
 use crate::sidebar::rename::rename_field;
+use crate::sidebar::tree_card::project_row;
 use crate::sidebar::{ProjectRow, Sidebar, rolled, rolled_state, tree_label, tree_place};
 use crate::status::{Card, Status};
 use gpui_kit::component::input::InputState;
@@ -167,7 +169,7 @@ impl Desktop {
         rows
     }
 
-    fn shown_checkouts(&self, id: &str) -> impl Iterator<Item = &String> {
+    pub(super) fn shown_checkouts(&self, id: &str) -> impl Iterator<Item = &String> {
         self.aside.merges.checkouts(id).iter().filter(|c| self.aside.machines.shown().admits_key(c))
     }
 
@@ -180,6 +182,15 @@ impl Desktop {
         let sections = &self.store.sections;
         let rows = sections.stand_in(sections.order_trees(id, rows, |(_, r)| r.key.as_str()), Vec::new(), |(_, r)| r.key.as_str());
         rows.into_iter().enumerate().map(|(ix, (c, r))| (c, TreeRow { ix, ..r })).collect()
+    }
+
+    /// The project's rows in the order the sidebar lists them.
+    fn listed_rows(&self, id: &str, cx: &App) -> Vec<(String, TreeRow)> {
+        let mut rows = self.project_rows(id, cx);
+        if self.by_recency() {
+            self.sidebar.read(cx).recency.sort(&mut rows, |(_, r)| Key::Tree(r.key.clone()));
+        }
+        rows
     }
 
     fn merged_trees(&self, id: &str, cx: &App) -> Option<Vec<git::Worktree>> {
@@ -206,7 +217,11 @@ impl Desktop {
         let mut projects: Vec<String> =
             self.aside.merges.projects().iter().filter(|m| m.checkouts.iter().any(|c| filter.admits_key(c))).map(|m| m.id.clone()).collect();
         let sections = &self.store.sections;
-        sort_listed(&mut projects, sections.sort, |p| self.repo_name(p), |p| self.project_cards(p, cx).iter().map(|c| c.at).max().unwrap_or(0));
+        if self.by_recency() {
+            self.sidebar.read(cx).recency.sort(&mut projects, |p| Key::Project(p.clone()));
+        } else {
+            sort_listed(&mut projects, sections.sort, |p| self.repo_name(p), |p| self.project_cards(p, cx).iter().map(|c| c.at).max().unwrap_or(0));
+        }
         let arranged = self.aside.merges.arrange(sections, &projects, |p| self.store.projects.iter().any(|k| k == p));
         let block = |ix: usize| {
             let p = &projects[ix];
@@ -214,7 +229,7 @@ impl Desktop {
                 None
             } else {
                 let trees: Vec<(String, String)> =
-                    self.project_rows(p, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| (r.key, r.label)).collect();
+                    self.listed_rows(p, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| (r.key, r.label)).collect();
                 Some(shown(query, &self.repo_name(p), &trees)?)
             };
             Some(Block { ix, project: p.clone(), only, named: !query.is_empty() && matches(&self.repo_name(p), query) })
@@ -244,7 +259,8 @@ impl Desktop {
 
     pub(super) fn projects_header(&self, cx: &mut Context<Self>) -> Entity<ProjectsHeader> {
         let sections = &self.store.sections;
-        let frame = HeaderFrame { sort: sections.sort, group_by: sections.group_by, host: self.space_host_name(&self.filtered_machine()) };
+        let sort = (!self.by_recency()).then_some(sections.sort);
+        let frame = HeaderFrame { sort, group_by: sections.group_by, host: self.space_host_name(&self.filtered_machine()) };
         let header = self.sidebar.read(cx).header.clone();
         header.update(cx, |h, cx| h.set(frame, cx));
         header
@@ -270,7 +286,7 @@ impl Desktop {
 
     /// Moves the dragged project `path` into `to`, beside the project `beside` names, before or after it, while the order is the user's.
     pub(super) fn drop_into(&mut self, path: &str, to: Section, beside: Option<&(String, bool)>) {
-        if let Some((key, after)) = beside.filter(|_| self.store.sections.sort == Sort::Manual) {
+        if let Some((key, after)) = beside.filter(|_| self.store.sections.sort == Sort::Manual && !self.by_recency()) {
             self.store.put_project(self.aside.merges.checkouts(path), key, *after);
         }
         let sections = &mut self.store.sections;
@@ -288,22 +304,26 @@ impl Desktop {
         let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
         let by_recent = self.store.sections.sort == Sort::Recent;
         let recent = |cards: &dyn Fn() -> Vec<Card>| if by_recent { cards().iter().map(|c| c.at).max().unwrap_or(0) } else { 0 };
-        let mut rows: Vec<(String, i64, TreeFrame)> = Vec::new();
+        let mut rows: Vec<(String, i64, TreeFrame, Key)> = Vec::new();
         for b in listed.groups.iter().flat_map(|(_, bs)| bs).chain(&listed.other) {
             let trees = self.project_rows(&b.project, cx);
             if trees.is_empty() {
                 let frame = self.folder_frame(&b.project, cx);
-                rows.push((frame.label.clone(), recent(&|| self.project_cards(&b.project, cx)), frame));
+                rows.push((frame.label.clone(), recent(&|| self.project_cards(&b.project, cx)), frame, Key::Project(b.project.clone())));
             }
             for (c, row) in trees.iter().filter(|(c, r)| b.only.as_ref().is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key)) {
                 let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(c.as_str()));
                 let frame = self.tree_frame(c, row, current.as_deref(), &setups, Some(self.repo_name(c)), cx);
                 // A checkout's own row shows its repository's name, so it sorts by that.
                 let name = if row.kind == Kind::Own { self.repo_name(c) } else { row.label.clone() };
-                rows.push((name, recent(&|| self.tree_cards(c, &row.key, cx)), frame));
+                rows.push((name, recent(&|| self.tree_cards(c, &row.key, cx)), frame, Key::Tree(row.key.clone())));
             }
         }
-        sort_listed(&mut rows, self.store.sections.sort, |r| r.0.clone(), |r| r.1);
+        if self.by_recency() {
+            self.sidebar.read(cx).recency.sort(&mut rows, |r| r.3.clone());
+        } else {
+            sort_listed(&mut rows, self.store.sections.sort, |r| r.0.clone(), |r| r.1);
+        }
         rows.into_iter().map(|r| r.2).collect()
     }
 
@@ -438,7 +458,7 @@ impl Desktop {
         let drawn = sidebar.closing.drawn(&Fold::Project(p.to_string()), open);
         let preview = git && !drawn && sidebar.preview.path.as_deref() == Some(p);
         let rows = if drawn || preview {
-            self.project_rows(p, cx)
+            self.listed_rows(p, cx)
                 .iter()
                 .filter(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key))
                 .map(|(c, row)| self.tree_frame(c, row, current.as_deref(), &setups, None, cx))
@@ -461,7 +481,8 @@ impl Desktop {
             lit: self.sidebar.read(cx).lit(cx, p, None),
             flashed: self.aside.flashed.lit(p, Instant::now()),
             section,
-            manual: self.store.sections.sort == Sort::Manual,
+            manual: self.store.sections.sort == Sort::Manual && !self.by_recency(),
+            card: self.sidebar.read(cx).hover.shows(&project_row(p)).filter(|_| self.by_recency()).map(|_| Box::new(self.project_row_card(p, cx))),
             rows,
         }
     }
