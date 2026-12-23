@@ -1,13 +1,16 @@
-// Package browser routes an MCP request to the local desktop that owns the tab.
-// Requests never go through the shared event stream or the transcript store.
+// Package browser routes an MCP request to the app that owns the tab: the
+// local desktop, or a paired phone. Requests never go through the shared event
+// stream or the transcript store.
 package browser
 
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -27,10 +30,17 @@ type Result struct {
 	Error string          `json:"error,omitempty"`
 }
 
+// Desktop is an app that shows the agent's tab: the local desktop, or a paired phone.
 type Desktop struct {
 	Send func(context.Context, Request) error
 	Done <-chan struct{}
+	// Phone is a paired phone. Its page is on the phone, so a screenshot comes back as an image to save here, and it
+	// takes a chat's browser only when that chat was last sent to from the phone or no desktop is connected.
+	Phone bool
 }
+
+// Unavailable is the answer when no app can show the tab.
+const Unavailable = "Open this chat in Zoes, on this computer's desktop app or on a paired iPhone, to use the browser"
 
 // Cancel names the request that stops the one sharing its ID. It has no answer of its own.
 const Cancel = "browser_cancel"
@@ -60,6 +70,35 @@ type Bridge struct {
 	waiting   map[string]pending
 	busy      map[string]bool
 	owners    map[string]*Desktop // browser_open through browser_stop, even across a second hello
+	// The app each chat was last sent a message from, where its next tab opens.
+	recent map[string]*Desktop
+}
+
+// Touch says the user sent agent a message from d, so the agent's next tab opens there.
+func (b *Bridge) Touch(agent string, d *Desktop) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !slices.Contains(b.desktops, d) {
+		return
+	}
+	if b.recent == nil {
+		b.recent = make(map[string]*Desktop)
+	}
+	b.recent[agent] = d
+}
+
+// pick is where a chat with no tab opens one: the app it was last sent a message from, else the newest desktop, else
+// the newest phone. Called with b.mu held and at least one app connected.
+func (b *Bridge) pick(agent string) *Desktop {
+	if d := b.recent[agent]; d != nil {
+		return d
+	}
+	for _, d := range slices.Backward(b.desktops) {
+		if !d.Phone {
+			return d
+		}
+	}
+	return b.desktops[len(b.desktops)-1]
 }
 
 func (b *Bridge) Connect(d *Desktop) func() {
@@ -72,6 +111,11 @@ func (b *Bridge) Connect(d *Desktop) func() {
 		for agent, owner := range b.owners {
 			if owner == d {
 				delete(b.owners, agent)
+			}
+		}
+		for agent, recent := range b.recent {
+			if recent == d {
+				delete(b.recent, agent)
 			}
 		}
 		for ref, a := range b.approvals {
@@ -122,7 +166,7 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	b.mu.Lock()
 	if len(b.desktops) == 0 {
 		b.mu.Unlock()
-		return nil, errors.New("Open this chat on a local Zoes desktop with browser control")
+		return nil, errors.New(Unavailable)
 	}
 	if b.busy[agent] {
 		b.mu.Unlock()
@@ -155,7 +199,7 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		}
 	}
 	if d == nil {
-		d = b.desktops[len(b.desktops)-1]
+		d = b.pick(agent)
 		// Navigation may time out with a usable tab still on this desktop.
 		if tool == "browser_open" {
 			b.owners[agent] = d
@@ -201,6 +245,9 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		if len(result.Value) == 0 {
 			return nil, errors.New("Empty browser result")
 		}
+		if tool == "browser_screenshot" && d.Phone {
+			return savePhoneImage(result.Value)
+		}
 		if tool == "request_secret" {
 			var status struct {
 				OK bool `json:"ok"`
@@ -220,4 +267,37 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		}
 		return result.Value, nil
 	}
+}
+
+// savePhoneImage writes the viewport a phone sent to a private file here, where the agent reads it, and answers its
+// path as a desktop does.
+func savePhoneImage(value json.RawMessage) (json.RawMessage, error) {
+	var shot struct {
+		Image  string `json:"image"`
+		Format string `json:"format"`
+	}
+	if json.Unmarshal(value, &shot) != nil || shot.Image == "" || shot.Format != "png" && shot.Format != "jpeg" {
+		return nil, errors.New("The phone sent no image")
+	}
+	data, err := base64.StdEncoding.DecodeString(shot.Image)
+	if err != nil {
+		return nil, errors.New("The phone sent no image")
+	}
+	ext := ".png"
+	if shot.Format == "jpeg" {
+		ext = ".jpg"
+	}
+	f, err := os.CreateTemp("", "zoes-browser-*"+ext)
+	if err != nil {
+		return nil, err
+	}
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return nil, err
+	}
+	return json.Marshal(map[string]string{"path": f.Name()})
 }

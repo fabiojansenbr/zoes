@@ -1,9 +1,12 @@
 package browser
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -218,5 +221,94 @@ func TestApprovedCommandStaysWithItsDesktopWithoutATab(t *testing.T) {
 	}
 	if _, err := b.Call(t.Context(), "a", "use_secret", args); err == nil {
 		t.Fatal("reused approval")
+	}
+}
+
+func TestAChatsTabOpensOnTheAppItWasLastSentFrom(t *testing.T) {
+	var b Bridge
+	connect := func(name string, phone bool) (*Desktop, func()) {
+		d := &Desktop{Phone: phone}
+		d.Send = func(_ context.Context, r Request) error {
+			b.Answer(d, r.ID, Result{Value: json.RawMessage(`"` + name + `"`)})
+			return nil
+		}
+		return d, b.Connect(d)
+	}
+	opens := func(want string) {
+		t.Helper()
+		got, err := b.Call(t.Context(), "a", "browser_open", nil)
+		if err != nil || string(got) != `"`+want+`"` {
+			t.Fatalf("opened on %s %v, want %s", got, err, want)
+		}
+		if _, err := b.Call(t.Context(), "a", "browser_stop", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	phone, leave := connect("phone", true)
+	opens("phone")
+	desktop, quit := connect("desktop", false)
+	defer quit()
+	// A phone connected later than the desktop still waits to be the one sent from.
+	_, later := connect("other phone", true)
+	defer later()
+	opens("desktop")
+	b.Touch("a", phone)
+	opens("phone")
+	b.Touch("b", desktop)
+	opens("phone")
+	leave()
+	opens("desktop")
+	b.Touch("a", phone)
+	opens("desktop")
+}
+
+func TestAPhonesScreenshotIsSavedHereForTheAgent(t *testing.T) {
+	var b Bridge
+	png := []byte("\x89PNG\r\n\x1a\nimage")
+	d := &Desktop{Phone: true}
+	d.Send = func(_ context.Context, r Request) error {
+		raw, _ := json.Marshal(map[string]string{"image": base64.StdEncoding.EncodeToString(png), "format": "png"})
+		b.Answer(d, r.ID, Result{Value: raw})
+		return nil
+	}
+	defer b.Connect(d)()
+	got, err := b.Call(t.Context(), "a", "browser_screenshot", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shot struct{ Path string }
+	if json.Unmarshal(got, &shot) != nil || !strings.HasSuffix(shot.Path, ".png") {
+		t.Fatalf("answer %s", got)
+	}
+	defer os.Remove(shot.Path)
+	if saved, err := os.ReadFile(shot.Path); err != nil || string(saved) != string(png) {
+		t.Fatalf("saved %q %v", saved, err)
+	}
+	d.Send = func(_ context.Context, r Request) error {
+		b.Answer(d, r.ID, Result{Value: json.RawMessage(`{"path":"/etc/passwd"}`)})
+		return nil
+	}
+	if got, err := b.Call(t.Context(), "a", "browser_screenshot", nil); err == nil {
+		t.Fatalf("a phone named a path here: %s", got)
+	}
+}
+
+// The phone decodes requests by the golden file the protocol package checks too.
+func TestARequestIsSentAsTheGoldenFileSaysTheAppsRead(t *testing.T) {
+	r := Request{"browser.request", "QZ7KX2M4TFJ3YB6WNAEGRCV5DH", "a1", "browser_act", json.RawMessage(`{"action":"fill","ref":"k3x9-2","value":"zoes"}`), 1766440000000}
+	got, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../proto/testdata/golden/server/browser_request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want bytes.Buffer
+	if err := json.Compact(&want, raw); err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want.String() {
+		t.Fatalf("got %s\nwant %s", got, want.String())
 	}
 }

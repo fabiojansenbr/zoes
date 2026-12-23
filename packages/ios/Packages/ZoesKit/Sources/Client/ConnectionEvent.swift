@@ -6,6 +6,8 @@ public enum ConnectionEvent: Hashable, Sendable {
     case connected(HelloOk)
     /// A push, an interim reply, or a reply nobody is awaiting.
     case message(ServerMessage)
+    /// A browser tool call for this phone's tab, under the id its `browser.result` must carry.
+    case browser(id: String, BrowserRequest)
     case terminal(TerminalFrame)
     case closed(CloseOutcome)
 }

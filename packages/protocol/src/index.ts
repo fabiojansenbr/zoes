@@ -13,6 +13,7 @@ export * from "./terminal.js";
 export * from "./ports.js";
 export * from "./boat.js";
 export * from "./sim.js";
+export * from "./browser.js";
 export * from "./workspace.js";
 export * from "./git.js";
 export * from "./gh.js";

@@ -70,6 +70,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case portList(PortList)
     case portStopped(PortStopped)
     case simOpened(SimOpened)
+    case browserRequest(BrowserRequest)
     case worktreeProgress(LaunchProgress)
     case worktreeCreated(WorktreeCreated)
     case worktreeInspect(WorktreeInspect)
@@ -184,6 +185,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "ports.list": self = .portList(try PortList(from: decoder))
         case "port.stopped": self = .portStopped(try PortStopped(from: decoder))
         case "sim.opened": self = .simOpened(try SimOpened(from: decoder))
+        case "browser.request": self = .browserRequest(try BrowserRequest(from: decoder))
         case "worktree.progress": self = .worktreeProgress(try LaunchProgress(from: decoder))
         case "worktree.created": self = .worktreeCreated(try WorktreeCreated(from: decoder))
         case "worktree.inspect": self = .worktreeInspect(try WorktreeInspect(from: decoder))
@@ -301,6 +303,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .portList(let m): try m.encode(to: encoder)
         case .portStopped(let m): try m.encode(to: encoder)
         case .simOpened(let m): try m.encode(to: encoder)
+        case .browserRequest(let m): try m.encode(to: encoder)
         case .worktreeProgress(let m): try m.encode(to: encoder)
         case .worktreeCreated(let m): try m.encode(to: encoder)
         case .worktreeInspect(let m): try m.encode(to: encoder)
@@ -415,6 +418,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .portList: "ports.list"
         case .portStopped: "port.stopped"
         case .simOpened: "sim.opened"
+        case .browserRequest: "browser.request"
         case .worktreeProgress: "worktree.progress"
         case .worktreeCreated: "worktree.created"
         case .worktreeInspect: "worktree.inspect"

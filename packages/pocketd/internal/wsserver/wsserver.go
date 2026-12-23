@@ -492,7 +492,7 @@ func (c *conn) handle(raw []byte) {
 				return cap == proto.CapBoardCommentFiles || cap == proto.CapBoardCommentStorage
 			})
 		}
-		if !local || c.direct != nil || !browserOwner(who, c.ctx) || m.ClientID != proto.ClientDesktop || c.s.Browser == nil {
+		if c.s.Browser == nil || !browserDesktop(local, c.direct != nil, who, c.ctx, m.ClientID) && !browserPhone(who, m.ClientID) {
 			caps = slices.DeleteFunc(caps, func(cap string) bool { return cap == proto.CapBrowser })
 		}
 		c.caps = caps
@@ -791,6 +791,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	if done, err := c.resolveMachine(m); done {
 		return err
 	}
+	c.touchBrowser(m)
 	if m.Type == "agent.prompt" && (m.ReplyTo != nil || len(m.FileIDs) > 0) {
 		if !c.who.Has(peer.Own) {
 			return errors.New("Only the owner replies and sends files in a bot's chat")

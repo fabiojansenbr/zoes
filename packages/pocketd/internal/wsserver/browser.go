@@ -26,8 +26,30 @@ func browserOwner(who peer.Principal, ctx context.Context) bool {
 	return who.TokenID != "" && ok && addr.Network() == "unix"
 }
 
+// browserDesktop is the desktop app of the owner at this machine.
+func browserDesktop(local, direct bool, who peer.Principal, ctx context.Context, clientID string) bool {
+	return local && !direct && browserOwner(who, ctx) && clientID == proto.ClientDesktop
+}
+
+// browserPhone is the app on a phone paired to drive agents, here or by the cloud: its tab shows on the phone, and
+// what it reads of a page reaches the agent as untrusted page content, as from any site.
+func browserPhone(who peer.Principal, clientID string) bool {
+	return who.Kind == peer.Device && who.Has(peer.Drive) && clientID != proto.ClientDesktop
+}
+
+// touchBrowser routes the chat's next tab to the app the user just sent it a message from.
+func (c *conn) touchBrowser(m proto.ClientMessage) {
+	if c.browser == nil || m.AgentID == "" {
+		return
+	}
+	switch m.Type {
+	case "agent.prompt", "agent.send_now", "queue.send_now", "agent.handoff":
+		c.s.Browser.Touch(m.AgentID, c.browser)
+	}
+}
+
 func (c *conn) helloBrowser() {
-	if c.s.Browser == nil || c.clientID != proto.ClientDesktop || !slices.Contains(c.caps, proto.CapBrowser) {
+	if c.s.Browser == nil || !slices.Contains(c.caps, proto.CapBrowser) {
 		if c.stopBrowser != nil {
 			c.stopBrowser()
 			c.stopBrowser = nil
@@ -38,7 +60,7 @@ func (c *conn) helloBrowser() {
 	if c.browser != nil {
 		return
 	}
-	c.browser = &browser.Desktop{Done: c.ctx.Done(), Send: func(ctx context.Context, request browser.Request) error {
+	c.browser = &browser.Desktop{Done: c.ctx.Done(), Phone: c.clientID != proto.ClientDesktop, Send: func(ctx context.Context, request browser.Request) error {
 		raw, err := json.Marshal(request)
 		if err != nil {
 			return err

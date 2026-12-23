@@ -6,7 +6,9 @@ import Wire
 /// while the app's own connection is down or suspended.
 enum OneShot {
     static func request(_ message: ClientMessage, credentials: Credentials, within limit: Duration = .seconds(15)) async throws -> ServerMessage {
-        let connection = DaemonConnection(config: .init(host: credentials.host, token: credentials.deviceToken, clientId: credentials.clientId))
+        // A connection gone in seconds must never be where an agent's browser tab opens.
+        let caps = Caps.phone.filter { $0 != Caps.browser }
+        let connection = DaemonConnection(config: .init(host: credentials.host, token: credentials.deviceToken, clientId: credentials.clientId, caps: caps))
         defer { Task { await connection.stop() } }
         await connection.start()
         try await withThrowingTaskGroup(of: Void.self) { group in

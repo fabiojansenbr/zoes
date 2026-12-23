@@ -47,11 +47,14 @@ public enum Caps {
     public static let cloud = "cloud.v1"
     /// `sim.open`: the page of the machine's devices and simulators.
     public static let sim = "sim.v1"
+    /// `browser.request`: an agent's browser tab shows on the phone, when the user chats with it from here.
+    public static let browser = "browser.v1"
 
     /// Everything the phone speaks, sent in every hello.
     public static let phone: [String] = [
         pair, scopes, host, registry, summaryV2, launch, restore, open, names, automations, locals, fork, accounts,
         subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, botsV2, board, sim, checkpoint,
+        browser,
     ]
 }
 

@@ -43,7 +43,10 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("BenchScenes", ["Client", "DesignSystem", "Domain", "FeatureChat", "FeatureFiles", "FeatureGit", "FeatureSessions", "Fixtures", "Stores", "Wire"], false),
 ]
 
-let resources: [String: [Resource]] = ["FileIcons": [.copy("Resources/material")], "DesignSystem": [.copy("Resources/pixel"), .process("Resources/Brands.xcassets")]]
+let resources: [String: [Resource]] = [
+    "FileIcons": [.copy("Resources/material")], "DesignSystem": [.copy("Resources/pixel"), .process("Resources/Brands.xcassets")],
+    "FeatureChat": [.copy("Resources/browser")],
+]
 
 /// Test modules that talk to a pocketd stand-in on loopback.
 let loopbackTested: Set = ["Client", "Stores"]

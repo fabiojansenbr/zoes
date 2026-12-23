@@ -35,6 +35,8 @@ public final class HostModel: Identifiable {
     public let github: GitHubStore
     public let files: FilesStore
     public let push: PushStore
+    /// The pages agents opened on this phone.
+    public let browser: BrowserStore
     /// One per chat on a stack, keyed by agent id; a chat's store goes once its session closes, or once it is among
     /// the oldest of the chats whose screens were popped past `retainedChats`.
     @ObservationIgnored public private(set) var chats: [String: ChatStore] = [:]
@@ -67,10 +69,17 @@ public final class HostModel: Identifiable {
         github = GitHubStore(connection: connection, macName: credentials.macName)
         files = FilesStore(connection: connection, macName: credentials.macName)
         push = PushStore(connection: connection)
+        browser = BrowserStore(reply: { id, reply in Task { try? await connection.reply(to: id, .browserResult(.init(reply))) } })
         workspace.onStart = { [weak self] creation in
             guard let self else { return }
             for chat in chats.values { chat.started(prompt: creation.plan?.spec.prompt) }
         }
+        browser.shows = { [weak self] agentId in self?.shows(agentId) ?? false }
+    }
+
+    /// Whether a chat is on screen with the app in front, where its browser tab shows.
+    private func shows(_ agentId: String) -> Bool {
+        active && chats[agentId]?.viewing == true
     }
 
     /// A Mac that is never dialled, holding what `hello` and `messages` say: for the gallery and previews. With
@@ -192,6 +201,8 @@ public final class HostModel: Identifiable {
                 if let view = sceneView(front: ok.has(Caps.front)) { Task { [connection] in _ = try? await connection.send(.agentView(view)) } }
             case .message(let message):
                 route(message)
+            case .browser(let id, let request):
+                browser.handle(id: id, request)
             case .terminal(let frame):
                 _ = terminals.apply(frame)
             case .closed(let outcome):

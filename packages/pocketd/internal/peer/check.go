@@ -177,7 +177,7 @@ var Needs = map[string]Scope{
 	"ws:terminal.detach":         Observe,
 	"ws:ports.list":              Observe,
 	"ws:port.stop":               Drive,
-	"ws:browser.result":          Own,
+	"ws:browser.result":          Drive,
 	"ws:sim.open":                Drive,
 	"ws:branch.list":             Observe,
 	"ws:account.list":            Observe,

@@ -14,7 +14,9 @@ A **tree** is an absolute path that `worktree.Containing` (or the Locals store) 
 
 ## browser.v1
 
-Local desktop only. A connection identifies itself as `desktop` and authenticates as the owner by PID or by the Windows owner token on the local Unix socket. Phones and forwarded hosts do not negotiate this capability.
+Two kinds of app negotiate it. The local desktop identifies itself as `desktop` and authenticates as the owner by PID or by the Windows owner token on the local Unix socket. A phone paired with the `drive` scope negotiates it too, whether it connects directly or through the cloud; its tab shows on the phone. Forwarded hosts and phones that only observe do not negotiate this capability.
+
+A chat with no tab opens one in the app the user last sent the chat a message from (`agent.prompt`, `agent.send_now`, `queue.send_now`, `agent.handoff`), else in the newest desktop, else in the newest phone. The tab then stays with that app until `browser_stop`, or until it disconnects. A phone answers `browser_screenshot` with `{image, format:"png"|"jpeg"}` (base64), which pocketd saves to a private file and answers with its `path`, as a desktop does. `browser.result` may hold up to 900 KiB.
 
 ```
 ← {type:"browser.request", id, agentId, tool, args, deadline}

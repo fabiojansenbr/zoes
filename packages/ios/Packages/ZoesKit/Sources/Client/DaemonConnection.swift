@@ -317,6 +317,12 @@ public actor DaemonConnection {
         return id
     }
 
+    /// Answers a request pocketd sent, under its id; pocketd acks it.
+    public func reply(to id: String, _ message: ClientMessage) throws {
+        guard isOnline else { throw DaemonError.offline }
+        try write(ClientFrame(id: id, message))
+    }
+
     private var isStopped: Bool {
         if case .stopped = state { true } else { false }
     }
@@ -550,6 +556,10 @@ public actor DaemonConnection {
             if case .error(var refused) = frame.message {
                 refused.replyTo = id
                 continuation.yield(.message(.error(refused)))
+                return
+            }
+            if case .browserRequest(let request) = frame.message {
+                continuation.yield(.browser(id: id, request))
                 return
             }
         }

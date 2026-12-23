@@ -1,0 +1,12 @@
+{
+  "type": "browser.request",
+  "id": "QZ7KX2M4TFJ3YB6WNAEGRCV5DH",
+  "agentId": "a1",
+  "tool": "browser_act",
+  "args": {
+    "action": "fill",
+    "ref": "k3x9-2",
+    "value": "zoes"
+  },
+  "deadline": 1766440000000
+}
