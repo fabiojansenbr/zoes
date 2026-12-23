@@ -2,36 +2,56 @@ package sim
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/mingo023/zoes-device/device"
+	"github.com/mingo023/zoes-device/hub"
 	"github.com/mingo023/zoes-device/tools"
 
 	"pocketd/internal/mcp"
 	"pocketd/internal/orch"
 )
 
-const listDescription = "List the iOS simulators, Android emulators and phones of this machine and of the linked machines agents may use, which are running, and the chat whose agent uses each. Pass a device's id to the other device tools."
+// ours is what the tools pocketd answers in its own way say of themselves.
+var ours = map[string]string{
+	"device_list": "List the iOS simulators, Android emulators and phones of this machine and of the linked machines agents may use, which are running, and the chat whose agent uses each. Pass a device's id to the other device tools.",
+	"device_ui":   "Read the screen: a line for each thing on it that says something or has an id, with its type, label, value, its id where that tells it apart, and its centre as x,y fractions of the screen. Prefer this to a screenshot for finding what to tap. Tapping, typing and the like answer with what they changed on the screen, so read it again only for the whole of it.",
+}
+
+// everyday are the tools that drive a device, which a search for one lists together. The rest are found by what
+// they do.
+var everyday = []string{"device_list", "device_ui", "device_screenshot", "device_tap", "device_swipe", "device_type", "device_press", "device_key", "device_open_app", "device_release"}
+
+const deviceWords = "simulator emulator ios iphone ipad android phone device"
 
 // Tools are zoes-device's tools for agents, on this machine's devices and on linked machines'. A screenshot is saved
 // and answered with its path, since pocketd's tools answer in text.
 func (s *Service) Tools() []mcp.Tool {
 	var list []mcp.Tool
 	for _, t := range s.tools {
-		run, about := s.onDevice(t), t.Description
+		run := s.onDevice(t)
 		if t.Name == "device_list" {
-			run, about = s.listFor, listDescription
+			run = s.listFor
 		}
-		list = append(list, mcp.Tool{Name: t.Name, Group: "C", Description: about, Schema: t.Schema, Run: run})
+		list = append(list, mcp.Tool{Name: t.Name, Group: "C", Description: cmp.Or(ours[t.Name], t.Description), Schema: t.Schema, Run: run})
 	}
-	return append(slices.Concat(list, s.noteTools(), s.testTools()), mcp.Tool{Name: "device_release", Group: "C", Schema: releaseSchema, Run: s.releaseTool,
+	list = append(slices.Concat(list, s.noteTools(), s.testTools()), mcp.Tool{Name: "device_release", Group: "C", Schema: releaseSchema, Run: s.releaseTool,
 		Description: "Let other agents use a device you're done with, or every one you use when no device is passed. Acting on a device makes it yours until then, until this chat closes, or until you leave it alone for 10 minutes."})
+	for i, t := range list {
+		if slices.Contains(everyday, t.Name) {
+			list[i].Keywords = deviceWords
+		}
+	}
+	return list
 }
 
 const releaseSchema = `{"type":"object","additionalProperties":false,"properties":{"device":{"type":"string","description":"Device id from device_list."}},"required":[]}`
@@ -84,7 +104,8 @@ func (s *Service) releaseFor(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// onDevice runs t for an agent where the device it names is. What it does there goes into the test being recorded.
+// onDevice runs t for an agent where the device it names is, or the one it means when it names none. What it does
+// there goes into the test being recorded, and is answered with what it changed on the screen.
 func (s *Service) onDevice(t tools.Tool) func(context.Context, *mcp.Call) (any, error) {
 	return func(ctx context.Context, c *mcp.Call) (any, error) {
 		var args struct{ Device string }
@@ -94,13 +115,28 @@ func (s *Service) onDevice(t tools.Tool) func(context.Context, *mcp.Call) (any, 
 				return nil, err
 			}
 		}
-		if _, does := stepOf(t.Name, c.Args, nil); !does {
-			return s.on(ctx, agentOf(c), "", t, args.Device, c.Args)
+		id, body := args.Device, c.Args
+		ids := []string{id}
+		if id == "" {
+			d, err := s.meant(ctx, c.Caller.ID)
+			if err != nil {
+				return nil, err
+			}
+			id, ids = d.ID, []string{d.ID, steady(placed{Info: d})}
+			if body, err = naming(c.Args, id); err != nil {
+				return nil, err
+			}
 		}
-		rec, els := s.watched(ctx, args.Device)
-		out, err := s.on(ctx, agentOf(c), "", t, args.Device, c.Args)
+		if _, does := stepOf(t.Name, c.Args, nil); !does {
+			return s.on(ctx, agentOf(c), "", t, id, body)
+		}
+		rec, els := s.watched(ctx, ids...)
+		out, err := s.on(ctx, agentOf(c), "", t, id, body)
 		if st, _ := stepOf(t.Name, c.Args, els); rec != nil && err == nil {
 			s.tests.took(rec, st)
+		}
+		if did, ok := out.(string); ok && err == nil {
+			return s.changes(ctx, agentOf(c), id, did), nil
 		}
 		return out, err
 	}
@@ -112,12 +148,7 @@ func (s *Service) on(ctx context.Context, a Agent, says string, t tools.Tool, id
 	if machine == "" {
 		return s.answer(as(ctx, a, says, t, args))
 	}
-	var there map[string]json.RawMessage
-	if err := json.Unmarshal(args, &there); err != nil {
-		return nil, err
-	}
-	there["device"], _ = json.Marshal(local)
-	args, err := json.Marshal(there)
+	args, err := naming(args, local)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +158,9 @@ func (s *Service) on(ctx context.Context, a Agent, says string, t tools.Tool, id
 	}
 	var out ran
 	if err := s.call(ctx, machine, http.MethodPost, "api/tools/"+t.Name, bytes.NewReader(body), &out); err != nil {
+		if t.Name == "device_ui" {
+			s.unheard(a, id, false)
+		}
 		return nil, err
 	}
 	if out.Image != nil {
@@ -210,6 +244,58 @@ func (s *Service) runFor(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, ran{Result: out})
 }
 
+// changes is did, what a tool answered an agent that acted on device id, with what that changed on its screen as
+// the device's machine tells it.
+func (s *Service) changes(ctx context.Context, a Agent, id, did string) string {
+	machine, local := s.place(id)
+	if machine == "" {
+		return did + "\n" + s.after(ctx, a, id, false)
+	}
+	body, err := json.Marshal(looked{a, local, s.unheard(a, id, false)})
+	if err != nil {
+		return did
+	}
+	var now string
+	// A machine on a Zoes from before this tells nothing.
+	if err := s.call(ctx, machine, http.MethodPost, "api/changes", bytes.NewReader(body), &now); err != nil {
+		return did
+	}
+	s.unheard(a, id, true)
+	return did + "\n" + now
+}
+
+// unheard keeps whether an answer to a about the screen of id, a linked machine's device, arrived, and reports
+// whether the one before it didn't. That machine takes what it answers as told.
+func (s *Service) unheard(a Agent, id string, arrived bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := a.ID + " " + id
+	before := s.missed[key]
+	if arrived {
+		delete(s.missed, key)
+	} else {
+		s.missed[key] = true
+	}
+	return before
+}
+
+// looked is an agent asking the machine a device is on what its last act changed on the screen. Untold is the agent
+// not having got the answer to the time before, which that machine took as told.
+type looked struct {
+	Agent  Agent  `json:"agent"`
+	Device string `json:"device"`
+	Untold bool   `json:"untold,omitempty"`
+}
+
+func (s *Service) changesFor(w http.ResponseWriter, r *http.Request) {
+	var a looked
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&a); err != nil {
+		reply(w, http.StatusBadRequest, err)
+		return
+	}
+	reply(w, http.StatusOK, s.after(r.Context(), a.Agent, a.Device, a.Untold))
+}
+
 // listFor lists this machine's devices and those of the machines the user lets agents use.
 func (s *Service) listFor(ctx context.Context, _ *mcp.Call) (any, error) {
 	all, problems := s.here(ctx)
@@ -217,7 +303,48 @@ func (s *Service) listFor(ctx context.Context, _ *mcp.Call) (any, error) {
 	barred := func(machine string) bool { return s.Machines.Agents(machine) == "nothing" }
 	there = slices.DeleteFunc(there, func(d placed) bool { return barred(d.Machine) })
 	machines = slices.DeleteFunc(machines, func(m Machine) bool { return barred(m.ID) })
-	return map[string]any{"devices": append(all, there...), "problems": problems, "machines": machines}, nil
+	return roster(append(all, there...), problems, machines), nil
+}
+
+// roster is the devices as an agent reads them, a line each, with what keeps others from showing.
+func roster(devices []placed, problems []hub.Problem, machines []Machine) string {
+	var running, off, b strings.Builder
+	for _, d := range devices {
+		to := &off
+		if d.Booted {
+			to = &running
+		}
+		os := d.OS
+		if d.Platform == device.Android {
+			os = "Android " + os
+		}
+		fmt.Fprintf(to, "%s: %s, %s", d.ID, d.Name, strings.Join(strings.Fields(os+" "+string(d.Kind)), " "))
+		if i := slices.IndexFunc(machines, func(m Machine) bool { return m.ID == d.Machine }); i >= 0 {
+			to.WriteString(", on " + machines[i].Name)
+		}
+		if d.UsedBy != nil {
+			fmt.Fprintf(to, ", used by the chat %q", cmp.Or(d.UsedBy.Title, "New chat"))
+		}
+		to.WriteString("\n")
+	}
+	if running.Len() > 0 {
+		b.WriteString("Running:\n" + running.String())
+	}
+	if off.Len() > 0 {
+		b.WriteString("Off, started by using one:\n" + off.String())
+	}
+	if len(devices) == 0 {
+		b.WriteString("No devices.\n")
+	}
+	for _, p := range problems {
+		fmt.Fprintf(&b, "No %s devices: %s\n", p.Platform, p.Message)
+	}
+	for _, m := range machines {
+		if m.Error != "" {
+			fmt.Fprintf(&b, "%s: %s\n", m.Name, m.Error)
+		}
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // allow lets c's agent use machine's devices. The user is asked once for an agent on a machine, and again once they

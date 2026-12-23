@@ -494,18 +494,14 @@ func (k *tests) left(agent string) {
 	}
 }
 
-// watched is the recording an agent's call on device id goes into, and the screen the call is made on. A call that
-// names no device is on the only one that runs here.
-func (s *Service) watched(ctx context.Context, id string) (*recording, []device.Element) {
+// watched is the recording an agent's call on a device goes into, and the screen the call is made on. ids are those
+// the device goes by: a recording begun while it was off is kept by the one it had then.
+func (s *Service) watched(ctx context.Context, ids ...string) (*recording, []device.Element) {
 	k := &s.tests
 	k.mu.Lock()
-	r := k.recs[id]
-	if id == "" {
-		for at, rec := range k.recs {
-			if machine, _ := s.place(at); machine == "" {
-				r = rec
-			}
-		}
+	var r *recording
+	for _, id := range ids {
+		r = cmp.Or(r, k.recs[id])
 	}
 	k.mu.Unlock()
 	if r == nil {

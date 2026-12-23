@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -130,5 +132,49 @@ func TestEveryToolIsKnownUnderItsOldAnywhereName(t *testing.T) {
 		if msg, _ := e["message"].(string); isErr && strings.HasPrefix(msg, "Unknown tool") {
 			t.Errorf("anywhere_%s: %s", rest, msg)
 		}
+	}
+}
+
+func TestASearchWithAKeywordListsEveryToolThatHasItAfterTheBestOfItsOtherTerms(t *testing.T) {
+	k := NewToolkit(nil)
+	var plain, family []string
+	for i := range 15 {
+		tool := Tool{Name: fmt.Sprintf("gadget_%02d", i), Description: "Does a zzthing."}
+		if i < 4 {
+			plain = append(plain, tool.Name)
+		} else {
+			tool.Keywords = "zzgizmo zzdoohickey"
+			family = append(family, tool.Name)
+		}
+		k.Add(tool)
+	}
+	k.Add(Tool{Name: "zzgizmo_maker", Description: "Makes one."})
+	for query, want := range map[string][]string{
+		"zzthing":         append(slices.Clone(plain), family[:6]...),
+		"zzgizmo":         family,
+		"zzdoohickeys":    family,
+		"zzthing zzgizmo": append(slices.Clone(plain[:3]), family...),
+		"maker zzgizmo":   append([]string{"zzgizmo_maker"}, family...),
+		"05 zzgizmo":      append([]string{"gadget_05", "gadget_04"}, family[2:]...),
+		"zzgiz":           {"zzgizmo_maker"},
+	} {
+		var got []string
+		for _, tool := range k.search(query) {
+			got = append(got, tool.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("a search for %q found %v, want %v", query, got, want)
+		}
+	}
+}
+
+func TestAToolsTextIsAnsweredAsItIs(t *testing.T) {
+	f := newFixture(t)
+	k := NewToolkit(f.host)
+	said := "Button \"Save\" at 0.50,0.90\nSave & close"
+	k.Add(Tool{Name: "says", Run: func(context.Context, *Call) (any, error) { return said, nil }})
+	out, _ := k.Call(t.Context(), Grant{Terminal: "t-parent"}, "says", nil)
+	if got := out["content"].([]map[string]any)[0]["text"]; got != said || out["isError"] != false {
+		t.Fatalf("%q", got)
 	}
 }

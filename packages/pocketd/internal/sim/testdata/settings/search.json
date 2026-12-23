@@ -1,0 +1,21 @@
+[
+{"type":"android.widget.LinearLayout","id":"com.google.android.settings.intelligence:id/action_bar_root","enabled":true,"frame":{"x":0,"y":0,"w":1,"h":1}},
+{"type":"android.widget.FrameLayout","id":"android:id/content","enabled":true,"frame":{"x":0,"y":0,"w":1,"h":1}},
+{"type":"android.widget.FrameLayout","id":"com.google.android.settings.intelligence:id/main_content","enabled":true,"frame":{"x":0,"y":0,"w":1,"h":1}},
+{"type":"android.widget.FrameLayout","id":"com.google.android.settings.intelligence:id/search_view","enabled":true,"frame":{"x":0,"y":0,"w":1,"h":1}},
+{"type":"android.widget.FrameLayout","id":"com.google.android.settings.intelligence:id/open_search_view_root","enabled":true,"frame":{"x":0,"y":0,"w":1,"h":1}},
+{"type":"android.widget.LinearLayout","id":"com.google.android.settings.intelligence:id/open_search_view_background","enabled":true,"frame":{"x":0,"y":0,"w":1,"h":1}},
+{"type":"android.view.View","id":"com.google.android.settings.intelligence:id/open_search_view_status_bar_spacer","enabled":true,"frame":{"x":0,"y":0,"w":1,"h":0.053712}},
+{"type":"android.widget.FrameLayout","id":"com.google.android.settings.intelligence:id/open_search_view_toolbar_container","enabled":true,"frame":{"x":0,"y":0.053712,"w":1,"h":0.085308}},
+{"type":"android.view.ViewGroup","id":"com.google.android.settings.intelligence:id/open_search_view_toolbar","enabled":true,"frame":{"x":0,"y":0.053712,"w":1,"h":0.085308}},
+{"type":"android.widget.ImageButton","label":"Back","enabled":true,"frame":{"x":0,"y":0.053712,"w":0.123077,"h":0.085308}},
+{"type":"android.widget.EditText","label":"Search settings","id":"com.google.android.settings.intelligence:id/open_search_view_edit_text","enabled":true,"frame":{"x":0.123077,"y":0.053712,"w":0.876923,"h":0.085308}},
+{"type":"android.view.View","id":"com.google.android.settings.intelligence:id/open_search_view_divider","enabled":true,"frame":{"x":0,"y":0.139021,"w":1,"h":0.001185}},
+{"type":"android.widget.FrameLayout","id":"com.google.android.settings.intelligence:id/open_search_view_content_container","enabled":true,"frame":{"x":0,"y":0.140205,"w":1,"h":0.859795}},
+{"type":"android.widget.ScrollView","id":"com.google.android.settings.intelligence:id/search_scrollview","enabled":true,"frame":{"x":0,"y":0.140205,"w":1,"h":0.859795}},
+{"type":"android.widget.LinearLayout","id":"com.google.android.settings.intelligence:id/open_search_view_suggestion_container","enabled":true,"frame":{"x":0,"y":0.140205,"w":1,"h":0.120853}},
+{"type":"android.widget.ScrollView","id":"com.google.android.settings.intelligence:id/main_content_scrollable_container","enabled":true,"frame":{"x":0,"y":0.140205,"w":1,"h":0.120853}},
+{"type":"android.widget.FrameLayout","id":"com.google.android.settings.intelligence:id/layout_results","enabled":true,"frame":{"x":0,"y":0.140205,"w":1,"h":0.120853}},
+{"type":"android.widget.LinearLayout","id":"com.google.android.settings.intelligence:id/zero_state_layout","enabled":true,"frame":{"x":0,"y":0.140205,"w":1,"h":0.120853}},
+{"type":"android.widget.TextView","label":"Search settings","enabled":true,"frame":{"x":0,"y":0.225513,"w":1,"h":0.035545}}
+]

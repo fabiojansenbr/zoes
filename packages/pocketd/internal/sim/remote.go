@@ -340,6 +340,7 @@ func (s *Service) Tunnel(c net.Conn) {
 	mux.Handle("/api/", s.page)
 	mux.HandleFunc("POST /api/tools/{name}", s.runFor)
 	mux.HandleFunc("POST /api/release", s.releaseFor)
+	mux.HandleFunc("POST /api/changes", s.changesFor)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
 	srv.Serve(l)
 }

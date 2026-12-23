@@ -76,7 +76,7 @@ func TestAnAgentsToolsReachABootedDevice(t *testing.T) {
 	if b, err := os.ReadFile(shot["path"]); err != nil || len(b) < 1000 {
 		t.Fatalf("screenshot of %d bytes: %v", len(b), err)
 	}
-	if ui, _ := run("device_ui").(string); !strings.Contains(ui, "x=") {
+	if ui, _ := run("device_ui").(string); !strings.Contains(ui, " at ") {
 		t.Fatalf("no elements in %q", ui)
 	}
 }

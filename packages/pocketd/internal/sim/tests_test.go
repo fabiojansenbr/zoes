@@ -296,6 +296,7 @@ func shops(t *testing.T) (s *Service, pixel, iphone *shop) {
 	pixel, iphone = newShop(device.Android), newShop(device.IOS)
 	s = serve(t.TempDir(), hub.New(pixel))
 	mac := serve(t.TempDir(), hub.New(iphone))
+	s.settle, mac.settle = 0, 0
 	s.Machines = &links{to: map[string]*Service{"mac": mac}, agents: map[string]string{"mac": "run"}}
 	t.Cleanup(func() {
 		for _, r := range s.tests.recs {

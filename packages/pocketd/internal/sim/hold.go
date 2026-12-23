@@ -45,6 +45,9 @@ type hold struct {
 	leaving bool
 	// news closes when the page has something new to show.
 	news chan struct{}
+	// shown is the screen as shownTo, an agent, was last told it, which what it does next is told against.
+	shown   []line
+	shownTo string
 }
 
 type act struct {
@@ -59,6 +62,7 @@ func (h *hold) tell() {
 
 func (h *hold) free() {
 	h.agent, h.doing, h.taken, h.stepped, h.leaving = Agent{}, "", false, false, false
+	h.shown, h.shownTo = nil, ""
 	h.tell()
 }
 
@@ -122,6 +126,10 @@ func (s *Service) guard(ctx context.Context, device, does string) (context.Conte
 			defer s.mu.Unlock()
 			if err == nil && sees && h.agent.ID == u.agent.ID && h.touches == touches && !h.taken {
 				h.stepped = false
+			}
+			// What a picture showed its agent isn't known here, so what it does next is told whole.
+			if err == nil && u.tool == "device_screenshot" && h.shownTo == u.agent.ID {
+				h.shownTo = ""
 			}
 		}, nil
 	}

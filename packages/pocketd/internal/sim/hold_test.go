@@ -23,6 +23,7 @@ func desk(t *testing.T) (*Service, *phones) {
 	t.Helper()
 	p := &phones{list: []device.Info{{ID: "U1", Name: "Pixel", Platform: device.Android, Booted: true}}, pressed: make(chan string, 8)}
 	s := serve(t.TempDir(), hub.New(p))
+	s.settle = 0
 	t.Cleanup(func() { s.Close() })
 	return s, p
 }

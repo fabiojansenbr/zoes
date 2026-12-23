@@ -37,6 +37,6 @@ import Docs from "../../layouts/Docs.astro";
 		<pre><code>List the devices and use the Pixel emulator.
 Run the saved “Edit profile” test. If it fails, report the step
 and show me the screen. Release the device when you're done.</code></pre>
-		<p>Agents can discover <code>device_list</code> through <code>tool_search</code> and use the returned device ID. One agent controls a device at a time. Click <strong>Take over</strong> to use it yourself. The agent can call <code>device_release</code>, or Zoes releases the device when the chat closes or after ten minutes of inactivity.</p>
+		<p>One <code>tool_search</code> for the simulator gives an agent the tools that drive a device. It picks a device from <code>device_list</code>, reads the screen as text with <code>device_ui</code>, and each tap or keystroke answers with what it changed on the screen. One agent controls a device at a time. Click <strong>Take over</strong> to use it yourself. The agent can call <code>device_release</code>, or Zoes releases the device when the chat closes or after ten minutes of inactivity.</p>
 	</article>
 </Docs>

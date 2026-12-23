@@ -98,6 +98,7 @@ func here(t *testing.T) (*Service, *links, *phones) {
 	t.Helper()
 	p := &phones{list: []device.Info{{ID: "U1", Name: "Pixel", Platform: device.Android, Booted: true}}, pressed: make(chan string, 8)}
 	mac, s := serve(t.TempDir(), hub.New(p)), serve(t.TempDir(), hub.New(&phones{}))
+	mac.settle, s.settle = 0, 0
 	t.Cleanup(func() { mac.Close(); s.Close() })
 	l := &links{to: map[string]*Service{"mac": mac}, agents: map[string]string{"mac": "run"}}
 	s.Machines = l
@@ -346,10 +347,9 @@ func TestAnAgentIsNotToldOfAMachineClosedToAgents(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, _ := json.Marshal(out)
-		return string(b)
+		return out.(string)
 	}
-	if got := seen(); !strings.Contains(got, "mac~U1") {
+	if got := seen(); !strings.Contains(got, "mac~U1: Pixel") || !strings.Contains(got, ", on MAC") {
 		t.Fatal(got)
 	}
 	l.agents["mac"] = "nothing"

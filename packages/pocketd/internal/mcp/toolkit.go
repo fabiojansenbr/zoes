@@ -126,8 +126,11 @@ type Tool struct {
 	Name        string
 	Group       string
 	Description string
-	Schema      string // JSON Schema of the arguments
-	Run         func(ctx context.Context, c *Call) (any, error)
+	// Keywords are lower-case words for the family the tool is an everyday one of. A search with one of them, or its
+	// plural, lists the tool whatever else it finds.
+	Keywords string
+	Schema   string // JSON Schema of the arguments
+	Run      func(ctx context.Context, c *Call) (any, error)
 }
 
 // Direct tools are listed from the start. The browser is also listed up
@@ -165,7 +168,7 @@ func NewToolkit(h Host) *Toolkit {
 	}
 	// Call answers tool_search itself; this entry only lists it.
 	k.tools["tool_search"] = Tool{Name: "tool_search", Group: "A",
-		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork, browser). The tools found are listed for this session from then on.",
+		Description: "Find Zoes's other orchestrator tools by what you want to do (send to a thread, read a thread, schedules, queue, fork, browser, simulator). The tools found are listed for this session from then on.",
 		Schema:      `{"type":"object","required":["query"],"properties":{"query":{"type":"string"}}}`}
 	return k
 }
@@ -260,9 +263,29 @@ func (k *Toolkit) Forget(terminal string) {
 	k.mu.Unlock()
 }
 
-// search scores every tool against the query's terms, best first, at most 10.
+// keyed reports whether term is one of t's keywords, or the plural of one.
+func keyed(t Tool, term string) bool {
+	return slices.ContainsFunc(strings.Fields(t.Keywords), func(key string) bool { return term == key || term == key+"s" })
+}
+
+// search scores every tool against the query's terms, best first, at most 10. A term that is a keyword asks for a
+// family: the answer is the 3 best that the query's other terms find, then every tool with the keyword.
 func (k *Toolkit) search(query string) []Tool {
 	terms := strings.Fields(strings.ToLower(strings.NewReplacer("_", " ", "-", " ").Replace(query)))
+	var family []Tool
+	for _, t := range k.tools {
+		if slices.ContainsFunc(terms, func(term string) bool { return keyed(t, term) }) {
+			family = append(family, t)
+		}
+	}
+	sort.Slice(family, func(i, j int) bool { return family[i].Name < family[j].Name })
+	other := slices.DeleteFunc(slices.Clone(terms), func(term string) bool {
+		return slices.ContainsFunc(family, func(t Tool) bool { return keyed(t, term) })
+	})
+	most := 10
+	if len(family) > 0 {
+		most = 3
+	}
 	type scored struct {
 		t Tool
 		n int
@@ -286,6 +309,9 @@ func (k *Toolkit) search(query string) []Tool {
 		if len(terms) == 0 {
 			n = 1
 		}
+		if len(family) > 0 && !slices.ContainsFunc(other, func(term string) bool { return strings.Contains(name, term) || strings.Contains(desc, term) }) {
+			n = 0
+		}
 		if n > 0 {
 			all = append(all, scored{t, n})
 		}
@@ -298,17 +324,27 @@ func (k *Toolkit) search(query string) []Tool {
 	})
 	var out []Tool
 	for i, s := range all {
-		if i == 10 {
+		if i == most {
 			break
 		}
 		out = append(out, s.t)
+	}
+	for _, t := range family {
+		if !slices.ContainsFunc(out, func(o Tool) bool { return o.Name == t.Name }) {
+			out = append(out, t)
+		}
 	}
 	return out
 }
 
 func success(v any) map[string]any {
 	b, _ := json.Marshal(v)
-	res := map[string]any{"content": []map[string]any{{"type": "text", "text": string(b)}}, "isError": false}
+	text := string(b)
+	// Text goes as it is: quoted as JSON, each line break and quote in it costs the model an escape.
+	if s, ok := v.(string); ok {
+		text = s
+	}
+	res := map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": false}
 	var obj map[string]any
 	if json.Unmarshal(b, &obj) == nil {
 		res["structuredContent"] = obj
