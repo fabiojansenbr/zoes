@@ -66,6 +66,24 @@ fn args(version: &str, reduced: bool, frame: objc2_foundation::NSRect) -> [Strin
     ]
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Opening {
+    pub held: bool,
+    pub said_hello: bool,
+    pub waiting: bool,
+    /// pocketd needs the user, whom the cover would keep from its page.
+    pub stuck: bool,
+    /// The sign-in screen stands in for the layouts.
+    pub signing_in: bool,
+    pub laid_out: bool,
+}
+
+impl Opening {
+    pub(crate) fn ready(self) -> bool {
+        !self.held && (self.stuck || self.said_hello && !self.waiting && (self.signing_in || self.laid_out))
+    }
+}
+
 pub(crate) fn when_presented(window: &Window) {
     // GPUI runs callbacks before drawing. Force a draw and wait one more frame before posting.
     window.on_next_frame(|window, _| {
@@ -87,7 +105,7 @@ fn notification(bundle_id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{UnixStream, Write, args, notification, renderer_ready};
+    use super::{Opening, UnixStream, Write, args, notification, renderer_ready};
 
     #[test]
     fn only_the_ready_byte_confirms_the_overlay_is_visible() {
@@ -104,6 +122,31 @@ mod tests {
         use objc2_foundation::{NSPoint, NSRect, NSSize};
         let frame = NSRect::new(NSPoint::new(10., 20.5), NSSize::new(1200., 800.));
         assert_eq!(args("0.2.0", true, frame), ["0.2.0", "true", "10", "20.5", "1200", "800"]);
+    }
+
+    const UP: Opening = Opening { held: false, said_hello: true, waiting: false, stuck: false, signing_in: false, laid_out: true };
+
+    #[test]
+    fn the_cover_stays_over_a_launch_until_everything_under_it_is_in() {
+        assert!(UP.ready());
+        assert!(!Opening { held: true, ..UP }.ready(), "a blank window");
+        assert!(!Opening { said_hello: false, ..UP }.ready(), "a link not down only because pocketd hasn't answered yet");
+        assert!(!Opening { waiting: true, ..UP }.ready(), "pocketd still updating");
+        assert!(!Opening { laid_out: false, ..UP }.ready(), "empty panes");
+    }
+
+    #[test]
+    fn the_cover_opens_onto_a_pocketd_that_needs_the_user() {
+        let stuck = Opening { said_hello: false, waiting: true, stuck: true, laid_out: false, ..UP };
+        assert!(stuck.ready());
+        assert!(!Opening { held: true, ..stuck }.ready());
+    }
+
+    #[test]
+    fn the_cover_opens_onto_the_sign_in_screen_without_the_layouts_under_it() {
+        let signing_in = Opening { signing_in: true, laid_out: false, ..UP };
+        assert!(signing_in.ready());
+        assert!(!Opening { waiting: true, ..signing_in }.ready());
     }
 
     #[test]

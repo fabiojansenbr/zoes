@@ -12,7 +12,8 @@ struct Handoff {
         switch phase {
         case .loading: 3
         case .covering: 10
-        case .relaunching: 12
+        // The new version opens within a few seconds, then gives pocketd 15 (`STALE_AFTER`) to update.
+        case .relaunching: 25
         case .finishing: 4
         case .gone: nil
         }

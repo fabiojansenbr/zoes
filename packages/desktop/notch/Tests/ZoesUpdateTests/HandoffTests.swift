@@ -49,6 +49,10 @@ final class HandoffTests: XCTestCase {
         XCTAssertEqual(handoff.timedOut(.relaunching), .dismiss)
     }
 
+    func testTheCoverOutlastsPocketdsUpdate() {
+        XCTAssertGreaterThan(Handoff.timeout(.relaunching)!, 15)
+    }
+
     func testTheNewVersionNeverPresentingEndsAtTheRelaunchDeadline() {
         var handoff = relaunching()
         XCTAssertEqual(handoff.timedOut(.relaunching), .dismiss)

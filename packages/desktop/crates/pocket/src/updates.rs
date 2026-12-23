@@ -164,6 +164,9 @@ pub struct Updates {
     installing: Option<Task<()>>,
     #[cfg(target_os = "macos")]
     cover: Option<transition::Cover>,
+    /// The version before this one may have left its cover up over this launch.
+    #[cfg(target_os = "macos")]
+    cover_pending: bool,
 }
 
 impl Updates {
@@ -176,6 +179,8 @@ impl Updates {
             installing: None,
             #[cfg(target_os = "macos")]
             cover: None,
+            #[cfg(target_os = "macos")]
+            cover_pending: channel::is_release() && store.seen_version.as_deref() != Some(channel::version()),
         };
         if !channel::updates_itself() && !updater::proof_feed() {
             return updates;
@@ -258,6 +263,14 @@ impl Updates {
             cx.background_executor().timer(QUIT_WITHIN).await;
             let _ = this.update(cx, |d, _| d.updates.abandon_install());
         }));
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn uncover(&mut self, ready: bool, window: &Window) {
+        if self.cover_pending && ready {
+            self.cover_pending = false;
+            transition::when_presented(window);
+        }
     }
 
     #[cfg(target_os = "macos")]
