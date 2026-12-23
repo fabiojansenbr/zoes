@@ -88,6 +88,7 @@ impl ComposerState {
     /// The tray over the box: what waits, numbered in the order it goes, each with Steer, Edit and Remove; none when nothing waits.
     /// Once the user stopped the turn, or it failed, nothing goes until Resume.
     /// A pocketd that keeps the queue lists its entries first, with Send now, Move and Remove; a send held here follows.
+    /// A click on the header folds the tray to the header alone.
     pub(super) fn queue_tray(&self, tray: &Tray, cx: &mut Context<Self>) -> Option<Div> {
         let Tray { agent, sends: rows, entries, paused, held } = tray;
         if rows.is_empty() && entries.is_empty() {
@@ -97,27 +98,43 @@ impl ComposerState {
             let agent = agent.clone();
             cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ChatBoxEvent::Queue { agent: agent.clone(), what: what.clone() }))
         };
+        let folded = self.queue_folded;
         let resume = paused.then(|| {
+            let agent = agent.clone();
             control(format!("chat-queue-resume:{agent}"), "Send the queued messages in order")
                 .px(px(8.))
                 .gap(px(5.))
                 .text_color(TEXT_2)
                 .child(icon("play", 12., TEXT_2))
                 .child("Resume")
-                .on_click(ask(agent, Queue::Resume))
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(ChatBoxEvent::Queue { agent: agent.clone(), what: Queue::Resume });
+                }))
         });
         let header = div()
+            .id(id(format!("chat-queue-fold:{agent}")))
             .min_h(px(26.))
+            .mx(px(-6.))
+            .px(px(6.))
             .flex()
             .items_center()
             .gap(px(8.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_3))
             .text_size(px(12.))
             .text_color(TEXT_2)
             .child(icon("list", 13., TEXT_2))
             .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(format!("{} queued", rows.len() + entries.len())))
             .child(header_note(*paused, *held))
             .child(div().flex_1())
-            .children(resume);
+            .children(resume)
+            .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 13., TEXT_4))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.queue_folded ^= true;
+                cx.notify();
+            }));
         let row = |(n, p): (usize, &Pending)| {
             let key = |what: &str| format!("chat-queue-{what}:{agent}:{}", p.id);
             let steer = control(key("steer"), "Send into the turn underway")
@@ -189,12 +206,11 @@ impl ComposerState {
                 )
                 .children(controls)
         };
-        Some(
-            surface()
-                .child(header)
-                .children(entries.iter().enumerate().map(entry_row))
-                .children(rows.iter().enumerate().map(|(n, p)| row((entries.len() + n, p)))),
-        )
+        let tray = surface().child(header);
+        if folded {
+            return Some(tray);
+        }
+        Some(tray.children(entries.iter().enumerate().map(entry_row)).children(rows.iter().enumerate().map(|(n, p)| row((entries.len() + n, p)))))
     }
 }
 

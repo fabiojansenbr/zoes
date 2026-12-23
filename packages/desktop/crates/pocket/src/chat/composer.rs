@@ -165,6 +165,8 @@ pub(crate) struct ComposerState {
     pub(crate) suggest: suggest::Suggest,
     /// Whether the background tray shows one line rather than its tasks; every chat's tray folds with it.
     pub(crate) background_folded: bool,
+    /// Whether the queue tray shows one line rather than its rows; every chat's tray folds with it.
+    queue_folded: bool,
     /// Each chat's side question, by agent.
     pub(crate) btw: HashMap<String, btw::Btw>,
     guesses: guess::Guesses,
@@ -353,6 +355,7 @@ impl ComposerState {
             move_target: None,
             suggest: Default::default(),
             background_folded: true,
+            queue_folded: false,
             btw: HashMap::new(),
             guesses: Default::default(),
             clicked_send: None,
