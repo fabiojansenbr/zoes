@@ -261,6 +261,7 @@ type Restored struct {
 	Origin                                    string
 	Fallback                                  string // title until the provider names the Conversation
 	CreatedAt                                 int64
+	UpdatedAt                                 int64 // when it last moved; none is now, as for a save from before it was kept
 	Done, Failed, Pinned                      bool
 	Account                                   string
 	ChatOnly                                  bool
@@ -274,7 +275,7 @@ type Restored struct {
 func (r *Registry) Restore(x Restored, d Driver) *Agent {
 	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: &driverSlot{d}, terminal: x.Terminal,
 		conversation: x.Conversation, named: x.Named, fallback: x.Fallback, phase: cmp.Or(x.Phase, "idle"), unseenEnd: x.Done, failed: x.Failed, pinned: x.Pinned, account: x.Account, chatOnly: x.ChatOnly, attached: true,
-		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now(), remoteURL: x.RemoteURL}
+		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: cmp.Or(x.UpdatedAt, now()), remoteURL: x.RemoteURL}
 	if x.Seq > 0 {
 		a.Timeline.Continue(x.Epoch, x.Seq)
 	}

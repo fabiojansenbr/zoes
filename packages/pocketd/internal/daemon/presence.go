@@ -442,7 +442,7 @@ func (pr *presence) save(e *state.Terminal) {
 	pr.mu.Unlock()
 	e.Previous = pr.previousChats()
 	e.Provider, e.ConversationID, e.Launch = pr.provider, s.ProviderSessionID, &launch
-	e.AgentID, e.CreatedAt, e.Status, e.Failed, e.Origin, e.Pinned = s.ID, s.CreatedAt, pr.a.Turn(), s.Failed, s.Origin, s.Pinned
+	e.AgentID, e.CreatedAt, e.UpdatedAt, e.Status, e.Failed, e.Origin, e.Pinned = s.ID, s.CreatedAt, s.UpdatedAt, pr.a.Turn(), s.Failed, s.Origin, s.Pinned
 	e.Account, e.Typed, e.Chat = s.Account, pr.typed, pr.stream != nil
 }
 

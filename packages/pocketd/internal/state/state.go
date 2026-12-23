@@ -59,6 +59,8 @@ type Terminal struct {
 	Pinned         bool    `json:"pinned,omitempty"`
 	Origin         string  `json:"origin,omitempty"`
 	Local          string  `json:"local,omitempty"`
+	// UpdatedAt is when the agent last moved, so a restart doesn't make every session look just touched.
+	UpdatedAt int64 `json:"updatedAt,omitempty"`
 	// Account is the managed account the agent ran on; empty is the built-in login.
 	Account string `json:"account,omitempty"`
 	// Typed is whether the user started the agent in a shell, rather than Pocket.

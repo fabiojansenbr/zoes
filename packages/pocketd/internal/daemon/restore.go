@@ -103,7 +103,8 @@ func (d *Daemon) Snapshot() state.File {
 		}
 		d.mu.Unlock()
 		if resuming != nil {
-			e.Pinned = resuming.Summary().Pinned
+			s := resuming.Summary()
+			e.Pinned, e.UpdatedAt = s.Pinned, s.UpdatedAt
 		}
 		if pr := d.presentIn(info.ID); pr != nil && e.AgentID == "" {
 			pr.save(&e)
@@ -120,7 +121,8 @@ func (d *Daemon) Snapshot() state.File {
 	d.mu.Unlock()
 	for _, h := range placeholders {
 		e := h.saved
-		e.Pinned = h.a.Summary().Pinned
+		s := h.a.Summary()
+		e.Pinned, e.UpdatedAt = s.Pinned, s.UpdatedAt
 		f.Terminals = append(f.Terminals, e)
 	}
 	slices.SortFunc(f.Terminals, func(a, b state.Terminal) int { return strings.Compare(a.TerminalID, b.TerminalID) })
@@ -142,6 +144,8 @@ func (d *Daemon) Restore(f state.File, shell string) {
 		if e.Typed {
 			e = state.Terminal{TerminalID: e.TerminalID, LaunchDir: e.LaunchDir, Cols: e.Cols, Rows: e.Rows, Local: e.Local}
 		}
+		// Before the resumed provider writes to it.
+		e.UpdatedAt = lastMoved(e)
 		t, reason := d.reopen(e, shell)
 		switch {
 		case e.AgentID == "":
@@ -151,6 +155,17 @@ func (d *Daemon) Restore(f state.File, shell string) {
 			d.expect(e, t, reason, nil)
 		}
 	}
+}
+
+// lastMoved is when e's agent last moved. A save from before that was kept has the provider's transcript, last
+// written then; without one, the agent counts as moving now.
+func lastMoved(e state.Terminal) int64 {
+	if e.UpdatedAt == 0 && e.TranscriptPath != "" {
+		if st, err := os.Stat(e.TranscriptPath); err == nil {
+			return st.ModTime().UnixMilli()
+		}
+	}
+	return e.UpdatedAt
 }
 
 // agentEnv is the env a resumed provider's Agent starts with; nil for the login env.
@@ -190,9 +205,10 @@ func (d *Daemon) reopen(e state.Terminal, shell string) (*terminal.Terminal, str
 // Without t, or with a reason, it is a failed placeholder at once. A carried
 // Agent never stopped, so no clock fails it: a look at t that finds no agent does.
 func (d *Daemon) expect(e state.Terminal, t *terminal.Terminal, reason string, carried *handoff.Agent) {
+	e.UpdatedAt = lastMoved(e)
 	h := &hint{saved: e, started: time.Now(), handoff: carried != nil, carried: carried != nil && !carried.LaunchUnchecked}
 	x := agent.Restored{ID: e.AgentID, Cwd: e.LaunchDir, Provider: e.Provider, Conversation: e.ConversationID,
-		Origin: e.Origin, Fallback: filepath.Base(e.LaunchDir), CreatedAt: e.CreatedAt, Done: e.Status == "done", Failed: e.Failed, Pinned: e.Pinned, Account: e.Account, ChatOnly: e.Chat}
+		Origin: e.Origin, Fallback: filepath.Base(e.LaunchDir), CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt, Done: e.Status == "done", Failed: e.Failed, Pinned: e.Pinned, Account: e.Account, ChatOnly: e.Chat}
 	if carried != nil {
 		x.Named, x.Phase, x.Epoch, x.Seq, x.Background = carried.Named, carried.Phase, carried.Epoch, carried.Seq, carried.Background
 		h.read = carried.Read
