@@ -12,7 +12,7 @@
   <a href="https://zoes.dev/docs/"><img src="https://img.shields.io/badge/docs-zoes.dev-4d89d9?labelColor=25242b" alt="Documentation"></a>
   <a href="https://zoes.dev/docs/agents"><img src="https://img.shields.io/badge/agents-14-299c87?labelColor=25242b" alt="14 supported agents"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/github/v/release/usezoes/zoes?label=changelog&amp;color=c96749&amp;labelColor=25242b" alt="Changelog"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6574cf?labelColor=25242b" alt="MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-SUL--1.0-6574cf?labelColor=25242b" alt="Sustainable Use License 1.0"></a>
 </p>
 
 Ask Claude Code to review open issues while Codex updates the release notes in the same repo. Zoes lets you give each agent its own Git worktree, approve commands from one inbox, and read each diff alongside the chat.
@@ -70,10 +70,14 @@ Zoes runs the agent CLIs on your machine. [Install and sign in](https://zoes.dev
 
 Open a pull request against `main`. It needs exactly one of these labels: `type: feature`, `type: fix`, `type: docs`, `type: internal`.
 
-Before your first pull request is merged, sign the [Contributor License Agreement](CLA.md) by commenting on the pull request when the CLA bot asks.
+Before your first pull request is merged, follow the signing link on the pull request to accept the [Contributor License Agreement](CLA.md).
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 usezoes.
+Zoes is source-available under the [Sustainable Use License 1.0](LICENSE). You can use and modify it for personal, noncommercial, or internal business purposes. You can distribute Zoes or a modified version only free of charge for noncommercial purposes. Include the license and clearly mark any changes.
 
-The Zoes name and icon are trademarks; see [TRADEMARKS.md](TRADEMARKS.md).
+For commercial distribution or paid hosting, [contact the maintainers](https://github.com/usezoes/zoes/issues) for a separate license.
+
+Earlier versions released under MIT remain under MIT. See [NOTICE](NOTICE) for the original terms and [third-party notices](packages/desktop/THIRD_PARTY.md) for bundled components.
+
+The Zoes name and icon are [trademarks](TRADEMARKS.md).

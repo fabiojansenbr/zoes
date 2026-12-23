@@ -44,7 +44,7 @@ const posts: Omit<Post, "minutes">[] = [
 		title: "Vibe Kanban alternative: a local Board for coding agents",
 		category: "Comparison",
 		date: "2026-11-21",
-		blurb: "Vibe Kanban is community maintained and runs locally. An MIT app whose Board starts each ticket in its own git worktree is Zoes.",
+		blurb: "Vibe Kanban is community maintained and runs locally. The Zoes Board starts each ticket in its own git worktree.",
 		tags: ["Board", "Worktrees"],
 	},
 	{
@@ -65,7 +65,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "conductor-alternative",
-		title: "Open-source Conductor alternative: Zoes vs Conductor",
+		title: "Source-available Conductor alternative: Zoes vs Conductor",
 		category: "Comparison",
 		date: "2026-11-18",
 		blurb: "Zoes vs Conductor for parallel coding agents: license, price, platforms, supported agents, and what happens to local sessions when you close the app.",
@@ -76,7 +76,7 @@ const posts: Omit<Post, "minutes">[] = [
 		title: "T3 Code alternative: Zoes vs T3 Code",
 		category: "Comparison",
 		date: "2026-11-18",
-		blurb: "Zoes vs T3 Code, two MIT apps for coding agents: platforms, agents, phone apps, what happens when you close the window, and when T3 Code fits better.",
+		blurb: "Zoes vs T3 Code, two apps for coding agents: platforms, agents, phone apps, what happens when you close the window, and when T3 Code fits better.",
 		tags: ["T3 Code", "Parallel agents"],
 	},
 	{
@@ -84,7 +84,7 @@ const posts: Omit<Post, "minutes">[] = [
 		title: "Crystal is now Nimbalyst: options for parallel Claude Code and Codex sessions",
 		category: "Comparison",
 		date: "2026-11-18",
-		blurb: "Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, an MIT app for parallel agents in git worktrees.",
+		blurb: "Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, a desktop app for parallel agents in git worktrees.",
 		tags: ["Crystal", "Worktrees"],
 	},
 	{

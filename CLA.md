@@ -9,14 +9,10 @@ terms below. This agreement is for your protection as a Contributor as well as t
 the Owner and Zoes users. It does not change your rights to use your own Contributions for any other
 purpose.
 
-To sign this Agreement, comment the following on your pull request when the CLA bot asks:
+To sign this Agreement, follow the signing link on your pull request and accept the agreement.
 
-> I have read the CLA Document and I hereby sign the CLA
-
-You accept and agree to the following terms and conditions for Your Contributions (present and
-future) that you submit to the Owner. Except for the license granted herein to the Owner and
-recipients of software distributed by the Owner, You reserve all right, title, and interest in and to
-Your Contributions.
+This Agreement covers Your past, present, and future Contributions to the Owner. You retain
+ownership of Your Contributions and all rights except those granted in this Agreement.
 
 1. Definitions.
 
@@ -39,10 +35,11 @@ Your Contributions.
    designated in writing by You as "Not a Contribution."
 
 2. Grant of Copyright License. Subject to the terms and conditions of this Agreement, You hereby
-   grant to the Owner and to recipients of software distributed by the Owner a perpetual, worldwide,
-   non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare
-   derivative works of, publicly display, publicly perform, sublicense, and distribute Your
-   Contributions and such derivative works.
+   grant to the Owner a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare derivative works of, publicly display, publicly perform,
+   sublicense, and distribute Your Contributions and such derivative works. The Owner may license
+   them under different terms, including proprietary and commercial terms, and may sell products
+   and services that include them.
 
 3. Grant of Patent License. Subject to the terms and conditions of this Agreement, You hereby grant
    to the Owner and to recipients of software distributed by the Owner a perpetual, worldwide,

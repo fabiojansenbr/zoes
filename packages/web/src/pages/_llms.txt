@@ -1,8 +1,8 @@
 # Zoes
 
-> Zoes is an open-source desktop workspace for running coding agents in parallel on macOS, Linux and Windows. It uses the agent CLIs installed on each machine. The background service, pocketd, keeps sessions running after you close the window.
+> Zoes is a source-available desktop workspace for running coding agents in parallel on macOS, Linux and Windows. It uses the agent CLIs installed on each machine. The background service, pocketd, keeps sessions running after you close the window.
 
-Local use needs no Zoes account. Zoes Cloud optionally links machines and phones. The desktop app and pocketd are MIT licensed.
+Local use needs no Zoes account. Zoes Cloud optionally links machines and phones. The [Sustainable Use License 1.0](https://github.com/usezoes/zoes/blob/main/LICENSE) allows personal, noncommercial and internal business use. Redistribution must be free of charge and noncommercial.
 
 For a specific task, read the relevant Markdown file below. Each file links to its source page on zoes.dev. The combined file includes all docs without the blog or comparisons.
 
@@ -16,8 +16,8 @@ For a specific task, read the relevant Markdown file below. Each file links to i
 - [Move a Claude Code session to a remote server](https://zoes.dev/blog/move-claude-code-session-to-remote-server): Move the branch, uncommitted files and the conversation from your Mac to a server over SSH, by hand with git and the transcript, or with Zoes's Hand off to a host for Claude Code and Codex.
 - [Vibe Kanban alternative](https://zoes.dev/blog/vibe-kanban-alternative): What Vibe Kanban's shutdown changed, whether you need to switch, how Zoes's Board starts each ticket in its own worktree, and when Vibe Kanban fits better.
 - [How to run multiple Claude Code agents in parallel](https://zoes.dev/blog/run-multiple-claude-code-agents-in-parallel): One git worktree per agent, by hand with git or in Zoes, with status, diffs and sessions that keep running.
-- [Zoes vs Conductor](https://zoes.dev/blog/conductor-alternative): An open-source Conductor alternative: license, price, platforms, agents and local sessions compared, and when Conductor fits better.
-- [Zoes vs T3 Code](https://zoes.dev/blog/t3-code-alternative): A T3 Code alternative: two MIT apps compared on platforms, agents, phone and web clients and closing the window, and when T3 Code fits better.
+- [Zoes vs Conductor](https://zoes.dev/blog/conductor-alternative): A source-available Conductor alternative: license, price, platforms, agents and local sessions compared, and when Conductor fits better.
+- [Zoes vs T3 Code](https://zoes.dev/blog/t3-code-alternative): A T3 Code alternative: two apps compared on platforms, agents, phone and web clients and closing the window, and when T3 Code fits better.
 - [Crystal is now Nimbalyst](https://zoes.dev/blog/crystal-alternative): Crystal was deprecated in February 2026 and replaced by Nimbalyst; options for parallel Claude Code and Codex sessions in git worktrees.
 - [Best tools to run multiple coding agents in parallel](https://zoes.dev/blog/best-tools-run-multiple-coding-agents): Zoes, Conductor, Paradev, Synara, Orca, Zeron, MonoCode and T3 Code compared from their own sites, checked 18 November 2026.
 - [Keep coding agents running after you close the window](https://zoes.dev/blog/coding-agents-keep-running-after-closing-window): How pocketd keeps sessions and automations running when the window closes, and the other ways to keep agents alive.
@@ -29,21 +29,21 @@ For a specific task, read the relevant Markdown file below. Each file links to i
 ## Comparisons
 
 - [Zoes alternatives](https://zoes.dev/alternatives/): Zoes compared with other apps for running coding agents, one page per tool, each with when the other tool fits better.
-- [Zoes vs Conductor](https://zoes.dev/alternatives/conductor): Conductor alternative: Zoes is an open-source coding agent workspace for Mac and Linux. License, agents, review, and what happens when you close the app.
-- [Zoes vs Orca](https://zoes.dev/alternatives/orca): Orca alternative: Zoes, the open-source coding agent workspace, vs Orca the agent IDE: scope, remote machines, agents, accounts and closing the window.
-- [Zoes vs Paseo](https://zoes.dev/alternatives/paseo): Paseo alternative: Zoes, the open-source coding agent workspace, vs Paseo on architecture, remote machines, phone and web clients, agents and automation.
-- [Zoes vs T3 Code](https://zoes.dev/alternatives/t3-code): T3 Code alternative: Zoes, the open-source coding agent workspace, vs T3 Code on closing the window, other machines, accounts, phone and web clients.
-- [Zoes vs Vibe Kanban](https://zoes.dev/alternatives/vibe-kanban): Vibe Kanban alternative: Zoes, the open-source coding agent workspace, has a native Board that gives each ticket a worktree and agent, vs a browser kanban.
-- [Zoes vs Claude Squad](https://zoes.dev/alternatives/claude-squad): Claude Squad alternative: Zoes, the open-source coding agent workspace, is a desktop app with a Needs you inbox and review, while Claude Squad uses tmux.
-- [Zoes vs Crystal (now Nimbalyst)](https://zoes.dev/alternatives/crystal): Crystal is now Nimbalyst. Zoes, the open-source coding agent workspace, keeps its idea: Claude Code, Codex and eight more agents, each in its own worktree.
-- [Zoes vs MonoCode](https://zoes.dev/alternatives/monocode): MonoCode alternative: Zoes, the open-source coding agent workspace, compared on session status, agents managing agents, schedules, hosts and platforms.
-- [Zoes vs Paradev](https://zoes.dev/alternatives/paradev): Paradev alternative: Zoes, the open-source coding agent workspace, vs Paradev (formerly Superset): what is free, automations, agents, remote and mobile.
-- [Zoes vs Zeron](https://zoes.dev/alternatives/zeron): Zeron alternative: Zoes, the open-source coding agent workspace, vs Zeron on accounts and sync, servers and cloud, customization, planning and agents.
-- [Zoes vs Synara](https://zoes.dev/alternatives/synara): Synara alternative: Zoes, the open-source coding agent workspace, vs Synara on pricing, alerts when an agent needs you, remote access, review and agents.
+- [Zoes vs Conductor](https://zoes.dev/alternatives/conductor): Conductor alternative: Zoes is a source-available coding agent workspace for Mac and Linux. License, agents, review, and what happens when you close the app.
+- [Zoes vs Orca](https://zoes.dev/alternatives/orca): Orca alternative: Zoes, the source-available coding agent workspace, vs Orca the agent IDE: scope, remote machines, agents, accounts and closing the window.
+- [Zoes vs Paseo](https://zoes.dev/alternatives/paseo): Paseo alternative: Zoes, the source-available coding agent workspace, vs Paseo on architecture, remote machines, phone and web clients, agents and automation.
+- [Zoes vs T3 Code](https://zoes.dev/alternatives/t3-code): T3 Code alternative: Zoes, the source-available coding agent workspace, vs T3 Code on closing the window, other machines, accounts, phone and web clients.
+- [Zoes vs Vibe Kanban](https://zoes.dev/alternatives/vibe-kanban): Vibe Kanban alternative: Zoes, the source-available coding agent workspace, has a native Board that gives each ticket a worktree and agent, vs a browser kanban.
+- [Zoes vs Claude Squad](https://zoes.dev/alternatives/claude-squad): Claude Squad alternative: Zoes, the source-available coding agent workspace, is a desktop app with a Needs you inbox and review, while Claude Squad uses tmux.
+- [Zoes vs Crystal (now Nimbalyst)](https://zoes.dev/alternatives/crystal): Crystal is now Nimbalyst. Zoes, the source-available coding agent workspace, keeps its idea: Claude Code, Codex and eight more agents, each in its own worktree.
+- [Zoes vs MonoCode](https://zoes.dev/alternatives/monocode): MonoCode alternative: Zoes, the source-available coding agent workspace, compared on session status, agents managing agents, schedules, hosts and platforms.
+- [Zoes vs Paradev](https://zoes.dev/alternatives/paradev): Paradev alternative: Zoes, the source-available coding agent workspace, vs Paradev (formerly Superset): what is free, automations, agents, remote and mobile.
+- [Zoes vs Zeron](https://zoes.dev/alternatives/zeron): Zeron alternative: Zoes, the source-available coding agent workspace, vs Zeron on accounts and sync, servers and cloud, customization, planning and agents.
+- [Zoes vs Synara](https://zoes.dev/alternatives/synara): Synara alternative: Zoes, the source-available coding agent workspace, vs Synara on pricing, alerts when an agent needs you, remote access, review and agents.
 
 ## Download
 
-- [Source on GitHub](https://github.com/usezoes/zoes): Code, issues, releases and the MIT license.
+- [Source on GitHub](https://github.com/usezoes/zoes): Code, issues, releases and the Sustainable Use License.
 - [Latest macOS DMG](https://zoes.dev/download/mac): Universal, signed and notarized, updated through Sparkle.
 
 ## Optional

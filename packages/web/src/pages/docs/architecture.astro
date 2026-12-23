@@ -5,7 +5,7 @@ import Docs from "../../layouts/Docs.astro";
 			<article>
 				<h1>How Zoes runs</h1>
 				<p class="lede">The background service <code>pocketd</code> runs agents on the machine that holds your project. The desktop and phone apps connect to that service, so you can close a window without stopping a task.</p>
-				<p>All of it is in one MIT-licensed repository, <a href="https://github.com/usezoes/zoes">usezoes/zoes</a>. There is no license check in the code. You can inspect how the desktop app, background service and phone communicate in the source.</p>
+				<p>All of it is in one public repository, <a href="https://github.com/usezoes/zoes">usezoes/zoes</a>. There is no license check in the code. You can inspect how the desktop app, background service and phone communicate in the source.</p>
 
 				<h2 id="pocketd-runs-the-sessions">pocketd runs the sessions</h2>
 				<p>pocketd is a Go program, in <code>packages/pocketd</code>. It owns the terminals, the sessions, the Board, the automations, and the connection to the phone. The desktop app shows what pocketd runs. It doesn't run agents itself.</p>

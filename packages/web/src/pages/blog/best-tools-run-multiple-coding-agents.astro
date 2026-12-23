@@ -24,8 +24,8 @@ import Blog from "../../layouts/Blog.astro";
 		{
 			"@type": "FAQPage",
 			"mainEntity": [
-				{ "@type": "Question", "name": "What is the best app to run multiple coding agents in parallel?", "acceptedAnswer": { "@type": "Answer", "text": "It depends on how many tasks you run and where you want to review them. For a few separate tasks, the worktree option built into Claude Code (claude --worktree) or Codex CLI (codex --worktree) may be all you need. Add a desktop app when you want to manage sessions across CLIs and review each worktree's changes in one place, then pick one by the agents, platforms, phone access and pricing in the comparison table. Zoes is the MIT licensed native Mac option whose sessions keep running after the window closes." } },
-				{ "@type": "Question", "name": "Which parallel coding agent tools are open source?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes, Paradev, Synara, Orca, Zeron, MonoCode and T3 Code are MIT licensed, with public repositories. Conductor does not publish its source." } },
+				{ "@type": "Question", "name": "What is the best app to run multiple coding agents in parallel?", "acceptedAnswer": { "@type": "Answer", "text": "It depends on how many tasks you run and where you want to review them. For a few separate tasks, the worktree option built into Claude Code (claude --worktree) or Codex CLI (codex --worktree) may be all you need. Add a desktop app when you want to manage sessions across CLIs and review each worktree's changes in one place, then pick one by the agents, platforms, phone access and pricing in the comparison table. Zoes is the native Mac option whose sessions keep running after the window closes." } },
+				{ "@type": "Question", "name": "Which parallel coding agent tools are open source?", "acceptedAnswer": { "@type": "Answer", "text": "Paradev, Synara, Orca, Zeron, MonoCode and T3 Code are MIT licensed. Zoes publishes its source under the Sustainable Use License 1.0. Conductor does not publish its source." } },
 				{ "@type": "Question", "name": "Which tools work on Linux and Windows?", "acceptedAnswer": { "@type": "Answer", "text": "Synara, Orca, Zeron, MonoCode and T3 Code ship Linux and Windows desktop builds. Zoes publishes Linux x86_64 and Windows x64 builds that are unsigned and have no updater. Paradev has an experimental Linux AppImage and no Windows build yet. Conductor is macOS only." } },
 				{ "@type": "Question", "name": "Which ones have a phone app?", "acceptedAnswer": { "@type": "Answer", "text": "Conductor has a shipped iOS app. T3 Code has iOS and Android apps in the App Store and Google Play, plus a web client. Paradev, Orca and Zeron have iOS apps on the App Store, with Paradev's on the Pro plan, and Orca and Zeron also have Android apps. Synara's iPhone app is a TestFlight beta on the Alto plan, and MonoCode lists an iOS public beta. Zoes's iPhone app is built and documented and pairs over Tailscale, and its site still lists it as coming soon." } },
 				{ "@type": "Question", "name": "Do these tools charge for model usage?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes, Conductor, Paradev, Synara, Orca, MonoCode and T3 Code all say they don't sell or proxy model usage: you bring your own agent subscriptions or API keys. Zeron runs the agents you install, on your own machines. Zoes runs the CLIs you installed and signed in to, and never resells a token." } }
@@ -42,7 +42,7 @@ import Blog from "../../layouts/Blog.astro";
 	]
 }
 	</script>
-	<p class="lede">The main desktop apps for running coding agents in parallel are Conductor, Paradev, Synara, Orca, Zeron, MonoCode, T3 Code and Zoes. All use git worktrees or isolated workspaces and in-app diff review. Zoes is a native Mac app, MIT licensed, with ten supported agent CLIs, and sessions that survive closing the window.</p>
+	<p class="lede">The main desktop apps for running coding agents in parallel are Conductor, Paradev, Synara, Orca, Zeron, MonoCode, T3 Code and Zoes. All use git worktrees or isolated workspaces and in-app diff review. Zoes is a native Mac app with ten supported agent CLIs, and sessions that survive closing the window.</p>
 	<div class="callout">
 		<p><span class="callout-title">Disclosure</span>The Zoes team wrote this roundup, so read it knowing that. We tried to make it the comparison we would want to read: each tool in its own words, one table of checked facts, and a plain "best for" line, including where others do more than we do.</p>
 	</div>
@@ -72,7 +72,7 @@ import Blog from "../../layouts/Blog.astro";
 			<tr><th></th><th>Zoes</th><th>Conductor</th><th>Paradev</th><th>Synara</th><th>Orca</th><th>Zeron</th><th>MonoCode</th><th>T3 Code</th></tr>
 		</thead>
 		<tbody>
-			<tr><td>License</td><td>MIT</td><td>Source not published</td><td>MIT</td><td>MIT</td><td>MIT</td><td>MIT</td><td>MIT</td><td>MIT</td></tr>
+			<tr><td>License</td><td>Sustainable Use License 1.0</td><td>Source not published</td><td>MIT</td><td>MIT</td><td>MIT</td><td>MIT</td><td>MIT</td><td>MIT</td></tr>
 			<tr><td>macOS</td><td>13+, universal, signed</td><td>Yes, macOS only</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Apple silicon DMG</td><td>Yes</td><td>Apple Silicon and Intel desktop</td></tr>
 			<tr><td>Linux</td><td>x86_64, unsigned, no updater</td><td>No</td><td>Experimental x64 AppImage</td><td>x64</td><td>AppImage and others</td><td>x64 and arm64</td><td>x86_64</td><td><code>.deb</code> and AppImage, x64 and arm64, with an updater</td></tr>
 			<tr><td>Windows</td><td>x64, unsigned, no updater</td><td>No</td><td>Not yet</td><td>x64</td><td>Yes</td><td>x64</td><td>x86_64</td><td>Windows 10 and 11, winget and Scoop, with an updater</td></tr>
@@ -94,7 +94,7 @@ import Blog from "../../layouts/Blog.astro";
 
 	<h3>Zoes</h3>
 	<p><strong>In its words:</strong> "Watch and drive many coding agents at once, from a native macOS app and from your phone."</p>
-	<p><strong>Best for:</strong> developers who want an MIT, native Mac app with a daemon that keeps sessions alive.</p>
+	<p><strong>Best for:</strong> developers who want a native Mac app with a daemon that keeps sessions alive.</p>
 	<p>The window is Rust on GPUI. A Go daemon, pocketd, owns the terminals, so agents keep running after the window closes. Automations, the Board, SSH hosts, and the <code>zoes</code> CLI are in the app. The limits are real too: ten agent CLIs rather than any CLI, Linux and Windows builds that are unsigned with no updater, and an iPhone app that is documented but not yet public. Start with <a href="/blog/run-multiple-claude-code-agents-in-parallel">the parallel Claude Code guide</a>.</p>
 
 	<h3>Conductor</h3>
@@ -154,9 +154,9 @@ import Blog from "../../layouts/Blog.astro";
 	<section class="faq" aria-labelledby="faq">
 		<h2 id="faq">FAQ</h2>
 		<h3>What is the best app to run multiple coding agents in parallel?</h3>
-		<p>It depends on how many tasks you run and where you want to review them. For a few separate tasks, the worktree option built into Claude Code (claude --worktree) or Codex CLI (codex --worktree) may be all you need. Add a desktop app when you want to manage sessions across CLIs and review each worktree's changes in one place, then pick one by the agents, platforms, phone access and pricing in the comparison table. Zoes is the MIT licensed native Mac option whose sessions keep running after the window closes.</p>
+		<p>It depends on how many tasks you run and where you want to review them. For a few separate tasks, the worktree option built into Claude Code (claude --worktree) or Codex CLI (codex --worktree) may be all you need. Add a desktop app when you want to manage sessions across CLIs and review each worktree's changes in one place, then pick one by the agents, platforms, phone access and pricing in the comparison table. Zoes is the native Mac option whose sessions keep running after the window closes.</p>
 		<h3>Which parallel coding agent tools are open source?</h3>
-		<p>Zoes, Paradev, Synara, Orca, Zeron, MonoCode and T3 Code are MIT licensed, with public repositories. Conductor does not publish its source.</p>
+		<p>Paradev, Synara, Orca, Zeron, MonoCode and T3 Code are MIT licensed. Zoes publishes its source under the Sustainable Use License 1.0. Conductor does not publish its source.</p>
 		<h3>Which tools work on Linux and Windows?</h3>
 		<p>Synara, Orca, Zeron, MonoCode and T3 Code ship Linux and Windows desktop builds. Zoes publishes Linux x86_64 and Windows x64 builds that are unsigned and have no updater. Paradev has an experimental Linux AppImage and no Windows build yet. Conductor is macOS only.</p>
 		<h3>Which ones have a phone app?</h3>

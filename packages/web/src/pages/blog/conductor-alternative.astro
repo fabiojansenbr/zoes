@@ -1,7 +1,7 @@
 ---
 import Blog from "../../layouts/Blog.astro";
 ---
-<Blog title="Open-source Conductor alternative – Zoes, coding agent workspace" description="On a Mac, Zoes is an open-source Conductor alternative that runs ten agent CLIs you install and keeps local sessions running after you close the window." path="/blog/conductor-alternative" article={{author: "Minh Ngo", published: "2026-11-18", modified: "2026-11-18"}}>
+<Blog title="Source-available Conductor alternative – Zoes, coding agent workspace" description="On a Mac, Zoes is a source-available Conductor alternative that runs ten agent CLIs you install and keeps local sessions running after you close the window." path="/blog/conductor-alternative" article={{author: "Minh Ngo", published: "2026-11-18", modified: "2026-11-18"}}>
 	<script is:inline slot="head" type="application/ld+json">
 {
 	"@context": "https://schema.org",
@@ -9,12 +9,12 @@ import Blog from "../../layouts/Blog.astro";
 		{
 			"@type": "BlogPosting",
 			"@id": "https://zoes.dev/blog/conductor-alternative#article",
-			"headline": "Open-source Conductor alternative: Zoes vs Conductor",
-			"description": "On a Mac, Zoes is an open-source Conductor alternative that runs ten agent CLIs you install and keeps local sessions running after you close the window.",
+			"headline": "Source-available Conductor alternative: Zoes vs Conductor",
+			"description": "On a Mac, Zoes is a source-available Conductor alternative that runs ten agent CLIs you install and keeps local sessions running after you close the window.",
 			"datePublished": "2026-11-18",
 			"dateModified": "2026-11-18",
 			"inLanguage": "en",
-			"keywords": "open source conductor alternative, conductor alternative, zoes vs conductor, conductor alternative linux, conductor alternative windows, run parallel coding agents on mac",
+			"keywords": "conductor alternative, zoes vs conductor, conductor alternative linux, conductor alternative windows, run parallel coding agents on mac",
 			"author": { "@type": "Person", "name": "Minh Ngo" },
 			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
 			"image": "https://zoes.dev/assets/og.png",
@@ -24,7 +24,7 @@ import Blog from "../../layouts/Blog.astro";
 		{
 			"@type": "FAQPage",
 			"mainEntity": [
-				{ "@type": "Question", "name": "Is there an open-source alternative to Conductor?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes is an MIT-licensed alternative to Conductor for running coding agents in parallel git worktrees with diff review. It supports ten agent CLIs, keeps local sessions running after you close the window, publishes Linux and Windows builds, and includes automations, a ticket Board and a CLI." } },
+				{ "@type": "Question", "name": "Can I read the source code of a Conductor alternative?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes is a source-available alternative to Conductor for running coding agents in parallel git worktrees with diff review. It supports ten agent CLIs, keeps local sessions running after you close the window, publishes Linux and Windows builds, and includes automations, a ticket Board and a CLI." } },
 				{ "@type": "Question", "name": "Does Zoes work on Linux or Windows?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Zoes publishes builds for Linux on x86_64 and Windows on x64. They are unsigned and have no updater, and the binary is pocket-desktop. The macOS app needs macOS 13 or later and is universal, signed and notarized. Conductor's desktop app is macOS only." } },
 				{ "@type": "Question", "name": "Which agents does Zoes support compared with Conductor?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes runs ten agent CLIs that you install and sign in to yourself: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent and Antigravity. Conductor supports Claude Code, Codex, Cursor and OpenCode, and bundles Claude Code, Codex and OpenCode." } },
 				{ "@type": "Question", "name": "Do agents keep running if I close the app?", "acceptedAnswer": { "@type": "Answer", "text": "In Zoes, yes. pocketd owns the terminals and sessions, so agents keep running after the window closes, and scheduled automations keep firing. Conductor's docs say local workspace sessions end if you close the app or shut down the Mac, and Conductor Cloud workspaces keep working instead." } }
@@ -35,13 +35,13 @@ import Blog from "../../layouts/Blog.astro";
 			"itemListElement": [
 				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
 				{ "@type": "ListItem", "position": 2, "name": "Blog", "item": "https://zoes.dev/blog/" },
-				{ "@type": "ListItem", "position": 3, "name": "Open-source Conductor alternative: Zoes vs Conductor", "item": "https://zoes.dev/blog/conductor-alternative" }
+				{ "@type": "ListItem", "position": 3, "name": "Source-available Conductor alternative: Zoes vs Conductor", "item": "https://zoes.dev/blog/conductor-alternative" }
 			]
 		}
 	]
 }
 	</script>
-	<p class="lede">On a Mac, both Zoes and Conductor let you run coding agents in parallel, isolate each task, and review the diff. Choose Zoes if you want an open-source app that uses the agent CLIs you install and keeps local sessions running after you close the window. Choose Conductor if you want bundled Claude Code, Codex, and OpenCode, or paid managed cloud workspaces.</p>
+	<p class="lede">On a Mac, both Zoes and Conductor let you run coding agents in parallel, isolate each task, and review the diff. Choose Zoes if you want a source-available app that uses the agent CLIs you install and keeps local sessions running after you close the window. Choose Conductor if you want bundled Claude Code, Codex, and OpenCode, or paid managed cloud workspaces.</p>
 	<p>Compare them in the <a href="#side-by-side">side-by-side table</a>, or skip to <a href="#moving-a-workflow-over">moving a Conductor workflow to Zoes</a>.</p>
 	<div class="callout">
 		<p><span class="callout-title">Disclosure</span>The Zoes team wrote this. Conductor facts come from <a href="https://www.conductor.build/">conductor.build</a> and its docs, checked on 18 November 2026. Both products ship often, so check the dates. If something here is out of date, <a href="https://github.com/usezoes/zoes/issues">open an issue</a>.</p>
@@ -51,7 +51,7 @@ import Blog from "../../layouts/Blog.astro";
 	<p>Conductor's own line is "Run parallel coding agents on your Mac." Its homepage goes on: "Create parallel Claude Code, Codex, and Cursor agents in isolated workspaces. See at a glance what they're working on, then review and merge their changes." Its docs put the split this way: "A harness is the agent runtime that writes code; Conductor is the workspace layer around it." It supports four harnesses, Claude Code, Codex, Cursor, and OpenCode, and ships Claude Code, Codex, and OpenCode bundled, so there is less to install. Each workspace has its own branch. Conductor says it is free to use and doesn't bill or resell model usage. Conductor Cloud runs workspaces in a sandbox under Pro, Teams, and Enterprise plans, and an iOS app shipped in version 0.90.0 on 2 October 2026. Review and merge is the core of the product, and it shows.</p>
 
 	<h2 id="anywhere">Zoes in one paragraph</h2>
-	<p>Zoes is a desktop app for watching and driving many coding agents at once. The window is Rust on GPUI. A Go background service, pocketd, owns the terminals and sessions. It runs the agent CLIs you already installed and signed in to, puts each session under a project and a git worktree, tells you which one needs you, and keeps the diff and the pull request beside the session. The whole thing, desktop app, daemon, iPhone app, and push relay, is in one MIT-licensed repository.</p>
+	<p>Zoes is a desktop app for watching and driving many coding agents at once. The window is Rust on GPUI. A Go background service, pocketd, owns the terminals and sessions. It runs the agent CLIs you already installed and signed in to, puts each session under a project and a git worktree, tells you which one needs you, and keeps the diff and the pull request beside the session. The whole thing, desktop app, daemon, iPhone app, and push relay, is in one public repository.</p>
 
 	<h2 id="side-by-side">Side by side</h2>
 	<div class="table-wrap">
@@ -60,7 +60,7 @@ import Blog from "../../layouts/Blog.astro";
 			<tr><th></th><th>Zoes</th><th>Conductor</th></tr>
 		</thead>
 		<tbody>
-			<tr><td>License</td><td>MIT, public repository</td><td>Source not published</td></tr>
+			<tr><td>License</td><td>Sustainable Use License 1.0</td><td>Source not published</td></tr>
 			<tr><td>Desktop platforms</td><td>macOS 13 or later, universal, signed and notarized. Linux x86_64 and Windows x64 builds, unsigned, no updater</td><td>macOS. "Conductor is not available for Windows or Linux yet."</td></tr>
 			<tr><td>Agents</td><td>Ten CLIs you install: Claude Code, Codex, Cursor CLI, Grok Build, OpenCode, Pi, omp, fx, Hermes Agent, Antigravity</td><td>Claude Code, Codex, Cursor, OpenCode. Three come bundled; Cursor uses a Cursor API key</td></tr>
 			<tr><td>Local sessions after you close the app</td><td>Keep running. pocketd owns the terminals</td><td>"If you close the app or shut down your Mac, those sessions end." Cloud workspaces keep working</td></tr>
@@ -80,8 +80,8 @@ import Blog from "../../layouts/Blog.astro";
 
 	<h2 id="where-anywhere-is-different">Where Zoes is different</h2>
 
-	<h3>Open source, MIT</h3>
-	<p>The architecture page adds that there is no license check in the code. You can read every line, build it yourself, and fork it.</p>
+	<h3>Sustainable Use License 1.0</h3>
+	<p>You can read the source, build Zoes and modify it for personal, noncommercial or internal business use. You can share copies only for free and for noncommercial purposes.</p>
 
 	<h3>Ten agent CLIs, including Grok Build, Pi, omp, fx, Hermes Agent, and Antigravity</h3>
 	<p>Zoes doesn't bundle agents. It runs the CLIs it finds on your login <code>PATH</code>, signed in to your own accounts, and never proxies a model or resells a token. That is one more install step than a bundle, and in return you choose the version, and you can use six agents beyond the four Conductor supports. Claude Code and Codex run in a real terminal or as a chat and report their status from both. The other eight run as a chat. The commands and sign-in steps are in <a href="/docs/agents">Supported agents</a>.</p>
@@ -124,8 +124,8 @@ import Blog from "../../layouts/Blog.astro";
 
 	<section class="faq" aria-labelledby="faq">
 		<h2 id="faq">FAQ</h2>
-		<h3>Is there an open-source alternative to Conductor?</h3>
-		<p>Zoes is an MIT-licensed alternative to Conductor for running coding agents in parallel git worktrees with diff review. It supports ten agent CLIs, keeps local sessions running after you close the window, publishes Linux and Windows builds, and includes automations, a ticket Board and a CLI.</p>
+		<h3>Can I read the source code of a Conductor alternative?</h3>
+		<p>Zoes is a source-available alternative to Conductor for running coding agents in parallel git worktrees with diff review. It supports ten agent CLIs, keeps local sessions running after you close the window, publishes Linux and Windows builds, and includes automations, a ticket Board and a CLI.</p>
 		<h3>Does Zoes work on Linux or Windows?</h3>
 		<p>Yes. Zoes publishes builds for Linux on x86_64 and Windows on x64. They are unsigned and have no updater, and the binary is pocket-desktop. The macOS app needs macOS 13 or later and is universal, signed and notarized. Conductor's desktop app is macOS only.</p>
 		<h3>Which agents does Zoes support compared with Conductor?</h3>

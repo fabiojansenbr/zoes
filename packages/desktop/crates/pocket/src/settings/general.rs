@@ -27,7 +27,7 @@ fn cli_status(available: bool, installed: bool) -> &'static str {
     })
 }
 
-const STAR_HINT: &str = "It\u{2019}s free and open source. A star helps others find it.";
+const STAR_HINT: &str = "A star helps others find Zoes.";
 
 const LANGUAGES: [&str; 3] = {
     let [a, b, c] = i18n::Language::ALL;

@@ -25,7 +25,7 @@
 			<link>https://zoes.dev/blog/vibe-kanban-alternative</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/vibe-kanban-alternative</guid>
 			<pubDate>Sat, 21 Nov 2026 00:00:00 +0000</pubDate>
-			<description>Vibe Kanban is now community maintained and still runs locally. If you want an MIT desktop app whose Board starts each ticket in its own git worktree, compare Zoes.</description>
+			<description>Vibe Kanban is now community maintained and still runs locally. If you want a desktop app whose Board starts each ticket in its own git worktree, compare Zoes.</description>
 		</item>
 		<item>
 			<title>How to clean up the git worktrees your coding agents leave behind</title>
@@ -42,7 +42,7 @@
 			<description>Run several Claude Code agents on one repo without collisions: one git worktree per agent, by hand or in Zoes, with status, diffs and sessions that keep running.</description>
 		</item>
 		<item>
-			<title>Open-source Conductor alternative: Zoes vs Conductor</title>
+			<title>Source-available Conductor alternative: Zoes vs Conductor</title>
 			<link>https://zoes.dev/blog/conductor-alternative</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/conductor-alternative</guid>
 			<pubDate>Wed, 18 Nov 2026 00:00:00 +0000</pubDate>
@@ -53,14 +53,14 @@
 			<link>https://zoes.dev/blog/t3-code-alternative</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/t3-code-alternative</guid>
 			<pubDate>Wed, 18 Nov 2026 00:00:00 +0000</pubDate>
-			<description>Zoes vs T3 Code, two MIT apps for coding agents: platforms, agents, phone apps, what happens when you close the window, and when T3 Code fits better.</description>
+			<description>Zoes vs T3 Code, two apps for coding agents: platforms, agents, phone apps, what happens when you close the window, and when T3 Code fits better.</description>
 		</item>
 		<item>
 			<title>Crystal is now Nimbalyst: options for parallel Claude Code and Codex sessions</title>
 			<link>https://zoes.dev/blog/crystal-alternative</link>
 			<guid isPermaLink="false">https://getanywhere.dev/blog/crystal-alternative</guid>
 			<pubDate>Wed, 18 Nov 2026 00:00:00 +0000</pubDate>
-			<description>Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, an MIT app for parallel agents in git worktrees.</description>
+			<description>Crystal was deprecated in February 2026 and replaced by Nimbalyst. Your options, including Zoes, a desktop app for parallel agents in git worktrees.</description>
 		</item>
 		<item>
 			<title>Best tools to run multiple coding agents in parallel on Mac (2026), compared fairly</title>
