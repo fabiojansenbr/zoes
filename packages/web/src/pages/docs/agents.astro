@@ -2,36 +2,9 @@
 import Docs from "../../layouts/Docs.astro";
 ---
 <Docs title="Supported agents – Zoes, coding agent workspace" description="Each coding agent Zoes runs: its command, install and sign-in commands, and what status it reports." path="/docs/agents">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/agents#article",
-			"headline": "Supported agents",
-			"description": "Each coding agent Zoes runs: its command, install and sign-in commands, and what status it reports.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/agents" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "Supported agents", "item": "https://zoes.dev/docs/agents" }
-			]
-		}
-	]
-}
-	</script>
 			<article>
-				<p class="eyebrow">Reference</p>
 				<h1>Supported agents</h1>
-				<p class="lede">Zoes runs fourteen coding agents. It doesn't include any of them: it runs the agent command line tools it finds on your login <code>PATH</code>.</p>
+				<p class="lede">Zoes runs the agent CLIs on your login <code>PATH</code>. Install and sign in to at least one of the fourteen supported agents before starting a session.</p>
 
 				<h2 id="install-and-sign-in">Install and sign in</h2>
 				<div class="table-wrap">
@@ -59,7 +32,7 @@ import Docs from "../../layouts/Docs.astro";
 				</div>
 				<p>Cursor's CLI is now part of Grok Build. Grok Build 2.0's installer adds a <code>cursor-agent</code> command when nothing else has that name, and Zoes runs it as Cursor CLI (Grok Build), signed in with <code>grok login</code>. Grok Build's own <code>grok</code> command is a separate agent in the list.</p>
 				<p>If Zoes doesn't find an agent, Settings › <strong>Agents</strong> says <code>&lt;Agent&gt; not found</code>, followed by its install command. If the agent is already installed, restart Zoes.</p>
-				<p>Settings › <strong>Accounts</strong> can hold more than one account each for Claude Code and Codex, and shows their usage.</p>
+				<p><a href="/docs/accounts">Settings › Accounts</a> can hold more than one account each for Claude Code and Codex, and shows their usage.</p>
 
 				<h2 id="chat-terminal-and-status">Chat, terminal, and status</h2>
 				<p>Every agent runs as a chat or in a terminal. In a chat, pocketd drives the agent through the protocol in the last column. Whether the agent reports its status from a terminal decides whether it is <a href="/docs/sessions#attached-agents">attached</a> there.</p>

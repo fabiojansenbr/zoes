@@ -1,37 +1,10 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 ---
-<Docs title="Schedule an automation – Zoes, coding agent workspace" description="Run a prompt on a schedule with Zoes automations, and answer a run that needs you." path="/docs/automations">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/automations#article",
-			"headline": "Schedule an automation",
-			"description": "Run a prompt on a schedule with Zoes automations, and answer a run that needs you.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/automations" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "Schedule an automation", "item": "https://zoes.dev/docs/automations" }
-			]
-		}
-	]
-}
-	</script>
+<Docs title="Automate a task – Zoes, coding agent workspace" description="Run a prompt on a schedule or local webhook, respond to requests and inspect run history." path="/docs/automations">
 			<article>
-				<p class="eyebrow">How-to guide</p>
-				<h1>Schedule an automation</h1>
-				<p class="lede">An automation is a prompt that pocketd starts in an agent on a schedule: on chosen weekdays at a time, or every few minutes. Each run is an ordinary session, and runs keep firing while the desktop app is closed.</p>
+				<h1>Automate a task</h1>
+				<p class="lede">Run a prompt on a schedule or trigger it with a local webhook. The background service can start runs while the desktop app is closed.</p>
 				<p>To open Automations, click <strong>Automations</strong> in the sidebar, or press <kbd>⌘⇧A</kbd>.</p>
 
 				<h2 id="create-an-automation">Create an automation</h2>
@@ -51,6 +24,20 @@ import Docs from "../../layouts/Docs.astro";
 				</ol>
 				<p>The automation's page shows its trigger, folder, agent, and <strong>Next run</strong>. To try it now, click <strong>Run now</strong>.</p>
 				<p>New automations use <strong>Edits</strong> access by default. To change the default, go to Settings › <strong>Automations</strong> › <strong>Permission mode</strong>. With <strong>Ask</strong>, a run pauses until you approve its actions from the Mac or the phone.</p>
+
+				<h2 id="webhooks">Trigger a run with a local webhook</h2>
+				<p>Ask an agent in a <a href="/docs/tools">chat with MCP tools</a> to create a webhook trigger. The <code>schedule_task</code> tool accepts <code>webhook: true</code> without a time schedule.</p>
+				<pre><code>Create a paused webhook-only automation named “Test summary”.
+When triggered, summarize the latest test log for this project.
+Leave the files unchanged.</code></pre>
+				<ol>
+					<li>Open the automation, check the project, permissions and instructions, then set it to <strong>Active</strong>.</li>
+					<li>Copy the <strong>Webhook</strong> URL. It contains a private token. Keep it out of chat and source control.</li>
+					<li>On the same machine, set <code>ZOES_WEBHOOK_URL</code> in your shell to the copied URL. For a webhook without a separate signing secret, send a POST request.</li>
+				</ol>
+				<pre><code>curl -i -X POST "$ZOES_WEBHOOK_URL"</code></pre>
+				<p>HTTP <code>202</code> returns a <code>runId</code>. Check <strong>Recent runs</strong> for the result. The request triggers the saved instructions. Its body doesn't become part of the prompt.</p>
+				<p>For a <code>404</code>, check that the automation is active and copy the URL again. For a <code>401</code>, check the signing secret. A signed webhook expects <code>X-Anywhere-Signature</code> with the lowercase hex HMAC-SHA256 of the request body.</p>
 
 				<h2 id="pause-edit-or-delete-an-automation">Pause, edit, or delete an automation</h2>
 				<p>On the automation's page:</p>

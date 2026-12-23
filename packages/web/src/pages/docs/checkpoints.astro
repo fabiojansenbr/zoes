@@ -9,38 +9,11 @@ const turnFig = figure({
 	html: `<div style="flex:1;padding-top:6px">${ui.transcript([f.CHAT[0], { kind: "text", md: "Done. `useRestore` now only wires the two halves." }, { kind: "end", files: 3, added: 40, removed: 12, worked: 64, time: "10:06" }], { width: 640 })}</div>`,
 });
 ---
-<Docs title="Go back to before a message – Zoes, coding agent workspace" description="See what each chat turn changed, and take a chat back to before a message, with or without its files." path="/docs/checkpoints">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/checkpoints#article",
-			"headline": "Go back to before a message",
-			"description": "See what each chat turn changed, and take a chat back to before a message, with or without its files.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/checkpoints" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "Go back to before a message", "item": "https://zoes.dev/docs/checkpoints" }
-			]
-		}
-	]
-}
-	</script>
+<Docs title="Restore a checkpoint – Zoes, coding agent workspace" description="See what each chat turn changed, and take a chat back to before a message, with or without its files." path="/docs/checkpoints">
 			<article>
-				<p class="eyebrow">How-to guide</p>
-				<h1>Go back to before a message</h1>
-				<p class="lede">Zoes saves the worktree when you send a chat message and again when the agent's turn ends. You can see what one turn changed, and take a chat back to before one of your messages, with or without its files.</p>
-				<p>This works in chat sessions. Terminal sessions don't have it.</p>
+				<h1>Restore a checkpoint</h1>
+				<p class="lede">Inspect the files an agent changed in a single turn. Rewind the conversation to an earlier message and choose whether to restore the files too.</p>
+				<p>Zoes saves the worktree when you send a chat message and when the agent's turn ends. Checkpoints are available in chat sessions only.</p>
 
 				<h2 id="see-what-a-turn-changed">See what a turn changed</h2>
 				<Fragment set:html={turnFig} />

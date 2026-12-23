@@ -1,0 +1,43 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import { figure } from "./_fig.js";
+import { fixture, handoffModal } from "../../lib/ui.js";
+
+const machines = fixture.MACHINES.slice(1).map((m) => ({ ...m, sub: "Has app-android" }));
+const example = { machines, chosen: machines[0].name };
+const move = figure({
+	width: 520,
+	label: `Move to another machine with ${example.chosen} selected and a new worktree for app-android`,
+	html: handoffModal(example),
+});
+---
+<Docs title="Move a session to another machine – Zoes docs" description="Continue a Claude Code or Codex session on another machine with its branch, uncommitted changes and conversation." path="/docs/move">
+	<article>
+		<h1>Move a session to another machine</h1>
+		<p class="lede">Continue a Claude Code or Codex chat on a different machine. Zoes carries the conversation and project changes over so you can pick up where you left off.</p>
+
+		<h2 id="before-moving">Check the destination</h2>
+		<ul>
+			<li><a href="/docs/hosts">Connect the machine</a> and sign in to the same agent there.</li>
+			<li>For a Git project, check that the worktree is on a branch. A detached HEAD can't move.</li>
+			<li>Review uncommitted and untracked files. They travel with the branch. Ignored files such as a Git-ignored <code>.env</code> stay behind.</li>
+		</ul>
+		<p>To keep the work on this machine and change agents, <a href="/docs/sessions#switch-providers">switch providers</a> instead.</p>
+
+		<h2 id="move-the-chat">Move the chat</h2>
+		<ol>
+			<li>Click the machine name in the chat composer. Under <strong>Move to</strong>, select the destination.</li>
+			<li>If the agent is working, choose <strong>Move when it finishes</strong> or <strong>Stop it and move now</strong>.</li>
+			<li>Check the destination. If the project is already there, review the new worktree. Otherwise, choose the folder for the project. A standalone thread lands in <strong>Threads</strong>.</li>
+			<li>Confirm with <strong>Move to</strong> and the machine's name.</li>
+		</ol>
+		<Fragment set:html={move} />
+
+		<h2 id="verify-the-move">Verify the move</h2>
+		<p>Wait for the machine name to change. Open <strong>Changes</strong> and check the branch and modified files. Make sure the destination has the local configuration and dependencies your project needs before resuming work.</p>
+		<p>The original folder stays on the source machine. Use <strong>Open old folder</strong> when available to check it before removing anything. Changes you make in one copy after the move don't automatically appear in the other.</p>
+
+		<h2 id="retry">If a move fails</h2>
+		<p>Read the failed step and the agent's output. Check the connection, project folder and agent sign-in on the destination. Fix the reported problem and click <strong>Try again</strong>. You can cancel a waiting or failed move.</p>
+	</article>
+</Docs>

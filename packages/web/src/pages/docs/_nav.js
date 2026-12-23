@@ -1,29 +1,41 @@
-// The docs' table of contents, in reading order. The sidebar, the prev/next links and the search index all come from it.
+// The sidebar, prev/next links, search and Markdown exports follow this order.
 export const NAV = [
 	{ group: "Get started", pages: [
-		{ href: "/docs/", title: "Run your first agent" },
-		{ href: "/docs/install", title: "Install Zoes" },
+		{ href: "/docs/", title: "Run your first agent", icon: "play" },
+		{ href: "/docs/install", title: "Install Zoes", icon: "package" },
+		{ href: "/docs/accounts", title: "Agent accounts", icon: "people" },
 	] },
-	{ group: "Use Zoes", pages: [
-		{ href: "/docs/sessions", title: "Sessions and status" },
-		{ href: "/docs/worktrees", title: "Work in worktrees" },
-		{ href: "/docs/review", title: "Review and commit changes" },
-		{ href: "/docs/checkpoints", title: "Go back to before a message" },
-		{ href: "/docs/board", title: "Plan work on the Board" },
-		{ href: "/docs/automations", title: "Schedule automations" },
-		{ href: "/docs/delegation", title: "Delegate work from a chat" },
-		{ href: "/docs/hosts", title: "Run agents on another machine" },
-		{ href: "/docs/iphone", title: "Pair an iPhone" },
+	{ group: "Workspace", pages: [
+		{ href: "/docs/sessions", title: "Sessions and status", icon: "sessions" },
+		{ href: "/docs/worktrees", title: "Worktrees", icon: "worktree" },
+		{ href: "/docs/review", title: "Review and commit", icon: "diff-split" },
+		{ href: "/docs/checkpoints", title: "Checkpoints", icon: "undo" },
+		{ href: "/docs/browser", title: "Browser", icon: "globe" },
+		{ href: "/docs/simulator", title: "Simulator", icon: "phone" },
+	] },
+	{ group: "Automate work", pages: [
+		{ href: "/docs/board", title: "Board", icon: "stacked-tickets" },
+		{ href: "/docs/automations", title: "Automations", icon: "clock" },
+		{ href: "/docs/delegation", title: "Delegation", icon: "flow" },
+		{ href: "/docs/bots", title: "Bots", icon: "bot" },
+	] },
+	{ group: "Machines and devices", pages: [
+		{ href: "/docs/hosts", title: "Connect a machine", icon: "server" },
+		{ href: "/docs/move", title: "Move a session", icon: "arrow-right" },
+		{ href: "/docs/iphone", title: "iPhone", icon: "phone" },
 	] },
 	{ group: "Reference", pages: [
-		{ href: "/docs/agents", title: "Supported agents" },
-		{ href: "/docs/cli", title: "The zoes command" },
-	] },
-	{ group: "Explanation", pages: [
-		{ href: "/docs/architecture", title: "How Zoes runs" },
+		{ href: "/docs/agents", title: "Supported agents", icon: "agent" },
+		{ href: "/docs/cli", title: "Zoes CLI", icon: "terminal" },
+		{ href: "/docs/tools", title: "Agent tools (MCP)", icon: "blocks" },
+		{ href: "/docs/architecture", title: "Architecture", icon: "layers" },
 	] },
 ];
 
-export const PAGES = NAV.flatMap(({ group, pages }) => pages.map((p) => ({ ...p, group })));
+export const PAGES = NAV.flatMap(({ group, pages }) => pages.map((p) => ({
+	...p,
+	group,
+	slug: p.href.slice("/docs/".length) || "index",
+})));
 
-export const sourceOf = (href) => `packages/web/src/pages/docs/${href === "/docs/" ? "index" : href.slice("/docs/".length)}.astro`;
+export const headingId = (attrs, text) => attrs.match(/id="([^"]+)"/)?.[1] ?? text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

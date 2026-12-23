@@ -2,37 +2,10 @@
 import Docs from "../../layouts/Docs.astro";
 ---
 <Docs title="Delegate work to other sessions – Zoes, coding agent workspace" description="How a chat session hands work to other sessions through Zoes's orchestrator over MCP." path="/docs/delegation">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/delegation#article",
-			"headline": "Let a chat delegate work to other sessions",
-			"description": "How a chat session hands work to other sessions through Zoes's orchestrator over MCP.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/delegation" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "Let a chat delegate work to other sessions", "item": "https://zoes.dev/docs/delegation" }
-			]
-		}
-	]
-}
-	</script>
 			<article>
-				<p class="eyebrow">How-to guide</p>
-				<h1>Let a chat delegate work to other sessions</h1>
-				<p class="lede">A chat session can hand part of its work to other sessions. pocketd runs an orchestrator that gives each chat a set of tools over MCP. The agent uses them to start delegated sessions, wait for them, and read their results.</p>
-				<p>You don't turn the orchestrator on. Every chat session of a supported agent gets its tools when it starts.</p>
+				<h1>Delegate work from a chat</h1>
+				<p class="lede">Ask an agent to split a task across sessions and report back in the original chat. Each worker can use a different agent, worktree or machine.</p>
+				<p>Supported chats get the <a href="/docs/tools">Zoes MCP tools</a> when they start.</p>
 
 				<h2 id="check-that-the-agent-can-delegate">Check that the agent can delegate</h2>
 				<ul>
@@ -50,10 +23,16 @@ import Docs from "../../layouts/Docs.astro";
 				<p>Each delegated session:</p>
 				<ul>
 					<li>Is an ordinary session of the agent it names, which can differ from the parent's agent.</li>
-					<li>Runs in a new worktree, made from the parent's latest commit, unless the agent asks to share the parent's checkout. Uncommitted changes in the parent's checkout aren't in the new worktree. Without a git repository, the session shares the parent's folder.</li>
+					<li>On this machine, runs in a new worktree from the parent's latest commit unless the agent asks to share the parent's checkout. Uncommitted changes in the parent's checkout aren't in the new worktree. Without a git repository, the session shares the parent's folder.</li>
 					<li>Runs with the parent's access. If the target agent doesn't offer that access, it gets the closest narrower one.</li>
 					<li>Starts in plan mode if the parent is in plan mode.</li>
 				</ul>
+
+				<h2 id="run-on-another-machine">Run a task on another machine</h2>
+				<p>Check <a href="/docs/hosts#agent-access">machine access</a> before delegating. Ask the agent to list available machines and specify the platform or machine the task needs.</p>
+				<pre><code>Delegate the Swift tests to an available Mac.
+Include my uncommitted changes. Report the failing tests and the machine used.</code></pre>
+				<p>The agent can use <code>target.environmentId</code> to choose a machine. With <code>auto</code>, it can restrict the choice to <code>macos</code> or <code>linux</code> with <code>requires.os</code>. Remote and automatically placed tasks receive the uncommitted code in their own worktree.</p>
 
 				<h2 id="follow-delegated-sessions">Follow delegated sessions</h2>
 				<p>The parent chat shows a <strong>Delegated</strong> panel with a row for each delegated session and its status. Open a row to read that session's chat, which says <strong>Delegated by</strong> and the parent agent. The sidebar, Activity, and the command palette don't list a delegated session while its parent is listed.</p>

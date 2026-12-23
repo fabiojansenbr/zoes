@@ -10,36 +10,9 @@ const statusFig = figure({
 });
 ---
 <Docs title="Sessions and status – Zoes, coding agent workspace" description="What a session is in Zoes, chat and terminal sessions, access modes, and where each status shows." path="/docs/sessions">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/sessions#article",
-			"headline": "Sessions and status",
-			"description": "What a session is in Zoes, chat and terminal sessions, access modes, and where each status shows.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/sessions" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "Sessions and status", "item": "https://zoes.dev/docs/sessions" }
-			]
-		}
-	]
-}
-	</script>
 			<article>
-				<p class="eyebrow">Reference</p>
 				<h1>Sessions and status</h1>
-				<p class="lede">A session is one agent, from launch to exit. This page describes the kinds of session, the access modes, the five statuses, every place a status shows, and how a chat switches to another provider.</p>
+				<p class="lede">A session runs one agent from launch to exit. Its status tells you when to answer a question, review a result or check an error.</p>
 
 				<h2 id="sessions">Sessions</h2>
 				<ul>
@@ -60,12 +33,23 @@ const statusFig = figure({
 					</thead>
 					<tbody>
 						<tr><td>What it is</td><td>Zoes's own chat view. pocketd drives the agent.</td><td>Your login shell, with the agent's own terminal interface running inside it.</td></tr>
-						<tr><td>Agents</td><td>All ten.</td><td>All ten. Only Claude Code and Codex report their status from a terminal.</td></tr>
+						<tr><td>Agents</td><td>All <a href="/docs/agents">supported agents</a>.</td><td>All supported agents. Only Claude Code and Codex report their status from a terminal.</td></tr>
 						<tr><td>How to start one</td><td>The new session page (<kbd>⌘N</kbd>), or <strong>New chat</strong> in a tab's <strong>+</strong> menu.</td><td>An agent's row in a tab's <strong>+</strong> menu. Claude Code and Codex also start in a terminal from the new session page when <strong>Start as a chat</strong> is off.</td></tr>
 					</tbody>
 				</table>
 				</div>
 				<p><strong>Start as a chat</strong> is in Settings › <strong>Agents</strong> › <strong>New sessions</strong> and is on by default. Agents other than Claude Code and Codex always start as a chat from the new session page.</p>
+
+				<h2 id="composer">Work with the chat composer</h2>
+				<h3>Dictate a prompt</h3>
+				<p>Voice uses Claude Code on this machine. Sign in with a Claude.ai account. An API key alone won't enable voice. Click the microphone marked <strong>Dictate</strong> and speak. The words appear in the prompt as you speak. Press <kbd>Return</kbd> to stop and edit, then review the prompt before sending.</p>
+
+				<h3>Steer or queue a message</h3>
+				<p>While an agent works, type a correction. If the send button offers <strong>Send now</strong>, press <kbd>Return</kbd> to steer the current turn or <kbd>⌘↩</kbd> to queue a follow-up. If the button says <strong>Queue</strong>, <kbd>Return</kbd> queues it.</p>
+				<p>Use the controls beside a queued message to edit or remove it. <strong>Move up</strong> and <strong>Move down</strong> change its order when available. If the queue is paused, choose <strong>Resume</strong> to send the messages in order.</p>
+
+				<h3>Ask in a sidechat</h3>
+				<p>Select text in a chat and press <kbd>⇧⌘L</kbd>. Zoes puts the selection in a chat beside the original. Type your question there to keep it out of the main conversation. To start a sidechat without a selection, press <kbd>⌥⌘8</kbd>.</p>
 
 				<h2 id="attached-agents">Attached agents</h2>
 				<p>An agent is attached when Zoes hears its status from the agent itself. An agent that isn't attached is still listed, but it shows only terminal activity and never Needs you or Done. Zoes labels it <strong>Not attached</strong>.</p>

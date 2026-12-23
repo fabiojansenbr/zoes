@@ -13,37 +13,10 @@ const shellFig = figure({
 });
 ---
 <Docs title="The zoes command – Zoes, coding agent workspace" description="Reference for the zoes command line tool: every subcommand, flag, and exit code." path="/docs/cli">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/cli#article",
-			"headline": "The zoes command",
-			"description": "Reference for the zoes command line tool: every subcommand, flag, and exit code.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/cli" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "The zoes command", "item": "https://zoes.dev/docs/cli" }
-			]
-		}
-	]
-}
-	</script>
 			<article>
-				<p class="eyebrow">Reference</p>
-				<h1>The zoes command</h1>
-				<p class="lede"><code>zoes</code> is pocketd run under the name <code>zoes</code>. <code>anywhere</code>, its old name, still works as an alias. It starts sessions, sends prompts, reads replies, and edits Board tickets. The sessions it starts show in the desktop app like any other.</p>
-				<p>To install the command, see <a href="/docs/install#install-the-anywhere-command">Install the zoes command</a>.</p>
+				<h1>Zoes CLI</h1>
+				<p class="lede">Use <code>zoes</code> to start sessions, send prompts, read replies and manage Board tickets from a terminal or script.</p>
+				<p><a href="/docs/install#install-the-anywhere-command">Install the CLI</a> and run <code>zoes project list</code> in a new terminal. The command runs <code>pocketd</code> under the name <code>zoes</code>. The older <code>anywhere</code> alias still works.</p>
 				<Fragment set:html={shellFig} />
 
 				<h2 id="synopsis">Synopsis</h2>

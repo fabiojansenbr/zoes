@@ -1,0 +1,42 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Test mobile apps in Simulator – Zoes docs" description="Install a mobile build, pin notes on a device, read logs and replay a recorded test on another device." path="/docs/simulator">
+	<article>
+		<h1>Test mobile apps in Simulator</h1>
+		<p class="lede">Open an iOS simulator, Android emulator or connected phone beside your chat. Point out a problem on screen and give the agent a test it can run again.</p>
+
+		<h2 id="select-a-device">Select a device</h2>
+		<p>In the desktop app, click the phone icon for <strong>Simulator</strong> in the tools panel. Pick a device on this machine or a <a href="/docs/hosts">linked machine</a>. Check the machine name if two devices have the same model.</p>
+		<ul>
+			<li>For an iOS simulator, use a Mac with Xcode and an installed simulator runtime.</li>
+			<li>For Android, use a machine with an Android emulator or a connected device. Zoes also supports Android devices on Linux and Windows.</li>
+		</ul>
+		<p>If the tab asks you to update Zoes, update the app and reconnect the machine that hosts the device.</p>
+
+		<h2 id="install-a-build">Install a build</h2>
+		<p>Drop the build on the device or choose <strong>Apps › Install…</strong>. Use an <code>.apk</code> for Android or an <code>.app</code> built for the iOS simulator. A build meant for a physical iPhone won't run in a simulator.</p>
+		<p>Open the app and reproduce the problem. In <strong>Logs</strong>, choose <strong>App in front</strong> to narrow the output or <strong>Whole device</strong> for system messages. Use <strong>Send to chat</strong> to include relevant log lines.</p>
+
+		<h2 id="pin-a-note">Pin a note to the screen</h2>
+		<ol>
+			<li>Open <strong>Notes</strong> and choose <strong>Pin a note</strong>. The screen freezes so the target stays in place.</li>
+			<li>Mark the control and describe what should happen. For example, “Keep Save visible when the keyboard opens.”</li>
+			<li>Choose <strong>Send to chat</strong>. Review the request in the chat before sending it to the agent.</li>
+		</ol>
+
+		<h2 id="record-and-replay">Record and replay a test</h2>
+		<ol>
+			<li>Open <strong>Tests</strong>. Check which app will open when recording begins, then choose <strong>Record</strong>.</li>
+			<li>Perform the flow. Add a check for something visible on screen, such as the confirmation message after saving.</li>
+			<li>Choose <strong>Save</strong> and name the test. Select a device with the app installed and click <strong>Run</strong> beside the saved test.</li>
+		</ol>
+		<p>If a step fails, use <strong>Send to chat</strong> to share the failing step, reason and screen capture when available. Ask the agent to run the same test after the fix.</p>
+
+		<h2 id="agent-control">Let an agent use a device</h2>
+		<pre><code>List the devices and use the Pixel emulator.
+Run the saved “Edit profile” test. If it fails, report the step
+and show me the screen. Release the device when you're done.</code></pre>
+		<p>Agents can discover <code>device_list</code> through <code>tool_search</code> and use the returned device ID. One agent controls a device at a time. Click <strong>Take over</strong> to use it yourself. The agent can call <code>device_release</code>, or Zoes releases the device when the chat closes or after ten minutes of inactivity.</p>
+	</article>
+</Docs>

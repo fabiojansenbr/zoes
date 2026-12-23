@@ -1,0 +1,40 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Create a bot – Zoes docs" description="Enable Bots, give a bot a recurring job, review its memory and abilities, and follow the tasks it delegates." path="/docs/bots">
+	<article>
+		<h1>Create a bot</h1>
+		<p class="lede">Give a recurring job to a named assistant with its own chat, instructions and memory. A bot can run an agent, schedule work and delegate tasks.</p>
+
+		<h2 id="enable-bots">Enable Bots</h2>
+		<ol>
+			<li>Open <strong>Settings › Experiments</strong> and turn on <strong>Bots</strong>. The Bots page appears in the sidebar.</li>
+			<li>Open <strong>Bots</strong> and choose <strong>New bot</strong>. Name it, choose an avatar and click <strong>Create</strong>.</li>
+			<li>Wait for its first message. If setup stops, check the failed step, make sure a compatible <a href="/docs/agents">agent is connected</a> and choose <strong>Try again</strong>.</li>
+		</ol>
+
+		<h2 id="first-job">Give it a job</h2>
+		<p>Define the project, the output you want and which actions need your review. Start with a single run before adding a schedule.</p>
+		<pre><code>Review the last five commits in my app project.
+Draft release notes grouped by user-visible changes.
+Include the commit IDs and leave the draft in this chat.
+Ask me before editing files or publishing anything.</code></pre>
+		<p>Check the result in the bot's chat. If a project uses a particular format, tell the bot which rule to remember and review it under <strong>Memory</strong>.</p>
+
+		<h2 id="review-access">Review what the bot can do</h2>
+		<ul>
+			<li><strong>Settings</strong> controls the bot's identity, where it works and what it may do without asking.</li>
+			<li><strong>Connectors</strong> lists the tools and services it can reach.</li>
+			<li><strong>Memory</strong> shows instructions and what the bot has learned about your work.</li>
+			<li><strong>Abilities</strong> lists its skills. A skill the bot writes waits for your approval.</li>
+		</ul>
+
+		<h2 id="recurring-work">Schedule recurring work</h2>
+		<p>Ask the bot to repeat the job, including a time and time zone. Open its <strong>Automations</strong> page and check the trigger and prompt. A schedule the bot creates or edits stays paused until you enable it.</p>
+		<p>For an existing Claude Code automation, open its menu and choose <strong>Turn into a bot…</strong>. Zoes uses the prompt as the bot's starting instructions and moves the trigger to the bot.</p>
+
+		<h2 id="follow-tasks">Follow delegated tasks</h2>
+		<p>Open <strong>Tasks</strong> from the bot's title bar to inspect work it handed off. Check <strong>Needs you</strong> for decisions. To interrupt the bot, open its menu in the list and choose <strong>Stop what it's doing</strong>.</p>
+		<p>For a one-time task in an ordinary project chat, see <a href="/docs/delegation">Delegate work</a>.</p>
+	</article>
+</Docs>

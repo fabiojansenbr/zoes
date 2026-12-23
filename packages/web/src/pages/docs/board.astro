@@ -10,36 +10,9 @@ const boardFig = figure({
 });
 ---
 <Docs title="Plan work on the Board – Zoes, coding agent workspace" description="Write tickets on the Board, start them in their own worktrees, and limit how many run at once." path="/docs/board">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/board#article",
-			"headline": "Plan work on the Board",
-			"description": "Write tickets on the Board, start them in their own worktrees, and limit how many run at once.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/board" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "Plan work on the Board", "item": "https://zoes.dev/docs/board" }
-			]
-		}
-	]
-}
-	</script>
 			<article>
-				<p class="eyebrow">How-to guide</p>
 				<h1>Plan work on the Board</h1>
-				<p class="lede">The Board holds tickets for every project in one place. A ticket is a piece of work for an agent: a title, a prompt, an agent, a project, and the branch it starts from. A started ticket gets its own worktree and session.</p>
+				<p class="lede">Collect tasks from all your projects on the Board. When you start a ticket, Zoes gives the agent a worktree and a session of its own.</p>
 				<p>To open the Board, click <strong>Board</strong> in the sidebar, or choose <strong>Go to Board</strong> in the command palette (<kbd>⌘K</kbd>).</p>
 				<Fragment set:html={boardFig} />
 

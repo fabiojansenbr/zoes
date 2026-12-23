@@ -17,6 +17,9 @@
 		var scrim = document.querySelector(".d-scrim");
 		if (!button || !side) return;
 		var mobile = window.matchMedia("(max-width: 900px)");
+		var nav = side.querySelector(".d-nav");
+		var current = nav.querySelector('[aria-current="page"]');
+		if (current.offsetTop + current.offsetHeight > nav.clientHeight) nav.scrollTop = current.offsetTop - nav.clientHeight / 2;
 		var covered = document.querySelectorAll(".d-main, .d-toc, .s-footer");
 
 		function set(open) {
@@ -24,7 +27,7 @@
 			button.setAttribute("aria-expanded", String(open));
 			scrim.hidden = !open;
 			for (var i = 0; i < covered.length; i++) covered[i].inert = open;
-			if (open) (side.querySelector('[aria-current="page"]') || side.querySelector("input")).focus();
+			if (open) current.focus();
 		}
 		button.addEventListener("click", function () {
 			set(!body.hasAttribute("data-docs-nav"));
@@ -37,7 +40,7 @@
 			if (mobile.matches && e.target.closest("a")) set(false);
 		});
 		document.addEventListener("keydown", function (e) {
-			if (e.key === "Escape" && body.hasAttribute("data-docs-nav")) {
+			if (e.key === "Escape" && !e.defaultPrevented && body.hasAttribute("data-docs-nav")) {
 				set(false);
 				button.focus();
 			}
@@ -111,28 +114,54 @@
 		});
 	}
 
+	function copyPage(url) {
+		var content = fetch(url).then(function (response) {
+			if (!response.ok) throw new Error("Markdown unavailable");
+			return response.text();
+		});
+		// Safari needs the clipboard write to start during the click.
+		if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+			var blob = content.then(function (text) { return new Blob([text], { type: "text/plain" }); });
+			return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+		}
+		return content.then(copyText);
+	}
+
 	function setupCopy() {
 		body.addEventListener("click", function (e) {
 			var button = e.target.closest(".copy");
 			if (!button) return;
-			var pre = button.parentNode.querySelector("pre");
-			var flash = function (label, state) {
-				button.textContent = label;
+			var label = button.querySelector("[aria-live]");
+			var url = button.dataset.markdown;
+			var flash = function (text, state) {
+				label.textContent = text;
 				button.dataset.state = state;
 				clearTimeout(button.timer);
 				button.timer = setTimeout(function () {
-					button.textContent = "Copy";
+					label.textContent = url ? "Copy page" : "Copy";
 					delete button.dataset.state;
 				}, 1600);
 			};
-			copyText(pre.innerText.replace(/\n$/, "")).then(
-				function () {
-					flash("Copied", "copied");
-				},
-				function () {
-					flash("Copy failed", "failed");
-				}
+			var action = url ? copyPage(url) : copyText(button.previousElementSibling.textContent.replace(/\n$/, ""));
+			action.then(
+				function () { flash("Copied", "copied"); },
+				function () { flash("Copy failed", "failed"); }
 			);
+		});
+	}
+
+	function setupMenus() {
+		document.addEventListener("click", function (e) {
+			var open = document.querySelector(".d-tools details[open]");
+			if (open && (!open.contains(e.target) || e.target.closest("a"))) open.open = false;
+		});
+		document.addEventListener("keydown", function (e) {
+			if (e.key !== "Escape") return;
+			var open = document.querySelector(".d-tools details[open]");
+			if (open) {
+				open.open = false;
+				open.querySelector("summary").focus();
+			}
 		});
 	}
 
@@ -184,29 +213,24 @@
 			var hits = [];
 			pages.forEach(function (p) {
 				var title = p.title.toLowerCase();
+				var heading = p.heading.toLowerCase();
 				var score = 0;
-				var heading = null;
-				var all = terms.every(function (t) {
-					var found = false;
-					if (title.indexOf(t) >= 0) {
-						score += 10;
-						found = true;
-					}
-					for (var i = 0; i < p.headings.length; i++) {
-						if (p.headings[i].text.toLowerCase().indexOf(t) >= 0) {
-							score += 5;
-							heading = heading || p.headings[i];
-							found = true;
-							break;
-						}
-					}
-					if (p.lower.indexOf(t) >= 0) {
-						score += 1;
-						found = true;
-					}
-					return found;
-				});
-				if (all) hits.push({ page: p, score: score, heading: heading });
+				var sectionMatch = false;
+				for (var i = 0; i < terms.length; i++) {
+					var term = terms[i];
+					if (heading.includes(term)) {
+						score += 8;
+						sectionMatch = true;
+					} else if (title.includes(term)) {
+						score += heading ? 2 : 8;
+					} else if (p.lower.includes(term)) {
+						score += Math.min(3, p.lower.split(term, 4).length - 1);
+						sectionMatch = true;
+					} else return;
+				}
+				if (heading && !sectionMatch) return;
+				if ((heading || title) === query.toLowerCase()) score += 10;
+				hits.push({ page: p, score: score });
 			});
 			hits.sort(function (a, b) {
 				return b.score - a.score;
@@ -220,7 +244,11 @@
 			selected = -1;
 			list.hidden = !query;
 			if (side) side.toggleAttribute("data-searching", !!query);
-			if (!query || !pages) return;
+			if (!query) return;
+			if (!pages) {
+				list.appendChild(el("li", "d-none", "Search unavailable. Clear the search to browse all pages."));
+				return;
+			}
 			var result = search(query);
 			if (!result.hits.length) {
 				list.appendChild(el("li", "d-none", "No pages match “" + query + "”."));
@@ -229,12 +257,12 @@
 			result.hits.forEach(function (hit) {
 				var li = el("li");
 				var a = el("a");
-				a.href = hit.page.href + (hit.heading ? "#" + hit.heading.id : "");
+				a.href = hit.page.href;
 				var title = el("b");
-				highlight(title, hit.page.title, result.terms);
+				highlight(title, hit.page.heading || hit.page.title, result.terms);
 				a.appendChild(title);
 				var detail = el("small");
-				highlight(detail, hit.heading ? hit.heading.text : snippet(hit.page.text, hit.page.lower, result.terms[0]), result.terms);
+				highlight(detail, hit.page.heading ? hit.page.title : snippet(hit.page.text, hit.page.lower, result.terms[0]), result.terms);
 				a.appendChild(detail);
 				li.appendChild(a);
 				list.appendChild(li);
@@ -250,6 +278,12 @@
 		}
 
 		input.addEventListener("focus", load);
+		list.addEventListener("click", function (e) {
+			if (e.target.closest("a")) {
+				input.value = "";
+				render();
+			}
+		});
 		input.addEventListener("input", function () {
 			load().then(render);
 		});
@@ -266,6 +300,7 @@
 				if (items.length) items[Math.max(selected, 0)].click();
 			} else if (e.key === "Escape") {
 				if (input.value) {
+					e.preventDefault();
 					input.value = "";
 					render();
 				} else {
@@ -287,6 +322,7 @@
 
 	setupDrawer();
 	setupSpy();
+	setupMenus();
 	setupCopy();
 	setupSearch();
 })();

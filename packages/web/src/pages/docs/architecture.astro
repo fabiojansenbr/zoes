@@ -2,37 +2,10 @@
 import Docs from "../../layouts/Docs.astro";
 ---
 <Docs title="How Zoes runs on your machines – Zoes, coding agent workspace" description="What runs where in Zoes: pocketd, the desktop app, the iPhone app, the protocol, and the push relay." path="/docs/architecture">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/architecture#article",
-			"headline": "About how Zoes runs on your machines",
-			"description": "What runs where in Zoes: pocketd, the desktop app, the iPhone app, the protocol, and the push relay.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/architecture" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "About how Zoes runs on your machines", "item": "https://zoes.dev/docs/architecture" }
-			]
-		}
-	]
-}
-	</script>
 			<article>
-				<p class="eyebrow">Explanation</p>
-				<h1>About how Zoes runs on your machines</h1>
-				<p class="lede">Zoes has no Zoes account and no Zoes server that your sessions pass through. The program that runs your agents runs on your own machine, and the apps talk to it directly. The one service the project runs is a push relay for iPhone notifications, and it stores no device tokens.</p>
-				<p>All of it is in one MIT-licensed repository, <a href="https://github.com/usezoes/zoes">usezoes/zoes</a>. There is no license check in the code. This page says what runs where, and lists every connection Zoes makes to the network, so you can check that against the source.</p>
+				<h1>How Zoes runs</h1>
+				<p class="lede">The background service <code>pocketd</code> runs agents on the machine that holds your project. The desktop and phone apps connect to that service, so you can close a window without stopping a task.</p>
+				<p>All of it is in one MIT-licensed repository, <a href="https://github.com/usezoes/zoes">usezoes/zoes</a>. There is no license check in the code. You can inspect how the desktop app, background service and phone communicate in the source.</p>
 
 				<h2 id="pocketd-runs-the-sessions">pocketd runs the sessions</h2>
 				<p>pocketd is a Go program, in <code>packages/pocketd</code>. It owns the terminals, the sessions, the Board, the automations, and the connection to the phone. The desktop app shows what pocketd runs. It doesn't run agents itself.</p>
@@ -73,8 +46,8 @@ import Docs from "../../layouts/Docs.astro";
 				<p>The relay's source and its Worker config are in <code>packages/pushrelay</code>. <code>pocketd config set push.relay https://&lt;host&gt;</code> sends pocketd's pushes to another relay. The iPhone app registers with <code>https://push.zoes.app</code> and has no setting for another relay.</p>
 				<p>pocketd sends a push only to a handle that a paired phone registered. Without a paired phone, it has nothing to send.</p>
 
-				<h2 id="every-network-connection">Every network connection</h2>
-				<p>This is every connection that Zoes's own code makes, apart from links you open yourself. The agents you run make their own connections to their providers. Those are the agents' business, not Zoes's.</p>
+				<h2 id="every-network-connection">Network connections</h2>
+				<p>These are the main connections Zoes makes. Your agents connect separately to their providers. Sites opened in the browser and integrations you enable can make additional connections.</p>
 				<div class="table-wrap">
 				<table>
 					<thead>
@@ -85,7 +58,8 @@ import Docs from "../../layouts/Docs.astro";
 						<tr><td>pocketd</td><td><code>api.anthropic.com</code> and <code>chatgpt.com</code></td><td>To read the usage of your Claude Code and Codex accounts for the meters in Settings › <strong>Accounts</strong>, with the agents' own sign-in.</td></tr>
 						<tr><td>pocketd and the desktop app</td><td>Your git remotes</td><td>To fetch the base branch when creating a worktree, and to push when you push.</td></tr>
 						<tr><td>pocketd and the desktop app, through <code>gh</code></td><td>GitHub</td><td>To show and act on pull requests and checks.</td></tr>
-						<tr><td>The macOS app</td><td>GitHub Releases</td><td>To check for updates, at launch and every 6 hours by default. Change it in Settings › <strong>General</strong> › <strong>Check for updates</strong>.</td></tr>
+						<tr><td>The desktop app</td><td>Release feed</td><td>To check for updates. See Settings › <strong>General</strong> › <strong>Software update</strong>.</td></tr>
+						<tr><td>Signed-in devices</td><td>Zoes Cloud</td><td>To find the machines and phones on your account. Your projects, sessions and code stay on your machines.</td></tr>
 						<tr><td>pocketd, through <code>ssh</code></td><td>Hosts you add</td><td>To reach their pocketd, and to install it.</td></tr>
 						<tr><td>A host you add</td><td>GitHub Releases</td><td>To download pocketd during install or update.</td></tr>
 						<tr><td>pocketd and the desktop app</td><td>The agent command line tools you installed</td><td>To list each agent's models, to name a new branch from the prompt, and to write commit messages when you turn that on. The agents then reach their own providers.</td></tr>
@@ -94,6 +68,6 @@ import Docs from "../../layouts/Docs.astro";
 					</tbody>
 				</table>
 				</div>
-				<p>Zoes's own code has no analytics, telemetry, or crash reporting.</p>
+				<p>Crash reports and usage statistics are optional and off by default. You can change each separately in <strong>Settings › Privacy</strong>. See <a href="https://github.com/usezoes/zoes/blob/main/docs/TELEMETRY.md">what each report contains</a>.</p>
 			</article>
 </Docs>

@@ -11,6 +11,8 @@
     "astro": "^7.4.13"
   },
   "devDependencies": {
+    "turndown": "^7.2.5",
+    "turndown-plugin-gfm": "^1.0.2",
     "wrangler": "^4.166.0"
   }
 }

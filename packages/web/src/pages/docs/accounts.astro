@@ -1,0 +1,29 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Manage agent accounts – Zoes docs" description="Add Claude Code and Codex accounts, choose a default for new sessions, track usage and switch at a limit." path="/docs/accounts">
+	<article>
+		<h1>Manage agent accounts</h1>
+		<p class="lede">Use different Claude Code or Codex logins for different projects. Each machine has its own agent accounts and usage meters.</p>
+
+		<h2 id="add-an-account">Add an agent account</h2>
+		<ol>
+			<li>Open <strong>Settings › Accounts</strong>. If you have linked machines, use <strong>Show accounts on</strong> to check the destination.</li>
+			<li>Choose <strong>Add account…</strong> and select the agent on the machine that will run it.</li>
+			<li>Complete sign-in and check that the new account appears under that machine. Use <strong>Rename</strong> in its menu to give it a recognizable name.</li>
+		</ol>
+
+		<h2 id="default-account">Choose a default</h2>
+		<p>Open the account menu and choose <strong>Use for new agents</strong>. The choice applies to new sessions. To give one project a different default, open <strong>Settings › Projects</strong> and choose the account for that project.</p>
+
+		<h2 id="usage">Check usage and switch at a limit</h2>
+		<p>Zoes checks usage every five minutes while the app is open. The <strong>5h</strong> and <strong>Week</strong> meters show the usage windows the provider reports.</p>
+		<p>With a second account for the same agent, turn on <strong>Switch accounts at a limit</strong> to resume a session on the account with the most usage left when it reaches a limit.</p>
+
+		<h2 id="sign-out">Sign out or remove an account</h2>
+		<p>Choose <strong>Sign out</strong> from the account menu to disconnect a login. Close sessions that use an added account before removing it. The built-in login stays in the list when signed out.</p>
+
+		<h2 id="zoes-cloud">When to sign in to Zoes Cloud</h2>
+		<p>You can run local agents without a Zoes account. To link your machines to one account, open <strong>Settings › Zoes Cloud</strong> and sign in on each machine. Check the list in <a href="/docs/hosts">Settings › Machines</a>. You'll still need to sign in to the agent on each machine where it runs.</p>
+	</article>
+</Docs>

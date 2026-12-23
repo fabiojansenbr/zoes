@@ -2,36 +2,9 @@
 import Docs from "../../layouts/Docs.astro";
 ---
 <Docs title="Start an agent in a new worktree – Zoes, coding agent workspace" description="Start agents in their own git worktrees, run setup commands in new worktrees, and choose where worktrees go." path="/docs/worktrees">
-	<script is:inline slot="head" type="application/ld+json">
-{
-	"@context": "https://schema.org",
-	"@graph": [
-		{
-			"@type": "TechArticle",
-			"@id": "https://zoes.dev/docs/worktrees#article",
-			"headline": "Start an agent in a new worktree",
-			"description": "Start agents in their own git worktrees, run setup commands in new worktrees, and choose where worktrees go.",
-			"inLanguage": "en",
-			"publisher": { "@type": "Organization", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/", "logo": { "@type": "ImageObject", "url": "https://zoes.dev/assets/icon.png" } },
-			"image": "https://zoes.dev/assets/og.png",
-			"mainEntityOfPage": { "@type": "WebPage", "@id": "https://zoes.dev/docs/worktrees" },
-			"about": { "@type": "SoftwareApplication", "name": "Zoes", "alternateName": "Zoes coding agent workspace", "url": "https://zoes.dev/" }
-		},
-		{
-			"@type": "BreadcrumbList",
-			"itemListElement": [
-				{ "@type": "ListItem", "position": 1, "name": "Home", "item": "https://zoes.dev/" },
-				{ "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://zoes.dev/docs/" },
-				{ "@type": "ListItem", "position": 3, "name": "Start an agent in a new worktree", "item": "https://zoes.dev/docs/worktrees" }
-			]
-		}
-	]
-}
-	</script>
 			<article>
-				<p class="eyebrow">How-to guide</p>
 				<h1>Start an agent in a new worktree</h1>
-				<p class="lede">A worktree gives an agent its own branch and its own copy of the files, so several agents can work on one project without touching your branch or each other's.</p>
+				<p class="lede">Run several agents on one repository at once. Each Git worktree has its own branch and files, so edits stay separate.</p>
 				<p>A new worktree starts on a new branch of the same name. Its folder name stays the same if the branch changes later.</p>
 
 				<h2 id="start-a-session-in-a-new-worktree">Start a session in a new worktree</h2>

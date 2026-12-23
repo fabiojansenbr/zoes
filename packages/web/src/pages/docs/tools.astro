@@ -1,0 +1,39 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+<Docs title="Agent tools over MCP – Zoes docs" description="Find Zoes tools in a chat, choose between a session and a delegated task, and give an agent the right documentation." path="/docs/tools">
+	<article>
+		<h1>Agent tools over MCP</h1>
+		<p class="lede">The Zoes MCP server gives supported chats tools to work with sessions, machines and apps. Ask for the outcome in chat, or use the tool names below to write precise instructions.</p>
+
+		<h2 id="discover-tools">Find available tools</h2>
+		<p>Use a <a href="/docs/delegation#check-that-the-agent-can-delegate">supported chat session</a>. The agent can call <code>tool_search</code> to discover tools by name or purpose. Available tools depend on the chat, provider and connected machines. For shell scripts, use the <a href="/docs/cli">Zoes CLI</a>.</p>
+		<pre><code>Check which agents and machines are available for this project.
+List their access limits. Don't start a session or change anything.</code></pre>
+
+		<h2 id="choose-a-tool">Choose a tool</h2>
+		<div class="table-wrap">
+			<table>
+				<thead><tr><th>Goal</th><th>Tools and behavior</th></tr></thead>
+				<tbody>
+					<tr><td>Find an earlier chat</td><td><code>zoes_thread_list</code> lists sessions. <code>zoes_thread_search</code> matches conversation text, titles, branches and pull requests. Use <code>zoes_thread_read</code> for messages or tool activity.</td></tr>
+					<tr><td>Continue a session</td><td><code>zoes_thread_send</code> queues a prompt if the session is busy by default. <code>zoes_thread_wait</code> waits up to 45 seconds. A timeout means the wait ended, and the task may still be running.</td></tr>
+					<tr><td>Start independent work</td><td><code>zoes_thread_launch</code> starts a session in a project or worktree. <code>create_threads</code> starts independent sessions in the same checkout. They don't wake the caller.</td></tr>
+					<tr><td>Get a result back</td><td>Call <code>orchestrator_capabilities</code> before <code>delegate_task</code>. Use <code>task_status</code> to read the result or follow up. See <a href="/docs/delegation">Delegation</a>.</td></tr>
+					<tr><td>Move work</td><td><code>zoes_environment_links</code> lists machines available to agents. <code>zoes_thread_move</code> moves a session and its code. See <a href="/docs/move">Move a session</a>.</td></tr>
+					<tr><td>Repeat a job</td><td>Use <code>list_scheduled_tasks</code> to check existing jobs before creating one with <code>schedule_task</code>. See <a href="/docs/automations">Automations</a>.</td></tr>
+					<tr><td>Test an app</td><td>Start with <code>browser_open</code> for a <a href="/docs/browser">web app</a> or <code>device_list</code> for a <a href="/docs/simulator">mobile device</a>.</td></tr>
+				</tbody>
+			</table>
+		</div>
+
+		<h2 id="share-docs">Give an agent the docs</h2>
+		<p><strong>Copy page</strong> copies the current article as Markdown, including code, tables and source links. Use the arrow beside it to open the Markdown file directly.</p>
+		<ul>
+			<li>For a specific task, start with <a href="/llms.txt">llms.txt</a> and fetch the relevant Markdown pages.</li>
+			<li>For a tool that takes one document, use <a href="/llms-full.txt">llms-full.txt</a>. It includes the complete guides and reference pages.</li>
+		</ul>
+		<pre><code>Read https://zoes.dev/docs/cli.md and explain how a script can
+tell when a session needs my input. Include the exit code.</code></pre>
+	</article>
+</Docs>
