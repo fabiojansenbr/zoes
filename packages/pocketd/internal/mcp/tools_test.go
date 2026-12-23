@@ -474,6 +474,26 @@ func TestWorkflowStopSendsTheTaskIDTheActivityViewGave(t *testing.T) {
 	}
 }
 
+func TestThreadSendFromAnotherSessionJoinsAWorkingTurnAndASessionsOwnWaitsForItsEnd(t *testing.T) {
+	steers := newFixtureAs(t, "working", "full")
+	steers.engine.Agent = func(string) orch.AgentInfo {
+		return orch.AgentInfo{Known: true, Access: []string{"ask", "edits", "auto", "full"}, CanSteer: true}
+	}
+	steers.addSession(t, proto.AgentSummary{ID: "busy", Provider: "claude", Access: "edits", Status: "working", Project: "/repo"}, "", "")
+	steers.ok(t, "zoes_thread_send", `{"threadId":"busy","message":"CI is green"}`)
+	eventually(t, "the message to join the working turn", func() bool {
+		s := steers.eff.effects(orch.EffTurnStart)
+		return len(s) == 1 && s[0].Lane == "busy" && strings.Contains(string(s[0].Payload), "CI is green")
+	})
+	if q, _ := steers.store.Queue("busy", false); len(q) != 1 || q[0].Sender != "parent" {
+		t.Errorf("its queue entry lost who sent it: %+v", q)
+	}
+	steers.ok(t, "zoes_thread_send", `{"message":"then the tests"}`)
+	if q, _ := steers.store.Queue("parent", true); len(q) != 1 || q[0].State != orch.EntryPending {
+		t.Errorf("a session's message to itself = %+v", q)
+	}
+}
+
 func TestThreadSendStartsOrQueuesAndRefusesASessionBroaderThanTheCaller(t *testing.T) {
 	f := newFixtureAs(t, "working", "full")
 	f.addSession(t, proto.AgentSummary{ID: "s1", Provider: "claude", Access: "edits", Status: "idle", Project: "/repo"}, "", "")
@@ -488,6 +508,9 @@ func TestThreadSendStartsOrQueuesAndRefusesASessionBroaderThanTheCaller(t *testi
 	})
 	if sc := f.ok(t, "zoes_thread_send", `{"threadId":"busy","message":"later"}`); sc["queued"] != true {
 		t.Errorf("send to a working session = %v", sc)
+	}
+	if n := len(f.eff.effects(orch.EffTurnStart)); n != 1 {
+		t.Errorf("an agent that takes nothing mid-turn got %d turn starts", n)
 	}
 
 	narrow := newFixtureAs(t, "working", "edits")

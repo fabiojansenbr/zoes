@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"pocketd/internal/botstore"
@@ -90,6 +91,7 @@ type (
 		Mode    string             `json:"mode,omitempty"` // auto, queue, steer, restart
 		Origin  string             `json:"origin,omitempty"`
 		Refs    []string           `json:"refs,omitempty"`
+		Sender  string             `json:"sender,omitempty"`
 	}
 	EntryPayload struct {
 		EntryID string `json:"entryId"`
@@ -100,6 +102,10 @@ type (
 	// StopPayload says who stopped the turn: proto.StoppedByOwner or a bot's id, "" for nobody to name.
 	StopPayload struct {
 		By string `json:"by,omitempty"`
+	}
+	// ParentIdlePayload's Cut: the turn was stopped or restarted, not left to end.
+	ParentIdlePayload struct {
+		Cut bool `json:"cut,omitempty"`
 	}
 	RequestPayload struct {
 		RequestID string            `json:"requestId"`
@@ -345,7 +351,11 @@ func decide(st State, cmd Command) (Decision, error) {
 	case CmdWakeDeliver:
 		return deliver(st, cmd, &ids)
 	case CmdParentIdle:
-		return parentIdle(st, cmd)
+		var p ParentIdlePayload
+		if err := decode(cmd, &p); err != nil {
+			return Decision{}, err
+		}
+		return parentIdle(st, cmd, p)
 	case CmdSessionCreate:
 		var p LaunchPayload
 		if err := decode(cmd, &p); err != nil {
@@ -490,7 +500,37 @@ func live(st State) error {
 	return nil
 }
 
-const refSteer = "steer"
+const (
+	refSteer     = "steer"
+	refQueueMode = "mode:queue"
+	// refCut marks another session's message a Stop holds while the turn it cut has yet to end. The agent may not
+	// say that turn was stopped, as when the Stop reached it before it read as working.
+	refCut      = "cut"
+	steerWindow = 5 * time.Minute
+)
+
+// overdue says something has waited steerWindow for the turn's end. No other session's message joins the turn
+// from then on, so messages can't keep it from ending.
+func overdue(st State) bool {
+	return slices.ContainsFunc(st.Queue, func(e QueueEntry) bool {
+		return e.State == EntryPending && !slices.Contains(e.Refs, refSteer) && st.Now-e.CreatedAt >= steerWindow.Milliseconds()
+	})
+}
+
+// passes says steer e may go ahead of what waits for the turn's end. Another session's may, except ahead of an
+// earlier one of its sender's that the sender didn't ask to queue, or the sender would be read out of order.
+func passes(waiting []QueueEntry, e QueueEntry) bool {
+	if e.Sender == "" {
+		return len(waiting) == 0
+	}
+	return !slices.ContainsFunc(waiting, func(w QueueEntry) bool {
+		return w.Sender == e.Sender && !slices.Contains(w.Refs, refQueueMode)
+	})
+}
+
+func without(refs []string, ref string) []string {
+	return slices.DeleteFunc(slices.Clone(refs), func(r string) bool { return r == ref })
+}
 
 func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 	if err := live(st); err != nil {
@@ -503,9 +543,13 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 	if origin == "" {
 		origin = OriginUser
 	}
+	refs := p.Refs
+	if p.Mode == "queue" && p.Sender != "" {
+		refs = append(slices.Clone(refs), refQueueMode)
+	}
 	var d Decision
 	if st.Asleep {
-		e := QueueEntry{ID: ids.next("q"), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryHeld, Refs: append(slices.Clone(p.Refs), RefPaused), CreatedAt: st.Now}
+		e := QueueEntry{ID: ids.next("q"), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryHeld, Refs: append(slices.Clone(refs), RefPaused), CreatedAt: st.Now, Sender: p.Sender}
 		d.Queue = []QueueEntry{e}
 		d.Events = []Event{{st.Session.ID, "queue.added", e}}
 		d.Result = map[string]any{"queued": true, "entryId": e.ID}
@@ -515,7 +559,7 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 		// A send releases what a Stop held.
 		for _, e := range st.Queue {
 			if e.State == EntryHeld {
-				e.State = EntryPending
+				e.State, e.Refs = EntryPending, without(e.Refs, refCut)
 				d.Queue = append(d.Queue, e)
 			}
 		}
@@ -536,8 +580,8 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 		queueIt = busy
 	}
 	if queueIt {
-		e := QueueEntry{ID: ids.next("q"), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryPending, Refs: p.Refs, CreatedAt: st.Now}
-		steer := mode == "auto" && origin == OriginUser && st.HomeChat && st.Self.CanSteer
+		e := QueueEntry{ID: ids.next("q"), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryPending, Refs: refs, CreatedAt: st.Now, Sender: p.Sender}
+		steer := mode == "auto" && origin == OriginUser && st.Self.CanSteer && (st.HomeChat || p.Sender != "")
 		if steer {
 			e.Refs = append(slices.Clone(e.Refs), refSteer)
 		}
@@ -582,14 +626,22 @@ func drain(st State, cmd Command) (Decision, error) {
 	if slices.ContainsFunc(st.Queue, func(e QueueEntry) bool { return e.State == EntrySending }) {
 		return Decision{}, nil
 	}
+	late := overdue(st)
+	var waiting []QueueEntry
 	for _, e := range st.Queue {
 		if e.State != EntryPending {
 			continue
 		}
-		if st.Session.Busy() && !(st.Session.Status == "working" && st.Self.CanSteer && slices.Contains(e.Refs, refSteer)) {
+		if !st.Session.Busy() {
+			return sendEntry(st, e), nil
+		}
+		if st.Session.Status != "working" || !st.Self.CanSteer {
 			return Decision{}, nil
 		}
-		return sendEntry(st, e), nil
+		if slices.Contains(e.Refs, refSteer) && passes(waiting, e) && !(late && e.Sender != "") {
+			return sendEntry(st, e), nil
+		}
+		waiting = append(waiting, e)
 	}
 	return Decision{}, nil
 }
@@ -614,7 +666,7 @@ func delivered(st State, cmd Command, id string) (Decision, error) {
 		e.State = EntryPending
 		// A refused steer gets one ordinary delivery at idle.
 		if slices.Contains(e.Refs, refSteer) {
-			e.Refs = slices.DeleteFunc(slices.Clone(e.Refs), func(r string) bool { return r == refSteer })
+			e.Refs = without(e.Refs, refSteer)
 			d.Follow = []Command{{Kind: CmdQueueDrain, Session: e.Session}}
 		}
 	} else {
@@ -732,11 +784,21 @@ func stop(st State, cmd Command) (Decision, error) {
 		return Decision{}, err
 	}
 	d := Decision{Effects: []Effect{effect(cmd.Session, EffInterrupt, stopper(cmd))}, Events: stopEvents(st)}
+	cut := st.Session.Busy() || st.Starting
 	for _, e := range st.Queue {
 		switch {
+		case e.State == EntryHeld:
+			if !cut || e.Sender == "" || pausedEntry(e) || slices.Contains(e.Refs, refCut) {
+				continue
+			}
+			e.Refs = append(slices.Clone(e.Refs), refCut)
+			d.Queue = append(d.Queue, e)
 		case e.State != EntryPending:
 		case e.Origin == OriginUser:
 			e.State = EntryHeld
+			if cut && e.Sender != "" {
+				e.Refs = append(slices.Clone(e.Refs), refCut)
+			}
 			d.Queue = append(d.Queue, e)
 		default:
 			e.State = EntryCancelled
@@ -1255,7 +1317,7 @@ func moveHome(st State, to string) (Decision, error) {
 		case st.Next.ClosedAt > 0 || st.Next.Status == "closed":
 			return Decision{}, refuse(CodeUnavailable, "The Home chat that follows is closed")
 		}
-		moved := QueueEntry{ID: e.ID + "@" + to, Session: to, Text: e.Text, Origin: e.Origin, Ord: ord, State: EntryPending, Refs: unpaused(e.Refs), CreatedAt: st.Now}
+		moved := QueueEntry{ID: e.ID + "@" + to, Session: to, Text: e.Text, Origin: e.Origin, Ord: ord, State: EntryPending, Refs: unpaused(e.Refs), CreatedAt: st.Now, Sender: e.Sender}
 		if st.NextAsleep {
 			moved.State, moved.Refs = EntryHeld, append(moved.Refs, RefPaused)
 		}
@@ -1452,9 +1514,24 @@ func deliver(st State, cmd Command, ids *idSeq) (Decision, error) {
 }
 
 // parentIdle switches a wait whose parent turn ended to a wake, and marks
-// queued wakes that went out as delivered.
-func parentIdle(st State, cmd Command) (Decision, error) {
+// queued wakes that went out as delivered. A turn left to end also releases
+// what a Stop held of other sessions' messages, which no one is there to review.
+func parentIdle(st State, cmd Command, p ParentIdlePayload) (Decision, error) {
 	var d Decision
+	for _, e := range st.Queue {
+		if e.State != EntryHeld || e.Sender == "" || pausedEntry(e) {
+			continue
+		}
+		switch {
+		case slices.Contains(e.Refs, refCut):
+			e.Refs = without(e.Refs, refCut)
+		case p.Cut:
+			continue
+		default:
+			e.State = EntryPending
+		}
+		d.Queue = append(d.Queue, e)
+	}
 	wake := false
 	for _, t := range st.Children {
 		if t.Terminal() && t.Delivery == DeliverWaiting {

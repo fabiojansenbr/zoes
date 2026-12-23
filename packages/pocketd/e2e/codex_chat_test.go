@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +118,19 @@ func TestACommandRunningWhenAPromptSteersTheChatCodexTurnEnds(t *testing.T) {
 	phone.WaitFor("the call", itemOf(id, shellCall("running", "sleep 9")))
 	phone.Prompt(id, "second")
 	phone.WaitAll("the call's end", itemOf(id, shellCall("ok", "sleep 9")), streamOf(id, "assistant", "echo: ran sleep 9"), statusOf(id, "done"))
+}
+
+func TestAMessageAnotherSessionSendsJoinsTheChatCodexTurnPastAPromptQueuedForItsEnd(t *testing.T) {
+	h, phone, _, id := chatCodex(t, nil)
+	sender := chatBeside(h, phone)
+	phone.Prompt(id, "steered sleep 9")
+	phone.WaitFor("the call", itemOf(id, shellCall("running", "sleep 9")))
+	phone.Send(map[string]any{"type": "agent.prompt", "id": "q1", "agentId": id, "text": "later", "queue": true})
+	phone.WaitFor("the queued prompt's ack", func(m Message) bool { return m.Type == "ack" && m.ID == "q1" })
+	args, _ := json.Marshal(map[string]string{"threadId": id, "message": "CI is green"})
+	phone.Prompt(sender, "mcp zoes_thread_send "+string(args))
+	phone.WaitAll("the turn it joined, then the queued prompt's",
+		streamOf(id, "user", "CI is green"), streamOf(id, "assistant", "echo: ran sleep 9"), streamOf(id, "assistant", "echo: later"))
 }
 
 func TestAChatCodexSwitchesModelForItsNextTurn(t *testing.T) {

@@ -353,9 +353,9 @@ func (e *Engine) apply(tx *Tx, cmd Command, d Decision) ([]Effect, []Effect, err
 	}
 	for _, q := range d.Queue {
 		refs, _ := json.Marshal(q.Refs)
-		if _, err := tx.Exec(`INSERT INTO queue (id, session_id, text, origin, ord, state, refs, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		if _, err := tx.Exec(`INSERT INTO queue (id, session_id, text, origin, ord, state, refs, created_at, sender) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET text = excluded.text, ord = excluded.ord, state = excluded.state, refs = excluded.refs`,
-			q.ID, q.Session, q.Text, q.Origin, q.Ord, q.State, string(refs), q.CreatedAt); err != nil {
+			q.ID, q.Session, q.Text, q.Origin, q.Ord, q.State, string(refs), q.CreatedAt, q.Sender); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -720,7 +720,7 @@ func loadQueue(q querier, session string, liveOnly bool) ([]QueueEntry, error) {
 	if liveOnly {
 		where += ` AND state IN ('pending', 'held', 'sending')`
 	}
-	rows, err := q.Query(`SELECT id, session_id, text, origin, ord, state, refs, created_at FROM queue WHERE `+where+` ORDER BY ord`, session)
+	rows, err := q.Query(`SELECT id, session_id, text, origin, ord, state, refs, created_at, sender FROM queue WHERE `+where+` ORDER BY ord`, session)
 	if err != nil {
 		return nil, err
 	}
@@ -729,7 +729,7 @@ func loadQueue(q querier, session string, liveOnly bool) ([]QueueEntry, error) {
 	for rows.Next() {
 		var e QueueEntry
 		var refs string
-		if err := rows.Scan(&e.ID, &e.Session, &e.Text, &e.Origin, &e.Ord, &e.State, &refs, &e.CreatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.Session, &e.Text, &e.Origin, &e.Ord, &e.State, &refs, &e.CreatedAt, &e.Sender); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(refs), &e.Refs)

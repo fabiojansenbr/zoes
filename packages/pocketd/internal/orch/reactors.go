@@ -21,6 +21,10 @@ func (e *Engine) OnTurn(c TurnChange) {
 		if c.From != "" && !busy(c.From) && !c.Summary.Compacting {
 			e.followUp(c.Session, c.Turn)
 		}
+		// What was sent to join the turn while it asked its user something goes out now.
+		if c.From == "needsYou" && c.To == "working" {
+			e.dispatch(Command{Kind: CmdQueueDrain, Session: c.Session})
+		}
 		return
 	}
 	if c.To == "closed" {
@@ -32,7 +36,7 @@ func (e *Engine) OnTurn(c TurnChange) {
 		e.pumpOthers("")
 	}
 	if busy(c.From) && c.To != "closed" {
-		e.dispatch(Command{Kind: CmdParentIdle, Session: c.Session})
+		e.dispatch(NewCommand("", CmdParentIdle, c.Session, ParentIdlePayload{Cut: c.Stopped || c.Restarted}))
 	}
 	if c.To == "closed" && e.OnClosed != nil {
 		e.OnClosed(c.Session)

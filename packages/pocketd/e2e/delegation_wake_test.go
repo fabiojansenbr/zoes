@@ -248,3 +248,21 @@ func TestAnAnswerThatComesBeforeAChildsQuestionNoticeIsSentCancelsTheNotice(t *t
 		}
 	}
 }
+
+func TestAMessageAnotherSessionSendsReachesAWorkingClaudeBeforeItsTurnEnds(t *testing.T) {
+	h, phone, _, id := chatClaude(t)
+	sender := chatBeside(h, phone)
+	phone.Prompt(id, "await go")
+	phone.WaitStatus(id, "working")
+	args, _ := json.Marshal(map[string]string{"threadId": id, "message": "CI is green"})
+	phone.Prompt(sender, "mcp zoes_thread_send "+string(args))
+	store := storeOf(h)
+	h.eventually("the message handed to claude mid-turn", func() bool {
+		q, _ := store.Queue(id, false)
+		return len(q) == 1 && q[0].State != orch.EntryPending
+	})
+	if err := os.WriteFile(filepath.Join(h.UserHome(), "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	phone.WaitFor("its answer", streamOf(id, "assistant", "echo: CI is green"))
+}

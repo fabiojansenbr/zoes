@@ -319,7 +319,7 @@ func groupA() []Tool {
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"view":{"type":"string","enum":["messages","activity"]},"afterPosition":{"type":"integer"},"beforePosition":{"type":"integer"},"limit":{"type":"integer","maximum":100},"maxCharsPerItem":{"type":"integer","maximum":20000}}}`,
 			Run:         threadRead},
 		{Name: "zoes_thread_send", Group: "A",
-			Description: "Send a message to a session. mode 'auto' queues it while the session works; 'queue' always queues; 'steer' sends it now.",
+			Description: "Send a message to a session. mode 'auto' starts an idle session; a working one takes it mid-turn where it can, else it queues. 'queue' waits for the turn to end; 'steer' sends it now.",
 			Schema:      `{"type":"object","required":["threadId","message"],"properties":{"threadId":{"type":"string"},"message":{"type":"string"},"mode":{"type":"string","enum":["auto","queue","steer"]},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadSend},
 		{Name: "zoes_thread_wait", Group: "A",
@@ -1024,6 +1024,9 @@ func threadSend(ctx context.Context, c *Call) (any, error) {
 		return nil, err
 	}
 	send := orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: orch.OriginUser}
+	if sum.ID != c.Caller.ID {
+		send.Sender = c.Caller.ID
+	}
 	if isBot(c) {
 		send.Origin, send.Refs = orch.OriginContext, []string{orch.RefFollowUp}
 	}

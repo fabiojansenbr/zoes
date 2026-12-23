@@ -278,6 +278,8 @@ type QueueEntry struct {
 	State     string   `json:"state"`
 	Refs      []string `json:"refs,omitempty"`
 	CreatedAt int64    `json:"createdAt"`
+	// Sender is the session that sent it, when that is another session; empty otherwise.
+	Sender string `json:"sender,omitempty"`
 }
 
 type Request struct {

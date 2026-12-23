@@ -630,6 +630,318 @@ func TestDrainSendsTheFirstPendingEntryInOrder(t *testing.T) {
 	}
 }
 
+func TestAnotherSessionsMessageJoinsAWorkingTurnPastWhatWaitsForItsEnd(t *testing.T) {
+	msg := NewCommand("m", CmdMessageSend, "p", SendPayload{Text: "CI is green", Sender: "qa"})
+	st := parentState("working", 0)
+	d, err := decide(st, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Queue) != 1 || d.Queue[0].Sender != "qa" || len(d.Follow) != 1 || d.Follow[0].Kind != CmdQueueDrain {
+		t.Fatalf("send: %+v", d)
+	}
+	st.Queue = d.Queue
+	if d, _ := decide(st, d.Follow[0]); !hasEffect(d, EffTurnStart) {
+		t.Fatalf("it waited for the turn to end: %+v", d)
+	}
+	st.Session.Status = "needsYou"
+	if d, _ := decide(st, Command{Kind: CmdQueueDrain, Session: "p"}); len(d.Effects) != 0 {
+		t.Fatal("it went out while the session asked its user something")
+	}
+
+	st = parentState("working", 0)
+	st.Queue = []QueueEntry{{ID: "a", Ord: 1, State: EntryPending, Text: "for the next turn"}}
+	d, _ = decide(st, msg)
+	st.Queue = append(st.Queue, d.Queue...)
+	if d, _ := decide(st, Command{Kind: CmdQueueDrain, Session: "p"}); len(d.Queue) != 1 || d.Queue[0].Text != "CI is green" || d.Queue[0].State != EntrySending {
+		t.Fatalf("it waited behind a message that waits for the turn's end: %+v", d.Queue)
+	}
+
+	st = parentState("working", 0)
+	st.Self = AgentInfo{Known: true}
+	if d, _ := decide(st, msg); len(d.Queue) != 1 || len(d.Follow) != 0 {
+		t.Fatalf("an agent that can't take it mid-turn: %+v", d)
+	}
+
+	st = parentState("working", 0)
+	own := NewCommand("o", CmdMessageSend, "p", SendPayload{Text: "then the tests"})
+	if d, _ := decide(st, own); len(d.Queue) != 1 || len(d.Follow) != 0 {
+		t.Fatalf("a session's message to itself: %+v", d)
+	}
+}
+
+// queued decides c and keeps st's queue as the store would after it.
+func queued(t *testing.T, st *State, c Command) Decision {
+	t.Helper()
+	d, err := decide(*st, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range d.Queue {
+		if i := slices.IndexFunc(st.Queue, func(q QueueEntry) bool { return q.ID == e.ID }); i >= 0 {
+			st.Queue[i] = e
+		} else {
+			st.Queue = append(st.Queue, e)
+		}
+	}
+	return d
+}
+
+// drained is the text of the entry a drain of st sends, "" for none.
+func drained(t *testing.T, st *State) string {
+	t.Helper()
+	for _, e := range queued(t, st, Command{Kind: CmdQueueDrain, Session: "p"}).Queue {
+		if e.State == EntrySending {
+			return e.Text
+		}
+	}
+	return ""
+}
+
+func from(sender, text, mode string) Command {
+	return NewCommand(text, CmdMessageSend, "p", SendPayload{Text: text, Mode: mode, Sender: sender})
+}
+
+func TestASendersMessagesAreReadInTheOrderItSentThem(t *testing.T) {
+	st := parentState("working", 0)
+	queued(t, &st, from("qa", "first", ""))
+	if got := drained(t, &st); got != "first" {
+		t.Fatalf("sent %q", got)
+	}
+	queued(t, &st, from("qa", "second", ""))
+	queued(t, &st, NewCommand("", CmdQueueUnsent, "p", TurnPayload{Key: st.Queue[0].ID}))
+	if got := drained(t, &st); got != "" {
+		t.Fatalf("%q passed the one the agent refused mid-turn", got)
+	}
+	queued(t, &st, from("design", "theirs", ""))
+	if got := drained(t, &st); got != "theirs" {
+		t.Fatalf("another session's waited behind them: sent %q", got)
+	}
+	st.Session.Status = "idle"
+	st.Queue[2].State = EntrySent
+	if got := drained(t, &st); got != "first" {
+		t.Fatalf("at the turn's end %q went first", got)
+	}
+
+	st = parentState("working", 0)
+	st.Queue = []QueueEntry{{ID: "a", Ord: 1, State: EntryHeld, Text: "first", Origin: OriginUser, Sender: "qa"}}
+	queued(t, &st, from("qa", "second", ""))
+	if got := drained(t, &st); got != "" {
+		t.Fatalf("%q passed the one its own send released", got)
+	}
+
+	st = parentState("working", 0)
+	queued(t, &st, from("qa", "after this turn", "queue"))
+	queued(t, &st, from("qa", "now", ""))
+	if got := drained(t, &st); got != "now" {
+		t.Fatalf("a message its sender asked to queue kept the next one waiting: sent %q", got)
+	}
+
+	st = parentState("working", 0)
+	st.Asleep = true
+	queued(t, &st, from("qa", "after this turn", "queue"))
+	st.Asleep = false
+	queued(t, &st, NewCommand("", CmdQueueRelease, "p", nil))
+	queued(t, &st, from("qa", "now", ""))
+	if got := drained(t, &st); got != "now" {
+		t.Fatalf("one a paused bot held kept the next one waiting: sent %q", got)
+	}
+}
+
+func TestNothingJoinsATurnOnceAMessageHasWaitedFiveMinutesForItsEnd(t *testing.T) {
+	st := parentState("working", 0)
+	st.Now = 10 * time.Minute.Milliseconds()
+	old := st.Now - 5*time.Minute.Milliseconds()
+	joined := func(waiting QueueEntry) bool {
+		t.Helper()
+		now := st
+		now.Queue = []QueueEntry{waiting}
+		queued(t, &now, from("design", "next", ""))
+		return drained(t, &now) == "next"
+	}
+	if joined(QueueEntry{ID: "a", Ord: 1, State: EntryPending, CreatedAt: old}) {
+		t.Error("it joined a turn something had waited five minutes to see end")
+	}
+	if !joined(QueueEntry{ID: "a", Ord: 1, State: EntryPending, CreatedAt: old + 1}) {
+		t.Error("a message waiting under five minutes kept it out")
+	}
+	if joined(QueueEntry{ID: "a", Ord: 1, State: EntryHeld, CreatedAt: old}) {
+		t.Error("it joined past a five-minute-old message a Stop held, which its own send released")
+	}
+	held := st
+	held.Queue = []QueueEntry{
+		{ID: "a", Ord: 1, State: EntryHeld, CreatedAt: old},
+		{ID: "b", Ord: 2, State: EntryPending, Sender: "design", Text: "next", Refs: []string{refSteer}, CreatedAt: st.Now},
+	}
+	if drained(t, &held) != "next" {
+		t.Error("a message a Stop holds kept it out")
+	}
+
+	st = parentState("needsYou", 0)
+	queued(t, &st, from("design", "waits", "queue"))
+	queued(t, &st, from("qa", "next", ""))
+	st.Now += 5 * time.Minute.Milliseconds()
+	st.Session.Status = "working"
+	if got := drained(t, &st); got != "" {
+		t.Errorf("%q, sent while the session asked its user something, joined five minutes on", got)
+	}
+
+	st = parentState("needsYou", 0)
+	st.HomeChat = true
+	queued(t, &st, NewCommand("", CmdMessageSend, "p", SendPayload{Text: "the user's"}))
+	queued(t, &st, from("design", "waits", "queue"))
+	st.Now += 5 * time.Minute.Milliseconds()
+	st.Session.Status = "working"
+	if got := drained(t, &st); got != "the user's" {
+		t.Errorf("the user's own message to their bot: sent %q", got)
+	}
+}
+
+func TestAStopHoldsAnotherSessionsMessageUntilATurnAfterTheOneItCutEnds(t *testing.T) {
+	idle := Command{Kind: CmdParentIdle, Session: "p"}
+	state := func(st State, id string) string {
+		return st.Queue[slices.IndexFunc(st.Queue, func(e QueueEntry) bool { return e.ID == id })].State
+	}
+	for name, st := range map[string]State{"working": parentState("working", 0), "starting": func() State {
+		st := parentState("idle", 0)
+		st.Starting = true
+		return st
+	}()} {
+		st.Queue = []QueueEntry{
+			{ID: "theirs", Ord: 1, State: EntryPending, Origin: OriginUser, Sender: "qa"},
+			{ID: "users", Ord: 2, State: EntryPending, Origin: OriginUser},
+			{ID: "paused", Ord: 3, State: EntryHeld, Origin: OriginUser, Sender: "qa", Refs: []string{RefPaused}},
+		}
+		queued(t, &st, NewCommand("", CmdSessionStop, "p", nil))
+		queued(t, &st, idle)
+		if got := state(st, "theirs"); got != EntryHeld {
+			t.Errorf("%s: the end of the turn the Stop cut left it %s", name, got)
+		}
+		d := queued(t, &st, idle)
+		if state(st, "theirs") != EntryPending || state(st, "users") != EntryHeld || state(st, "paused") != EntryHeld {
+			t.Errorf("%s: after the next turn's end: %+v", name, st.Queue)
+		}
+		if !slices.ContainsFunc(d.Follow, func(c Command) bool { return c.Kind == CmdQueueDrain }) {
+			t.Errorf("%s: nothing sends it: %+v", name, d.Follow)
+		}
+	}
+
+	st := parentState("idle", 0)
+	st.Queue = []QueueEntry{{ID: "theirs", Ord: 1, State: EntryPending, Origin: OriginUser, Sender: "qa"}}
+	queued(t, &st, NewCommand("", CmdSessionStop, "p", nil))
+	queued(t, &st, idle)
+	if got := state(st, "theirs"); got != EntryPending {
+		t.Errorf("a Stop that cut no turn: the next turn's end left it %s", got)
+	}
+
+	st = parentState("working", 0)
+	st.Queue = []QueueEntry{{ID: "theirs", Ord: 1, State: EntryPending, Origin: OriginUser, Sender: "qa"}}
+	queued(t, &st, NewCommand("", CmdSessionStop, "p", nil))
+	st.Session.Status = "idle"
+	queued(t, &st, NewCommand("u", CmdMessageSend, "p", SendPayload{Text: "go on"}))
+	queued(t, &st, NewCommand("", CmdSessionStop, "p", nil))
+	queued(t, &st, idle)
+	if got := state(st, "theirs"); got != EntryPending {
+		t.Errorf("held again by a Stop that cut no turn, after the user's send released it: the next turn's end left it %s", got)
+	}
+
+	st = parentState("working", 0)
+	st.Queue = []QueueEntry{{ID: "theirs", Ord: 1, State: EntryPending, Origin: OriginUser, Sender: "qa"}}
+	for range 2 {
+		queued(t, &st, NewCommand("", CmdSessionStop, "p", nil))
+		queued(t, &st, idle)
+	}
+	if got := state(st, "theirs"); got != EntryHeld {
+		t.Errorf("a second turn a Stop cut: its end left it %s", got)
+	}
+	queued(t, &st, NewCommand("", CmdParentIdle, "p", ParentIdlePayload{Cut: true}))
+	if got := state(st, "theirs"); got != EntryHeld {
+		t.Errorf("a turn its agent says was cut: its end left it %s", got)
+	}
+	queued(t, &st, idle)
+	if got := state(st, "theirs"); got != EntryPending {
+		t.Errorf("the turn after those ended on its own and left it %s", got)
+	}
+}
+
+func TestAMessageSentWhileASessionAsksItsUserJoinsTheTurnWhenWorkResumes(t *testing.T) {
+	s := openTest(t)
+	putSession(t, s, Session{ID: "a", Agent: "claude", Status: "working"})
+	f := &fakeEffector{}
+	e := NewEngine(s, f)
+	e.Agent = agents
+	defer e.Close()
+	k := NewSink(s)
+	defer k.Close()
+	k.OnTurn = e.OnTurn
+	turn := func(status string) {
+		k.Summary(proto.AgentSummary{ID: "a", Provider: "claude", Status: status})
+		k.Flush()
+		k.Flush()
+	}
+	turn("working")
+	turn("needsYou")
+	if _, err := e.Dispatch(NewCommand("", CmdMessageSend, "a", SendPayload{Text: "CI is green", Sender: "qa"})); err != nil {
+		t.Fatal(err)
+	}
+	if q, _ := s.Queue("a", true); len(q) != 1 || q[0].State != EntryPending {
+		t.Fatalf("while it asks: %+v", q)
+	}
+	turn("working")
+	waitFor(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return slices.ContainsFunc(f.ran, func(x Effect) bool {
+			return x.Kind == EffTurnStart && strings.Contains(string(x.Payload), "CI is green")
+		})
+	})
+}
+
+func TestAnotherSessionsMessageHeldByAStopGoesOutAfterTheNextTurnThatEndsOnItsOwn(t *testing.T) {
+	s := openTest(t)
+	putSession(t, s, Session{ID: "a", Agent: "claude", Status: "working"})
+	f := &fakeEffector{}
+	e := NewEngine(s, f)
+	e.Agent = agents
+	defer e.Close()
+	k := NewSink(s)
+	defer k.Close()
+	k.OnTurn = e.OnTurn
+	// The second flush returns once OnTurn has run for the first.
+	report := func(a proto.AgentSummary) {
+		a.ID, a.Provider = "a", "claude"
+		k.Summary(a)
+		k.Flush()
+		k.Flush()
+	}
+	turn := func(status string) { report(proto.AgentSummary{Status: status}) }
+	turn("working")
+	if _, err := e.Dispatch(NewCommand("", CmdMessageSend, "a", SendPayload{Text: "CI is green", Mode: "queue", Sender: "qa"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Dispatch(NewCommand("", CmdSessionStop, "a", nil)); err != nil {
+		t.Fatal(err)
+	}
+	turn("idle")
+	if q, _ := s.Queue("a", true); len(q) != 1 || q[0].State != EntryHeld || q[0].Sender != "qa" {
+		t.Fatalf("after the stopped turn: %+v", q)
+	}
+	turn("working")
+	report(proto.AgentSummary{Status: "idle", Failed: true, Error: "interrupted"})
+	if q, _ := s.Queue("a", true); len(q) != 1 || q[0].State != EntryHeld {
+		t.Fatalf("after a turn its agent says was interrupted: %+v", q)
+	}
+	turn("working")
+	turn("idle")
+	waitFor(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return slices.ContainsFunc(f.ran, func(x Effect) bool {
+			return x.Kind == EffTurnStart && strings.Contains(string(x.Payload), "CI is green")
+		})
+	})
+}
+
 func TestCancelTakesTheSubtreeDeepestFirst(t *testing.T) {
 	st := parentState("working", 0)
 	st.Task = &Delegation{TaskID: "t", ParentID: "p", ChildID: "c", Status: TaskWorking}

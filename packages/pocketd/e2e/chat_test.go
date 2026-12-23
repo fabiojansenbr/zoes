@@ -26,6 +26,18 @@ func chatClaude(t *testing.T, opts ...func(*Harness)) (h *Harness, phone *Phone,
 	return h, phone, term, agent
 }
 
+// chatBeside starts a second claude chat in h's repo and waits until it is ready.
+func chatBeside(h *Harness, phone *Phone) (agent string) {
+	h.t.Helper()
+	create(phone, "r2", inRepo(h, map[string]any{"chat": true}))
+	made := reply(phone, "agent.created", "error")
+	if made.Type != "agent.created" {
+		h.t.Fatalf("got %s", made.Raw)
+	}
+	h.WaitScreen(made.TerminalID, "fake claude ready")
+	return made.AgentID
+}
+
 func asked(m Message) bool { return m.Type == "permission.request" }
 
 func resolve(p *Phone, req Message, fields map[string]any) {
