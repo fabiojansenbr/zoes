@@ -13,8 +13,9 @@ import (
 	"pocketd/internal/proto"
 )
 
-// Linux and macOS identify the owner by PID. The Windows desktop
-// authenticates with its owner token over a local AF_UNIX socket.
+// Linux and macOS identify the owner by PID, which for a desktop linked over SSH
+// is its sshd's. The Windows desktop authenticates with its owner token over a
+// local AF_UNIX socket.
 func browserOwner(who peer.Principal, ctx context.Context) bool {
 	if who.Kind != peer.Owner {
 		return false
@@ -46,6 +47,12 @@ func (c *conn) helloBrowser() {
 		return c.ws.Write(ctx, websocket.MessageText, raw)
 	}}
 	c.stopBrowser = c.s.Browser.Connect(c.browser)
+	// A desktop linked over SSH reaches the socket through sshd, which keeps the
+	// conn open after the desktop's network is gone. Unpinged, it would hold the
+	// chat's tab and its requests until sshd gave up.
+	if c.pinging.CompareAndSwap(false, true) {
+		go c.keepalive()
+	}
 }
 
 func (c *conn) answerBrowser(m proto.ClientMessage) error {

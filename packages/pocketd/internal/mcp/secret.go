@@ -97,7 +97,7 @@ func useSecret(ctx context.Context, c *Call) (any, error) {
 
 func privateCall(ctx context.Context, c *Call, tool string, args []byte) error {
 	if c.Browser == nil || c.Caller.ID == "" || c.Caller.Status == "closed" || c.Grant.fingerprint == "" {
-		return fail(orch.CodeUnavailable, "Open this chat on the local Zoes desktop")
+		return fail(orch.CodeUnavailable, "Open this chat in the Zoes desktop app")
 	}
 	result, err := c.Browser.Call(ctx, c.Caller.ID, tool, args)
 	var status struct {

@@ -32,6 +32,8 @@ thread_local! {
     pub(super) static NO_TEXTURES: Cell<bool> = const { Cell::new(false) };
     /// Each host's profile, made by its first page.
     static CONTEXTS: RefCell<HashMap<String, RequestContext>> = RefCell::default();
+    /// The in-memory profiles of the open private pages that reach a host, and which host.
+    static PRIVATE: RefCell<Vec<(String, RequestContext)>> = RefCell::default();
     /// Each host's SOCKS port here, as last given to `set_reach`.
     static PORTS: RefCell<HashMap<String, u16>> = RefCell::default();
 }
@@ -228,11 +230,30 @@ pub(super) fn context(reach: &crate::Reach) -> Result<RequestContext, String> {
     if let Some(context) = CONTEXTS.with_borrow(|all| all.get(&reach.host).cloned()) {
         return Ok(context);
     }
-    let socks = PORTS.with_borrow(|all| all.get(&reach.host).copied());
     let root = ROOT.get().ok_or("Chromium didn't start")?;
     let dir = root.join(crate::reach::profile_dir(&reach.host));
     let settings = RequestContextSettings { cache_path: dir.to_string_lossy().as_ref().into(), persist_session_cookies: 1, ..Default::default() };
-    let context = request_context_create_context(Some(&settings), None).ok_or("Chromium didn't make the host's profile")?;
+    let context = reaching(&settings, &reach.host)?;
+    CONTEXTS.with_borrow_mut(|all| all.insert(reach.host.clone(), context.clone()));
+    Ok(context)
+}
+
+/// [`private_context`], with `reach`'s host's loopback as [`context`] has it. [`release`] it with its page.
+pub(super) fn private_reaching(reach: &crate::Reach) -> Result<RequestContext, String> {
+    let context = reaching(&RequestContextSettings::default(), &reach.host)?;
+    PRIVATE.with_borrow_mut(|all| all.push((reach.host.clone(), context.clone())));
+    Ok(context)
+}
+
+/// Lets go of a closed page's profile, if it was one of [`private_reaching`]'s.
+pub(super) fn release(context: &RequestContext) {
+    PRIVATE.with_borrow_mut(|all| all.retain(|(_, c)| c.is_same(Some(&mut context.clone())) == 0));
+}
+
+/// A new profile that sends its loopback through `host`'s SOCKS port.
+fn reaching(settings: &RequestContextSettings, host: &str) -> Result<RequestContext, String> {
+    let socks = PORTS.with_borrow(|all| all.get(host).copied());
+    let context = request_context_create_context(Some(settings), None).ok_or("Chromium didn't make the host's profile")?;
     // A new profile takes its preferences only once Chromium has set it up, which runs on this loop.
     let deadline = Instant::now() + PROFILE_SETUP;
     while let Err(e) = proxy(&context, socks) {
@@ -242,7 +263,6 @@ pub(super) fn context(reach: &crate::Reach) -> Result<RequestContext, String> {
         do_message_loop_work();
         std::thread::sleep(Duration::from_millis(2));
     }
-    CONTEXTS.with_borrow_mut(|all| all.insert(reach.host.clone(), context.clone()));
     Ok(context)
 }
 
@@ -257,10 +277,12 @@ pub fn set_reach(host: &str, socks: Option<u16>) {
         Some(port) => all.insert(host.to_string(), port),
         None => all.remove(host),
     });
-    if let Some(context) = CONTEXTS.with_borrow(|all| all.get(host).cloned())
-        && let Err(e) = proxy(&context, socks).or_else(|_| proxy(&context, None))
-    {
-        eprintln!("chromium: {e}");
+    let kept = CONTEXTS.with_borrow(|all| all.get(host).cloned());
+    let private = PRIVATE.with_borrow(|all| all.iter().filter(|(h, _)| h == host).map(|(_, c)| c.clone()).collect::<Vec<_>>());
+    for context in kept.into_iter().chain(private) {
+        if let Err(e) = proxy(&context, socks).or_else(|_| proxy(&context, None)) {
+            eprintln!("chromium: {e}");
+        }
     }
 }
 

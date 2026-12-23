@@ -207,7 +207,9 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
                 refusal.path = crate::place(host, &refusal.path);
             }
         }
+        Event::Browser(request) => t(&mut request.agent_id),
         Event::Connected { .. }
+        | Event::Down
         | Event::Providers { .. }
         | Event::SettingsFailed(_)
         | Event::RetitleFailed(_)
@@ -218,7 +220,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::MoveFailed(_) => {}
         Event::Workspace(_)
         | Event::Host(_)
-        | Event::Down
         | Event::Cloud(_)
         | Event::Boat(_)
         | Event::AgentLogin(_)
@@ -262,7 +263,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::HostLinks(_)
         | Event::MachinePolicies(_)
         | Event::Moves(_)
-        | Event::Browser(_)
         | Event::Moved(_) => return false,
     }
     true
@@ -314,6 +314,11 @@ impl Outboxes {
             None => Some(self.local.clone()),
             Some(h) => self.hosts.lock().expect("poisoned").get(h).cloned(),
         }
+    }
+
+    /// The pocketd holding `agent_id`, to answer what it asked of this desktop; `None` while its host isn't linked.
+    pub fn of_agent(&self, agent_id: &str) -> Option<Outbox> {
+        self.to(untag(agent_id).0)
     }
 
     /// Each pocketd hears of the agents in `ids` it holds; every one of them hears it when `all`, even of none.
@@ -739,6 +744,21 @@ mod tests {
 
         assert!(!tag_event("devbox", &mut Event::Paired("iPhone".into())));
         assert!(tag_event("devbox", &mut Event::Providers { providers: Vec::new() }), "a host's agents are its own to report");
+    }
+
+    #[test]
+    fn a_hosts_agent_asking_for_the_browser_is_named_as_the_hosts_and_answered_there() {
+        let request = serde_json::from_value(json!({"id": "r1", "agentId": "a1", "tool": "browser_open", "args": {}, "deadline": 0})).unwrap();
+        let mut asked = Event::Browser(request);
+        assert!(tag_event("devbox", &mut asked));
+        let Event::Browser(request) = asked else { unreachable!() };
+        assert_eq!(request.agent_id, "devbox/a1");
+
+        let (out, here, there) = outboxes();
+        out.of_agent(&request.agent_id).unwrap().browser_reply(&request).refuse("No");
+        assert_eq!(there.try_recv().unwrap()["id"], "r1");
+        assert!(here.try_recv().is_err() && out.of_agent("gone/a1").is_none());
+        assert!(tag_event("devbox", &mut Event::Down), "its tabs are taken back when its link drops");
     }
 
     #[test]

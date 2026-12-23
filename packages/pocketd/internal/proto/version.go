@@ -38,7 +38,7 @@ const CapSkills = "skills.v1"
 // CapFront: agent.view's front says whether the app is in front, so leaving a chat doesn't read as going to the background.
 const CapFront = "front.v1"
 
-// CapBrowser routes agent browser commands to a local owner desktop.
+// CapBrowser routes agent browser commands to an owner desktop, on this machine or linked to it.
 const CapBrowser = "browser.v1"
 
 // ServerCaps are the optional features this pocketd speaks, named <area>.v<n>.

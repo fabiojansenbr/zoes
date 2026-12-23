@@ -220,3 +220,114 @@ func TestApprovedCommandStaysWithItsDesktopWithoutATab(t *testing.T) {
 		t.Fatal("reused approval")
 	}
 }
+
+func TestAChatOpensOnTheDesktopThatShowsIt(t *testing.T) {
+	var b Bridge
+	var asked []string
+	connect := func(name string, shows bool) {
+		d := &Desktop{}
+		d.Send = func(_ context.Context, r Request) error {
+			asked = append(asked, name)
+			if !shows {
+				b.Answer(d, r.ID, Result{Error: NotShown})
+			} else {
+				b.Answer(d, r.ID, Result{Value: json.RawMessage(`"` + name + `"`)})
+			}
+			return nil
+		}
+		b.Connect(d)
+	}
+	call := func(tool string) (string, error) {
+		asked = nil
+		v, err := b.Call(t.Context(), "a", tool, nil)
+		return string(v), err
+	}
+	connect("away", false)
+	if _, err := call("browser_open"); err == nil || err.Error() != NotShown {
+		t.Fatalf("no desktop shows the chat: %v", err)
+	}
+	connect("linked", true)
+	connect("newest", false)
+	if got, err := call("browser_open"); err != nil || got != `"linked"` || strings.Join(asked, " ") != "newest linked" {
+		t.Fatalf("opened on %s, asking %v: %v", got, asked, err)
+	}
+	if got, err := call("browser_snapshot"); err != nil || got != `"linked"` || len(asked) != 1 {
+		t.Fatalf("the tab moved to %s, asking %v: %v", got, asked, err)
+	}
+}
+
+// fakeDesktops answer as the desktop app does: NotShown to open a tab or show a
+// card in a chat they don't show, and "Use browser_open first" to a tab's tools
+// when they don't hold its tab.
+type fakeDesktops struct {
+	shows, tabs map[string]bool
+	asked       []string
+}
+
+func connectDesktops(t *testing.T, b *Bridge, names ...string) *fakeDesktops {
+	f := &fakeDesktops{shows: map[string]bool{}, tabs: map[string]bool{}}
+	for _, name := range names {
+		d := &Desktop{}
+		d.Send = func(_ context.Context, r Request) error {
+			f.asked = append(f.asked, name)
+			answer := Result{Value: json.RawMessage(`"` + name + `"`)}
+			switch r.Tool {
+			case "browser_open":
+				if !f.tabs[name] && !f.shows[name] {
+					answer = Result{Error: NotShown}
+				}
+				f.tabs[name] = answer.Error == ""
+			case "request_secret":
+				if !f.shows[name] {
+					answer = Result{Error: NotShown}
+				}
+			default:
+				if !f.tabs[name] {
+					answer = Result{Error: "Use browser_open first"}
+				}
+			}
+			b.Answer(d, r.ID, answer)
+			return nil
+		}
+		t.Cleanup(b.Connect(d))
+	}
+	return f
+}
+
+func (f *fakeDesktops) call(t *testing.T, b *Bridge, tool string) (string, error) {
+	f.asked = nil
+	v, err := b.Call(t.Context(), "a", tool, json.RawMessage("{}"))
+	return string(v), err
+}
+
+func TestATabClosedOnOneDesktopOpensOnTheOneNowShowingTheChat(t *testing.T) {
+	var b Bridge
+	f := connectDesktops(t, &b, "old", "new")
+	f.shows["old"] = true
+	if got, err := f.call(t, &b, "browser_open"); err != nil || got != `"old"` {
+		t.Fatalf("opened on %s: %v", got, err)
+	}
+	f.tabs["old"], f.shows["old"], f.shows["new"] = false, false, true
+	if got, err := f.call(t, &b, "browser_open"); err != nil || got != `"new"` || strings.Join(f.asked, " ") != "old new" {
+		t.Fatalf("opened on %s, asking %v: %v", got, f.asked, err)
+	}
+	if got, err := f.call(t, &b, "browser_snapshot"); err != nil || got != `"new"` {
+		t.Fatalf("the tab is on %s: %v", got, err)
+	}
+}
+
+func TestACardTheTabsDesktopCannotShowLeavesTheTabWhereItIs(t *testing.T) {
+	var b Bridge
+	f := connectDesktops(t, &b, "old", "new")
+	f.shows["old"] = true
+	if _, err := f.call(t, &b, "browser_open"); err != nil {
+		t.Fatal(err)
+	}
+	f.shows["old"] = false
+	if _, err := f.call(t, &b, "request_secret"); err == nil || err.Error() != NotShown || strings.Join(f.asked, " ") != "old new" {
+		t.Fatalf("asking %v: %v", f.asked, err)
+	}
+	if got, err := f.call(t, &b, "browser_snapshot"); err != nil || got != `"old"` || len(f.asked) != 1 {
+		t.Fatalf("the tab moved to %s, asking %v: %v", got, f.asked, err)
+	}
+}

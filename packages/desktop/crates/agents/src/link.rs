@@ -70,11 +70,12 @@ pub fn connect_with(sock: &Path, token: Option<String>, peer: Peer, log: Option<
     (Outbox(out), rx)
 }
 
-// Only the long-lived reader below dispatches browser requests. One-shot
-// lookups use hello directly and must never become a browser route.
+// Only the long-lived reader below dispatches browser requests, this Mac's
+// agents' and a host's. One-shot lookups use hello directly and must never
+// become a browser route.
 fn serving_hello(token: Option<&str>, peer: Peer) -> Value {
     let mut message = hello(token, peer);
-    if peer == Peer::ThisMac
+    if peer != Peer::Cloud
         && cfg!(any(feature = "browser", target_os = "windows", target_os = "macos"))
         && let Some(caps) = message["caps"].as_array_mut()
     {
@@ -555,16 +556,18 @@ mod tests {
     }
 
     #[test]
-    fn browser_requests_are_local_and_require_an_in_app_browser() {
+    fn browser_requests_come_from_this_mac_and_hosts_and_require_an_in_app_browser() {
         let mut local = CAPS.to_vec();
         local.extend(["cloud.v1", "boat.v1"]);
         if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
             local.push("browser.v1");
         }
         assert_eq!(serving_hello(None, Peer::ThisMac)["caps"], json!(local));
-        assert!(!hello(None, Peer::ThisMac)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
-        for peer in [Peer::Host, Peer::Cloud] {
-            assert!(!serving_hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1"));
+        let offers = |hello: Value| hello["caps"].as_array().unwrap().iter().any(|c| c == "browser.v1");
+        assert_eq!(offers(serving_hello(None, Peer::Host)), cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")));
+        assert!(!offers(serving_hello(None, Peer::Cloud)));
+        for peer in [Peer::ThisMac, Peer::Host] {
+            assert!(!offers(hello(None, peer)), "a one-shot lookup takes no requests");
         }
     }
 

@@ -193,9 +193,11 @@ impl Page {
         sink: impl Fn(Event) + 'static,
     ) -> Result<Self, Error> {
         engine::start().map_err(Error)?;
-        let context = match reach {
-            Some(reach) => Some(engine::context(reach)),
-            None => private.then(engine::private_context),
+        let context = match (reach, private) {
+            (Some(reach), true) => Some(engine::private_reaching(reach)),
+            (Some(reach), false) => Some(engine::context(reach)),
+            (None, true) => Some(engine::private_context()),
+            (None, false) => None,
         }
         .transpose()
         .map_err(Error)?;
@@ -225,7 +227,12 @@ impl Page {
             input: Cell::new(None),
             pace: Default::default(),
         });
-        let browser = open(url, &shared, context.as_ref())?;
+        shared.control.steer.set_far(reach.is_some());
+        let browser = open(url, &shared, context.as_ref()).inspect_err(|_| {
+            if let Some(context) = &context {
+                engine::release(context);
+            }
+        })?;
         engine::PAGES.set(engine::PAGES.get() + 1);
         Ok(Self { browser: RefCell::new(browser), shared, context })
     }
@@ -540,6 +547,9 @@ impl Drop for Page {
     fn drop(&mut self) {
         if let Some(host) = self.host() {
             host.close_browser(1);
+        }
+        if let Some(context) = &self.context {
+            engine::release(context);
         }
         engine::PAGES.set(engine::PAGES.get().saturating_sub(1));
     }

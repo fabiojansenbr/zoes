@@ -24,6 +24,9 @@ impl Request {
 /// The name of the request that stops the one sharing its id. It gets no answer of its own.
 pub const CANCEL: &str = "browser_cancel";
 
+/// What a desktop that doesn't show the calling chat answers. pocketd then asks the next desktop, by these words.
+pub const NOT_SHOWN: &str = "Show the calling chat on this desktop first";
+
 /// The one answer a request is owed. pocketd keeps the chat's next request back until it comes, so work dropped
 /// partway still answers.
 pub struct Reply {

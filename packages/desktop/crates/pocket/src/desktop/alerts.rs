@@ -152,7 +152,8 @@ impl Desktop {
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
             #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-            Event::Browser(req) if host.is_none() => return self.browser_request(req, window, cx),
+            Event::Browser(req) => return self.browser_request(req, window, cx),
+            #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
             Event::Browser(_) => return,
             Event::Setup(setup) => return self.on_project_setup(setup, window, cx),
             Event::Registry(list) => return self.on_registry(host, list, cx),
@@ -162,11 +163,11 @@ impl Desktop {
             Event::Down => {
                 if host.is_none() {
                     self.fleet.hosts.unreachable();
-                    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-                    {
-                        self.disconnect_browser(cx);
-                        self.clear_private(cx);
-                    }
+                }
+                #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+                {
+                    self.disconnect_browser(host, cx);
+                    self.clear_private(host, cx);
                 }
                 return;
             }
@@ -239,11 +240,9 @@ impl Desktop {
             self.sim_reconnected();
         }
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-        if host.is_none() {
-            self.rest_browsers();
-        }
+        self.rest_browsers();
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-        if host.is_none() && listed.is_some() {
+        if listed.is_some() {
             self.release_closed_browsers(cx);
             self.prune_private(cx);
         }

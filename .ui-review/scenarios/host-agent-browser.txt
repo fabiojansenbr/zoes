@@ -1,0 +1,9 @@
+# devbox's agent opens its own localhost in the browser beside its chat on this machine.
+fixture sessions
+env FIXTURE_HOST_FILES=1 FIXTURE_HOST_AGENTS=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_HOST_BROWSER=1
+wait 1500
+click #aside-tree://devbox/home/dev/code/app-android-search
+wait 6000
+shot host-agent-browser
+wait 8000
+shot host-agent-browser-after

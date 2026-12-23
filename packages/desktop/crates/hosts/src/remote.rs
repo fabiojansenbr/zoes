@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::Shutdown;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -377,6 +377,21 @@ impl Client {
         self.fs("fs.write", json!({"path": self.host_path(path), "data": STANDARD.encode(data), "create": create})).map(drop)
     }
 
+    /// Copies the file `from` on this machine into `folder` of pocketd's own folder on the host, under the name it has
+    /// here; its path there.
+    pub fn send_file(&self, from: &Path, folder: &str) -> io::Result<String> {
+        let name = from.file_name().and_then(|n| n.to_str()).ok_or(ErrorKind::InvalidInput)?;
+        let pocket = match self.pocket_dir() {
+            Some(dir) => dir,
+            None => pocket_dir(&self.status()?),
+        };
+        let dir = format!("{pocket}/{folder}");
+        self.mkdir(&dir, true)?;
+        let to = format!("{dir}/{name}");
+        self.write(&to, &std::fs::read(from)?, true)?;
+        Ok(to)
+    }
+
     /// Adds what zstd `frame` decodes to at the end of `path`; needs `fs.append.v1`.
     pub fn append_frame(&self, path: &str, frame: &[u8]) -> io::Result<()> {
         self.fs("fs.append", json!({"path": self.host_path(path), "data": STANDARD.encode(frame)})).map(drop)
@@ -631,6 +646,35 @@ mod tests {
         assert_eq!(client.home().unwrap(), "/home/dev");
         std::fs::remove_file(&sock).unwrap();
         assert_eq!(client.home().unwrap(), "/home/dev");
+    }
+
+    #[test]
+    fn a_file_sent_to_the_host_lands_in_pocketds_own_folder_under_its_name() {
+        let sock = temp_sock("send-file");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let (tx, asked) = mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                let (tx, mut writer) = (tx.clone(), stream.try_clone().unwrap());
+                std::thread::spawn(move || {
+                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                        let op: Value = serde_json::from_str(&line).unwrap();
+                        let status = json!({"ev": "status", "status": {"userHome": "/home/dev", "home": "/home/dev/.zoes"}});
+                        let reply = if op["op"] == "status" { status } else { json!({"id": op["id"], "ev": "ok"}) };
+                        tx.send(op).unwrap();
+                        writeln!(writer, "{reply}").unwrap();
+                    }
+                });
+            }
+        });
+        let file = std::env::temp_dir().join(format!("hr-shot-{}.png", std::process::id()));
+        std::fs::write(&file, "png").unwrap();
+        let there = Client::new("devbox", sock.clone()).send_file(&file, "attachments/browser").unwrap();
+        assert_eq!(there, format!("/home/dev/.zoes/attachments/browser/hr-shot-{}.png", std::process::id()));
+        let ops: Vec<Value> = asked.try_iter().filter(|op| op["op"] != "status").collect();
+        assert_eq!((&ops[0]["op"], &ops[0]["path"]), (&json!("fs.mkdir"), &json!("/home/dev/.zoes/attachments/browser")));
+        assert_eq!((&ops[1]["path"], &ops[1]["data"]), (&json!(there), &json!(STANDARD.encode("png"))));
+        let _ = (std::fs::remove_file(file), std::fs::remove_file(sock));
     }
 
     #[test]

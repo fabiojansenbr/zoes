@@ -1,4 +1,5 @@
-// Package browser routes an MCP request to the local desktop that owns the tab.
+// Package browser routes an MCP request to the desktop that owns the tab: one on
+// this machine, or one that linked to it as a host.
 // Requests never go through the shared event stream or the transcript store.
 package browser
 
@@ -37,6 +38,10 @@ const Cancel = "browser_cancel"
 
 // The desktop went with the request in hand, so nobody knows how far it got.
 const gone = "The browser desktop disconnected before confirming this, so it may still have taken effect"
+
+// NotShown is what a desktop answers when it doesn't show the calling chat, so
+// the tab or card belongs on another. The desktops send these words.
+const NotShown = "Show the calling chat on this desktop first"
 
 type pending struct {
 	desktop *Desktop
@@ -110,6 +115,9 @@ func (b *Bridge) settle(id string, p pending, result Result) {
 	p.reply <- result
 }
 
+// Call asks the desktop holding agent's tab first, then each other one once, the
+// last to connect first, until one shows the chat. A secret's fill goes only to
+// the desktop that approved it.
 func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
 	timeout := 15 * time.Second
 	if tool == "browser_open" || tool == "request_secret" {
@@ -117,13 +125,32 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	b.mu.Lock()
+	desktops := slices.Clone(b.desktops)
+	owner := b.owners[agent]
+	b.mu.Unlock()
+	if len(desktops) == 0 {
+		return nil, errors.New("Open this chat in the Zoes desktop app, up to date, on this computer or one linked to it")
+	}
+	slices.Reverse(desktops)
+	if i := slices.Index(desktops, owner); i > 0 {
+		desktops = slices.Insert(slices.Delete(desktops, i, i+1), 0, owner)
+	}
+	var value json.RawMessage
+	err := errors.New(NotShown)
+	for _, d := range desktops {
+		if value, err = b.ask(ctx, d, agent, tool, args); err == nil || err.Error() != NotShown || tool == "use_secret" {
+			break
+		}
+	}
+	return value, err
+}
+
+// ask sends one request to d, or for a fill to the desktop that approved it.
+func (b *Bridge) ask(ctx context.Context, d *Desktop, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
 	deadline, _ := ctx.Deadline()
 	req := Request{"browser.request", rand.Text(), agent, tool, args, deadline.UnixMilli()}
 	b.mu.Lock()
-	if len(b.desktops) == 0 {
-		b.mu.Unlock()
-		return nil, errors.New("Open this chat on a local Zoes desktop with browser control")
-	}
 	if b.busy[agent] {
 		b.mu.Unlock()
 		return nil, errors.New("Wait for this chat's browser request to finish")
@@ -138,7 +165,6 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		Ref   string `json:"secretRef"`
 		Scope string `json:"scope"`
 	}
-	d := b.owners[agent]
 	if tool == "use_secret" || tool == "request_secret" {
 		if json.Unmarshal(args, &target) != nil {
 			b.mu.Unlock()
@@ -154,12 +180,9 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 			delete(b.approvals, target.Ref)
 		}
 	}
-	if d == nil {
-		d = b.desktops[len(b.desktops)-1]
-		// Navigation may time out with a usable tab still on this desktop.
-		if tool == "browser_open" {
-			b.owners[agent] = d
-		}
+	// Navigation may time out with a usable tab still on this desktop.
+	if tool == "browser_open" {
+		b.owners[agent] = d
 	}
 	reply := make(chan Result, 1)
 	b.waiting[req.ID] = pending{desktop: d, agent: agent, reply: reply}
@@ -190,7 +213,8 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 	case <-d.Done:
 		return nil, errors.New(gone)
 	case result := <-reply:
-		if tool == "browser_stop" || result.Error == "Use browser_open first" {
+		// A desktop that doesn't show the chat can still hold its tab: only opening one elsewhere moves it.
+		if tool == "browser_stop" || result.Error == "Use browser_open first" || result.Error == NotShown && tool == "browser_open" {
 			b.mu.Lock()
 			delete(b.owners, agent)
 			b.mu.Unlock()
