@@ -568,8 +568,13 @@ impl Desktop {
                     page.set_picking(false);
                 }
             }
-            // The view draws the newest frame.
-            web::Event::Painted => {}
+            // Only the views drawing the page show its new frame, so the rest of the window keeps its drawing. A page
+            // no view draws yet redraws the window, as any other event does.
+            web::Event::Painted => {
+                if self.browsers.redraw_page(id, window, cx) {
+                    return;
+                }
+            }
             web::Event::Dialog { kind, message, reply } => self.ask_in_tab(id, ask::Asking::Dialog { kind, message, reply }, cx),
             web::Event::DialogGone => self.dialog_gone(id, cx),
             web::Event::Media { origin, camera, microphone, reply } => self.ask_in_tab(id, ask::Asking::Media { origin, camera, microphone, reply }, cx),

@@ -653,6 +653,26 @@ impl Desktop {
     }
 }
 
+impl super::Browsers {
+    /// Redraws the views drawing tab `id`'s page, and nothing else. False if none draws it yet.
+    pub(super) fn redraw_page(&self, id: u64, window: &Window, cx: &App) -> bool {
+        let Some(page) = self.tabs.get(&id).and_then(|b| b.page.as_ref()) else { return false };
+        let mut drawn = false;
+        for slot in self.panes.values().chain(&self.preview.pane) {
+            if draws(slot.view.read(cx).look.as_ref().and_then(|l| l.page.as_ref()), page) {
+                window.redraw_view(slot.view.entity_id());
+                drawn = true;
+            }
+        }
+        drawn
+    }
+}
+
+/// Whether a view holding `held` draws `page`.
+fn draws<T>(held: Option<&Weak<T>>, page: &Rc<T>) -> bool {
+    held.is_some_and(|held| held.ptr_eq(&Rc::downgrade(page)))
+}
+
 /// Whether a page drawn at `page` sits under any of `covers`, and so must park.
 fn covered(covers: &[Bounds<Pixels>], page: Bounds<Pixels>) -> bool {
     covers.iter().any(|c| c.intersects(&page))
@@ -660,8 +680,17 @@ fn covered(covers: &[Bounds<Pixels>], page: Bounds<Pixels>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::covered;
+    use super::{covered, draws};
     use gpui_kit::{Bounds, point, px, size};
+    use std::rc::Rc;
+
+    #[test]
+    fn a_view_draws_only_the_page_it_holds() {
+        let (page, other) = (Rc::new(1), Rc::new(1));
+        assert!(draws(Some(&Rc::downgrade(&page)), &page));
+        assert!(!draws(Some(&Rc::downgrade(&other)), &page), "another tab's page");
+        assert!(!draws(None, &page), "a view whose page is parked");
+    }
 
     #[test]
     fn a_page_parks_under_a_toast_and_stays_beside_one() {
