@@ -4,7 +4,7 @@ const columns: [string, [string, string][]][] = [
 	["Product", [["Features", "/#features"], ["Download", "/#download"], ["iPhone beta", "/download/ios"], ["Alternatives", "/alternatives/"]]],
 	["Docs", [["Get started", "/docs/"], ["Install Zoes", "/docs/install"], ["Supported agents", "/docs/agents"], ["Command line", "/docs/cli"]]],
 	["Blog", [["All posts", "/blog/"], ["Parallel agents", "/blog/run-multiple-claude-code-agents-in-parallel"], ["Remote sessions", "/blog/move-claude-code-session-to-remote-server"], ["RSS feed", "/blog/rss.xml"]]],
-	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", `${repo}/blob/main/CHANGELOG.md`], ["Support", "/support"]]],
+	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", "/changelog"], ["Support", "/support"]]],
 ];
 ---
 <footer class:list={["s-footer", { "s-footer-home": Astro.url.pathname === "/" }]}>

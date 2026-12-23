@@ -3,7 +3,7 @@
  * The site's top bar, on every page that loads /site.css. `current` marks the section the page is in.
  * Frozen after phase 1 (docs/plans/2026-12-15-web-redesign.md).
  */
-type Props = { current?: "home" | "docs" | "blog" };
+type Props = { current?: "home" | "docs" | "blog" | "changelog" };
 const { current } = Astro.props;
 const at = (section: Props["current"]) => (section === current ? "page" : undefined);
 ---
@@ -16,7 +16,7 @@ const at = (section: Props["current"]) => (section === current ? "page" : undefi
 				<li><a href="/#features">Features</a></li>
 				<li><a href="/docs/" aria-current={at("docs")}>Docs</a></li>
 				<li><a href="/blog/" aria-current={at("blog")}>Blog</a></li>
-				<li><a href="https://github.com/usezoes/zoes/blob/main/CHANGELOG.md">Changelog</a></li>
+				<li><a href="/changelog" aria-current={at("changelog")}>Changelog</a></li>
 			</ul>
 		</nav>
 		<div class="s-nav-end">

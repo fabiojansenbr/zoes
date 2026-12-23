@@ -1,0 +1,94 @@
+---
+import { icon, machinePill, repoTile, statusGlyph } from "../lib/ui.js";
+
+const sessions = [
+	{ title: "Update sidebar", state: "working" },
+	{ title: "Fix session restore", state: "done" },
+	{ title: "Update the docs", state: "working" },
+];
+const groups = [
+	{ label: "Project", rows: [["Zoes", 0, 1], ["Website", 2]] },
+	{ label: "Status", rows: [["Working", 0, 2], ["Done", 1]] },
+	{ label: "None", rows: [["", 0, 1, 2]] },
+] as const;
+---
+<div class="session-groups z-ui" role="group" aria-label="Try grouping sessions">
+	<div class="z-window">
+		<span class="z-lights"><i></i><i></i><i></i></span>
+		<div class="z-side-top"><Fragment set:html={machinePill()} /><Fragment set:html={icon("inbox", 17, "text-2")} /></div>
+		<div class="z-row new"><Fragment set:html={icon("compose")} />New session</div>
+		<div class="z-section-head">Sessions <Fragment set:html={icon("arrow-down-wide-narrow")} /></div>
+		<div aria-live="polite">
+			{groups.map(({ rows }, i) => (
+				<div class="list" hidden={i !== 0}>
+					{rows.map(([label, ...indices]) => (
+						<>
+							{label && <div class="z-row"><Fragment set:html={i === 0 ? repoTile(label) : icon("chevron-down")} />{label}</div>}
+							{indices.map(j => (
+								<div class="z-row z-wt"><span class="z-slot" set:html={statusGlyph(sessions[j].state)} />{sessions[j].title}</div>
+							))}
+						</>
+					))}
+				</div>
+			))}
+		</div>
+	</div>
+	<div class="z-menu z-pop" role="group" aria-label="Group by">
+		<div class="z-menu-label">Group by</div>
+		{groups.map(({ label }, i) => (
+			<button type="button" class="z-menu-row" aria-pressed={i === 0}>
+				<span class="z-grow">{label}</span><Fragment set:html={icon("check")} />
+			</button>
+		))}
+	</div>
+</div>
+
+<script>
+	const options = document.querySelectorAll(".session-groups button");
+	const lists = document.querySelectorAll<HTMLElement>(".session-groups .list");
+	options.forEach((option, index) => option.addEventListener("click", () => {
+		options.forEach((button, i) => {
+			button.setAttribute("aria-pressed", String(i === index));
+			lists[i].hidden = i !== index;
+		});
+	}));
+</script>
+
+<style>
+	.session-groups {
+		container-type: inline-size;
+		margin-top: 24px;
+		border-radius: var(--site-radius);
+		overflow: hidden;
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		background: var(--site-grain), url("/orbit/moon.webp") center bottom / 100% auto no-repeat,
+			radial-gradient(ellipse at 90% 90%, #ffce98, transparent 58%), linear-gradient(150deg, #9584eb, #dab5ff 50%, #ffb1bc);
+	}
+	.z-window {
+		flex-direction: column;
+		padding: 0 12px 16px;
+		margin: 30px 0 -6px;
+		width: min(48%, 302px);
+		min-height: 298px;
+		border-radius: 16px;
+		background: #19171ff5;
+	}
+	.z-side-top { justify-content: space-between; padding: 0 14px 0 86px; }
+	.new { margin-top: 5px; background: var(--z-fill-3); padding-inline: 11px; }
+	.z-section-head { justify-content: space-between; text-transform: uppercase; letter-spacing: .05em; padding-right: 24px; }
+	.z-menu { width: min(28%, 170px); margin-left: -18px; background: #231f2afa; box-shadow: 0 10px 24px #230e4299, inset 0 0 0 1px #ffffff30; }
+	button { border: 0; background: none; text-align: left; font-family: inherit; cursor: pointer; height: 38px; }
+	button:hover { background: var(--z-fill-2); }
+	button[aria-pressed="true"] { background: var(--z-fill-4); }
+	button[aria-pressed="false"] :global(.z-icon) { visibility: hidden; }
+	@container (width < 500px) {
+		.z-window { width: 70%; padding-inline: 7px; margin-top: 20px; }
+		.z-menu { width: 32%; margin-left: -26px; }
+		.z-menu-row { gap: 2px; padding-inline: 6px; }
+		.z-side-top { padding-right: 38px; }
+		.z-side-top :global(.z-icon:last-child) { display: none; }
+		.z-wt { padding-left: 6px; }
+	}
+</style>

@@ -1,0 +1,179 @@
+---
+import Head from "../components/Head.astro";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import { releases } from "./_releases";
+import { icon } from "../lib/ui.js";
+import { formatDate } from "./blog/_posts";
+import changelog from "../../../../CHANGELOG.md?raw";
+
+const repo = "https://github.com/usezoes/zoes";
+
+const changes = (version: string) => {
+	const section = changelog.split(`## ${version}\n`)[1].split("\n## ")[0];
+	return Array.from(section.matchAll(/^- (?:\w+\(\w+\): )?(.+) \(#(\d+)\): /gm), ([, text, pr]) => ({
+		text: text[0].toUpperCase() + text.slice(1), pr,
+	}));
+};
+---
+<!doctype html>
+<html lang="en">
+<head>
+	<Head title="Changelog – Zoes" path="/changelog" themeColor="#0c0913"
+		description="New features, improvements, and fixes in each release of Zoes.">
+		<link rel="stylesheet" href="/site.css">
+		{["base", "status", "window", "sidebar"].map(name => <link rel="stylesheet" href={`/ui/${name}.css`} />)}
+	</Head>
+</head>
+<body>
+	<SiteNav current="changelog" />
+	<main id="main">
+		<header class="hero">
+			<svg class="stars" aria-hidden="true">
+				<pattern id="stars" width="431" height="317" patternUnits="userSpaceOnUse" fill="#fff1ec">
+					{Array.from({ length: 48 }, (_, i) => (
+						<circle cx={i * 157 % 431} cy={i * i * 73 % 317} r={i % 5 ? .8 : 1.3} opacity={.4 + .27 * Math.cos(i)} />
+					))}
+				</pattern>
+				<rect width="100%" height="100%" fill="url(#stars)" />
+				<path id="spark" d="M0 -8Q1 -1 6 0Q1 1 0 8Q-1 1 -6 0Q-1 -1 0 -8" fill="#fff1ec" />
+				<use href="#spark" x="10%" y="64%" />
+				<use href="#spark" x="42%" y="29%" />
+				<use href="#spark" x="83%" y="51%" />
+			</svg>
+			<div class="wrap intro">
+				<h1>Changelog</h1>
+				<p>New features, improvements, and fixes in Zoes.</p>
+				<div class="crew" aria-hidden="true">
+					<img src="/orbit/plan.webp" alt="" class="plan">
+					<img src="/orbit/write.webp" alt="" class="write">
+					<img src="/orbit/zoes.webp" alt="" class="zoe">
+					<svg viewBox="0 0 300 130" fill="none">
+						<path d="M2 128C75 121 129 65 95 63S79 162 245 35" stroke="#edceff" stroke-opacity=".53" stroke-width="1.5" stroke-dasharray="5 6" />
+						<image href="/orbit/shuttle.webp" x="227" y="5" width="74" height="37" transform="rotate(-33 264 23)" />
+					</svg>
+				</div>
+			</div>
+		</header>
+		<section aria-label="Releases" class="wrap">
+			{releases.map(({ version, date, title, summary, Demo }, i) => {
+				const notes = changes(version);
+				return (
+					<article id={`v${version}`}>
+						<header>
+							<a href={`#v${version}`}>v{version}</a>
+							{i === 0 && <span>Latest</span>}
+							<time datetime={date}>{formatDate(date, true)}</time>
+						</header>
+						<div class="entry">
+							<h2>{title}</h2>
+							<p>{summary}</p>
+							{Demo && <Demo />}
+							{notes.length > 1 && (
+								<details>
+									<summary>All {notes.length} changes <Fragment set:html={icon("chevron-down", 16)} /></summary>
+									<ul>
+										{notes.map(({ text, pr }) => <li>{text} <a href={`${repo}/pull/${pr}`}>#{pr}</a></li>)}
+									</ul>
+								</details>
+							)}
+						</div>
+					</article>
+				);
+			})}
+			<a class="older" href={`${repo}/blob/main/CHANGELOG.md`}>Earlier releases on GitHub <Fragment set:html={icon("external", 16)} /></a>
+		</section>
+	</main>
+	<SiteFooter />
+</body>
+</html>
+
+<style>
+	:root {
+		--site-bg: #0d0c11;
+		--site-glass: #0d0c11dc;
+		--site-ink: #fcfaff;
+		--site-body: #c2becd;
+		--site-muted: #a6a1b4;
+		--lilac: #d3b5fc;
+		background: var(--site-bg);
+	}
+	:global(.s-nav-links a[aria-current]) { color: var(--lilac); }
+	:global(.s-nav .s-btn-primary) { background: var(--lilac); }
+	:global(.s-nav .s-btn-primary:hover) { background: var(--site-ink); }
+	.wrap { width: min(960px, 100% - 2 * var(--site-gutter)); margin-inline: auto; }
+	.hero {
+		position: relative;
+		margin-top: calc(-1 * var(--site-nav-h));
+		padding-top: var(--site-nav-h);
+		border-bottom: 1px solid #d3b5fc33;
+		background: var(--site-grain), radial-gradient(ellipse 45% 96% at 73% 110%, #805291, transparent),
+			radial-gradient(ellipse 84% 120% at 62% 108%, #392e69, transparent), #0c0918;
+	}
+	.stars { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .8; }
+	.intro { position: relative; padding-block: clamp(60px, 6vw, 88px) clamp(54px, 5vw, 76px); }
+	h1, h2 { margin: 0; font-weight: 580; color: var(--site-ink); }
+	h1 { font-size: 76px; line-height: 1; letter-spacing: -.055em; }
+	p { margin: 12px 0 0; text-wrap: pretty; }
+	.intro p { font-size: 19px; letter-spacing: -.015em; color: #dad5e9; margin-top: 18px; }
+	.crew { position: absolute; right: 0; bottom: 0; width: 40%; aspect-ratio: 1.7; clip-path: inset(-25% -50% 0); }
+	.crew > * { position: absolute; }
+	.zoe { width: 81%; bottom: -34%; left: 10%; rotate: -6deg; }
+	.plan { width: 50%; bottom: -18%; left: -12%; rotate: -14deg; }
+	.write { width: 50%; bottom: -16%; right: -13%; rotate: 4deg; }
+	.crew svg { width: 65%; left: -32%; top: -4%; }
+	section { padding-top: clamp(44px, 5vw, 72px); }
+	article { display: grid; grid-template-columns: 22% 1fr; position: relative; }
+	article::before { content: ""; position: absolute; top: 18px; bottom: -18px; left: 22%; width: 1px; background: var(--site-line-strong); }
+	article:last-of-type::before { bottom: 0; background: linear-gradient(var(--site-line-strong), transparent); }
+	article header { display: flex; align-content: flex-start; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 5px; }
+	a { text-decoration: none; }
+	a:hover { text-decoration: underline; }
+	article header a { font: 520 17px/26px var(--site-mono); color: var(--site-ink); letter-spacing: -.04em; }
+	article header span { padding: 2px 9px; background: #70e6c416; color: #89ebce; font-size: 12px; line-height: 18px; font-weight: 540; border-radius: 20px; }
+	time { width: 100%; color: var(--site-muted); font-size: 14px; }
+	.entry { position: relative; padding: 0 0 60px clamp(28px, 4vw, 56px); }
+	.entry::before { content: ""; position: absolute; top: 13px; left: -4.5px; border-radius: 50%; width: 10px; height: 10px; background: #777284; box-shadow: 0 0 0 5px var(--site-bg); }
+	article:first-child .entry::before { background: var(--lilac); box-shadow: 0 0 0 5px #31243f, 0 0 22px #b98af78c; }
+	h2 { letter-spacing: -.035em; font-size: 30px; line-height: 1.2; text-wrap: balance; }
+	.entry p { font-size: 17px; line-height: 1.6; letter-spacing: -.01em; }
+	summary, .older { display: flex; align-items: center; gap: 7px; width: fit-content; min-height: 44px; color: var(--lilac); cursor: pointer; font-size: 15px; font-weight: 520; }
+	summary { margin-top: 10px; }
+	summary::-webkit-details-marker { display: none; }
+	summary:hover { color: white; }
+	details[open] :global(.z-icon) { transform: rotate(180deg); }
+	ul { padding-left: 20px; margin: 4px 0 0; font-size: 15px; }
+	li + li { margin-top: 8px; }
+	li::marker, li a { color: var(--site-muted); }
+	.older { margin-inline: auto; }
+	@media (max-width: 960px) {
+		.stars use { display: none; }
+		h1 { font-size: 56px; }
+		.intro p { max-width: 52%; font-size: 16px; }
+		article { grid-template-columns: 25% 1fr; }
+		article::before { left: 25%; }
+		h2 { font-size: 26px; }
+	}
+	@media (max-width: 720px) {
+		article { display: block; }
+		article::before, .entry::before { display: none; }
+		article + article { padding-top: 32px; border-top: 1px solid var(--site-line-strong); }
+		article header { padding: 0; margin-bottom: 14px; }
+		article header a { font-size: 15px; }
+		time { width: auto; margin-left: auto; font-size: 13px; }
+		.entry { padding: 0 0 30px; }
+		.entry p { font-size: 16px; margin-top: 9px; }
+		.intro { padding-block: 44px; }
+		h1 { font-size: 48px; }
+		h2 { font-size: 24px; }
+		.crew { width: 41%; right: 2%; }
+		.crew svg { top: -24%; left: -15%; }
+	}
+	@media (max-width: 540px) {
+		.intro { padding: 40px 0 132px; text-align: center; }
+		.intro p { max-width: none; margin-top: 12px; text-wrap: balance; }
+		.crew { right: 50%; translate: 50%; width: 220px; height: 140px; }
+		.crew svg { width: 50%; left: -22%; top: 12%; }
+		section { padding-top: 32px; }
+	}
+</style>

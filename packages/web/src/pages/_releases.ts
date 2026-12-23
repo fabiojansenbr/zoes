@@ -1,0 +1,30 @@
+import SessionGroups from "../components/SessionGroups.astro";
+
+export const releases = [
+	{
+		version: "0.1.104", date: "2026-12-23",
+		title: "A more flexible sidebar",
+		summary: "Start a new session at the top of the sidebar. Group sessions by project or status, or keep them in one list. Zoes remembers your choice.",
+		Demo: SessionGroups,
+	},
+	{
+		version: "0.1.103", date: "2026-12-22",
+		title: "Windows updates are back",
+		summary: "We fixed a signing issue that kept Windows builds out of the last three releases.",
+	},
+	{
+		version: "0.1.102", date: "2026-12-22",
+		title: "Test on multiple devices in Simulator",
+		summary: "Drop your app onto a device to install it, record a test on one screen and replay it on another. Pin a note directly on a screen to show your agent what to fix.",
+	},
+	{
+		version: "0.1.101", date: "2026-12-19",
+		title: "Dictate a prompt",
+		summary: "Speak into the composer with Claude Code’s voice input. You can also preview HTML pages in a floating window without leaving the chat.",
+	},
+	{
+		version: "0.1.100", date: "2026-12-18",
+		title: "A browser beside your chat",
+		summary: "Your agent can open a site and test it while you watch. Click into the page to take over at any time.",
+	},
+];
