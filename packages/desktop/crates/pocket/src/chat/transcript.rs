@@ -175,7 +175,9 @@ pub(crate) struct View {
 
 impl View {
     pub(crate) fn new(agent: &str, creates: Entity<Creates>, diagrams: Entity<Diagrams>, cx: &mut Context<Self>) -> Self {
-        let list = ListState::new(0, ListAlignment::Bottom, px(320.));
+        // Rows stack from the top, so a chat shorter than the pane reads from the top down; following the tail keeps the
+        // end in sight once it fills the pane.
+        let list = ListState::new(0, ListAlignment::Top, px(320.));
         list.set_follow_mode(FollowMode::Tail);
         let scrolled = Rc::new(Cell::new(None));
         let wheeled = Rc::new(Cell::new(None));
@@ -190,9 +192,10 @@ impl View {
             let told = Cell::new(None);
             let this = cx.weak_entity();
             move |e, _, cx| {
-                scrolled.set(Some(!e.is_scrolled));
+                // Aligned to the top, the list keeps a top row even at its end, so `is_scrolled` can't tell.
+                scrolled.set(Some(e.is_at_end));
                 wheeled.set(Some(Instant::now()));
-                let away = e.is_scrolled;
+                let away = !e.is_at_end;
                 let (mut last, mut was) = (told.get(), at_top.get());
                 let (tell, reached) = (tells_scroll(&mut last, away, popover_open.get()), reaches_top(&mut was, e.visible_range.start == 0));
                 told.set(last);
@@ -304,8 +307,9 @@ impl View {
         f32::from(self.list.max_offset_for_scrollbar().y + self.list.scroll_px_offset_for_scrollbar().y).max(0.)
     }
 
-    /// The row at the top of the viewport and how far into it. At its end the list keeps no top row, so it's found
-    /// from the end, by the heights last laid out: render runs before the list remeasures the rows that changed.
+    /// The row at the top of the viewport and how far into it. Told to follow its tail, the list keeps no top row until
+    /// it next lays out, so it's found from the end, by the heights last laid out: render runs before the list
+    /// remeasures the rows that changed.
     pub(super) fn top_row(&self) -> (usize, f32) {
         let (top, count) = (self.list.logical_scroll_top(), self.list.item_count());
         if top.item_ix < count {
