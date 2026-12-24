@@ -214,9 +214,6 @@ mod tests {
             priority: 0,
             labels: Vec::new(),
             picked: String::new(),
-            filed_by: String::new(),
-            filed_by_name: String::new(),
-            filed_run_at: 0,
         }
     }
 

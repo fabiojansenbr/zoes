@@ -30,7 +30,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use workspace::{Doc, Tab};
 
-mod bots;
 mod script;
 mod serve;
 
@@ -821,11 +820,6 @@ const STEPS: &[(&str, Step)] = &[
         });
     }),
     ("automations-webhook-editor", |d, window, cx| d.edit_automation(Some("au5"), window, cx)),
-    ("bots", |d, window, cx| d.open_bots(window, cx)),
-    // FIXTURE_FIRST_RUN's new bots: Scout's first message is running, Nova's got no reply.
-    ("bot-scout", |d, window, cx| d.open_bot("bot_scout", window, cx)),
-    ("bot-nova", |d, window, cx| d.open_bot("bot_nova", window, cx)),
-    // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
     ("sessions-panel", |d, _, cx| {
         d.show_panel(workspace::Panel::Sessions, cx);
     }),
@@ -902,13 +896,9 @@ const STEPS: &[(&str, Step)] = &[
         let menu = crate::desktop::chrome::RowMenu::Session(id);
         d.on_menu_event(crate::sidebar::row_menu::MenuEvent::Context(menu, point(px(1200.), px(150.))), window, cx);
     }),
-    // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
-    ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),
-    // The Dev app-android's PM hired: a delegated session, so it opens inside its PM's chat and has no sidebar row.
-    ("bots-dev", |d, window, cx| d.delegated_open("fix-dev", window, cx)),
-    // A plain session waiting on the user, alone on app-ios's Local worktree: the Sessions panel's rows without a Bot.
+    // A session waiting on the user, alone on app-ios's Local worktree.
     ("focus-ios", |d, window, cx| d.focus_agent("ios", window, cx)),
-    // A plain Claude session (app-hook's), so the sidebar row and tab carry the Claude logo with no Bot anywhere.
+    // A Claude session (app-hook's), so the sidebar row and tab carry the Claude logo.
     ("focus-hook", |d, window, cx| d.focus_agent("hook", window, cx)),
     ("settings", |d, window, cx| d.open_settings(&crate::actions::OpenSettings, window, cx)),
     ("settings-appearance", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Appearance, cx))),
@@ -2278,9 +2268,8 @@ fn glob(pattern: &str, text: &str) -> bool {
     rest.len() >= last.len() && rest.ends_with(last)
 }
 
-/// Every named step: the screens', the input ones and the bots.v2 screens'.
 fn steps() -> impl Iterator<Item = &'static (&'static str, Step)> {
-    STEPS.iter().chain(INPUT_STEPS).chain(bots::STEPS)
+    STEPS.iter().chain(INPUT_STEPS)
 }
 
 fn step_names() -> impl Iterator<Item = &'static str> {
@@ -2660,10 +2649,7 @@ impl Capture {
     pub fn run(self, window: WindowHandle<Root>, cx: &mut App) {
         let desktop = window.read(cx).ok().and_then(|r| r.view().clone().downcast::<Desktop>().ok()).expect("desktop root");
         let window = AnyWindowHandle::from(window);
-        desktop.update(cx, |d, _| {
-            d.capturing = true;
-            d.agents.bots_enabled = true;
-        });
+        desktop.update(cx, |d, _| d.capturing = true);
         window.update(cx, |_, window, _| record_element_ids(window)).ok();
         cx.spawn(async move |cx| {
             settle(cx, window, &desktop, 1500).await;
@@ -2800,7 +2786,6 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
-    (d.bot_screens.selected, d.bot_screens.tab, d.bot_screens.panel, d.bot_screens.menu) = (None, Default::default(), None, None);
     d.screen = Screen::Sessions;
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);
@@ -3112,10 +3097,9 @@ mod tests {
     }
 
     #[test]
-    fn the_bots_table_is_searched_with_the_others() {
+    fn the_input_steps_are_searched_with_the_others() {
         assert!(steps().any(|(n, _)| *n == "session"));
         assert!(steps().any(|(n, _)| *n == "dump-store"));
-        assert!(steps().count() >= 418);
     }
 
     #[test]

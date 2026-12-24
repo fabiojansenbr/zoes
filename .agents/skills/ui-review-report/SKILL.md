@@ -22,8 +22,6 @@ Correlate the same item across UI, request, acknowledgement and stored state. Ve
 
 For Zoes desktop, read `.claude/skills/verify-zoes/SKILL.md` and the relevant recipe when present. Its normal driver uses a **fake pocketd**. For live verification use a separate real daemon, local test project, isolated desktop and an authorized worker. Keep the user's running app, daemon and sockets intact. On Linux use a private display and window screenshots if native capture is unavailable. An internal capture step that opens the destination cannot prove navigation.
 
-For example, test Bot Tasks by giving the bot a read-only lookup with an answer hidden from the prompt. Verify the actual delegation and child ID, the Start decision, status counts, a worker result against the source file and owner/bot comments on the same task. Compare Activity with returned events before and after reopening. Distinguish Tasks from Board. Adapt the checks to the feature.
-
 ## Judge the UI
 
 Inspect hierarchy, typography, spacing, affordances, clipping, focus, status clarity and stale content. For each issue describe the action, observed vs expected behavior, impact and evidence. Link the relevant steps. Mark a fix verified only after replaying it.

@@ -346,9 +346,6 @@ pub struct BoardView {
     pub project: Vec<String>,
     pub priority: Vec<u8>,
     pub label: Vec<String>,
-    /// Who filed: `you`, `bots` or `bot:<id>`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub filer: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub base: Vec<String>,
     /// The fields, by name, that rule their values out.
@@ -421,7 +418,6 @@ macro_rules! settings_fields {
             phone,
             privacy,
             sidebar,
-            bots,
             terminal,
             files,
             browser,
@@ -508,8 +504,6 @@ pub struct Store {
     pub privacy: prefs::Privacy,
     #[serde(deserialize_with = "lenient")]
     pub sidebar: prefs::Sidebar,
-    #[serde(deserialize_with = "lenient")]
-    pub bots: prefs::Bots,
     #[serde(deserialize_with = "lenient")]
     pub terminal: prefs::Terminal,
     #[serde(deserialize_with = "lenient")]

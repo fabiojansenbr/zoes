@@ -2,7 +2,7 @@ mod card;
 mod popover;
 pub(crate) mod question;
 
-use crate::bots::origin::{Origin, alert_title, origin, quiet_done, ticket_line};
+use crate::board::origin::{quiet_done, session_ticket, ticket_line};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Layout, Screen};
 use crate::status::{self, Status};
@@ -15,9 +15,8 @@ use question::Wizard;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use store::prefs::sidebar::InboxSort;
-use ui::Face;
 
-/// What the Inbox lists of `a`: Needs you, Failed, and Done, which never lists a ticket's session or a bot's chat (`quiet`).
+/// What the Inbox lists of `a`: Needs you, Failed, and Done, which never lists a ticket's session (`quiet`).
 pub(crate) fn noted(a: &Summary, quiet: &HashSet<String>) -> Option<Status> {
     crate::status::alert_status(a, quiet).filter(Status::alerting)
 }
@@ -49,10 +48,6 @@ pub(crate) struct Card {
     pub(crate) agent_name: String,
     pub(crate) title: String,
     pub(crate) delegated_by: Option<String>,
-    /// The bot that filed the ticket this card's session runs.
-    pub(crate) via: Option<String>,
-    /// The face of the bot whose own chat this card is, in place of its project's mark.
-    pub(crate) bot: Option<Face>,
     pub(crate) at: i64,
     pub(crate) body: Body,
 }
@@ -398,21 +393,9 @@ impl Desktop {
                 let status = noted(a, &quiet)?;
                 let asks = self.agents.pending.iter().filter(|p| p.agent_id == a.id).cloned().collect();
                 let path = self.project_path(&a.id, cx);
-                let mut project = basename(&path);
+                let project = basename(&path);
                 let retry = status == Status::Failed && self.activity_last_prompt(&a.id).is_some();
-                let (mut title, mut via, mut bot) = (status::title(a), None, None);
-                match origin(a, &self.agents) {
-                    Origin::Ticket { ticket, filer } => {
-                        title = ticket_line(ticket, None);
-                        via = filer.map(|f| f.label());
-                    }
-                    Origin::Bot(info) => {
-                        title = alert_title(&Origin::Bot(info), status, title);
-                        bot = Some(Face::decode(&info.avatar));
-                        project = if project.is_empty() { i18n::t("Bot chat").to_string() } else { project };
-                    }
-                    Origin::Plain => {}
-                }
+                let title = session_ticket(a, &self.agents).map_or_else(|| status::title(a), ticket_line);
                 Some(Card {
                     agent: a.id.clone(),
                     status,
@@ -422,8 +405,6 @@ impl Desktop {
                     agent_name: self.agent_name(&a.provider),
                     title,
                     delegated_by: status::is_child(a).then(|| self.agents.get(&a.parent).map(status::title)).flatten(),
-                    via,
-                    bot,
                     at: a.updated_at,
                     body: body(status, asks, &a.recap.said, self.chat_shown(&a.terminal_id), &a.error, retry),
                 })
@@ -496,8 +477,6 @@ mod tests {
             agent_name: "Claude".into(),
             title: String::new(),
             delegated_by: None,
-            via: None,
-            bot: None,
             at,
             body: Body::Done,
         }

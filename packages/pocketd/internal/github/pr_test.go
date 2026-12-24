@@ -361,3 +361,12 @@ func TestClosingIssuesComeFromTheThreadsAnswer(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestOnlyAPullRequestsLinkNamesOne(t *testing.T) {
+	if got := Ref("https://github.com/cli/cli/pull/9", 9); got != (proto.PRRef{Repo: "cli/cli", Number: 9}) {
+		t.Fatal(got)
+	}
+	if got := Ref("u", 9); got != (proto.PRRef{}) {
+		t.Fatal(got)
+	}
+}

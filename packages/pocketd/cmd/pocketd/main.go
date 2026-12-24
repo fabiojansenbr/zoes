@@ -16,7 +16,7 @@ import (
 	"pocketd/internal/lock"
 )
 
-const usage = "usage: pocketd serve [--home dir] | zoes <command> | run <cmd> [args...] | attach <id> | hook | guard <home> | pipe <cmd> [args...] | pair [--host h:p | --json [--name n]] | owner list|revoke <id> | devices [--json | rename <id> <name> | revoke <id>] | status [--json] | upgrade | stats [--since 7d] [--json] | daemon install | daemon uninstall [--force] | service install|uninstall|status [--json] [--label <name>] | --version | version --json | worktree list|create|remove | config set phone.maxAccess <ask|edits|auto> | config set restore.resumeAgents <true|false> | config set listen <auto|loopback> | config set ownerListen <off|ip:port> | config set port <1024-65535> | config set cloud.port <1024-65535> | config set phone.terminals <on|off> | config set push.relay <url> | push status [--json] | login [--api URL] [--force] | logout | skill install"
+const usage = "usage: pocketd serve [--home dir] | zoes <command> | run <cmd> [args...] | attach <id> | hook | pipe <cmd> [args...] | pair [--host h:p | --json [--name n]] | owner list|revoke <id> | devices [--json | rename <id> <name> | revoke <id>] | status [--json] | upgrade | stats [--since 7d] [--json] | daemon install | daemon uninstall [--force] | service install|uninstall|status [--json] [--label <name>] | --version | version --json | worktree list|create|remove | config set phone.maxAccess <ask|edits|auto> | config set restore.resumeAgents <true|false> | config set listen <auto|loopback> | config set ownerListen <off|ip:port> | config set port <1024-65535> | config set cloud.port <1024-65535> | config set phone.terminals <on|off> | config set push.relay <url> | push status [--json] | login [--api URL] [--force] | logout | skill install"
 
 // command is the name argv0 runs as, without the .exe Windows adds.
 func command(argv0 string) string {
@@ -85,10 +85,6 @@ func main() {
 		err = configSet(sock, config.Home(), os.Args[3], os.Args[4], os.Stdout)
 	case os.Args[1] == "hook":
 		err = hook(sock)
-	case os.Args[1] == "guard" && len(os.Args) == 3:
-		err = guard(sock, os.Args[2])
-	case os.Args[1] == "git-credential" && len(os.Args) == 3:
-		err = gitCredential(sock, os.Args[2], os.Stdin, os.Stdout, os.Stderr)
 	case slices.Equal(os.Args[1:], []string{"hold"}):
 		err = hold()
 	case os.Args[1] == "attach" && len(os.Args) == 3:

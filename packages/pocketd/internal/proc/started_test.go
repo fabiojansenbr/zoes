@@ -4,10 +4,6 @@ package proc
 
 import (
 	"os/exec"
-	"slices"
-	"strconv"
-	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -34,33 +30,5 @@ func TestAProcessStartTimeIsStableAndNamesThatProcess(t *testing.T) {
 	cmd.Wait()
 	if _, err := Started(pid); err == nil {
 		t.Fatal("a reaped process still has a start time")
-	}
-}
-
-// A Terminal's tree holds what its shell ran in the shell's own group, as a shell without job control runs it: a
-// chat's claude under `pocketd pipe`.
-func TestATreeHoldsWhatTheShellRanInItsOwnGroup(t *testing.T) {
-	cmd := exec.Command("sh", "-c", "sleep 30 & echo $!; wait")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { EndSession(cmd.Process.Pid, 0); cmd.Wait() }()
-	line := make([]byte, 32)
-	n, err := out.Read(line)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child, err := strconv.Atoi(strings.TrimSpace(string(line[:n])))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree, err := Tree(cmd.Process.Pid)
-	if err != nil || !slices.Contains(tree, cmd.Process.Pid) || !slices.Contains(tree, child) {
-		t.Fatalf("tree of %d = %v, %v; want it and its child %d", cmd.Process.Pid, tree, err, child)
 	}
 }

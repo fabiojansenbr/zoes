@@ -4,6 +4,7 @@ package github
 
 import (
 	"encoding/json"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,20 @@ func problemOf(err error) Problem {
 		return SignedOut
 	}
 	return ""
+}
+
+// Ref is the repository and number of the pull request at link; zero when it isn't one's link.
+func Ref(link string, number int) proto.PRRef {
+	u, err := url.Parse(link)
+	if err != nil {
+		return proto.PRRef{}
+	}
+	owner, rest, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	name, _, _ := strings.Cut(rest, "/")
+	if owner == "" || name == "" {
+		return proto.PRRef{}
+	}
+	return proto.PRRef{Repo: owner + "/" + name, Number: number}
 }
 
 type rollupEntry struct {

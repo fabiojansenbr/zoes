@@ -37,10 +37,7 @@ impl Desktop {
             return None;
         }
         let sessions = &self.terminals.read(cx).sessions;
-        // A bot working in a thread's folder has no card there.
-        let thread = self.store.is_scratch(tree);
-        let here =
-            |a: &Summary| !(thread && a.bot.is_some()) && sessions.get(&a.terminal_id).is_some_and(|s| self.place_of(&s.info, cx).as_deref() == Some(tree));
+        let here = |a: &Summary| sessions.get(&a.terminal_id).is_some_and(|s| self.place_of(&s.info, cx).as_deref() == Some(tree));
         only_terminal(&self.agents.list, here).map(str::to_string)
     }
 

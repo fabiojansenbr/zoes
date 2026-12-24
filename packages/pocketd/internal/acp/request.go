@@ -192,9 +192,7 @@ func (s *Session) ask(id json.RawMessage, req proto.PermissionRequest, reply fun
 	s.asks[key] = cancel
 	go func() {
 		defer cancel()
-		if !s.broker.Allowed(req) {
-			s.sink.NeedsYou()
-		}
+		s.sink.NeedsYou()
 		a := s.broker.Ask(ctx, req, s.agentID+"\x00"+key)
 		s.mu.Lock()
 		delete(s.asks, key)

@@ -31,22 +31,6 @@ settings-projects* sessions FIXTURE_HOST_FILES=1
 settings-hosts* sessions FIXTURE_HOST_FILES=1
 settings-accounts* sessions FIXTURE_HOST_FILES=1
 automations-empty* sessions FIXTURE_NO_AUTOMATIONS=1
-botlist-empty* sessions FIXTURE_BOTS_V2=1
-botlist-stale* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_FILE_STALE=1
-botlist-first* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_FIRST_RUN=1
-botlist-handoff* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HANDOFF=1
-botlist-host* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HOST=1
-botlist-p4* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_P4=1
-botproto-messages-* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_BOT_P5=1
-botproto-cards-* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_BOT_P6=1 FIXTURE_BOT_P7=1
-botproto-welcome* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_BOT_LIST=alone
-botproto-wait-* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_BOT_LIST=loading
-botproto-goal-* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1 FIXTURE_GOAL=1
-botproto* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_PROTO=1
-botlist-chat* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_CHAT=1 FIXTURE_CHAT=long-markdown
-botlist* sessions FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1
-bots-empty* sessions FIXTURE_BOTS_V2=1
-bots* sessions FIXTURE_BOTS=1
 settings-cloud-signed-in* sessions FIXTURE_CLOUD=in
 sign-in* sessions FIXTURE_CLOUD=out
 settings-cloud-failed* sessions FIXTURE_CLOUD=failed

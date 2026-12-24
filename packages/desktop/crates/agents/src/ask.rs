@@ -28,7 +28,7 @@ pub struct Permission {
     pub detail: Detail,
     /// Whether a deny can carry a message back to the agent.
     pub feedback: bool,
-    /// The allow variants offered beside plain allow and deny, by id: a bot's ask offers "bot-always".
+    /// The allow variants offered beside plain allow and deny, by id.
     pub options: Vec<PermissionOption>,
 }
 
@@ -74,14 +74,14 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_bots_ask_offers_its_always() {
+    fn an_ask_offers_its_allow_variants() {
         let f: Frame = serde_json::from_value(json!({"type": "permission.request", "request": {
             "requestId": "r1", "agentId": "a1", "toolName": "Bash", "detail": {"kind": "shell", "command": "ls"},
-            "options": [{"id": "bot-always", "label": "Always for Scout"}]
+            "options": [{"id": "always", "label": "Always for Pocket"}]
         }}))
         .unwrap();
         let p = f.request.unwrap();
-        assert_eq!(p.options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect::<Vec<_>>(), [("bot-always", "Always for Scout")]);
+        assert_eq!(p.options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect::<Vec<_>>(), [("always", "Always for Pocket")]);
     }
 
     #[test]

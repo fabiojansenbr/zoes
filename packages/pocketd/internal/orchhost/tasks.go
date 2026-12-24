@@ -155,10 +155,6 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		return map[string]any{"relayed": true, "status": orch.TaskCompleted, "summary": result.Summary, "resultBranch": result.Branch, "access": result.Access, "environmentId": result.MachineID, "machineName": result.MachineName}, nil
 	}
 	source, err := h.TaskRuntime.Source(ctx, p.Parent)
-	if err != nil && p.FromBot && p.Env == "" {
-		// A bot's chat runs in the bot's own folder, outside every project; its worker names the project it works in.
-		source, err = sessionmove.Source{Project: p.Project}, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -176,11 +172,7 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		}
 	}()
 	if p.Env == "" && source.Machine == "" {
-		bot, err := h.bot(p)
-		if err != nil {
-			return nil, err
-		}
-		result, err := h.launch(e, p, bot)
+		result, err := h.launch(e, p)
 		if err == nil {
 			launched = true
 			child, _ := result["childId"].(string)
@@ -248,7 +240,7 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 	p.Project, p.Cwd = project, project
 	var result map[string]any
 	if machine == "" {
-		result, err = h.launch(e, p, nil)
+		result, err = h.launch(e, p)
 	} else {
 		result, err = h.launchOn(ctx, e, p)
 	}

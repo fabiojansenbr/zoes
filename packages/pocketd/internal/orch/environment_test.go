@@ -324,29 +324,15 @@ func TestAHostChildPromptedOnItsHostOpensAFollowUpAndATurnOfItsOwnDoesNot(t *tes
 	}
 }
 
-func TestASessionThatIsNoBotStillDelegatesWithoutABot(t *testing.T) {
+func TestADelegationLaunchesTheAgentItNames(t *testing.T) {
 	st := parentState("working", 0)
 	st.Target = agents("claude")
 	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Implement the login form", Role: "implementation"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := launchPayload(t, d.Effects[0]); p.Bot != "" || p.Agent != "claude" {
-		t.Errorf("launch = %+v, want a claude session that is no bot", p)
-	}
-}
-
-func TestABotStartsNoSessionAndNoForkOutsideItsTeam(t *testing.T) {
-	st := parentState("working", 0)
-	st.Session.Bot = "dev"
-	st.Target = agents("claude")
-	for _, cmd := range []Command{
-		NewCommand("c1", CmdSessionCreate, "p", LaunchPayload{Agent: "claude", Prompt: "go"}),
-		NewCommand("c2", CmdTransferFork, "p", TransferPayload{Agent: "claude", Prompt: "go"}),
-	} {
-		if _, err := decide(st, cmd); AsFailure(err) == nil || AsFailure(err).Code != CodeInvalid {
-			t.Errorf("%s by a bot: %v", cmd.Kind, err)
-		}
+	if p := launchPayload(t, d.Effects[0]); p.Agent != "claude" {
+		t.Errorf("launch = %+v, want a claude session", p)
 	}
 }
 

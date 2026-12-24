@@ -12,9 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"pocketd/internal/acp"
 	"pocketd/internal/agent"
-	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/ops"
 	"pocketd/internal/peer"
@@ -52,12 +50,6 @@ type Daemon struct {
 	OnEnv func()
 	// OnPrompt hears each prompt typed to a claude, with its environment.
 	OnPrompt func(a *agent.Agent, prompt string, env []string)
-	// TurnPrefix is the block the next turn sent to the claude chat in a Terminal starts with, "" for none: a
-	// resumed bot run is told once what changed in its instructions, which claude --resume doesn't reload. origin
-	// is the turn's (an orch.Origin*, "" for the owner's own prompt): a hand-off's turn gets no first-run rules.
-	TurnPrefix func(terminalID, origin string) string
-	// OnTurnEnded hears each turn that ends, with the Terminal of its agent.
-	OnTurnEnded func(terminalID string, a *agent.Agent)
 	// AgentTab gives shell's args that run argv, a provider's agent, in cwd
 	// on the account a new session there picks.
 	AgentTab func(provider, cwd, shell string, argv []string) []string
@@ -67,18 +59,6 @@ type Daemon struct {
 	// Zoes's MCP servers; MCPServers the ACP mcpServers entries. Nil gives none.
 	MCPCodex   func(terminalID string, handedDown bool) map[string]any
 	MCPServers func(terminalID string) []any
-	// BotCodex is what the bot run in a terminal hands its Codex chat; nil, or a nil result, for a chat that is no bot.
-	BotCodex func(terminalID string) *CodexBot
-	BotACP   func(*bots.Bot) (*acp.Bot, error)
-	// Route says where a bot run's permission request shows and who may answer it. Nil, or ok false, shows it on
-	// the session that asked, as for any session.
-	Route func(agentID string) (r Route, ok bool)
-	// QuestionTo names the session that also hears a question agentID asks, beside the person who sees it on
-	// agentID: for an automation run, the home chat of the bot that created the automation. Nil, or ok false,
-	// tells no one else.
-	QuestionTo func(agentID string) (to string, ok bool)
-	// Wake hands text to agentID as a message it takes on its next turn.
-	Wake func(agentID, text string)
 
 	mu       sync.Mutex
 	env      *shellenv.Result
@@ -90,12 +70,11 @@ type Daemon struct {
 	argv     argvWaits                     // under watch
 	binding  sync.Mutex                    // one claude binds a transcript it found at a time
 
-	restoring map[string]*hint     // by terminal id; under mu
-	rewound   map[string]resumed   // claude chats a rewind restarted, by agent id; under mu
-	polled    bool                 // the poller has looked once, so a resume's wait runs; under mu
-	capturing chan struct{}        // closed once the capture under way is read; under mu
-	held      []*presence          // the presences whose tails Carry holds until Release
-	routed    map[string]*rootHold // member requests showing on a chain root, by the root's agent id; under mu
+	restoring map[string]*hint   // by terminal id; under mu
+	rewound   map[string]resumed // claude chats a rewind restarted, by agent id; under mu
+	polled    bool               // the poller has looked once, so a resume's wait runs; under mu
+	capturing chan struct{}      // closed once the capture under way is read; under mu
+	held      []*presence        // the presences whose tails Carry holds until Release
 }
 
 // Spawn starts m in a terminal. Without m.Env it gets the login-shell
@@ -363,52 +342,19 @@ func (d *Daemon) permission(ctx context.Context, pr *presence, in hookInput) []b
 	return out
 }
 
-// decide asks the phone about in's tool until ctx or pr ends, which is nil. A bot run's permission request goes
-// to its chain root's chat and Needs you, from the bot that asked; its question stays here for the delegator.
+// decide asks the phone about in's tool until ctx or pr ends, which is nil.
 func (d *Daemon) decide(ctx context.Context, pr *presence, in hookInput) *hookDecision {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(pr.ctx, cancel)()
 	ag := pr.a
 	req := proto.PermissionRequest{AgentID: ag.ID(), ToolName: in.ToolName, Detail: timeline.Detail(in.ToolName, in.ToolInput), Options: in.options(), Feedback: true}
-	if d.Broker.Allowed(req) {
-		return &hookDecision{Behavior: "allow"}
-	}
 	key := permissionKey(ag.ID(), in.ToolName, in.ToolInput)
-	timeout := broker.Timeout
-	var root *agent.Agent
-	if d.Route != nil {
-		if r, ok := d.Route(ag.ID()); ok {
-			if !approvable(r) {
-				return &hookDecision{Behavior: "deny", Message: "No one can approve this: the person this run answers to has no client on this host."}
-			}
-			if r.Unattended {
-				timeout = broker.UnattendedTimeout
-			}
-			if in.ToolName != "AskUserQuestion" && r.Root != ag.ID() {
-				if a, err := d.Agents.Get(r.Root); err == nil {
-					root = a
-					req.AgentID, req.FromAgentID, req.FromBot = r.Root, ag.ID(), r.From
-				}
-			}
-		}
-	}
-	if in.ToolName == "AskUserQuestion" && d.QuestionTo != nil && d.Wake != nil {
-		if to, ok := d.QuestionTo(ag.ID()); ok {
-			d.Wake(to, automationQuestion(ag.ID(), ag.Summary().Title, in.ToolInput))
-		}
-	}
 	pr.mu.Lock()
 	pr.asks[key]++
-	if root == nil {
-		ag.NeedsYou()
-	}
+	ag.NeedsYou()
 	pr.mu.Unlock()
-	if root != nil {
-		d.holdRoot(root, req)
-		defer d.releaseRoot(root)
-	}
-	a := d.Broker.AskFor(ctx, req, key, timeout)
+	a := d.Broker.Ask(ctx, req, key)
 	pr.mu.Lock()
 	if pr.asks[key]--; pr.asks[key] == 0 {
 		delete(pr.asks, key)

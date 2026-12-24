@@ -6,7 +6,6 @@ import (
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/daemon"
-	"pocketd/internal/ghapp"
 	"pocketd/internal/shellenv"
 )
 
@@ -20,12 +19,7 @@ import (
 // account's env, set after the user's rc files ran, with the keys that would
 // sign the agent in as someone else unset; nil leaves the env alone.
 func Wrap(shell, exe, setup string, argv, account []string) []string {
-	return wrap(shell, exe, setup, argv, account, ghapp.Env{})
-}
-
-// wrap is Wrap for a Bot, whose GitHub env the shell sets after the account's.
-func wrap(shell, exe, setup string, argv, account []string, github ghapp.Env) []string {
-	pre := preamble(shell, account) + botEnv(shell, github)
+	pre := preamble(shell, account)
 	post := ""
 	if left := accounts.AgentOnly(account); left != nil {
 		post = unsets(shell, left)
@@ -71,15 +65,6 @@ func preamble(shell string, account []string) string {
 		return ""
 	}
 	return unsets(shell, accounts.Unset) + exports(shell, account)
-}
-
-// botEnv is shell's script that unsets env.Unset and exports env.Set; "" for none.
-func botEnv(shell string, env ghapp.Env) string {
-	script := ""
-	if len(env.Unset) > 0 {
-		script = unsets(shell, env.Unset)
-	}
-	return script + exports(shell, env.Set)
 }
 
 func unsets(shell string, keys []string) string {

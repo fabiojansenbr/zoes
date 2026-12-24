@@ -4,7 +4,7 @@ use agents::locals::Local;
 use agents::{Decision, Event, McpAction, Outbox, Summary};
 use daemon::{Daemon, Info, Msg};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// The desktop's id for terminal `theirs` on host `host`.
@@ -236,23 +236,6 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BoardCommentFile { .. }
         | Event::BoardPrepared { .. }
         | Event::PortStopped { .. }
-        | Event::BotList(_)
-        | Event::GroupList(_)
-        | Event::DraftList(_)
-        | Event::BotSkills { .. }
-        | Event::BotMemory { .. }
-        | Event::BotActivity { .. }
-        | Event::BotTasks(_)
-        | Event::BotFile { .. }
-        | Event::BotTimeline { .. }
-        | Event::BotAttachment { .. }
-        | Event::BotMarks { .. }
-        | Event::BotProof(_)
-        | Event::BotLibrary(_)
-        | Event::BotNotice { .. }
-        | Event::BotDone(_)
-        | Event::BotsStopped { .. }
-        | Event::BotError(_)
         | Event::SimOpened(_)
         | Event::Hosts(_)
         | Event::HostUpdate { .. }
@@ -274,27 +257,11 @@ pub struct Outboxes {
     /// For what only this Mac's pocketd does: pairing, the phone, automations.
     pub local: Outbox,
     hosts: Arc<Mutex<HashMap<String, Outbox>>>,
-    held_here: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Outboxes {
     pub fn new(local: Outbox) -> Self {
-        Self { local, hosts: Arc::default(), held_here: Arc::default() }
-    }
-
-    /// The bot home chats on linked hosts: this Mac's pocketd takes their prompts, under their tagged ids, and holds
-    /// them while the host is away.
-    pub fn hold_here(&self, agents: HashSet<String>) {
-        *self.held_here.lock().expect("poisoned") = agents;
-    }
-
-    /// Where a prompt for `agent_id` goes, and the id that pocketd knows it by.
-    fn prompts_to<'a>(&self, agent_id: &'a str) -> (Option<Outbox>, &'a str) {
-        if self.held_here.lock().expect("poisoned").contains(agent_id) {
-            return (Some(self.local.clone()), agent_id);
-        }
-        let (host, theirs) = untag(agent_id);
-        (self.to(host), theirs)
+        Self { local, hosts: Arc::default() }
     }
 
     pub fn add(&self, host: &str, outbox: Outbox) {
@@ -389,8 +356,8 @@ impl Outboxes {
 
     /// The request id a refusal names, once sent.
     pub fn prompt(&self, agent_id: &str, text: &str) -> Option<String> {
-        let (out, theirs) = self.prompts_to(agent_id);
-        out.map(|out| out.prompt(theirs, text))
+        let (host, theirs) = untag(agent_id);
+        self.to(host).map(|out| out.prompt(theirs, text))
     }
 
     pub fn interrupt(&self, agent_id: &str) {
@@ -439,15 +406,8 @@ impl Outboxes {
 
     /// The request id a refusal names, once sent.
     pub fn prompt_queued(&self, agent_id: &str, text: &str) -> Option<String> {
-        let (out, theirs) = self.prompts_to(agent_id);
-        out.map(|out| out.prompt_queued(theirs, text))
-    }
-
-    /// The request id a refusal names, once sent. A reply to a chat on the same host names it as that host does.
-    pub fn prompt_bot(&self, agent_id: &str, text: &str, queue: bool, reply_to: Option<(&str, &str)>, files: &[String]) -> Option<String> {
-        let (out, theirs) = self.prompts_to(agent_id);
-        let reply_to = reply_to.map(|(agent, item)| (if theirs == agent_id { agent } else { untag(agent).1 }, item));
-        out.map(|out| out.prompt_bot(theirs, text, queue, reply_to, files))
+        let (host, theirs) = untag(agent_id);
+        self.to(host).map(|out| out.prompt_queued(theirs, text))
     }
 
     pub fn queue_list(&self, agent_id: &str) {
@@ -961,16 +921,5 @@ mod tests {
         assert_eq!((&sent[0]["type"], &sent[0]["agentId"], &sent[0]["text"]), (&json!("agent.prompt"), &json!("a1"), &json!("hi")));
         assert_eq!((&sent[1]["type"], &sent[1]["agentId"]), (&json!("agent.interrupt"), &json!("a1")));
         assert_eq!(here.try_iter().next().unwrap()["agentId"], "a2");
-    }
-
-    #[test]
-    fn a_prompt_to_a_bots_home_on_a_host_goes_to_this_mac_under_its_tagged_id() {
-        let (out, here, there) = outboxes();
-        out.hold_here(["devbox/a9".to_string()].into());
-        out.prompt("devbox/a9", "hi");
-        out.prompt_queued("devbox/a9", "next");
-        out.interrupt("devbox/a9");
-        assert_eq!(here.try_iter().map(|m| m["agentId"].clone()).collect::<Vec<_>>(), [json!("devbox/a9"), json!("devbox/a9")]);
-        assert_eq!(there.try_iter().map(|m| m["type"].clone()).collect::<Vec<_>>(), [json!("agent.interrupt")]);
     }
 }

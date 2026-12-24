@@ -347,7 +347,6 @@ impl Desktop {
             mark: RowMark::Status,
             pr: None,
             diff: None,
-            bot: cards.iter().any(|c| !c.bot.is_empty()),
             was: None,
             lit: self.sidebar.read(cx).lit(cx, p, Some(p)),
             renames: false,

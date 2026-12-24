@@ -17,7 +17,6 @@ import (
 
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
-	"pocketd/internal/providers"
 	"pocketd/internal/sharework"
 )
 
@@ -31,7 +30,7 @@ var waitPoll = 200 * time.Millisecond
 const RunningNext = "Completion wakes this session. Don't wait on it or poll it. Continue other work, and end your turn when none is left."
 
 func allTools() []Tool {
-	return slices.Concat(groupA(), groupB(), groupC(), botTools(), browserTools(), secretTools())
+	return slices.Concat(groupA(), groupB(), groupC(), browserTools(), secretTools())
 }
 
 func fail(code, message string) error { return &orch.Failure{Code: code, Message: message} }
@@ -89,36 +88,13 @@ func session(c *Call, id string) (proto.AgentSummary, *orch.Session, error) {
 	return sum, row, nil
 }
 
-// ceiling refuses to act on a session that may do more than the caller, and a bot to act on any session but itself
-// and those under it. A bot runs at full access, so access is no guard there: it reaches other sessions only by
-// handing work on with delegate_task, never by driving the owner's own sessions or the one that handed it the job.
+// ceiling refuses to act on a session that may do more than the caller.
 func ceiling(c *Call, target proto.AgentSummary) error {
 	if target.ID == c.Caller.ID {
 		return nil
 	}
-	if isBot(c) && !descends(c, target.ID) {
-		return fail(orch.CodeForbidden, "A bot acts only on itself and the sessions it handed work to. To reach another bot, hand it the work by name with delegate_task; to reach whoever handed you this job, report back in your reply")
-	}
 	if orch.Broader(target.Access, c.Caller.Access) {
 		return fail(orch.CodeForbidden, fmt.Sprintf("That session runs with %s access, broader than this session's %s", target.Access, c.Caller.Access))
-	}
-	return nil
-}
-
-// isBot says whether the caller runs as a bot or a bot's worker: shown as a bot, or holding a run in the bot store.
-// Either one is enough, so a session the store or the summary misses is still taken for a bot.
-func isBot(c *Call) bool {
-	if c.Caller.Bot != nil {
-		return true
-	}
-	e := c.Host.Engine()
-	return e != nil && e.Bots != nil && e.Bots(c.Caller.ID, "").Caller != nil
-}
-
-// noLaunch refuses a bot a session started outside the bot store, which no guard would watch.
-func noLaunch(c *Call) error {
-	if isBot(c) {
-		return fail(orch.CodeForbidden, "A bot starts no session of its own: hand the work to another bot by name with delegate_task (list_bots names them), or leave bot out there to start a worker")
 	}
 	return nil
 }
@@ -283,11 +259,9 @@ func groupA() []Tool {
 		{Name: "delegate_task", Group: "A",
 			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
-				`"bot":{"type":"string","description":"Any other bot on this host, by name (list_bots names them): the job lands in that bot's Home chat. Leave it out, or say dev, to start a worker that runs as you."},` +
 				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},` +
 				`"requires":{"type":"object","properties":{"os":{"type":"string","enum":["macos","linux"]}},"description":"With environmentId auto: only Machines that meet it take the task, e.g. {os: macos} for swift test."},` +
-				`"goal":{"type":"string","description":"The goal (goal_open) this work is for. With bot, the other bot answers for the goal from then on."},` +
-				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"On this machine: 'worktree' (default) is a new worktree from your HEAD commit, or from the project's default branch when you are a bot, without uncommitted edits; 'shared' uses your checkout, which a bot's worker never gets. Remote and auto tasks receive your uncommitted code in their own worktree."},` +
+				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"On this machine: 'worktree' (default) is a new worktree from your HEAD commit, without uncommitted edits; 'shared' uses your checkout. Remote and auto tasks receive your uncommitted code in their own worktree."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},
 		{Name: "task_status", Group: "A",
@@ -384,19 +358,14 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 		"self":   map[string]any{"threadId": c.Caller.ID, "agent": c.Caller.Provider, "access": c.Caller.Access, "depth": depth, "link": Link(c.Caller.ID)},
 		"agents": agents, "limits": limits,
 		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one.", "Waits return within 45 s.", "tool_search loads the other tools.",
-			"A bot hands work to any other bot by name with bot (list_bots names them), or leaves bot out for a worker that runs as itself.",
+			"To spread work across Machines, cut it into independent tasks and delegate each with target.environmentId auto: Zoes picks the Machine. machines, when listed, says how many can take work; don't probe them through the shell. Pin an environmentId only when the task needs that Machine; for an OS, add requires.os instead. Each remote task's code comes back as its resultBranch on your Machine: merge those branches yourself.",
 		},
 	}
-	// A bot's tasks run beside it, whatever environment it names.
-	if !isBot(c) {
-		out["notes"] = append(out["notes"].([]string),
-			"To spread work across Machines, cut it into independent tasks and delegate each with target.environmentId auto: Zoes picks the Machine. machines, when listed, says how many can take work; don't probe them through the shell. Pin an environmentId only when the task needs that Machine; for an OS, add requires.os instead. Each remote task's code comes back as its resultBranch on your Machine: merge those branches yourself.")
-		if lister, ok := c.Host.(interface {
-			Machines(context.Context, string, string) []sharework.MachineInfo
-		}); ok {
-			if machines := lister.Machines(ctx, c.Caller.ID, c.Caller.Provider); len(machines) > 0 {
-				out["machines"] = machines
-			}
+	if lister, ok := c.Host.(interface {
+		Machines(context.Context, string, string) []sharework.MachineInfo
+	}); ok {
+		if machines := lister.Machines(ctx, c.Caller.ID, c.Caller.Provider); len(machines) > 0 {
+			out["machines"] = machines
 		}
 	}
 	return out, nil
@@ -413,9 +382,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 		CompletionWake  string `json:"completionWake"`
 		TimeoutMs       int64  `json:"timeoutMs"`
 		ClientRequestID string `json:"clientRequestId"`
-		Bot             string `json:"bot"`
 		Project         string `json:"project"`
-		Goal            string `json:"goal"`
 		Requires        struct {
 			OS string `json:"os"`
 		} `json:"requires"`
@@ -425,20 +392,6 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	}
 	if strings.TrimSpace(p.Task) == "" {
 		return nil, fail(orch.CodeInvalid, "task is the child's brief and can't be empty")
-	}
-	// A bot runs on the computer and the harness its owner picked, and its workers beside it: an environment named
-	// for a hand-off or a bot's worker changes nothing. A bot's worker runs on a harness its owner allows it, its own
-	// unless it names another (orch checks it).
-	if p.Bot != "" || c.Caller.Bot != nil {
-		p.Target.Environment, p.Requires.OS = "", ""
-		switch {
-		case p.Bot != "" && p.Target.Agent != "" && p.Target.Agent != providers.Claude.ID:
-			return nil, fail(orch.CodeInvalid, "A bot runs on the harness its owner picked; leave target.agent out")
-		case p.Bot != "":
-			p.Target.Agent = providers.Claude.ID
-		case p.Target.Agent == "":
-			p.Target.Agent = workerHarness(c)
-		}
 	}
 	if p.Project != "" && (p.Target.Environment != "" || !filepath.IsAbs(p.Project)) {
 		return nil, fail(orch.CodeInvalid, "project is the absolute path of a project on this Mac")
@@ -465,7 +418,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	}
 	r, err := c.dispatch(orch.NewCommand(commandID(c, "delegate_task", p.ClientRequestID), orch.CmdDelegate, c.Caller.ID, orch.DelegatePayload{
 		Agent: agent, Model: p.Target.Model, Effort: p.Target.Effort, Title: p.Title, Brief: p.Task, Role: p.Role, Isolation: p.Isolation, Mode: p.Mode, CompletionWake: p.CompletionWake, ClientRequestID: p.ClientRequestID,
-		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Bot: p.Bot, Project: p.Project, Goal: p.Goal, RequiresOS: p.Requires.OS}))
+		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Project: p.Project, RequiresOS: p.Requires.OS}))
 	if err != nil {
 		return nil, err
 	}
@@ -480,8 +433,6 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 		warnings = append(warnings, fmt.Sprintf("%s doesn't offer %s access, so the child runs with %s.", agent, c.Caller.Access, t.SteppedDown))
 	}
 	switch {
-	case t.AwaitsStart:
-		warnings = append(warnings, "Your owner starts new work: they were asked to start this one. End your turn; you are told when it settles or they say not now.")
 	case t.Status == orch.TaskQueued:
 		warnings = append(warnings, "The concurrency limit is reached; the task starts when a running one settles.")
 	}
@@ -645,9 +596,6 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	if err := noLaunch(c); err != nil {
-		return nil, err
-	}
 	if len(p.Threads) < 1 || len(p.Threads) > 20 {
 		return nil, fail(orch.CodeInvalid, "threads takes 1 to 20 sessions")
 	}
@@ -708,9 +656,6 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 		ClientRequestID string `json:"clientRequestId"`
 	}
 	if err := c.args(&p); err != nil {
-		return nil, err
-	}
-	if err := noLaunch(c); err != nil {
 		return nil, err
 	}
 	lp, err := launchPayload(c, p.Prompt, p.Title, p.Target)
@@ -1027,9 +972,6 @@ func threadSend(ctx context.Context, c *Call) (any, error) {
 	if sum.ID != c.Caller.ID {
 		send.Sender = c.Caller.ID
 	}
-	if isBot(c) {
-		send.Origin, send.Refs = orch.OriginContext, []string{orch.RefFollowUp}
-	}
 	r, err := c.dispatch(orch.NewCommand(commandID(c, "zoes_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, send))
 	if err != nil {
 		return nil, err
@@ -1086,11 +1028,7 @@ func threadInterrupt(ctx context.Context, c *Call) (any, error) {
 	if err := ceiling(c, sum); err != nil {
 		return nil, err
 	}
-	by := proto.StoppedByOwner
-	if c.Caller.Bot != nil {
-		by = c.Caller.Bot.ID
-	}
-	if _, err := c.dispatchWait(orch.NewCommand("", orch.CmdTurnInterrupt, sum.ID, orch.StopPayload{By: by}), 10*time.Second); err != nil {
+	if _, err := c.dispatchWait(orch.NewCommand("", orch.CmdTurnInterrupt, sum.ID, nil), 10*time.Second); err != nil {
 		return nil, err
 	}
 	return map[string]any{"threadId": sum.ID, "link": Link(sum.ID), "status": "interrupt_requested"}, nil
@@ -1195,9 +1133,6 @@ func queueTool(ctx context.Context, c *Call) (any, error) {
 		if err := ceiling(c, sum); err != nil {
 			return nil, err
 		}
-		if p.Action == "edit" && isBot(c) && userQueued(c, sum.ID, p.EntryID) {
-			return nil, fail(orch.CodeForbidden, "The user queued that message, so a bot can't rewrite it; cancel it and send your own with zoes_thread_send")
-		}
 		if _, err := c.dispatch(orch.NewCommand("", kind, sum.ID, orch.EntryPayload{EntryID: p.EntryID, Text: p.Text, Before: p.Before})); err != nil {
 			return nil, err
 		}
@@ -1210,32 +1145,6 @@ func queueTool(ctx context.Context, c *Call) (any, error) {
 		entries = []orch.QueueEntry{}
 	}
 	return map[string]any{"threadId": sum.ID, "link": Link(sum.ID), "entries": entries}, nil
-}
-
-// userQueued says whether entry, in session's queue, is a message the user sent. A queue it can't read counts as
-// theirs; an entry no longer there doesn't, and the edit then reports it gone.
-func userQueued(c *Call, session, entry string) bool {
-	q, err := c.Host.Engine().Store().Queue(session, true)
-	if err != nil {
-		return true
-	}
-	i := slices.IndexFunc(q, func(e orch.QueueEntry) bool { return e.ID == entry })
-	return i >= 0 && (q[i].Origin == "" || q[i].Origin == orch.OriginUser)
-}
-
-// workerHarness is the harness a bot's worker runs on when the bot names none: the bot's own when its owner allows
-// it there, else the first its owner allows.
-func workerHarness(c *Call) string {
-	if store := c.Host.BotStore(); store != nil && c.Caller.Bot != nil {
-		if b, err := store.Bot(c.Caller.Bot.ID); err == nil {
-			allowed := b.WorkerHarnesses()
-			if slices.Contains(allowed, c.Caller.Provider) {
-				return c.Caller.Provider
-			}
-			return allowed[0]
-		}
-	}
-	return c.Caller.Provider
 }
 
 func visibleSession(c *Call, id string) bool {

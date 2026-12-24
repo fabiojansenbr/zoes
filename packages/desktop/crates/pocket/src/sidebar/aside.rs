@@ -86,7 +86,6 @@ pub(crate) enum RowMark {
 pub(crate) struct CardFrame {
     pub(crate) pr: Option<Pr>,
     pub(crate) when: Option<String>,
-    /// The ticket that runs in the tree, with the bot that filed it.
     pub(crate) ticket: Option<String>,
     /// Where it is and what runs in it, which the bottom bar's sidebar says in place of the branch alone.
     pub(crate) facts: Vec<Fact>,
@@ -107,8 +106,6 @@ pub(crate) struct TreeFrame {
     pub(crate) mark: RowMark,
     pub(crate) pr: Option<(&'static str, Token)>,
     pub(crate) diff: Option<(usize, usize)>,
-    /// Whether a Bot's session runs in this checkout, which marks its row.
-    pub(crate) bot: bool,
     pub(crate) was: Option<(String, Instant)>,
     pub(crate) lit: bool,
     pub(crate) renames: bool,
@@ -248,8 +245,6 @@ pub(crate) struct AsideFrame {
     pub(crate) update: Update,
     pub(crate) star: Option<Entity<Star>>,
     pub(crate) menu: Option<MenuFrame>,
-    /// Bots shows its list in the aside's place: only the aside's stretch of the title bar is drawn, over the list.
-    pub(crate) head_only: bool,
 }
 
 #[derive(Clone)]
@@ -436,7 +431,6 @@ impl Sidebar {
         let label = with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key));
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on(key);
         let button = menu_button(key, menu.clone(), rf.menu.as_ref(), f.renames, Self::send, cx);
-        let bot = f.bot.then(|| icon("bot", 13., TEXT_3).into_any_element());
         let trail = if worktree {
             let diff = f.diff.map(|(added, removed)| {
                 ui::meta_diff(added, removed, ui::SIDEBAR_META_TEXT)
@@ -444,9 +438,9 @@ impl Sidebar {
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenChanges)))
                     .into_any_element()
             });
-            Some(ui::row_trail(beside(bot, diff), vec![button], open))
+            Some(ui::row_trail(diff, vec![button], open))
         } else {
-            (f.menus || f.bot).then(|| ui::row_trail(bot, vec![button], open))
+            f.menus.then(|| ui::row_trail(None, vec![button], open))
         };
         let glyph = if worktree { WORKTREE_ICON } else { LOCAL_ICON };
         let (target, path, renames, kind) = (f.project.clone(), f.key.clone(), f.renames, f.kind);
@@ -972,10 +966,6 @@ impl Render for Sidebar {
             .gap(px(4.))
             .children(toggle)
             .child(head);
-        if f.head_only {
-            let strip = ui::side(div()).bg(nav_fill());
-            return root.child(strip.w(px(f.width)).h(px(HEADER)).flex_none().px(px(8.)).flex().flex_col().child(top));
-        }
         let sections = match &f.body {
             Body::Empty(name) => vec![self.empty_space(name, cx)],
             Body::Sections(s) => self.sections(s, f, cx),
@@ -1038,14 +1028,6 @@ impl ProjectFrame {
 /// `rows` drawn `room` taller than they are, or shorter: the box round them follows a project carried in or out.
 fn roomy(rows: impl IntoElement, room: f32) -> Div {
     div().child(rows).when(room > 0., |d| d.pb(px(room))).when(room < 0., |d| d.mb(px(room)))
-}
-
-/// Two trail marks as one: `first`, then `second` after it, or whichever of them there is.
-fn beside(first: Option<AnyElement>, second: Option<AnyElement>) -> Option<AnyElement> {
-    match (first, second) {
-        (Some(a), Some(b)) => Some(div().flex().items_center().gap(px(6.)).child(a).child(b).into_any_element()),
-        (a, b) => a.or(b),
-    }
 }
 
 #[cfg(test)]

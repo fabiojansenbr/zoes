@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"pocketd/internal/atomicfile"
-	"pocketd/internal/bots"
 )
 
 const Version = 1
@@ -26,12 +25,7 @@ type Launch struct {
 	Effort string `json:"effort,omitempty"`
 	// Options are the model's own settings, by the agent's id for each, as Cursor's "fast".
 	Options map[string]string `json:"options,omitempty"`
-	// Bot is who a claude runs as: its run, read back from the preamble file in its argv.
-	Bot *bots.Bot `json:"bot,omitempty"`
 }
-
-// RunBot is who a run is, from pocketd's store; serve sets it. nil reads a run back with its id alone.
-var RunBot func(run string) *bots.Bot
 
 // PreviousChat remembers one native session per provider. Only a cursor
 // and native identifiers are saved here. Content lives in the timeline.

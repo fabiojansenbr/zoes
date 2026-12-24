@@ -176,11 +176,6 @@ pub(crate) fn host_of(project: Option<&str>) -> Host {
     project.and_then(|p| hosts::split(p).0).map(str::to_string)
 }
 
-/// pocketd runs a bot on Antigravity on agy's own login only.
-pub(crate) fn pinned(provider: &str, bot: bool) -> bool {
-    bot && provider == "antigravity"
-}
-
 /// A terminal's screen as lines, with the rows a long line wraps onto joined to it.
 pub(crate) fn screen_lines(cells: &[term::Cell], cols: u16) -> Vec<String> {
     let mut lines = Vec::new();
@@ -216,11 +211,6 @@ pub(crate) fn device_code(lines: &[String]) -> Option<String> {
 /// A provider's accounts on a machine that a session can start on: past the sign-ins still running and a built-in login nobody uses.
 pub(crate) fn listed<'a>(list: &'a [Account], provider: &str) -> impl Iterator<Item = &'a Account> {
     list.iter().filter(move |a| a.provider == provider && !a.pending && !never_signed_in(a))
-}
-
-/// Whether `provider` has accounts on the machine yet none is signed in. An empty list may just not be loaded yet.
-pub(crate) fn signed_out(list: &[Account], provider: &str) -> bool {
-    listed(list, provider).next().is_some() && !listed(list, provider).any(|a| a.signed_in)
 }
 
 /// The listed accounts to choose from: past the ones signing in as a person listed before them, unless `keep` names them.
@@ -656,7 +646,7 @@ impl Desktop {
 mod tests {
     use super::{
         Accounts, BUILT_IN, FLASH_FOR, Flash, Key, Tone, alias, back_at, checked, choices, default_of, device_code, flash_target, in_use, meter, name, on_page,
-        peak, pinned, project_picks, screen_lines, session_label, shared, sign_in_link, signed_out, subline, tags, tone, until,
+        peak, project_picks, screen_lines, session_label, shared, sign_in_link, subline, tags, tone, until,
     };
     use chrono::Utc;
     use daemon::Account;
@@ -669,15 +659,6 @@ mod tests {
 
     fn account(provider: &str, id: &str) -> Account {
         Account { id: id.into(), provider: provider.into(), email: format!("{id}@x.com"), signed_in: true, ..Default::default() }
-    }
-
-    #[test]
-    fn a_harness_is_signed_out_only_when_its_accounts_are_listed_and_none_is_signed_in() {
-        let out = Account { signed_in: false, ..account("claude", "a") };
-        assert!(signed_out(std::slice::from_ref(&out), "claude"));
-        assert!(!signed_out(&[out.clone(), account("claude", "b")], "claude"));
-        assert!(!signed_out(&[], "claude"), "nothing listed yet says nothing");
-        assert!(!signed_out(&[out], "codex"));
     }
 
     fn window(percent: f64, resets_at: i64) -> Option<Window> {
@@ -841,12 +822,6 @@ mod tests {
         assert_eq!(until(NOW + 130 * 60_000 - 1, NOW), "2h 10m");
         assert_eq!(until(NOW + (3 * 24 + 4) * 3_600_000, NOW), "3d 4h");
         assert_eq!(until(NOW - 1, NOW), "0m");
-    }
-
-    #[test]
-    fn only_a_bot_on_antigravity_is_kept_on_its_account() {
-        assert!(pinned("antigravity", true));
-        assert!(!pinned("antigravity", false) && !pinned("claude", true));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::bots::origin::quiet_done;
+use crate::board::origin::quiet_done;
 use crate::desktop::Desktop;
 use crate::status::Status;
 use crate::util::now_ms;

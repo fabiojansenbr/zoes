@@ -14,6 +14,7 @@ import (
 
 	"pocketd/internal/agent"
 	"pocketd/internal/automation"
+	"pocketd/internal/github"
 	"pocketd/internal/hub"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -265,5 +266,22 @@ func TestABoundRunStartsANewSessionWhenItsSessionWasRaisedAboveTheAutomationsAcc
 	time.Sleep(50 * time.Millisecond)
 	if got := rec.turns(); len(got) != 1 {
 		t.Fatalf("turns started in %v", got)
+	}
+}
+
+func TestAWorkersResultNamesOnlyAPullRequestGhConfirmedOpen(t *testing.T) {
+	open := &proto.PR{Number: 7, State: "OPEN", URL: "https://github.com/o/r/pull/7"}
+	if got := openPRRef(open, ""); got != (proto.PRRef{Repo: "o/r", Number: 7}) {
+		t.Fatalf("an open pull request: %+v", got)
+	}
+	merged := &proto.PR{Number: 7, State: "MERGED", URL: open.URL}
+	for name, got := range map[string]proto.PRRef{
+		"none":                  openPRRef(nil, ""),
+		"an answer gh failed":   openPRRef(open, github.Failed),
+		"a merged pull request": openPRRef(merged, ""),
+	} {
+		if got != (proto.PRRef{}) {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }

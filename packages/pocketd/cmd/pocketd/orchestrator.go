@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -18,13 +19,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/automation"
 	"pocketd/internal/checkpoint"
 	"pocketd/internal/config"
+	"pocketd/internal/github"
+	"pocketd/internal/gitview"
 	"pocketd/internal/handoff"
 	"pocketd/internal/hosts"
 	"pocketd/internal/hub"
@@ -49,14 +51,9 @@ type orchestrator struct {
 	ln     net.Listener
 	// checkpoints keeps each chat turn's work tree.
 	checkpoints *rewind.Tracker
-	// tasksChanged hears what changed of the bots' tasks, for their inboxes; set once the ws server is.
-	tasksChanged atomic.Pointer[func(orch.Change)]
-}
-
-func (o *orchestrator) tellTasks(c orch.Change) {
-	if f := o.tasksChanged.Load(); f != nil {
-		(*f)(c)
-	}
+	// lowered is the sessions this pocketd had come back asking that ask_first still lists.
+	lowering sync.Mutex
+	lowered  []string
 }
 
 func busy(status string) bool { return status == "working" || status == "needsYou" }
@@ -104,7 +101,6 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 	o.host.SetEngine(e)
 	o.engine = e
 	e.Agent = orchhost.AgentInfo
-	e.Bots, e.Refused = o.host.Hop, o.host.HopRefused
 	e.Limits = func() orch.Limits {
 		d, s, m := settings.Limits()
 		return orch.Limits{Depth: d, PerSession: s, PerMac: m}
@@ -117,13 +113,6 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 		s := a.Summary()
 		o := orch.Session{ID: s.ID, Agent: s.Provider, Access: s.Access, Status: s.Status, Project: s.Project, Cwd: s.Cwd, Worktree: s.Worktree, Title: s.Title,
 			Conversation: s.ProviderSessionID, Terminal: s.TerminalID, CreatedAt: s.CreatedAt}
-		// Every bot session is a Bot to the rules, with a template role or none, and so is a bot's worker.
-		if s.Bot != nil {
-			o.Bot = s.Bot.Role
-			if o.Bot == "" {
-				o.Bot = "bot"
-			}
-		}
 		return o, true
 	}
 	news := taskNews{store: store}
@@ -135,10 +124,7 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 			if t.Terminal() && o.host.Tasks != nil {
 				o.host.EndTask(t.TaskID)
 			}
-			news.tell(t.TaskID, func(t orch.Delegation) {
-				publish(t)
-				o.host.Changed(t)
-			})
+			news.tell(t.TaskID, publish)
 			if t.ChildID != "" {
 				// A change to an older task of the child, as its read result, leaves the child showing its newest.
 				if a, err := reg.Get(t.ChildID); err == nil {
@@ -151,7 +137,6 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 		for _, s := range c.Queues {
 			h.Publish(proto.NewQueueUpdate(s, wsserver.QueueEntries(e, s)))
 		}
-		o.tellTasks(c)
 	}
 	o.checkpoints = &rewind.Tracker{Store: store, Registry: reg, Publish: h.Publish, Git: checkpoint.Git{Env: func() []string {
 		if o.host.LoginEnv != nil {
@@ -185,7 +170,6 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 		for _, t := range ts {
 			news.tell(t.TaskID, publish)
 		}
-		o.tellTasks(orch.Change{Delegations: ts})
 	})
 	o.tools = mcp.NewToolkit(o.host)
 	o.tools.Pages = filepath.Join(home, "state", "pages")
@@ -242,7 +226,7 @@ func workShown(show func(session string)) func(session string) {
 
 // ask records a broker ask: AskUserQuestion is a question, anything else a permission ask.
 func (o *orchestrator) ask(req proto.PermissionRequest) {
-	if req.ToolName == "AskUserQuestion" && !req.OwnerOnly {
+	if req.ToolName == "AskUserQuestion" {
 		o.engine.AskOpened(req.AgentID, req.RequestID, "question", req.Detail.Input)
 		return
 	}
@@ -256,7 +240,6 @@ func (o *orchestrator) run(ctx context.Context) {
 		log.Printf("orch: recover: %v", err)
 	}
 	o.engine.Resume()
-	o.host.AskStarts()
 	if o.ln != nil {
 		go func() {
 			if err := o.server.Serve(ctx, o.ln); err != nil {
@@ -325,6 +308,123 @@ func (o *orchestrator) restoring(path string) state.File {
 		o.takeIn(f.Terminals)
 	}
 	return f
+}
+
+func owedAsk(db *sql.DB) map[string]bool {
+	owed := map[string]bool{}
+	rows, err := db.Query(`SELECT agent FROM ask_first`)
+	if err != nil {
+		log.Printf("sessions to bring back asking: %v", err)
+		return owed
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			owed[id] = true
+		}
+	}
+	return owed
+}
+
+// endUnstarted cancels, once, what the sessions bots ran had asked for and not started. A bot's worker started
+// behind the bots' guard; started now it would act with the access the bot had and nothing to check it. It runs
+// while ask_first still lists every such session, and before the engine launches anything.
+func (o *orchestrator) endUnstarted(db *sql.DB) {
+	rows, err := db.Query(`SELECT agent FROM ask_first WHERE unstarted != 0`)
+	if err != nil {
+		log.Printf("work bots left to start: %v", err)
+		return
+	}
+	var parents []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			break
+		}
+		parents = append(parents, id)
+	}
+	rows.Close()
+	if err = cmp.Or(err, rows.Err()); err != nil {
+		log.Printf("work bots left to start: %v", err)
+		return
+	}
+	if len(parents) == 0 {
+		return
+	}
+	if err := o.store.CancelUnstarted(parents, time.Now()); err != nil {
+		log.Printf("orch: cancelling the work bots left to start: %v", err)
+		return
+	}
+	if _, err := db.Exec(`UPDATE ask_first SET unstarted = 0`); err != nil {
+		log.Printf("work bots left to start: %v", err)
+	}
+}
+
+// askFirst has each of entries that is owed come back asking, and returns their ids. Such a session ran behind the
+// bots' guard, which went with them, so whatever launches it next must not bring it back acting unasked.
+func askFirst(entries []state.Terminal, owed map[string]bool) []string {
+	var asked []string
+	for i, e := range entries {
+		if !owed[e.AgentID] {
+			continue
+		}
+		if e.Launch != nil {
+			l := *e.Launch
+			l.Access = "ask"
+			entries[i].Launch = &l
+		}
+		asked = append(asked, e.AgentID)
+	}
+	return asked
+}
+
+// lower is askFirst on entries, which settleAsked then stops owing once they are saved so.
+func (o *orchestrator) lower(db *sql.DB, entries []state.Terminal) {
+	asked := askFirst(entries, owedAsk(db))
+	o.lowering.Lock()
+	defer o.lowering.Unlock()
+	for _, id := range asked {
+		if !slices.Contains(o.lowered, id) {
+			o.lowered = append(o.lowered, id)
+		}
+	}
+}
+
+// asking is resume with an owed session lowered first. Every launch of a saved session goes through it, so one
+// still running when pocketd upgraded asks too when it restarts under it, as a move to another account has it do.
+func (o *orchestrator) asking(db *sql.DB, resume func(state.Terminal) (string, []string, string)) func(state.Terminal) (string, []string, string) {
+	return func(e state.Terminal) (string, []string, string) {
+		entry := []state.Terminal{e}
+		o.lower(db, entry)
+		return resume(entry[0])
+	}
+}
+
+// settleAsked stops owing each session lowered here that the store now holds asking, or no longer brings back. One
+// it still holds as it was stays owed, so a crash before the save lowers it again rather than never.
+func (o *orchestrator) settleAsked(db *sql.DB) {
+	o.lowering.Lock()
+	defer o.lowering.Unlock()
+	if len(o.lowered) == 0 {
+		return
+	}
+	stored, err := o.store.Restorable()
+	if err != nil {
+		log.Printf("orch: sessions to restore: %v", err)
+		return
+	}
+	o.lowered = slices.DeleteFunc(o.lowered, func(id string) bool {
+		var e state.Terminal
+		if raw, kept := stored[id]; kept && (json.Unmarshal(raw, &e) != nil || e.Launch != nil && e.Launch.Access != "ask") {
+			return false
+		}
+		_, err := db.Exec(`DELETE FROM ask_first WHERE agent = ?`, id)
+		if err != nil {
+			log.Printf("session %s came back asking: %v", id, err)
+		}
+		return err == nil
+	})
 }
 
 // takeIn makes a store session of each terminal entry that held one, with
@@ -477,4 +577,37 @@ func hooks(s mcp.Schedules) http.Handler {
 		w.WriteHeader(http.StatusAccepted)
 		fmt.Fprintf(w, `{"runId":%q}`, run.ID)
 	})
+}
+
+// workerPR is the pull request on the branch of session's own worktree; zero when it has none.
+func workerPR(chats *orch.Store, gh *github.Service, session string) proto.PRRef {
+	s, err := chats.Session(session)
+	if err != nil || s == nil || s.Cwd == "" {
+		return proto.PRRef{}
+	}
+	// The task's settle waits for this answer.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return openPRRef(gh.Fresh(ctx, s.Cwd))
+}
+
+// openPRRef names pr when gh confirmed it and it is open: after a failed ask Fresh may hand back an older answer, and
+// a closed or merged pull request is no delivery.
+func openPRRef(pr *proto.PR, problem github.Problem) proto.PRRef {
+	if pr == nil || problem != "" || pr.State != "OPEN" {
+		return proto.PRRef{}
+	}
+	return github.Ref(pr.URL, pr.Number)
+}
+
+func workerDiff(chats *orch.Store, git *gitview.Service, session string) proto.WorkDiff {
+	s, err := chats.Session(session)
+	if err != nil || s == nil || s.Cwd == "" {
+		return proto.WorkDiff{}
+	}
+	d, err := git.WorkDiff(s.Cwd)
+	if err != nil {
+		log.Printf("orch: changes of %s: %v", session, err)
+	}
+	return d
 }

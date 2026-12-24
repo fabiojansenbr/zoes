@@ -15,8 +15,6 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 
-mod bots;
-
 /// A reply to a permission ask. pocketd interrupts the turn on a deny.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Decision {
@@ -131,23 +129,6 @@ impl Outbox {
     pub fn prompt_queued(&self, agent_id: &str, text: &str) -> String {
         let id = prompt_id();
         self.send(json!({"type": "agent.prompt", "id": id, "agentId": agent_id, "text": text, "queue": true}));
-        id
-    }
-
-    /// Prompts a bot's home chat with what the owner's message replies to, as `(agent, item)`, and the files sent with it.
-    pub fn prompt_bot(&self, agent_id: &str, text: &str, queue: bool, reply_to: Option<(&str, &str)>, files: &[String]) -> String {
-        let id = prompt_id();
-        let mut m = json!({"type": "agent.prompt", "id": id, "agentId": agent_id, "text": text});
-        if queue {
-            m["queue"] = json!(true);
-        }
-        if let Some((agent, item)) = reply_to {
-            m["replyTo"] = json!({"agentId": agent, "itemId": item});
-        }
-        if !files.is_empty() {
-            m["files"] = json!(files);
-        }
-        self.send(m);
         id
     }
 
@@ -280,7 +261,7 @@ impl Outbox {
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": decision}));
     }
 
-    /// Allows the ask with the allow variant `option` it offered, as a bot's "bot-always".
+    /// Allows the ask with the allow variant `option` it offered.
     pub fn allow_with(&self, request_id: &str, option: &str) {
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": "allow", "option": option}));
     }
@@ -745,10 +726,7 @@ mod tests {
             base: String::new(),
             model: String::new(),
             effort: String::new(),
-            bot_id: String::new(),
             time_zone: String::new(),
-            results_to: String::new(),
-            only_when_found: false,
         };
         out.automation_save(draft);
         out.automation_enable("au1", false);
@@ -862,16 +840,6 @@ mod tests {
             }),
             without_id(golden!("client/agent_prompt.json"))
         );
-    }
-
-    #[test]
-    fn a_prompt_to_a_bot_carries_what_it_replies_to_and_its_files_as_the_golden_does() {
-        let files = ["f4k2".to_string()];
-        assert_eq!(
-            sent_but_id(|o| _ = o.prompt_bot("a1", "Why that one?", false, Some(("a0", "i4")), &files)),
-            without_id(golden!("client/agent_prompt_bot.json"))
-        );
-        assert_eq!(sent_but_id(|o| _ = o.prompt_bot("a1", "hi", false, None, &[])), without_id(golden!("client/agent_prompt.json")));
     }
 
     #[test]

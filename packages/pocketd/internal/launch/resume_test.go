@@ -7,14 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"pocketd/internal/botstore"
 	"pocketd/internal/config"
-	"pocketd/internal/ghapp"
 	"pocketd/internal/state"
 )
 
 func resumeOf(t state.Terminal) ([]string, *Failure) {
-	return Resume(t, config.DefaultArgs(t.Provider), Bots{})
+	return Resume(t, config.DefaultArgs(t.Provider))
 }
 
 func saved(provider string, l state.Launch) state.Terminal {
@@ -124,11 +122,11 @@ func TestAMissingBinaryIsNotAccepted(t *testing.T) {
 		path, err := resolve(p, []string{"PATH=" + dir, "SHELL=/bin/sh"})
 		return path, err == nil
 	}
-	if _, _, reason := resumeCmd(saved("claude", state.Launch{Access: "ask"}), config.DefaultArgs("claude"), Bots{}, "/bin/zsh", "/pd", nil, nil, onPath); reason != "resume_not_accepted" {
+	if _, _, reason := resumeCmd(saved("claude", state.Launch{Access: "ask"}), config.DefaultArgs("claude"), "/bin/zsh", "/pd", nil, nil, onPath); reason != "resume_not_accepted" {
 		t.Fatalf("reason = %q", reason)
 	}
 	program(t, filepath.Join(dir, "claude"), "", "")
-	cmd, args, reason := resumeCmd(saved("claude", state.Launch{Access: "ask"}), config.DefaultArgs("claude"), Bots{}, "/bin/zsh", "/pd", nil, nil, onPath)
+	cmd, args, reason := resumeCmd(saved("claude", state.Launch{Access: "ask"}), config.DefaultArgs("claude"), "/bin/zsh", "/pd", nil, nil, onPath)
 	if reason != "" || cmd != "/bin/zsh" || !slices.Contains(args, "--resume") {
 		t.Fatalf("resumeCmd = %q %q %q", cmd, args, reason)
 	}
@@ -136,7 +134,7 @@ func TestAMissingBinaryIsNotAccepted(t *testing.T) {
 
 func TestAResumeRunsTheProvidersConfiguredCommand(t *testing.T) {
 	custom := func(string) (string, bool) { return "/opt/tools/my-claude", true }
-	_, args, reason := resumeCmd(saved("claude", state.Launch{Access: "ask"}), config.DefaultArgs("claude"), Bots{}, "/bin/zsh", "/pd", nil, nil, custom)
+	_, args, reason := resumeCmd(saved("claude", state.Launch{Access: "ask"}), config.DefaultArgs("claude"), "/bin/zsh", "/pd", nil, nil, custom)
 	if reason != "" || !slices.Contains(args, "/opt/tools/my-claude") || slices.Contains(args, "claude") {
 		t.Fatalf("resumeCmd = %q %q", args, reason)
 	}
@@ -146,7 +144,7 @@ func TestAChatClaudeResumesForTheChatBehindAPipe(t *testing.T) {
 	s := saved("claude", state.Launch{Access: "ask", Model: "opus"})
 	s.Chat = true
 	found := func(string) (string, bool) { return "/bin/claude", true }
-	_, args, reason := resumeCmd(s, config.DefaultArgs("claude"), Bots{}, "/bin/zsh", "/pd", nil, nil, found)
+	_, args, reason := resumeCmd(s, config.DefaultArgs("claude"), "/bin/zsh", "/pd", nil, nil, found)
 	want := "/pd pipe /bin/claude --resume c-1 --permission-mode default --model opus -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --allow-dangerously-skip-permissions"
 	if reason != "" || !strings.Contains(strings.Join(args, " "), want) {
 		t.Fatalf("resumeCmd = %q %q", args, reason)
@@ -173,39 +171,18 @@ func TestAChatCodexResumesAsAnAppServerAtAskWhenItWasFull(t *testing.T) {
 }
 
 func TestResumeUsesTheResumeArgsAndRefusesWithoutThem(t *testing.T) {
-	argv, f := Resume(saved("claude", state.Launch{Access: "settings"}), config.AgentArgs{Resume: []string{"-r"}}, Bots{})
+	argv, f := Resume(saved("claude", state.Launch{Access: "settings"}), config.AgentArgs{Resume: []string{"-r"}})
 	if f != nil || strings.Join(argv, " ") != "claude -r c-1" {
 		t.Fatalf("got %q %v", argv, f)
 	}
-	if _, f := Resume(saved("claude", state.Launch{Access: "ask"}), config.AgentArgs{}, Bots{}); f == nil || f.Code != "resume_not_accepted" {
+	if _, f := Resume(saved("claude", state.Launch{Access: "ask"}), config.AgentArgs{}); f == nil || f.Code != "resume_not_accepted" {
 		t.Fatalf("no resume args: %v", f)
-	}
-}
-
-// appBots runs every Bot as a GitHub App, recording the folder it was asked about.
-func appBots(asked *[]string) Bots {
-	return Bots{Plugin: "/s/bots/zoes-1", State: "/s", Store: new(botstore.Store), GitHub: func(cwd, bot string) ghapp.Env {
-		*asked = append(*asked, cwd)
-		return ghapp.AppEnv("/s/bots-github/app-42", "!'/pd' git-credential", "/s/bots-github/42", ghapp.Bot{Slug: "crew", ID: 7}, "")
-	}}
-}
-
-func TestASessionThatIsNoBotResumesExactlyAsBefore(t *testing.T) {
-	var asked []string
-	s := saved("claude", state.Launch{Access: "ask"})
-	found := func(string) (string, bool) { return "/bin/claude", true }
-	_, with, _ := resumeCmd(s, config.DefaultArgs("claude"), appBots(&asked), "/bin/zsh", "/pd", nil, nil, found)
-	_, without, _ := resumeCmd(s, config.DefaultArgs("claude"), Bots{}, "/bin/zsh", "/pd", nil, nil, found)
-	argv, _ := Resume(s, config.DefaultArgs("claude"), Bots{})
-	argv[0] = "/bin/claude"
-	if !slices.Equal(with, without) || !slices.Equal(with, Wrap("/bin/zsh", "/pd", "", argv, nil)) || asked != nil {
-		t.Errorf("with an App = %q\nwithout     = %q\nasked %q", with, without, asked)
 	}
 }
 
 func TestAChatRewoundResumesAtTheMessageItKeeps(t *testing.T) {
 	s := state.Terminal{Provider: "claude", ConversationID: "c-1", Chat: true, ResumeAt: "5f0c2a1e-uuid", Launch: &state.Launch{Access: "auto"}}
-	argv, f := Resume(s, config.DefaultArgs("claude"), Bots{})
+	argv, f := Resume(s, config.DefaultArgs("claude"))
 	if f != nil {
 		t.Fatal(f)
 	}
@@ -220,7 +197,7 @@ func TestAChatRewoundResumesAtTheMessageItKeeps(t *testing.T) {
 
 func TestAChatRewoundToBeforeItsFirstPromptStartsANewConversation(t *testing.T) {
 	s := state.Terminal{Provider: "claude", ConversationID: "3f1e7a52-0c4b-4d2e-9a6f-1b2c3d4e5f60", Chat: true, Fresh: true, Launch: &state.Launch{Access: "auto"}}
-	argv, f := Resume(s, config.DefaultArgs("claude"), Bots{})
+	argv, f := Resume(s, config.DefaultArgs("claude"))
 	if f != nil {
 		t.Fatal(f)
 	}
@@ -234,7 +211,7 @@ func TestAChatVibeResumesOnTheACPServerBesideItsCommand(t *testing.T) {
 	s := saved("vibe", state.Launch{Access: "ask"})
 	s.Chat = true
 	found := func(string) (string, bool) { return "/opt/vibe/bin/vibe", true }
-	_, args, reason := resumeCmd(s, config.DefaultArgs("vibe"), Bots{}, "/bin/zsh", "/pd", nil, nil, found)
+	_, args, reason := resumeCmd(s, config.DefaultArgs("vibe"), "/bin/zsh", "/pd", nil, nil, found)
 	if reason != "" || !strings.Contains(strings.Join(args, " "), "/pd pipe /opt/vibe/bin/vibe-acp --pocketd --access ask") {
 		t.Fatalf("resumeCmd = %q %q", args, reason)
 	}

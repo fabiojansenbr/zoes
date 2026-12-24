@@ -277,7 +277,6 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| names_event(&f))
             .or_else(|| automation_event(&f))
             .or_else(|| board_event(&f))
-            .or_else(|| crate::bots::decode(&f.kind, &raw))
             .or_else(|| registry_event(&f, &raw))
             .or_else(|| crate::workspace::decode(&f.kind, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))

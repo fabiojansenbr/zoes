@@ -285,7 +285,6 @@ func script(created string, turn func(a *agent, text string) string) func(*agent
 const endTurn = `{"stopReason":"end_turn"}`
 
 type opts struct {
-	bot      *Bot
 	mcp      func() []any
 	provider string
 	saved    string
@@ -309,7 +308,7 @@ func start(t *testing.T, o opts) (*Session, *agent, *sink, *broker.Broker) {
 		o.launch.Access = "ask"
 	}
 	s := NewSession("a1", o.provider, sk, b)
-	s.Bot, s.MCP = o.bot, o.mcp
+	s.MCP = o.mcp
 	t.Cleanup(s.Close)
 	t.Cleanup(a.Close)
 	if o.carried {

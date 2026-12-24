@@ -4,7 +4,6 @@ package timeline
 import (
 	"encoding/json"
 	"net/url"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,7 +17,6 @@ import (
 	"github.com/yuin/goldmark/util"
 
 	"pocketd/internal/proto"
-	"pocketd/internal/providers"
 )
 
 type Event struct {
@@ -49,15 +47,6 @@ type Event struct {
 	Delivery *proto.Delivery
 	// HostLink is a host_link's: the card asking the user to link a host.
 	HostLink *proto.HostLink
-	// Switch is a notice's: the harness switch it tells of.
-	Switch *proto.HarnessSwitch
-
-	ConnectorRequest *proto.ConnectorRequest
-	File             *proto.SentFile
-	Ask              *proto.Ask
-	Handoff          *proto.Handoff
-	// Via is a report's: the bot that sent it.
-	Via *proto.Via
 	// Limit marks a result that the account's usage limit ended.
 	Limit bool
 	// Run is the workflow run a Workflow call's tool_background launched.
@@ -66,18 +55,6 @@ type Event struct {
 	Detached bool
 	// Steer marks a user item the agent took into the turn under way, which goes on with the calls it left open.
 	Steer bool
-}
-
-// SwitchNotice is what a bot's Home chat says first after its owner moved it from harness from to harness to, both
-// provider ids: the marker, and its words for a client that doesn't read it.
-func SwitchNotice(from, to string) Event {
-	name := func(id string) string {
-		if p := providers.Get(id); p != nil {
-			return p.Name
-		}
-		return id
-	}
-	return Event{Kind: "notice", Text: "Switched from " + name(from) + " to " + name(to), Switch: &proto.HarnessSwitch{From: from, To: to}}
 }
 
 type Timeline struct {
@@ -101,10 +78,7 @@ type Timeline struct {
 	// tasks maps a background call's task id to its index in items.
 	tasks map[string]int
 	// expected maps a message pocketd is sending the agent to the origins of its copies in flight, oldest first, until their user items show.
-	expected map[string][]mark
-	// stopper is who asked the turn under way to stop, until its result shows; early when its user item hadn't shown.
-	stopper string
-	early   bool
+	expected map[string][]string
 	// drafts holds, per kind, the items Claude's stream opened that its transcript hasn't written yet, oldest first.
 	drafts map[string][]int
 	// draft names the streamed block each open draft item grows from.
@@ -402,61 +376,8 @@ func (t *Timeline) Unanswered() bool {
 	return t.last().Kind == "user"
 }
 
-// mark is who wrote a message pocketd is sending: its origin, and for a hand-off the bot that handed it over.
-type mark struct {
-	origin, from string
-	via          *proto.Via
-	note         *Note
-}
-
-// Note is what the owner's message to a bot shows as, apart from what the agent was sent: its words alone, what they
-// reply to, and their files.
-type Note struct {
-	Text    string
-	ReplyTo *proto.ReplyTo
-	Files   []proto.ItemFile
-}
-
-// ExpectNote has the next user item that will say text show as n.
-func (t *Timeline) ExpectNote(text string, n Note) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.expect(text, mark{note: &n})
-}
-
-// StoppedBy notes who asked the turn under way to stop (proto.StoppedByOwner, or a bot's id), so its result says so;
-// early is a turn whose user item may still show.
-func (t *Timeline) StoppedBy(by string, early bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	// An agent says it is working before its transcript shows the prompt.
-	t.stopper, t.early = by, early || t.promptUnseen()
-}
-
-// promptUnseen says the newest turn in the timeline has ended, so the one under way has shown no prompt.
-func (t *Timeline) promptUnseen() bool {
-	for i := len(t.items) - 1; i >= 0; i-- {
-		if it := t.items[i]; it.ParentToolUseID == "" && (it.Kind == "user" || it.Kind == "result") {
-			return it.Kind == "result"
-		}
-	}
-	return true
-}
-
-func (t *Timeline) takeStopper() *proto.Stopped {
-	if t.stopper == "" {
-		return nil
-	}
-	s := &proto.Stopped{By: t.stopper}
-	t.stopper = ""
-	return s
-}
-
 // Expect marks the next user item that will say text as pocketd's own, of origin. An empty origin takes the newest mark back.
-func (t *Timeline) Expect(text, origin string) { t.ExpectFrom(text, origin, "", nil) }
-
-// ExpectFrom is Expect for a message another bot (from, and via for its client) wrote, as a hand-off's turn.
-func (t *Timeline) ExpectFrom(text, origin, from string, via *proto.Via) {
+func (t *Timeline) Expect(text, origin string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if origin == "" {
@@ -464,26 +385,15 @@ func (t *Timeline) ExpectFrom(text, origin, from string, via *proto.Via) {
 		t.unexpect(text, len(t.expected[text])-1)
 		return
 	}
-	t.expect(text, mark{origin: origin, from: from, via: via})
+	t.expect(text, origin)
 }
 
-func (t *Timeline) expect(text string, m mark) {
+func (t *Timeline) expect(text, origin string) {
 	if t.expected == nil {
-		t.expected = map[string][]mark{}
+		t.expected = map[string][]string{}
 	}
 	text = strings.TrimSpace(text)
-	t.expected[text] = append(t.expected[text], m)
-}
-
-// Origin is the origin the next user item saying text will carry: the oldest mark Expect left for it, "" for the
-// owner's own prompt. It takes no mark back.
-func (t *Timeline) Origin(text string) string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if marks := t.expected[strings.TrimSpace(text)]; len(marks) > 0 {
-		return marks[0].origin
-	}
-	return ""
+	t.expected[text] = append(t.expected[text], origin)
 }
 
 func (t *Timeline) unexpect(text string, i int) {
@@ -522,25 +432,12 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 	switch e.Kind {
 	case "user":
 		said := strings.TrimSpace(e.Text)
-		var m mark
+		var origin string
 		if marks := t.expected[said]; len(marks) > 0 {
-			m = marks[0]
+			origin = marks[0]
 		}
 		t.unexpect(said, 0)
-		if proto.IsBotKickoff(said) {
-			return t.append(proto.Item{Kind: "notice", Text: "Bot created", Created: true}, e.ParentToolUseID, ts), true
-		}
-		if e.ParentToolUseID == "" && !e.Steer {
-			if !t.early {
-				t.stopper = ""
-			}
-			t.early = false
-		}
-		it := proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, ContextChange: e.ContextChange, From: m.from, Via: m.via}
-		if m.note != nil {
-			it.Text, it.ReplyTo, it.Files = m.note.Text, m.note.ReplyTo, m.note.Files
-		}
-		return t.append(it, e.ParentToolUseID, ts), true
+		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: origin, ContextChange: e.ContextChange}, e.ParentToolUseID, ts), true
 
 	case "user_images":
 		// Claude writes the images right after their prompt, so any other item before them means that prompt showed nothing.
@@ -737,14 +634,11 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 				return proto.Item{}, false
 			// Claude times a turn it goes on with, as for a goal not yet met, before the user interrupts it.
 			case last.OK && e.Error == "interrupted":
-				last.OK, last.Error, last.Stopped = false, e.Error, t.takeStopper()
+				last.OK, last.Error = false, e.Error
 				return *last, true
 			}
 		}
 		it := proto.Item{Kind: "result", OK: e.OK, DurationMs: e.DurationMs, Error: e.Error, Usage: e.Usage}
-		if e.ParentToolUseID == "" && e.Error == "interrupted" {
-			it.Stopped = t.takeStopper()
-		}
 		return t.append(it, e.ParentToolUseID, ts), true
 
 	// Claude went on after an error it ended the turn with, so the error only interrupted it.
@@ -762,50 +656,13 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 		return *last, true
 
 	case "notice":
-		return t.append(proto.Item{Kind: "notice", Text: e.Text, Switch: e.Switch, Origin: e.Origin}, e.ParentToolUseID, ts), true
+		return t.append(proto.Item{Kind: "notice", Text: e.Text, Origin: e.Origin}, e.ParentToolUseID, ts), true
 
 	case "delivery":
 		return t.append(proto.Item{Kind: "delivery", Delivery: e.Delivery}, "", ts), true
 
 	case "host_link":
 		return t.append(proto.Item{Kind: "host_link", HostLink: e.HostLink}, "", ts), true
-
-	case "connector_request":
-		return t.append(proto.Item{Kind: "connector_request", ConnectorRequest: e.ConnectorRequest}, "", ts), true
-
-	case "file":
-		return t.append(proto.Item{Kind: "file", File: e.File}, "", ts), true
-
-	case "ask":
-		n := slices.IndexFunc(t.items, func(it proto.Item) bool { return it.Ask != nil && it.Ask.RequestID == e.Ask.RequestID })
-		if n < 0 {
-			return t.append(proto.Item{Kind: "ask", Ask: e.Ask}, "", ts), true
-		}
-		changed := !reflect.DeepEqual(t.items[n].Ask, e.Ask)
-		t.items[n].Ask = e.Ask
-		return t.items[n], changed
-
-	case "handoff":
-		n := slices.IndexFunc(t.items, func(it proto.Item) bool { return it.Handoff != nil && it.Handoff.TaskID == e.Handoff.TaskID })
-		if n < 0 {
-			// One that had ended before it ever showed is from before hand-offs had an item.
-			if e.Handoff.State != proto.HandoffWorking {
-				return proto.Item{}, false
-			}
-			return t.append(proto.Item{Kind: "handoff", Handoff: e.Handoff}, "", ts), true
-		}
-		// Changes are heard after they commit, so a late one may say it still works.
-		if t.items[n].Handoff.State != proto.HandoffWorking || *t.items[n].Handoff == *e.Handoff {
-			return proto.Item{}, false
-		}
-		t.items[n].Handoff = e.Handoff
-		return t.items[n], true
-
-	case "report":
-		if slices.ContainsFunc(t.items, func(it proto.Item) bool { return it.Kind == "report" && it.Via != nil && it.Via.TaskID == e.Via.TaskID }) {
-			return proto.Item{}, false
-		}
-		return t.append(proto.Item{Kind: "report", Text: e.Text, Via: e.Via}, "", ts), true
 
 	case "compacted":
 		return t.append(proto.Item{Kind: "compact", Trigger: e.Trigger}, e.ParentToolUseID, ts), true

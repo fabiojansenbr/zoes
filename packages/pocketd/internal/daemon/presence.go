@@ -119,7 +119,6 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 	pr.a.SetEffort(pr.launch.Effort)
 	pr.a.SetAccess(pr.launch.Access)
 	pr.a.SetOptions(pr.launch.Options)
-	pr.a.SetBot(proto.BotOf(pr.launch.Bot))
 	// Claude names its model only in its first reply; until then the one it was started with stands in.
 	if pr.launch.Model != "" && pr.a.Summary().Model == "" {
 		pr.a.SetModel(pr.launch.Model)
@@ -209,11 +208,7 @@ func (d *Daemon) cleared(pr *presence) {
 	}()
 }
 
-// turnEnded tells OnTurnEnded before it reports the agent idle, so whoever sees it idle finds the turn already noted.
 func (d *Daemon) turnEnded(pr *presence, failed bool) {
-	if d.OnTurnEnded != nil {
-		d.OnTurnEnded(pr.t.Info().ID, pr.a)
-	}
 	pr.a.TurnEnded(failed)
 	d.place(pr)
 	go d.switchPending(pr)

@@ -9,10 +9,8 @@ import (
 	"time"
 
 	"pocketd/internal/events"
-	"pocketd/internal/hosts"
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
-	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 )
 
@@ -54,19 +52,10 @@ func WireDelegation(e *orch.Engine, t orch.Delegation) proto.Delegation {
 	if t.Diff != (proto.WorkDiff{}) {
 		d.Diff = &t.Diff
 	}
-	if t.Goal != "" {
-		if g, err := e.Store().Goal(t.Goal); err == nil && g != nil {
-			d.Goal = orch.WireGoal(*g)
-		}
-	}
 	if t.Status == orch.TaskQueued {
 		d.QueuedFor = proto.QueuedForSlot
-		if t.AwaitsStart {
-			d.QueuedFor = proto.QueuedForStart
-		}
 	}
-	// A hand-off's child is another bot's chat, which holds its own asks and is on no branch of the task's.
-	if t.ChildID == "" || t.Home() {
+	if t.ChildID == "" {
 		return d
 	}
 	if child, err := e.Store().Session(t.ChildID); err == nil && child != nil {
@@ -166,18 +155,11 @@ func failureReply(err error) error {
 }
 
 func (c *conn) resolve(e *orch.Engine, m proto.ClientMessage) error {
-	ask, open := c.ask(m.RequestID)
+	agentID := c.asker(m.RequestID)
 	gone := errors.New("Permission request is no longer open")
-	if !open {
+	if agentID == "" {
 		return gone
 	}
-	always := m.Decision == "allow" && m.Option == proto.OptionBotAlways
-	if always {
-		if err := c.maySave(ask); err != nil {
-			return err
-		}
-	}
-	agentID := ask.session
 	p := orch.RequestPayload{RequestID: m.RequestID, Decision: m.Decision, Option: m.Option, Message: m.Message, Answers: m.Answers, User: true}
 	if _, err := e.DispatchWait(orch.NewCommand("", orch.CmdRequestAnswer, agentID, p), promptWait); err != nil {
 		if orch.AsFailure(err).Code == orch.CodeNotFound {
@@ -186,9 +168,6 @@ func (c *conn) resolve(e *orch.Engine, m proto.ClientMessage) error {
 		return failureReply(err)
 	}
 	c.s.Events.Emit(events.Event{Kind: "answer", Agent: agentID, Principal: c.principal(), Decision: m.Decision})
-	if always {
-		return c.saveAlways(ask)
-	}
 	return nil
 }
 
@@ -227,7 +206,7 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	if e == nil || (m.Type != "agent.prompt" && m.Type != "agent.handoff") || m.ID == "" || !slices.Contains(c.caps, proto.CapDelivery) {
 		return false, nil
 	}
-	if _, err := c.s.Agents.Get(m.AgentID); err != nil && !remoteHome(e, m) {
+	if _, err := c.s.Agents.Get(m.AgentID); err != nil {
 		return false, nil
 	}
 	r, err := e.Dispatch(c.promptCommand(m))
@@ -240,20 +219,6 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	return true, nil
 }
 
-// sentBefore answers prompt m as the first time when it was accepted then, though what it quotes may be gone since.
-func (c *conn) sentBefore(m proto.ClientMessage) bool {
-	if c.s.Orch == nil || m.ID == "" || !slices.Contains(c.caps, proto.CapDelivery) {
-		return false
-	}
-	r, err := c.s.Orch.Receipt(c.promptCommand(m).ID)
-	if err != nil || !r.Replay {
-		return false
-	}
-	c.send(proto.NewAck(m.ID))
-	go c.delivery(c.s.Orch, m, r)
-	return true
-}
-
 func (c *conn) promptCommand(m proto.ClientMessage) orch.Command {
 	return orch.NewCommand("prompt:"+c.clientID+":"+m.ID, orch.CmdMessageSend, m.AgentID, promptPayload(m))
 }
@@ -263,7 +228,7 @@ func promptPayload(m proto.ClientMessage) orch.SendPayload {
 	if m.Queue {
 		mode = "auto"
 	}
-	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: orch.OriginUser, Refs: m.Refs, Handoff: m.Handoff}
+	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: orch.OriginUser, Handoff: m.Handoff}
 }
 
 // delivery tells what became of prompt m, whose command committed as r: queued, or its turn start's end, however long that takes.
@@ -290,12 +255,6 @@ func logRefused(session string, err error) {
 	log.Printf("prompt refused: session=%.8s code=%s reason=%s", session, f.Code, f.Message)
 }
 
-// remoteHome says m sends to a bot's Home chat on a linked host, which takes the owner's messages here so that what
-// is sent while its host is away waits for it.
-func remoteHome(e *orch.Engine, m proto.ClientMessage) bool {
-	return m.Type == "agent.prompt" && hosts.Tagged(m.AgentID) && e.Store().IsHome(m.AgentID)
-}
-
 // orchestrated answers the verbs the orchestrator owns; false leaves m to dispatch.
 func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 	e := c.s.Orch
@@ -305,7 +264,7 @@ func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 	if m.Type == "permission.resolve" {
 		return true, c.resolve(e, m)
 	}
-	if _, err := c.s.Agents.Get(m.AgentID); err != nil && m.Type != "agent.delegations" && m.Type != "queue.list" && !remoteHome(e, m) {
+	if _, err := c.s.Agents.Get(m.AgentID); err != nil && m.Type != "agent.delegations" && m.Type != "queue.list" {
 		return false, nil
 	}
 	switch m.Type {
@@ -316,11 +275,7 @@ func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 		}
 		return true, failureReply(err)
 	case "agent.interrupt":
-		by := proto.StoppedByOwner
-		if m.StoppedBy != "" && c.who.Has(peer.Own) {
-			by = m.StoppedBy
-		}
-		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, m.AgentID, orch.StopPayload{By: by}), promptWait)
+		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, m.AgentID, nil), promptWait)
 		return true, failureReply(err)
 	case "agent.send_now":
 		_, err := e.DispatchWait(orch.Command{Kind: orch.CmdTurnSendNow, Session: m.AgentID}, promptWait)

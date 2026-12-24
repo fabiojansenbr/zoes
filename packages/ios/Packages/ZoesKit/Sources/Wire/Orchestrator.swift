@@ -52,12 +52,10 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     public var branch: String?
     /// What the worker changed on its branch, once its task settled.
     public var diff: WorkDiff?
-    /// Why a queued task waits: "slot" for a free one, "start" for the owner to say Start.
+    /// Why a queued task waits: "slot" for a free one.
     public var queuedFor: String?
     /// The permission the worker waits on, answered with `permission.resolve`.
     public var ask: WorkAsk?
-    /// The request the task works toward, shared by every task of it.
-    public var goal: BotGoal?
 
     public var id: String { taskId }
 
@@ -84,36 +82,6 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     self.placedAuto = nil
     self.resultBranch = nil
     }
-}
-
-/// One request an owner made of a bot, followed across its workers and hand-offs.
-public struct BotGoal: Codable, Hashable, Sendable {
-    public var id: String
-    public var text: String
-    public var owner: String?
-    /// "open", "done" or "closed".
-    public var state: String
-    public var blocker: String?
-    public var needsYou: String?
-    public var next: String?
-    public var retries: Int?
-    public var attempts: Int?
-    public var criteria: [BotGoalCriterion]?
-}
-
-/// A criterion with its latest result: "unchecked", "passed", "failed" or "unverified"; `previous` is the one before it.
-public struct BotGoalCriterion: Codable, Hashable, Sendable {
-    public var text: String
-    public var verify: Bool?
-    public var status: String
-    public var previous: String?
-    public var stale: Bool?
-    public var claim: Bool?
-    public var how: String?
-    public var evidence: String?
-    public var revision: String?
-    public var reason: String?
-    public var next: String?
 }
 
 /// An entry of a worker's task list, or a tool it ran when it keeps none.
@@ -224,30 +192,6 @@ public struct ChildDelivery: Codable, Hashable, Sendable {
         self.outcome = outcome
         self.question = question
         self.prs = prs
-    }
-}
-
-/// A timeline item: a card where a bot asks its owner for a connector, added with `bot.connector.set`.
-public struct ConnectorRequest: Codable, Hashable, Sendable {
-    public var name: String
-    public var reason: String
-    public init(name: String, reason: String) {
-        self.name = name
-        self.reason = reason
-    }
-}
-
-/// A timeline item: a file a bot sent its owner, read with `bot.attachment`.
-public struct SentFile: Codable, Hashable, Sendable {
-    public var botId: String
-    public var fileId: String
-    public var name: String
-    public var size: Int
-    public init(botId: String, fileId: String, name: String, size: Int) {
-        self.botId = botId
-        self.fileId = fileId
-        self.name = name
-        self.size = size
     }
 }
 

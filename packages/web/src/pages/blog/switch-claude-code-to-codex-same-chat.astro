@@ -86,7 +86,7 @@ The parser rejects empty rows. Keep its public API unchanged.</code></pre>
 	<h2 id="limits">What it doesn't do</h2>
 	<ul>
 		<li>It changes the agent, not the place. Files stay in the same worktree, and the chat stays on the same machine. To move a session to another machine, see <a href="/blog/move-claude-code-session-to-remote-server">How to move a Claude Code session to a remote server</a>.</li>
-		<li>It works in chat sessions whose provider has given them a session id. Terminal sessions, bots and subagents don't get the handoff, and neither does a chat whose pocketd doesn't support it. There, a model from another provider opens a new chat with that agent in the same folder, as before.</li>
+		<li>It works in chat sessions whose provider has given them a session id. Terminal sessions and subagents don't get the handoff, and neither does a chat whose pocketd doesn't support it. There, a model from another provider opens a new chat with that agent in the same folder, as before.</li>
 		<li>Claude Code to Codex is the example here. The model menu lists other providers too, but this post covers only these two.</li>
 	</ul>
 

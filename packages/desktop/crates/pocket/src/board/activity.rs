@@ -255,7 +255,7 @@ impl Board {
         rows.sort_by_key(|(at, _)| *at);
 
         let composer = (activity.offered && filter != Filter::Agents).then(|| self.comment_composer(cx));
-        let filters = [(Filter::All, "All"), (Filter::Comments, "Comments"), (Filter::Agents, "Agents & bots")];
+        let filters = [(Filter::All, "All"), (Filter::Comments, "Comments"), (Filter::Agents, "Agents")];
         let filters = filters.into_iter().enumerate().map(|(index, (tab, label))| {
             div()
                 .id(("activity-filter", index))

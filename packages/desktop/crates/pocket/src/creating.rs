@@ -247,7 +247,6 @@ const FLIP_OUT: Duration = Duration::from_millis(200);
 const FLIP_BY: f32 = 10.;
 /// Reduced motion cross-fades the labels instead.
 const FADE: Duration = Duration::from_millis(150);
-const ZOE: ui::Look = ui::Look { acc: ui::Acc::None, body: ui::Body::Mint };
 const ZOE_SIZE: f32 = 106.;
 
 /// A part's opacity and how far it still sits below its place.
@@ -492,8 +491,8 @@ impl Render for Creates {
             None => el,
         };
         let zoe = match c.failed {
-            Some(_) => ui::mascot(ZOE, ZOE_SIZE, ui::Mood::Oops).into_any_element(),
-            None => ui::mascot::watching("create-zoe", ZOE, ZOE_SIZE, reduce).into_any_element(),
+            Some(_) => ui::mascot::oops(ZOE_SIZE).into_any_element(),
+            None => ui::mascot::watching("create-zoe", ZOE_SIZE, reduce).into_any_element(),
         };
         // The design's 128px box leaves room under Zoe that the tight crop drops.
         let zoe = rising(div().mb(px(27.)).child(zoe), TITLE);
@@ -757,7 +756,7 @@ impl Desktop {
         let (request, tree) = (c.request.clone(), c.path.clone());
         let has_terminal = self.workspaces.read(cx).get(&tree).is_some_and(|w| w.tree.panes().iter().any(|p| !p.tabs.is_empty()));
         self.creates.update(cx, |c, _| c.show(request, has_terminal));
-        // No bar at the window's corner holds the caption buttons, so the strip does, as on the Bots page.
+        // No bar at the window's corner holds the caption buttons, so the strip does.
         crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
         let (pad, toggle) = self.bar_start(12., cx);
         let bar = crate::desktop::chrome::drag_area(ui::page_bar()).absolute().top_0().left_0().right_0().pl(px(pad)).children(toggle);

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -212,14 +211,6 @@ type Server struct {
 	// LaunchExit gets `pocketd hook exit` from a create's wrapper.
 	LaunchExit func(terminalID, phase string, status int)
 	ConfigSet  func(key, value string) error
-	// GitHubToken answers `pocketd git-credential`: the bots' GitHub App's token for a repository ("owner/name").
-	GitHubToken func(ctx context.Context, repo string) (string, error)
-	// BotSession is the session running in a Terminal, which says whether a PTY peer asking for a
-	// github-token is a Bot and which repository is its own; nil leaves every PTY peer refused.
-	BotSession func(terminalID string) peer.BotSession
-	// GuardMismatch gets a guard's report that a hook claimed run with a session or claude the run's record doesn't
-	// name; pocketd checks it against the record before telling anyone. nil drops reports.
-	GuardMismatch func(who peer.Principal, run, sessionID string, pid int)
 	// Upgrade execs pocketd's binary on disk. It returns only on failure;
 	// on success the caller sees the socket close.
 	Upgrade func() error
@@ -257,34 +248,7 @@ func (s *Server) asking(id string) string {
 	return ""
 }
 
-// botSession is the session running in the Terminal a PTY peer sits in; an empty one is no Bot.
-func (s *Server) botSession(terminalID string) peer.BotSession {
-	if s.BotSession == nil || terminalID == "" {
-		return peer.BotSession{}
-	}
-	return s.BotSession(terminalID)
-}
-
-// check refuses m unless who may run it, and logs a refused github-token, which is otherwise invisible:
-// git hides a credential helper's failure, so the bot that ran the push sees only "could not read
-// Username". The peer kind and the session id go in the log, never a token.
 func (s *Server) check(who peer.Principal, m Msg) *peer.Refusal {
-	r := s.allow(who, m)
-	if r != nil && m.Op == "github-token" {
-		log.Printf("ops: github-token for %q refused to a %s peer, session %q: %s", m.Text, who.Kind, who.Terminal, r.Message)
-	}
-	return r
-}
-
-// allow is the scope gate. github-token is the one op a PTY peer runs without the owner scope, and only
-// a bot's own terminal, for its own checkout's repository.
-func (s *Server) allow(who peer.Principal, m Msg) *peer.Refusal {
-	if m.Op == "guard-mismatch" && who.Kind == peer.PTY {
-		return nil // any guard may report; pocketd trusts only its own record
-	}
-	if m.Op == "github-token" && who.Kind == peer.PTY {
-		return peer.BotToken(who, m.Text, s.botSession(who.Terminal))
-	}
 	return who.Check("ops:"+m.Op, s.asking(m.ID), m.Text)
 }
 
@@ -454,12 +418,6 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 				return
 			}
 			continue
-		case "guard-mismatch":
-			if s.GuardMismatch != nil {
-				s.GuardMismatch(who, m.ID, m.Text, m.Code)
-			}
-			c.Send(Msg{Ev: "ok"})
-			continue
 		case "launch-exit":
 			if who.Terminal != m.ID {
 				c.Send(refused(m.ID, &peer.Refusal{Code: proto.CodeNotOwnTerminal, Message: "launch exits are accepted only from the Terminal itself"}))
@@ -489,21 +447,6 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 				continue
 			}
 			c.Send(Msg{Ev: "ok"})
-			continue
-		case "github-token":
-			if s.GitHubToken == nil {
-				c.Send(Msg{Ev: "error", Error: "github tokens unsupported"})
-				continue
-			}
-			// Minting a token waits on GitHub.
-			go func() {
-				tok, err := s.GitHubToken(ctx, m.Text)
-				if err != nil {
-					c.Send(Msg{Ev: "error", Error: err.Error()})
-					return
-				}
-				c.Send(Msg{Ev: "github-token", Text: tok})
-			}()
 			continue
 		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch":
 			if s.Accounts == nil {

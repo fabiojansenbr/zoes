@@ -109,7 +109,6 @@ pub struct Desktop {
     pub(crate) activity: Entity<Activity>,
     pub(crate) handoff: Entity<crate::handoff::HandoffState>,
     pub(crate) automations: Entity<Automations>,
-    pub(crate) bot_screens: crate::bots::BotScreens,
     pub(crate) board: Entity<Board>,
     pub(crate) toasts: Entity<Toasts>,
     pub(crate) root: FocusHandle,
@@ -190,7 +189,6 @@ impl Desktop {
         let new_subs = Self::watch_new_form(&new_form, window, cx);
         let repo_form = cx.new(|cx| add_project::RepoForm::new(window, cx));
         let repo_subs = cx.subscribe_in(&repo_form, window, Self::on_repo_event);
-        let (bot_screens, bot_screens_subs) = crate::bots::BotScreens::new(window, cx);
         let host_finder = cx.new(|cx| crate::modals::host_finder::HostFinder::new(cx));
         let host_finder_subs = cx.subscribe_in(&host_finder, window, Self::on_finder_event);
         let confirm = cx.new(|_| crate::modals::confirm::ConfirmSheet::default());
@@ -270,7 +268,6 @@ impl Desktop {
         _subs.extend(sidebar_subs);
         _subs.extend(settings_subs);
         _subs.extend(fleet_subs);
-        _subs.extend(bot_screens_subs);
         _subs.extend(chips_subs);
         _subs.push(browsers_subs);
         _subs.extend(chat_subs);
@@ -310,7 +307,7 @@ impl Desktop {
             creates,
             removals: Removals::default(),
             renames: Renames::default(),
-            agents: Agents { bots_enabled: store.bots.enabled, ..Default::default() },
+            agents: Agents::default(),
             models: Models::default(),
             project: store.projects.first().cloned(),
             store,
@@ -339,7 +336,6 @@ impl Desktop {
             activity,
             handoff,
             automations,
-            bot_screens,
             board,
             palette,
             sidebar,
@@ -376,9 +372,6 @@ impl Desktop {
     pub fn focus_agent(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let id = &self.delegated_show(id);
         let Some(term) = self.agents.get(id).map(|a| a.terminal_id.clone()) else { return };
-        if self.show_bot_home(&term, window, cx) {
-            return;
-        }
         let Some(tree) = self.terminals.read(cx).sessions.get(&term).and_then(|s| self.place_of(&s.info, cx)) else { return };
         self.show_tree(&tree, cx);
         self.workspace(&tree, cx, |w| {
@@ -589,7 +582,6 @@ impl Desktop {
             || self.pr.read(cx).menu_open()
             || self.sidebar.read(cx).menu_open(cx)
             || self.automations.read(cx).menu_open()
-            || self.bots_menu_open(cx)
             || self.explorer.read(cx).menu_open()
             || self.terminal.menu.is_some()
             || self.accounts.menu.is_some()
@@ -609,7 +601,6 @@ impl Desktop {
         self.pr.update(cx, |p, cx| p.shut_menus(cx));
         self.sidebar.update(cx, |s, cx| s.shut_menus(cx));
         self.automations.update(cx, |a, cx| a.shut_menu(cx));
-        self.shut_bots_menus(cx);
         self.board.update(cx, |b, _| b.close_menu());
         self.activity.update(cx, |a, _| a.menu = None);
         self.accounts.menu = None;
@@ -727,14 +718,7 @@ impl Desktop {
                 theme::set_image_behind(self.store.appearance.background.is_some());
                 self.new_session_page(window, cx)
             }
-            None => match self.screen_view(window, cx) {
-                Some(page) if self.screen == Screen::Bots => {
-                    panes = true;
-                    crate::panels::shell(None, [page.into_any_element()], [])
-                }
-                Some(page) => page,
-                None => self.blank_page(cx),
-            },
+            None => self.screen_view(window, cx).unwrap_or_else(|| self.blank_page(cx)),
         };
         let page = if panes { div() } else { ui::page(div()) };
         (page.relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx)), panes)
@@ -902,7 +886,7 @@ impl Render for Desktop {
         });
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
-        let overlay = if shown { self.overlay_view(window, cx).or_else(|| self.host_finder_view(cx)) } else { None };
+        let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
         let consent = shown.then(|| self.consent_view()).flatten();
         // Under the caption strip, where there is one, so whatever covers the window leaves its buttons in reach.
         let body = div()
@@ -944,7 +928,7 @@ impl Render for Desktop {
                 if crate::explorer::toast::is_undo(&ev.keystroke, || window.context_stack()) && this.undo_trash(cx) {
                     return cx.stop_propagation();
                 }
-                if this.thread_key(&ev.keystroke, window, cx) || this.tasks_key(&ev.keystroke, window, cx) || this.type_tree_menu(&ev.keystroke, cx) {
+                if this.type_tree_menu(&ev.keystroke, cx) {
                     return cx.stop_propagation();
                 }
                 // The open image preview takes its own Esc.
@@ -1000,16 +984,10 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::go_to_file))
                 .on_action(cx.listener(Self::search_in_files))
                 .on_action(cx.listener(Self::new_worktree))
-                .on_action(cx.listener(Self::settings_key))
+                .on_action(cx.listener(Self::open_settings))
                 .on_action(cx.listener(Self::focus_settings_search))
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))
-                .on_action(cx.listener(|this, _: &crate::bots::NewBot, window, cx| this.open(Overlay::NewBot, window, cx)))
-                .on_action(cx.listener(|this, _: &crate::bots::ToggleBotPanel, window, cx| {
-                    if this.bots_listed() {
-                        this.toggle_bot_panel(window, cx);
-                    }
-                }))
                 .on_action(cx.listener(Self::check_for_updates))
                 .on_action(cx.listener(Self::next_needs_you))
                 .on_action(cx.listener(Self::go_to_up_next))

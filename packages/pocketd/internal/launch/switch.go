@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"pocketd/internal/agent"
-	"pocketd/internal/providers"
 )
 
 // Switch is the user's agent.settings on a running agent: the model and
@@ -31,9 +30,6 @@ func Switch(a *agent.Agent, model, effort string, options map[string]string, acc
 		}
 	}
 	if access != "" {
-		if a.Summary().Bot != nil && botAccess(a.Provider(), access) != access {
-			return errors.New(providers.Get(a.Provider()).Name + " has no guard pocketd can set, so a bot on it runs at Ask")
-		}
 		return a.Driver().Access(access)
 	}
 	return nil

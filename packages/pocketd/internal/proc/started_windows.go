@@ -5,6 +5,3 @@ func Started(pid int) (int64, error) {
 	ns, err := created(pid)
 	return ns / 1e6, err
 }
-
-// Tree is pid and every process under it.
-func Tree(pid int) ([]int, error) { return Members(pid) }

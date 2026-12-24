@@ -51,19 +51,6 @@ pub struct Summary {
     /// The worktree it runs in, or the project's folder when that's no repository.
     pub tree: String,
     pub recap: Recap,
-    /// The Bot it plays; none for a session the user started.
-    pub bot: Option<Bot>,
-}
-
-/// The bot a session runs for: its role id (`pm`, `dev`, ...), the role's name, and (bots.v2) its id in pocketd's
-/// bot store, empty from a pocketd that predates it.
-#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
-#[serde(default)]
-pub struct Bot {
-    pub role: String,
-    pub name: String,
-    #[serde(rename = "botId")]
-    pub bot_id: String,
 }
 
 /// What a session's last turn did: the prompt the user last sent, how many files it read and edited, and the last

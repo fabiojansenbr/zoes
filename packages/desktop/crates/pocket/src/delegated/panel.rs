@@ -131,11 +131,6 @@ pub(super) fn glyph(id: &str, p: Phase) -> AnyElement {
     }
 }
 
-struct Entry {
-    delegation: Delegation,
-    role: Option<String>,
-}
-
 #[derive(Default)]
 struct Groups {
     asking: Vec<usize>,
@@ -143,30 +138,26 @@ struct Groups {
     ended: Vec<usize>,
 }
 
-fn groups(entries: &[Entry]) -> Groups {
+fn groups(entries: &[Delegation]) -> Groups {
     let mut g = Groups::default();
     for (i, e) in entries.iter().enumerate() {
-        match e.delegation.phase() {
+        match e.phase() {
             Phase::Asking => g.asking.push(i),
             p if p.settled() => g.ended.push(i),
             _ => g.running.push(i),
         }
     }
-    g.running.sort_by_key(|&i| entries[i].delegation.created_at);
-    g.ended.sort_by_key(|&i| std::cmp::Reverse(entries[i].delegation.settled_at));
+    g.running.sort_by_key(|&i| entries[i].created_at);
+    g.ended.sort_by_key(|&i| std::cmp::Reverse(entries[i].settled_at));
     g
 }
 
-fn matches(entry: &Entry, query: &str) -> bool {
-    let d = &entry.delegation;
-    let (role, title) = row_title(d, entry.role.as_deref());
-    format!("{}{title} {} {}", role.map_or(String::new(), |r| format!("{r} ")), provider_name(&d.agent), phase_look(d.phase()).label)
-        .to_lowercase()
-        .contains(query)
+fn matches(d: &Delegation, query: &str) -> bool {
+    format!("{} {} {}", row_title(d), provider_name(&d.agent), phase_look(d.phase()).label).to_lowercase().contains(query)
 }
 
 impl Groups {
-    fn filtered(&self, entries: &[Entry], query: &str) -> Self {
+    fn filtered(&self, entries: &[Delegation], query: &str) -> Self {
         let only = |indices: &[usize]| indices.iter().copied().filter(|&i| matches(&entries[i], query)).collect();
         Self { asking: only(&self.asking), running: only(&self.running), ended: only(&self.ended) }
     }
@@ -243,14 +234,14 @@ fn ended_fold(c: Counts, query: &str) -> Option<(usize, usize)> {
 
 #[derive(Default)]
 struct Tasks {
-    entries: Vec<Entry>,
+    entries: Vec<Delegation>,
     counts: Counts,
     groups: Groups,
 }
 
 impl Tasks {
-    fn new(entries: Vec<Entry>) -> Self {
-        let counts = Counts::of(entries.iter().map(|e| &e.delegation));
+    fn new(entries: Vec<Delegation>) -> Self {
+        let counts = Counts::of(entries.iter());
         let groups = groups(&entries);
         Self { entries, counts, groups }
     }
@@ -401,7 +392,7 @@ impl PanelView {
         }
     }
 
-    fn set_tasks(&mut self, entries: Vec<Entry>) {
+    fn set_tasks(&mut self, entries: Vec<Delegation>) {
         self.tasks = Tasks::new(entries);
         self.question_heights.get_mut().clear();
         self.refresh_list(false);
@@ -526,7 +517,7 @@ impl PanelView {
     }
 
     fn measured_height(&self, i: usize, width: f32, window: &Window) -> f32 {
-        let d = &self.tasks.entries[i].delegation;
+        let d = &self.tasks.entries[i];
         if question(d).is_none() {
             return ROW_H;
         }
@@ -541,7 +532,7 @@ impl PanelView {
     fn draw_row(&self, i: usize, window: &Window) -> Stateful<Div> {
         let entry = &self.tasks.entries[i];
         let height = self.measured_height(i, self.question_width(self.popover.page == Page::Delegated), window);
-        row(entry, &self.machine_faces, super::unreachable_host(&entry.delegation, &self.hosts, &self.links), now_ms(), height, &self.on_action)
+        row(entry, &self.machine_faces, super::unreachable_host(entry, &self.hosts, &self.links), now_ms(), height, &self.on_action)
     }
 
     fn draw_asking(&self, full: bool, height: f32, cx: &mut Context<Self>) -> Option<Div> {
@@ -651,7 +642,7 @@ impl PanelView {
     }
 
     fn auto_note(&self) -> Option<Div> {
-        self.tasks.entries.iter().any(|e| e.delegation.placed_auto).then(|| {
+        self.tasks.entries.iter().any(|d| d.placed_auto).then(|| {
             div()
                 .px(px(14.))
                 .py(px(8.))
@@ -875,25 +866,8 @@ impl Desktop {
         self.delegated_open(child, window, cx);
     }
 
-    pub(crate) fn delegated_roles_changed(&mut self, before: &[Summary], cx: &mut Context<Self>) {
-        let roles = bot_roles(&self.agents.list);
-        if roles == bot_roles(before) {
-            return;
-        }
-        for slot in self.delegated.panels.values() {
-            slot.update(cx, |panel, cx| {
-                if update_roles(&mut panel.tasks.entries, &roles) {
-                    panel.refresh_list(false);
-                    cx.notify();
-                }
-            });
-        }
-    }
-
-    fn delegated_entries(&self, parent: &str) -> Vec<Entry> {
-        shown(self.agents.delegations.of(parent), &self.delegated.cleared)
-            .map(|d| Entry { delegation: d.clone(), role: self.agents.get(&d.child_id).and_then(|a| a.bot.as_ref()).map(|b| b.name.clone()) })
-            .collect()
+    fn delegated_entries(&self, parent: &str) -> Vec<Delegation> {
+        shown(self.agents.delegations.of(parent), &self.delegated.cleared).cloned().collect()
     }
 
     fn on_session_panel(&mut self, parent: &str, ev: PanelAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -1022,47 +996,18 @@ fn session_chrome(list: &[Summary], agent: &str) -> bool {
     super::child_view::parent_of(list, agent).is_none()
 }
 
-fn bot_roles(list: &[Summary]) -> HashMap<&str, &str> {
-    list.iter().filter_map(|a| a.bot.as_ref().map(|role| (a.id.as_str(), role.name.as_str()))).collect()
+fn row_title(d: &Delegation) -> &str {
+    if d.title.is_empty() { "Session" } else { &d.title }
 }
 
-fn update_roles(entries: &mut [Entry], roles: &HashMap<&str, &str>) -> bool {
-    let mut changed = false;
-    for entry in entries {
-        let role = roles.get(entry.delegation.child_id.as_str()).copied();
-        if entry.role.as_deref() != role {
-            entry.role = role.map(str::to_string);
-            changed = true;
-        }
-    }
-    changed
-}
-
-/// A row's title in two parts: the Bot's role, which never shrinks, then the task's own title, which truncates.
-/// A role with no task title stands alone; "Session" for neither.
-fn row_title(d: &Delegation, role: Option<&str>) -> (Option<String>, String) {
-    match (role, d.title.as_str()) {
-        (Some(bot), "") => (None, bot.to_string()),
-        (Some(bot), title) => (Some(format!("{bot} \u{b7}")), title.to_string()),
-        (None, "") => (None, "Session".to_string()),
-        (None, title) => (None, title.to_string()),
-    }
-}
-
-fn row(entry: &Entry, faces: &HashMap<String, super::MachineFace>, down: Option<String>, now: i64, height: f32, on_action: &OnPanelAction) -> Stateful<Div> {
-    let d = &entry.delegation;
+fn row(d: &Delegation, faces: &HashMap<String, super::MachineFace>, down: Option<String>, now: i64, height: f32, on_action: &OnPanelAction) -> Stateful<Div> {
     let phase = d.phase();
     let look = phase_look(phase);
     let colour = if down.is_some() { WAITING_TEXT } else { look.colour };
     let status = down.map_or_else(|| look.label.to_string(), |host| super::unreachable_label(&host));
-    let (role, title) = row_title(d, entry.role.as_deref());
+    let title = row_title(d).to_string();
     let elapsed = clock(d.elapsed_ms(now));
-    let accessible = format!(
-        "{}{title}, {}, {status}, {elapsed}.{}",
-        role.as_deref().map_or(String::new(), |r| format!("{r} ")),
-        provider_name(&d.agent),
-        if d.child_id.is_empty() { "" } else { " Open session" }
-    );
+    let accessible = format!("{title}, {}, {status}, {elapsed}.{}", provider_name(&d.agent), if d.child_id.is_empty() { "" } else { " Open session" });
     let open = d.child_id.clone();
     let opens = !d.child_id.is_empty();
     let end = div()
@@ -1100,7 +1045,6 @@ fn row(entry: &Entry, faces: &HashMap<String, super::MachineFace>, down: Option<
                         .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(TEXT)
-                        .children(role.map(|role| div().flex_none().child(role)))
                         .child(div().min_w_0().truncate().child(title)),
                 )
                 .child(
@@ -1159,12 +1103,11 @@ fn row(entry: &Entry, faces: &HashMap<String, super::MachineFace>, down: Option<
 #[cfg(test)]
 mod tests {
     use super::{
-        Act, Entry, Groups, Item, Material, Page, Popover, QUESTION_LINE, QUESTION_TOP_GAP, ROW_H, body_items, clock, ended_fold, groups, headline, matches,
-        material, named_questions, question, row_height, row_title, session_chrome, still, update_roles, whole_rows,
+        Act, Groups, Item, Material, Page, Popover, QUESTION_LINE, QUESTION_TOP_GAP, ROW_H, body_items, clock, ended_fold, groups, headline, matches, material,
+        named_questions, question, row_height, row_title, session_chrome, still, whole_rows,
     };
     use agents::Summary;
     use agents::delegations::{Counts, Delegation};
-    use std::collections::HashMap;
 
     fn counts(starting: usize, working: usize, asking: usize, done: usize, failed: usize) -> Counts {
         Counts { total: starting + working + asking + done + failed, starting, working, asking, done, failed, stopped: 0 }
@@ -1194,18 +1137,13 @@ mod tests {
     }
 
     #[test]
-    fn a_hired_bots_row_leads_with_its_role_kept_apart_from_the_title_that_truncates() {
+    fn a_row_without_a_title_reads_as_session() {
         let task = |title: &str| Delegation { title: title.into(), ..Default::default() };
-        let parts = |role: Option<&str>, title: &str| (role.map(str::to_string), title.to_string());
-        assert_eq!(row_title(&task("Build login"), Some("Dev")), parts(Some("Dev \u{b7}"), "Build login"));
-        assert_eq!(row_title(&task(""), Some("QA")), parts(None, "QA"));
-        assert_eq!(row_title(&task("Build login"), None), parts(None, "Build login"));
-        assert_eq!(row_title(&task(""), None), parts(None, "Session"));
+        assert_eq!([row_title(&task("Build login")), row_title(&task(""))], ["Build login", "Session"]);
     }
 
-    fn entry(id: &str, status: &str, question: &str, created_at: i64, settled_at: i64) -> Entry {
-        let delegation = Delegation { task_id: id.into(), status: status.into(), question: question.into(), created_at, settled_at, ..Default::default() };
-        Entry { delegation, role: None }
+    fn entry(id: &str, status: &str, question: &str, created_at: i64, settled_at: i64) -> Delegation {
+        Delegation { task_id: id.into(), status: status.into(), question: question.into(), created_at, settled_at, ..Default::default() }
     }
 
     #[test]
@@ -1227,8 +1165,8 @@ mod tests {
     #[test]
     fn search_matches_title_provider_and_phase_and_unfolds_matching_ended_sessions() {
         let mut e = entry("a", "failed", "", 0, 1);
-        e.delegation.title = "Check bundle size".into();
-        e.delegation.agent = "claude".into();
+        e.title = "Check bundle size".into();
+        e.agent = "claude".into();
         assert!(matches(&e, "bundle size claude code failed"));
         assert!(!matches(&e, "working"));
         assert_eq!(ended_fold(counts(0, 1, 0, 5, 1), ""), Some((5, 1)));
@@ -1294,8 +1232,8 @@ mod tests {
     fn only_a_session_waiting_on_an_answer_shows_its_question() {
         let completed = entry("done", "completed", "Which runner?", 0, 1);
         let asking = entry("asks", "working", "Which runner?", 0, 0);
-        assert_eq!(question(&completed.delegation), None);
-        assert_eq!(question(&asking.delegation), Some("Which runner?"));
+        assert_eq!(question(&completed), None);
+        assert_eq!(question(&asking), Some("Which runner?"));
         assert_eq!(row_height(0), ROW_H);
         assert_eq!(row_height(1), ROW_H + QUESTION_TOP_GAP + QUESTION_LINE);
         assert_eq!(row_height(2), ROW_H + QUESTION_TOP_GAP + 2. * QUESTION_LINE);
@@ -1336,20 +1274,6 @@ mod tests {
         assert!(!session_chrome(&[parent.clone(), child.clone()], "c"));
         assert!(session_chrome(&[parent, child.clone()], "p"));
         assert!(session_chrome(&[child], "c"), "an orphan opens as its own chat");
-    }
-
-    #[test]
-    fn a_new_bot_role_updates_the_title_and_search_without_a_task_update() {
-        let mut row = entry("asks", "working", "Which runner?", 0, 0);
-        row.delegation.title = "Add tests".into();
-        row.delegation.child_id = "child".into();
-        let mut entries = [row];
-        assert!(update_roles(&mut entries, &HashMap::from([("child", "QA")])));
-        assert!(matches(&entries[0], "qa"));
-        assert_eq!(row_title(&entries[0].delegation, entries[0].role.as_deref()), (Some("QA \u{b7}".into()), "Add tests".into()));
-        assert!(!update_roles(&mut entries, &HashMap::from([("child", "QA")])));
-        assert!(update_roles(&mut entries, &HashMap::new()));
-        assert!(!matches(&entries[0], "qa"));
     }
 
     #[test]

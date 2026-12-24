@@ -10,7 +10,6 @@ mod cloud_machines;
 mod deferred;
 mod diff;
 pub(crate) mod dropdown;
-mod experiments;
 pub(crate) mod fields;
 mod files;
 mod general;
@@ -68,7 +67,6 @@ pub enum Section {
     Notifications,
     Keyboard,
     Privacy,
-    Experiments,
     Agents,
     Accounts,
     Automations,
@@ -87,13 +85,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 19] = [
+    pub const ALL: [Section; 18] = [
         Section::General,
         Section::Appearance,
         Section::Notifications,
         Section::Keyboard,
         Section::Privacy,
-        Section::Experiments,
         Section::Agents,
         Section::Accounts,
         Section::Automations,
@@ -123,7 +120,6 @@ impl Section {
             Section::Notifications => "Notifications & Sounds",
             Section::Keyboard => "Keyboard",
             Section::Privacy => "Privacy",
-            Section::Experiments => "Experiments",
             Section::Agents => "Agents",
             Section::Accounts => "Accounts",
             Section::Automations => "Automations",
@@ -149,7 +145,6 @@ impl Section {
             Section::Notifications => "notifications",
             Section::Keyboard => "keyboard",
             Section::Privacy => "privacy",
-            Section::Experiments => "experiments",
             Section::Agents => "agents",
             Section::Accounts => "accounts",
             Section::Automations => "automations",
@@ -169,7 +164,7 @@ impl Section {
 
     fn group(self) -> &'static str {
         match self {
-            Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy | Section::Experiments => "App",
+            Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy => "App",
             Section::Agents | Section::Accounts | Section::Automations | Section::Provider(_) => "Agents",
             Section::Cloud | Section::Hosts | Section::Phone => "Machines",
             Section::Projects | Section::Terminal | Section::Files | Section::Browser | Section::Sidebar => "Projects",
@@ -183,7 +178,6 @@ impl Section {
             Section::Appearance => "Theme, color and type for the app. The terminal has its own font and colors.",
             Section::Notifications => "How agents reach you, by urgency: Needs you, Failed, Done.",
             Section::Keyboard => "Every shortcut, grouped by what it does. Click one to change it.",
-            Section::Experiments => "Try new features on this computer before they’re available by default.",
             Section::Privacy => {
                 "Crash reports and usage statistics. Both are off unless you turn them on, and Zoes never sends what you type, your code, or anything from your terminals."
             }
@@ -211,7 +205,6 @@ impl Section {
             Section::Notifications => "bell",
             Section::Keyboard => "keyboard",
             Section::Privacy => "shield-keyhole",
-            Section::Experiments => "flask",
             Section::Agents | Section::Provider(_) => "bot",
             Section::Accounts => "shield",
             Section::Automations => "clock",
@@ -235,7 +228,6 @@ impl Section {
             Section::Notifications => notifications::ROWS,
             Section::Keyboard => keybindings::ROWS,
             Section::Privacy => privacy::ROWS,
-            Section::Experiments => experiments::ROWS,
             Section::Agents => agents::ROWS,
             Section::Accounts => accounts::ROWS,
             Section::Automations => automations::ROWS,
@@ -1604,7 +1596,6 @@ impl Desktop {
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.screen = self.settings.read(cx).back_to();
-        self.leave_unoffered_bots();
         cx.notify();
     }
 
@@ -1883,14 +1874,14 @@ mod tests {
 
     #[test]
     fn sections_follow_the_spec_order() {
-        assert_eq!(Section::ALL.map(Section::label)[..7], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Privacy", "Experiments", "Agents"]);
-        assert_eq!(Section::ALL.len(), 19);
+        assert_eq!(Section::ALL.map(Section::label)[..6], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Privacy", "Agents"]);
+        assert_eq!(Section::ALL.len(), 18);
     }
 
     #[test]
     fn the_nav_groups_sections_by_what_they_set() {
         let groups: Vec<_> = nav_groups().into_iter().map(|(g, s)| (g, s.len())).collect();
-        assert_eq!(groups, [("App", 6), ("Agents", 3), ("Machines", 3), ("Projects", 5), ("Git", 2)]);
+        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 3), ("Projects", 5), ("Git", 2)]);
         let workspace = nav_groups().into_iter().find(|(g, _)| *g == "Projects").map(|(_, s)| s.into_iter().map(Section::label).collect::<Vec<_>>());
         assert_eq!(workspace.unwrap(), ["Projects", "Terminal", "Files & Editor", "Browser", "Sidebar & Inbox"]);
     }

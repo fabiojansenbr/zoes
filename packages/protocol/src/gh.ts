@@ -78,9 +78,6 @@ export const GhClient = [
   }),
   Schema.Struct({
     type: Schema.Literal("gh.pr.merge"),
-    botId: Schema.optional(Schema.String),
-    taskId: Schema.optional(Schema.String),
-    revision: Schema.optional(Schema.String),
     id: Schema.String,
     tree: Tree,
     number: Number_,

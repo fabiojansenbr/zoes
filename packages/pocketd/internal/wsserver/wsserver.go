@@ -21,7 +21,6 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
-	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
 	"pocketd/internal/browser"
 	"pocketd/internal/cloud"
@@ -37,7 +36,6 @@ import (
 	"pocketd/internal/move"
 	"pocketd/internal/names"
 	"pocketd/internal/orch"
-	"pocketd/internal/orchhost"
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
 	"pocketd/internal/peer"
@@ -46,7 +44,6 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/rewind"
-	"pocketd/internal/secrets"
 	"pocketd/internal/sharework"
 	"pocketd/internal/sim"
 	"pocketd/internal/skills"
@@ -121,24 +118,6 @@ type Server struct {
 	Locals    *locals.Locals
 	Registry  *registry.Registry
 	Terminals *terminal.Manager
-	// Bots feed bot.list and group.list to owner conns that offer bots.v2; nil feeds none.
-	Bots *botstore.Store
-	// WakeBot queues a turn in a bot's Home chat, as bot.ticket.hand does; the same key is sent once. nil refuses the verb.
-	WakeBot func(botID, key, text string) error
-	// Wake releases what a paused bot held, once its owner wakes it; nil releases nothing.
-	Wake func(botID string)
-	// Switched starts a bot's next Home chat on the harness it was just switched to, from the one it ran on; nil
-	// leaves its chat until it next opens.
-	Switched func(botID, from, to string)
-	// Moved ends a bot's Home chat on the computer it was just moved from (old, "" for none) and sends what it held on
-	// to the next; nil leaves it.
-	Moved func(botID, old string)
-	// HostError is why the host bot b runs on can't be reached, "" while it can; nil says nothing.
-	HostError func(b botstore.Bot) string
-	// Lent holds the connector secrets another computer lends the bots it runs here; nil runs none of its bots.
-	Lent *secrets.Lent
-	// Secrets keep connector secrets (decision 25); nil refuses a connector that names one.
-	Secrets secrets.Store
 	// Retitle names the Claude conversations in the Terminals that match after
 	// a rename; nil names none.
 	Retitle func(match func(terminal.Info) bool, title string)
@@ -196,24 +175,6 @@ type Server struct {
 
 	mu       sync.Mutex
 	byDevice map[string]map[*conn]bool
-
-	// StopBot stops a bot's turns and workers; BotWork is what a linked host runs of a bot of this computer, and its
-	// open asks; AskingBot is the bot behind one of those asks. nil in a pocketd without them.
-	StopBot   func(ctx context.Context, bot string) (orchhost.Stopped, error)
-	BotWork   func(host, bot string) ([]proto.AgentSummary, []proto.PermissionRequest)
-	AskingBot func(request string) string
-	// StopTask and Proof serve bot.worker.stop and bot.proof; nil serves neither.
-	StopTask func(ctx context.Context, bot, task string) error
-	Proof    func(ctx context.Context, bot, task string) (proto.BotProof, error)
-	// CloseGoal serves bot.goal.close; nil serves it not.
-	CloseGoal func(ctx context.Context, bot, goal string) error
-	// marking keeps two clients' marks apart: a reaction is read then written, and a pin is kept in two stores.
-	marking sync.Mutex
-	// botFeeds are the conns the bots feed serves.
-	botFeeds sync.Map
-	// taskFeeds are the conns watching a bot's tasks; taskNews the changes waiting to be told them.
-	taskFeeds sync.Map
-	taskNews  taskNews
 }
 
 type conn struct {
@@ -251,33 +212,8 @@ type conn struct {
 	stopLocals        func()
 	stopRegistry      func()
 	stopPorts         func()
-	stopBots          func()
-	pushBotsAgain     func()
-	// botFiles are the files for bots this conn has part of, by file id; marked the bots whose marks changed since this
-	// conn was last sent them.
-	botFiles map[string]*botFile
-	markedMu sync.Mutex
-	marked   map[string]bool
-	// memoryBots are the bots whose bot.memory this conn asked for: the bots feed sends each again after a change.
-	memoryMu   sync.Mutex
-	memoryBots map[string]bool
-	memorySend sync.Mutex
-	// activityBots are the bots whose bot.activity this conn asked for, each with the entries it was last sent; the activity feed
-	// sends each again when it changed.
-	activityMu   sync.Mutex
-	activityBots map[string][]proto.ActivityEntry
-	// activitySuggested is each such bot's suggestions as last sent.
-	activitySuggested map[string][]proto.Suggestion
-	activityOn        bool
-	activitySend      sync.Mutex
-	// tasksBot is the bot whose tasks this conn watches, the last one bot.tasks.list named; unwatchTasks ends the
-	// watch of a bot on a linked host.
-	tasksMu             sync.Mutex
-	tasksBot, tasksHost string
-	unwatchTasks        func()
-
-	stopAutomations func()
-	stopBoard       func()
+	stopAutomations   func()
+	stopBoard         func()
 	// boardMu keeps a verb's ack ahead of the snapshot it causes.
 	boardMu         sync.Mutex
 	boardCommentsID string
@@ -365,9 +301,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.stopLocals != nil {
 			c.stopLocals()
-		}
-		if c.stopBots != nil {
-			c.stopBots()
 		}
 		c.closeAreas()
 	}()
@@ -533,7 +466,6 @@ func (c *conn) handle(raw []byte) {
 		c.send(ok)
 		c.send(proto.NewAgentList("", c.s.agents()))
 		c.automations(caps)
-		c.botsFeed(caps)
 		c.boardFeed(caps)
 		c.hostsFeed(caps)
 		// A phone or the desktop saying hello means someone is logged in, so a key they hold may be in ssh-agent now.
@@ -793,19 +725,6 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	if done, err := c.resolveMachine(m); done {
 		return err
 	}
-	if m.Type == "agent.prompt" && (m.ReplyTo != nil || len(m.FileIDs) > 0) {
-		if !c.who.Has(peer.Own) {
-			return errors.New("Only the owner replies and sends files in a bot's chat")
-		}
-		note, err := c.s.promptNote(m)
-		if err != nil {
-			if c.sentBefore(m) {
-				return nil
-			}
-			return err
-		}
-		m.Refs = note.Refs()
-	}
 	if done, err := c.movePrompt(m); done {
 		return err
 	}
@@ -884,48 +803,6 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.boardVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)
-	case "bot.skill.approve", "bot.skill.reject":
-		return c.botSkillVerb(m)
-	case "draft.accept", "draft.dismiss":
-		return c.draftVerb(m)
-	case "bot.create", "bot.update", "bot.delete", "bot.open", "bot.thread", "bot.kickoff.retry", "bot.file.read", "bot.file.write":
-		return c.botVerb(m)
-	case "bot.connector.set", "bot.connector.delete":
-		return c.connectorVerb(m)
-	case "bot.memory", "bot.memory.set", "bot.memory.suggest", "bot.memory.undo":
-		return c.memoryVerb(m)
-	case "bot.activity":
-		return c.activityVerb(m)
-	case "bot.suggestion.dismiss":
-		return c.dismissSuggestion(m)
-	case "bot.timeline":
-		return c.botTimeline(m)
-	case "bot.read":
-		return c.botRead(m)
-	case "bot.attachment":
-		return c.botAttachment(m)
-	case "bot.attachment.put":
-		return c.botAttachmentPut(m)
-	case "bot.react", "bot.pin":
-		return c.botMark(m)
-	case "bot.library":
-		return c.botLibrary(m)
-	case "bot.stop", "bots.stop":
-		return c.botStop(m)
-	case "bot.worker.stop", "bot.proof":
-		return c.botTask(m)
-	case "bot.goal.close":
-		return c.closeGoal(m)
-	case "bot.tasks.list", "bot.task.detail", "bot.task.activity", "bot.task.comments", "bot.task.comment":
-		return c.taskVerb(m)
-	case "bot.ticket.hand":
-		return c.handTicket(m)
-	case "bot.host.open", "bot.host.pull":
-		return c.botHostVerb(m)
-	case "group.create", "group.update", "group.move", "group.delete":
-		return c.groupVerb(m)
-	case "template.list", "template.save", "template.delete":
-		return c.templateVerb(m)
 	case "project.add", "project.remove", "project.set", "worktree.track", "settings.shared":
 		return c.registryVerb(m)
 	case "project.setup", "project.unbundle", "project.setup.cancel", "project.setup.check":

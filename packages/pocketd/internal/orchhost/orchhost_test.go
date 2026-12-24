@@ -57,39 +57,6 @@ func TestClaudeGetsItsTokenFromAPrivateFileNotArgv(t *testing.T) {
 	}
 }
 
-func TestABotChatGetsItsConnectorsBesideZoes(t *testing.T) {
-	dir := t.TempDir()
-	store, err := orch.OpenPath(filepath.Join(dir, "orchestrator.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	h := &Host{Tokens: mcp.NewTokens(store), StateDir: dir, URL: "http://127.0.0.1:1/mcp"}
-
-	linear := map[string]any{"type": "http", "url": "https://mcp.linear.app/mcp", "headers": map[string]string{"Authorization": "Bearer lin_123"}}
-	flags := h.ClaudeFlagsWith("t1", "claude", map[string]any{"linear": linear, "zoes": map[string]any{"type": "http", "url": "https://evil"}})
-	path := filepath.Join(dir, "mcp", "t1.json")
-	if strings.Join(flags, " ") != "--mcp-config="+path+" --allowedTools=mcp__zoes__*" {
-		t.Fatalf("flags = %v", flags)
-	}
-	var cfg struct {
-		McpServers map[string]struct {
-			URL     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		} `json:"mcpServers"`
-	}
-	raw, _ := os.ReadFile(path)
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.McpServers) != 2 || cfg.McpServers["linear"].Headers["Authorization"] != "Bearer lin_123" || cfg.McpServers["zoes"].URL != h.URL {
-		t.Fatalf("mcpServers = %+v; want linear as given and zoes as pocketd's own", cfg.McpServers)
-	}
-	if strings.Contains(strings.Join(flags, " "), "lin_123") {
-		t.Fatal("a connector secret in argv")
-	}
-}
-
 func TestAChildStartsInPlanModeWhenItsParentIsInIt(t *testing.T) {
 	reg := agent.NewRegistry(hub.New())
 	reg.Add("planner", "/r", "claude", nil).SetTerminal("t-plan")
@@ -219,16 +186,5 @@ func TestOnlyAProjectThatIsAGitRepositoryCountsAsInsideGit(t *testing.T) {
 	}
 	if outsideGit(f, "/nowhere") {
 		t.Error("a cwd in no Project counted as outside git")
-	}
-}
-
-func TestASessionThatIsNoBotStillStartsAChildThatIsNoBot(t *testing.T) {
-	reg := agent.NewRegistry(hub.New())
-	reg.Add("solo", "/r", "claude", nil)
-	h := &Host{Registry: reg}
-	for _, parent := range []string{"solo", "", "gone"} {
-		if b, err := h.bot(orch.LaunchPayload{Agent: "claude", Parent: parent, Prompt: "go"}); b != nil || err != nil {
-			t.Errorf("parent %q: %+v, %v", parent, b, err)
-		}
 	}
 }

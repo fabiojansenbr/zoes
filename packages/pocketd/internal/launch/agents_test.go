@@ -259,7 +259,7 @@ func TestAChatResumeRunsTheAgentBehindAPipe(t *testing.T) {
 	s.Chat = true
 	var asked string
 	found := func(p string) (string, bool) { asked = p; return "/opt/agy", true }
-	_, args, reason := resumeCmd(s, config.DefaultArgs("antigravity"), Bots{}, "/bin/zsh", "/pd", nil, nil, found)
+	_, args, reason := resumeCmd(s, config.DefaultArgs("antigravity"), "/bin/zsh", "/pd", nil, nil, found)
 	if reason != "" || asked != "antigravity" || !strings.Contains(strings.Join(args, " "), "/pd pipe /opt/agy acp") {
 		t.Fatalf("resumeCmd = %q %q", args, reason)
 	}
@@ -271,24 +271,10 @@ func TestAnAntigravitySessionResumesInItsAccountsFolder(t *testing.T) {
 	for chat, want := range map[bool]string{true: "/pd pipe /opt/agy acp --gemini_dir /a/antigravity/abc", false: " /opt/agy --gemini_dir /a/antigravity/abc "} {
 		s := saved("antigravity", state.Launch{Access: "ask"})
 		s.Chat = chat
-		_, args, reason := resumeCmd(s, config.AgentArgs{Resume: []string{"--conversation"}}, Bots{}, "/bin/zsh", "/pd", account, nil, find)
+		_, args, reason := resumeCmd(s, config.AgentArgs{Resume: []string{"--conversation"}}, "/bin/zsh", "/pd", account, nil, find)
 		if line := strings.Join(args, " "); reason != "" || !strings.Contains(line, want) || !strings.Contains(line, "export AGY_CLI_FORCE_FILE_TOKEN_STORAGE='1'") {
 			t.Errorf("chat %v: %q %q", chat, line, reason)
 		}
-	}
-}
-
-func TestABotOnAntigravityKeepsTheBuiltInLogin(t *testing.T) {
-	l := launcher(t, `["/p"]`)
-	home := t.TempDir()
-	l.d.Accounts = &accounts.Store{Root: filepath.Join(home, "accounts"), Home: home}
-	os.MkdirAll(l.d.Accounts.Root, 0o700)
-	os.WriteFile(filepath.Join(l.d.Accounts.Root, "accounts.json"), []byte(`{"accounts":[{"id":"abc","provider":"antigravity"}]}`), 0o600)
-	if env, f := l.account("antigravity", "abc", true); f != nil || env != nil {
-		t.Errorf("a bot runs with %q, %v", env, f)
-	}
-	if env, f := l.account("antigravity", "abc", false); f != nil || len(env) != 2 {
-		t.Errorf("a session runs with %q, %v", env, f)
 	}
 }
 

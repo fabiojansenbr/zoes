@@ -334,8 +334,6 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Navigation", "导航"),
     ("Panels & tabs", "面板与标签页"),
     ("New worktree", "新建工作树"),
-    ("New bot", "新建机器人"),
-    ("Toggle a bot's Activity panel", "切换机器人的活动面板"),
     ("Next Needs you", "下一个需要你"),
     ("Next session", "下一个会话"),
     ("Previous session", "上一个会话"),

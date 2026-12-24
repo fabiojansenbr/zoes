@@ -17,7 +17,6 @@ export const NAV = [
 		{ href: "/docs/board", title: "Board", icon: "stacked-tickets" },
 		{ href: "/docs/automations", title: "Automations", icon: "clock" },
 		{ href: "/docs/delegation", title: "Delegation", icon: "flow" },
-		{ href: "/docs/bots", title: "Bots", icon: "bot" },
 	] },
 	{ group: "Machines and devices", pages: [
 		{ href: "/docs/hosts", title: "Connect a machine", icon: "server" },

@@ -741,7 +741,6 @@ mod tests {
             notice: None,
             pinned: false,
             account: String::new(),
-            bot: String::new(),
             child: false,
         };
         ("app".into(), Some("main".into()), c)

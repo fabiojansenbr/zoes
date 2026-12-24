@@ -737,15 +737,6 @@ func TestASendersMessagesAreReadInTheOrderItSentThem(t *testing.T) {
 		t.Fatalf("a message its sender asked to queue kept the next one waiting: sent %q", got)
 	}
 
-	st = parentState("working", 0)
-	st.Asleep = true
-	queued(t, &st, from("qa", "after this turn", "queue"))
-	st.Asleep = false
-	queued(t, &st, NewCommand("", CmdQueueRelease, "p", nil))
-	queued(t, &st, from("qa", "now", ""))
-	if got := drained(t, &st); got != "now" {
-		t.Fatalf("one a paused bot held kept the next one waiting: sent %q", got)
-	}
 }
 
 func TestNothingJoinsATurnOnceAMessageHasWaitedFiveMinutesForItsEnd(t *testing.T) {
@@ -785,16 +776,6 @@ func TestNothingJoinsATurnOnceAMessageHasWaitedFiveMinutesForItsEnd(t *testing.T
 	if got := drained(t, &st); got != "" {
 		t.Errorf("%q, sent while the session asked its user something, joined five minutes on", got)
 	}
-
-	st = parentState("needsYou", 0)
-	st.HomeChat = true
-	queued(t, &st, NewCommand("", CmdMessageSend, "p", SendPayload{Text: "the user's"}))
-	queued(t, &st, from("design", "waits", "queue"))
-	st.Now += 5 * time.Minute.Milliseconds()
-	st.Session.Status = "working"
-	if got := drained(t, &st); got != "the user's" {
-		t.Errorf("the user's own message to their bot: sent %q", got)
-	}
 }
 
 func TestAStopHoldsAnotherSessionsMessageUntilATurnAfterTheOneItCutEnds(t *testing.T) {
@@ -810,7 +791,6 @@ func TestAStopHoldsAnotherSessionsMessageUntilATurnAfterTheOneItCutEnds(t *testi
 		st.Queue = []QueueEntry{
 			{ID: "theirs", Ord: 1, State: EntryPending, Origin: OriginUser, Sender: "qa"},
 			{ID: "users", Ord: 2, State: EntryPending, Origin: OriginUser},
-			{ID: "paused", Ord: 3, State: EntryHeld, Origin: OriginUser, Sender: "qa", Refs: []string{RefPaused}},
 		}
 		queued(t, &st, NewCommand("", CmdSessionStop, "p", nil))
 		queued(t, &st, idle)
@@ -818,7 +798,7 @@ func TestAStopHoldsAnotherSessionsMessageUntilATurnAfterTheOneItCutEnds(t *testi
 			t.Errorf("%s: the end of the turn the Stop cut left it %s", name, got)
 		}
 		d := queued(t, &st, idle)
-		if state(st, "theirs") != EntryPending || state(st, "users") != EntryHeld || state(st, "paused") != EntryHeld {
+		if state(st, "theirs") != EntryPending || state(st, "users") != EntryHeld {
 			t.Errorf("%s: after the next turn's end: %+v", name, st.Queue)
 		}
 		if !slices.ContainsFunc(d.Follow, func(c Command) bool { return c.Kind == CmdQueueDrain }) {
@@ -1272,15 +1252,6 @@ func TestAQuestionNoticeToASettledChildOpensNoFollowUp(t *testing.T) {
 	}
 }
 
-func TestABotsMessageToASettledChildOpensAFollowUpQueuedOrNot(t *testing.T) {
-	for _, mode := range []string{"", "queue"} {
-		fs := followUpsAfter(t, 1, SendPayload{Text: "Add a test", Mode: mode, Origin: OriginContext, Refs: []string{RefFollowUp}}, started, nil)
-		if len(fs) != 1 || fs[0].Summary != "Next reply" || fs[0].Brief != "Add a test" {
-			t.Errorf("mode %q: follow-ups %+v", mode, fs)
-		}
-	}
-}
-
 func TestContextSentToASettledChildOpensNoFollowUp(t *testing.T) {
 	if fs := followUpsAfter(t, 0, SendPayload{Text: "The branch moved.", Origin: OriginContext}, started, nil); len(fs) != 0 {
 		t.Fatalf("follow-ups %+v", fs)
@@ -1288,18 +1259,14 @@ func TestContextSentToASettledChildOpensNoFollowUp(t *testing.T) {
 }
 
 func TestAPromptTheChildRefusedOpensNoFollowUp(t *testing.T) {
-	for _, msg := range []SendPayload{{Text: "Add a test"}, {Text: "Add a test", Origin: OriginContext, Refs: []string{RefFollowUp}}} {
-		if fs := followUpsAfter(t, 0, msg, func() (map[string]any, error) { return nil, errors.New("the agent is gone") }, nil); len(fs) != 0 {
-			t.Fatalf("follow-ups %+v", fs)
-		}
+	if fs := followUpsAfter(t, 0, SendPayload{Text: "Add a test"}, func() (map[string]any, error) { return nil, errors.New("the agent is gone") }, nil); len(fs) != 0 {
+		t.Fatalf("follow-ups %+v", fs)
 	}
 }
 
 func TestAPromptThatStartsNoTurnOpensNoFollowUp(t *testing.T) {
-	for _, msg := range []SendPayload{{Text: "/goal pause"}, {Text: "/goal pause", Origin: OriginContext, Refs: []string{RefFollowUp}}} {
-		if fs := followUpsAfter(t, 0, msg, func() (map[string]any, error) { return map[string]any{"turnless": true}, nil }, nil); len(fs) != 0 {
-			t.Fatalf("follow-ups %+v", fs)
-		}
+	if fs := followUpsAfter(t, 0, SendPayload{Text: "/goal pause"}, func() (map[string]any, error) { return map[string]any{"turnless": true}, nil }, nil); len(fs) != 0 {
+		t.Fatalf("follow-ups %+v", fs)
 	}
 }
 
@@ -1397,26 +1364,6 @@ func delegateTwo(t *testing.T, s *Store, f *fakeEffector) (*Engine, []Delegation
 		return ts[0].Status == TaskWorking
 	})
 	return e, tasks
-}
-
-func TestStoppingABotMidTurnNeverStartsTheWorkerStillQueued(t *testing.T) {
-	s := openTest(t)
-	f := &fakeEffector{}
-	e, tasks := delegateTwo(t, s, f)
-	defer e.Close()
-	if err := s.MarkHome("p", "bot", 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Dispatch(NewCommand("stop", CmdSessionStop, "p", nil)); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool {
-		ts, _ := s.Delegations(`parent_id = ? AND status = ?`, "p", TaskCancelled)
-		return len(ts) == 2 && slices.Contains(f.kinds(), EffInterrupt+"@child-1")
-	})
-	if slices.Contains(f.kinds(), EffLaunch+"@launch:"+tasks[1].TaskID) {
-		t.Fatal("the queued worker launched after the stop")
-	}
 }
 
 func TestClosingASessionClosesTheSessionsItDelegatedToAndCancelsItsQueue(t *testing.T) {

@@ -2,7 +2,7 @@
 
 ## Name
 
-The product is **Zoes**. "Anywhere" is the legacy name: never use it in anything a person reads (UI, bot rules and prompts, errors, docs). The identifiers that keep it on purpose are under "The old name" below.
+The product is **Zoes**. "Anywhere" is the legacy name: never use it in anything a person reads (UI, prompts, errors, docs). The identifiers that keep it on purpose are under "The old name" below.
 
 ## Where state lives
 
