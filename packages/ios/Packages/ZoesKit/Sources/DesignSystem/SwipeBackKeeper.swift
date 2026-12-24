@@ -32,6 +32,8 @@ extension View {
                 super.viewDidAppear(animated)
                 guard let stack = navigationController, let gesture = stack.interactivePopGestureRecognizer else { return }
                 self.stack = stack
+                // A search open on the screen below brings the bar back over this one.
+                stack.setNavigationBarHidden(true, animated: false)
                 if gesture.delegate !== self {
                     original = (gesture.delegate as? Keeper)?.original ?? gesture.delegate
                     gesture.delegate = self

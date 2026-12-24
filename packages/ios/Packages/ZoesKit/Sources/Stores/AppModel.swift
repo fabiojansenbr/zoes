@@ -104,15 +104,16 @@ public final class AppModel {
     /// Saves a Mac `pair.ok` admitted this phone to, replacing any earlier record of the same Mac in its place in the
     /// list, and connects to it.
     @discardableResult
-    public func paired(_ ok: PairOk, link: PairingLink) -> HostModel {
+    public func paired(_ ok: PairOk, link: PairingLink, hostId: String? = nil, addedFrom: String? = nil, select: Bool = true) -> HostModel {
         let place = hosts.firstIndex { $0.credentials.host == link.host }
         let earlier = place.map { hosts[$0] }
         let credentials = Credentials(
             host: link.host, deviceToken: ok.token, deviceId: ok.deviceId, macName: link.name,
-            clientId: earlier?.credentials.clientId ?? Credentials.newClientId(), serverId: earlier.flatMap { saved[$0.id]?.serverId })
+            clientId: earlier?.credentials.clientId ?? Credentials.newClientId(), serverId: earlier.flatMap { saved[$0.id]?.serverId },
+            hostId: hostId, addedFrom: addedFrom ?? earlier.flatMap { saved[$0.id]?.addedFrom })
         if let earlier { remove(earlier.id) }
         save(credentials)
-        lastPaired = credentials.deviceId
+        if select { lastPaired = credentials.deviceId }
         return add(HostModel(credentials: credentials), at: place ?? hosts.count, start: true)
     }
 
@@ -122,6 +123,26 @@ public final class AppModel {
         let ok = try await Pairer.pair(host: link.host, code: link.code, phoneName: phoneName)
         return paired(ok, link: link)
     }
+
+    /// Pairs with a machine another Mac is connected to, leaving the shell on the Mac it shows.
+    func pair(_ link: PairingLink, machine: Machine, on host: HostModel, phoneName: String) async throws(PairingFailure) {
+        let ok = try await Pairer.pair(host: link.host, code: link.code, phoneName: phoneName)
+        paired(ok, link: PairingLink(host: link.host, code: link.code, name: machine.name), hostId: machine.hostId, addedFrom: origin(of: machine, on: host), select: false)
+    }
+
+    /// The machines `host` is connected to that this phone isn't paired with. One that's offline has no hostId to tell by, so where it was added from does, or its name.
+    public func unpaired(on host: HostModel) -> [Machine] {
+        let ids = Set(hosts.compactMap(hostId))
+        let names = Set(hosts.map(\.name))
+        let added = Set(hosts.compactMap { (saved[$0.id] ?? $0.credentials).addedFrom })
+        return host.machines.filter { machine in
+            machine.hostId.map { !ids.contains($0) } ?? (!names.contains(machine.name) && !added.contains(origin(of: machine, on: host)))
+        }
+    }
+
+    private func origin(of machine: Machine, on host: HostModel) -> String { "\(hostId(host) ?? host.id)/\(machine.id)" }
+
+    private func hostId(_ host: HostModel) -> String? { host.hello?.hostId ?? saved[host.id]?.hostId ?? host.credentials.hostId }
 
     /// Keeps the record in step with what the Mac said: its serverId and name once it says hello, and no token once it
     /// revokes this phone (the host stays, so pairing again needs only a new code).
@@ -143,7 +164,7 @@ public final class AppModel {
     }
 
     func syncCloud(_ machines: [CloudMachine]) {
-        let paired = Set(hosts.filter { cloudHosts[$0.id] == nil }.compactMap { $0.hello?.hostId ?? saved[$0.id]?.hostId ?? $0.credentials.hostId })
+        let paired = Set(hosts.filter { cloudHosts[$0.id] == nil }.compactMap(hostId))
         let shown = Dictionary(CloudMachine.unpaired(machines, paired: paired).map { (Self.cloudId($0.hostId), $0) }, uniquingKeysWith: { a, _ in a })
         for (id, dialing) in cloudHosts where shown[id]?.target != dialing.target {
             cloudHosts[id] = nil
@@ -179,7 +200,7 @@ public final class AppModel {
     /// The live link to an account machine: the one this phone dials for it, or the Mac it paired with by QR code.
     public func link(of machine: CloudMachine) -> HostModel? {
         hosts.first { $0.id == Self.cloudId(machine.hostId) }
-            ?? hosts.first { cloudHosts[$0.id] == nil && ($0.hello?.hostId ?? saved[$0.id]?.hostId ?? $0.credentials.hostId) == machine.hostId }
+            ?? hosts.first { cloudHosts[$0.id] == nil && hostId($0) == machine.hostId }
     }
 
     public func status(of machine: CloudMachine, now: Date = Date()) -> CloudMachineStatus {

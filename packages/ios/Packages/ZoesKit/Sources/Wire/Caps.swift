@@ -33,6 +33,10 @@ public enum Caps {
     public static let ghState = "ghstate.v1"
     /// `agent.view`'s `front`.
     public static let front = "front.v1"
+    /// `agent.models`: the models a provider's CLI offers.
+    public static let models = "models.v1"
+    /// `machine.list` and `machine.offer`: the machines the Mac is connected to, and a code to pair with one.
+    public static let machines = "machines.v1"
     /// `agent.delegations`, the queue verbs and `delivery` timeline items.
     public static let orchestrator = "orchestrator.v1"
     /// The host verbs and events, for an owner only; the phone never asks for it.
@@ -49,7 +53,7 @@ public enum Caps {
     /// Everything the phone speaks, sent in every hello.
     public static let phone: [String] = [
         pair, scopes, host, registry, summaryV2, launch, restore, open, names, automations, locals, fork, accounts,
-        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, board, sim, checkpoint,
+        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, models, machines, board, sim, checkpoint,
     ]
 }
 

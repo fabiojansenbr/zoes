@@ -71,7 +71,12 @@ public enum GitHubGallery {
             ("11.5", { createSheet(wallet: NewPr(branch: "feat/apple-pay", base: "main", ahead: 1, commits: [CommitRef(sha: "b17d0aa", subject: "Apple Pay sheet")])) }),
             ("11.6", { pr(.init(tree: tree), newPr: wallet) }),
             ("11.7", { pr(.init(tree: tree, pr: mergedPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
-            ("11.8", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, fix: wfix, methodMenuOpen: true) }),
+            ("11.8", {
+                AnyView(pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, fix: wfix).overlay(alignment: .bottomTrailing) {
+                    MenuCard([MenuSection(leadingChecks: true, items: MergeMethod.allCases.map { MenuItem($0.label, checked: $0 == .squash) {} })], width: 250)
+                        .padding(.trailing, Space.l).padding(.bottom, 170)
+                })
+            }),
             ("11.9", { pr(.init(tree: tree), newPr: NewPr(branch: "chore/notes", base: "main", ahead: 0)) }),
             ("11.10", { list(GhPrs(items: []), name: "Ferry") }),
         ]
@@ -200,7 +205,7 @@ public enum GitHubGallery {
 
     @MainActor private static func pr(
         _ answer: GhPr, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil, fix: FixContext = fix,
-        methodMenuOpen: Bool = false, checksOpen: Bool = false, descriptionOpen: Bool = false, merging: Bool = false, mergeError: String? = nil
+        checksOpen: Bool = false, descriptionOpen: Bool = false, merging: Bool = false, mergeError: String? = nil
     ) -> AnyView {
         let store = GitHubStore()
         store.show(answer.tree, answer, merging: merging, mergeError: mergeError)
@@ -208,7 +213,7 @@ public enum GitHubGallery {
         return framed(NavigationStack {
             PullRequestScreen(
                 store: store, tree: answer.tree, mac: mac, newPr: newPr, cleanup: cleanup, deleteTree: delete, fix: fix, every: nil,
-                methodMenuOpen: methodMenuOpen, checksOpen: checksOpen, descriptionOpen: descriptionOpen, now: Sample.now / 1000)
+                checksOpen: checksOpen, descriptionOpen: descriptionOpen, now: Sample.now / 1000)
         })
     }
 

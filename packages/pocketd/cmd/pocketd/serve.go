@@ -321,6 +321,7 @@ func serve(sock, handed string) error {
 	l.Names = worktreeNames
 	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning = d.Broker, l, d.LoginEnv, reg, d.Planning
 	l.MCPFlags = o.host.ClaudeFlags
+	l.Checkpoint = o.checkpoints.Start
 	o.host.CloseTerminal = func(id string) {
 		if t := d.Terminals.Get(id); t != nil {
 			t.Close()
@@ -402,7 +403,7 @@ func serve(sock, handed string) error {
 		o.saved(f)
 		o.settleAsked(db)
 	}
-	ws := &wsserver.Server{Browser: o.tools.Browser, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	ws := &wsserver.Server{Browser: o.tools.Browser, Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Models: o.host.AgentModels, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	policy := machinepolicy.New(db, d.Broker)
 	ws.MachinePolicy, o.host.Policy = policy, policy
 	policy.OnAlways = o.host.MachineGranted

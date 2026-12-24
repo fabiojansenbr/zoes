@@ -77,6 +77,11 @@ public enum FileText {
         linked(path.hasPrefix("file://") ? String(path.dropFirst(7)) : path, from: "", tree: tree)
     }
 
+    /// The path an agent at work in `cwd` names, relative to the tree at `top`, which may be above it.
+    public static func named(_ path: String, cwd: String, top: String) -> String? {
+        linked(path.hasPrefix("/") ? path : cwd + "/" + path, from: "", tree: top)
+    }
+
     /// Where a link in the file at `file` points, relative to the tree; nil when it leads out of it.
     public static func linked(_ link: String, from file: String, tree: String) -> String? {
         let root = tree.hasSuffix("/") ? tree : tree + "/"

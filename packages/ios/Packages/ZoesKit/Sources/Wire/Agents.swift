@@ -343,6 +343,11 @@ extension ClientMessage {
         public init(fresh: Bool? = nil) { self.fresh = fresh }
     }
 
+    public struct AgentModels: Codable, Hashable, Sendable {
+        public var provider: String
+        public init(provider: String) { self.provider = provider }
+    }
+
     public struct SkillsList: Codable, Hashable, Sendable {
         public var provider: String
         public var account: String?

@@ -25,15 +25,15 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("CodeView", ["Highlight", "DiffModel", "DesignSystem"], true),
     ("AttachUI", ["Stores", "DesignSystem"], true),
     ("FeatureChat", ["Stores", "AttachUI", "ChatModel", "Wire", "MarkdownView", "CodeView", "DesignSystem", "Domain", "Fixtures"], true),
-    ("FeatureSessions", ["Stores", "AttachUI", "DesignSystem", "Domain", "Fixtures"], true),
+    ("FeatureSessions", ["Stores", "AttachUI", "ChatModel", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureGit", ["Stores", "Client", "CodeView", "DiffModel", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureGitHub", ["Stores", "ChatModel", "MarkdownView", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureFiles", ["Stores", "CodeView", "MarkdownView", "Highlight", "DesignSystem", "Domain", "Fixtures"], true),
-    ("FeaturePairing", ["Stores", "Client", "DesignSystem", "Domain", "Fixtures"], true),
+    ("FeaturePairing", ["Stores", "Client", "DesignSystem", "Domain", "Fixtures", "Wire"], true),
     ("FeatureSettings", ["Stores", "DesignSystem", "Domain", "Wire", "Client", "Fixtures"], true),
     ("AppShell", [
         "Stores", "Domain", "DesignSystem", "FileIcons", "FeatureChat", "FeatureSessions", "FeatureGit",
-        "FeatureGitHub", "FeatureFiles", "FeaturePairing", "FeatureSettings", "Fixtures",
+        "FeatureGitHub", "FeatureFiles", "FeaturePairing", "FeatureSettings", "Fixtures", "Wire",
     ], true),
     ("LiveActivityUI", ["ActivityModel", "DesignSystem"], true),
     ("GalleryIndex", [

@@ -55,6 +55,9 @@ var Needs = map[string]Scope{
 	"ws:pair.begin":              Own,
 	"ws:agent.create":            Spawn,
 	"ws:agent.providers":         Observe,
+	"ws:agent.models":            Observe,
+	"ws:machine.list":            Spawn,
+	"ws:machine.offer":           Spawn, // machineVerb asks for the other phone scopes too
 	"ws:agent.commands":          Observe,
 	"ws:skills.list":             Observe,
 	"ws:agent.mcp":               Observe,

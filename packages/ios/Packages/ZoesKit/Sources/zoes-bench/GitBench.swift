@@ -36,7 +36,7 @@ func gitBench() throws {
     for _ in 0..<runs {
         let start = DispatchTime.now().uptimeNanoseconds
         for (i, line) in lines.enumerated() {
-            _ = DrawnText(CodeStyle.diffRow(line, gutter: .both, digits: 5, spans: spans[i], dark: false), size: 13, color: 0x0000_00ff)
+            _ = DrawnText(CodeStyle.diffRow(line, spans: spans[i], dark: false), size: 13, color: 0x0000_00ff)
         }
         total = min(total == 0 ? .infinity : total, Double(DispatchTime.now().uptimeNanoseconds - start) / 1e3 / Double(lines.count))
     }

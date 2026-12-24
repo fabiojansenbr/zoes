@@ -24,6 +24,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case agentProgress(LaunchProgress)
     case agentCreated(AgentCreated)
     case agentProviders(AgentProviders)
+    case agentModels(AgentModels)
+    case machineList(MachineList)
     case error(ServerError)
     case hostChanged(HostChanged)
     case worktreeNames(WorktreeNames)
@@ -116,6 +118,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "agent.progress": self = .agentProgress(try LaunchProgress(from: decoder))
         case "agent.created": self = .agentCreated(try AgentCreated(from: decoder))
         case "agent.providers": self = .agentProviders(try AgentProviders(from: decoder))
+        case "agent.models": self = .agentModels(try AgentModels(from: decoder))
+        case "machine.list": self = .machineList(try MachineList(from: decoder))
         case "error": self = .error(try ServerError(from: decoder))
         case "host.changed": self = .hostChanged(try HostChanged(from: decoder))
         case "worktree.names": self = .worktreeNames(try WorktreeNames(from: decoder))
@@ -211,6 +215,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .agentProgress(let m): try m.encode(to: encoder)
         case .agentCreated(let m): try m.encode(to: encoder)
         case .agentProviders(let m): try m.encode(to: encoder)
+        case .agentModels(let m): try m.encode(to: encoder)
+        case .machineList(let m): try m.encode(to: encoder)
         case .error(let m): try m.encode(to: encoder)
         case .hostChanged(let m): try m.encode(to: encoder)
         case .worktreeNames(let m): try m.encode(to: encoder)
@@ -303,6 +309,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .agentProgress: "agent.progress"
         case .agentCreated: "agent.created"
         case .agentProviders: "agent.providers"
+        case .agentModels: "agent.models"
+        case .machineList: "machine.list"
         case .error: "error"
         case .hostChanged: "host.changed"
         case .worktreeNames: "worktree.names"

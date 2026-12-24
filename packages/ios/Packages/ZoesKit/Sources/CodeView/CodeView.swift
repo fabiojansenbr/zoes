@@ -352,7 +352,7 @@ private struct CodeBlock: View {
         if !wrap, scrollX > 0, let digits {
             PinnedGutter(
                 rows: range.map { [Cell(fill: selectionFill(rows[$0].line), text: number(rows[$0].line, digits: digits), inset: Space.m)] },
-                rowHeight: rowHeight, width: codeX, x: scrollX, dark: dark)
+                rowHeight: rowHeight, width: codeX, x: scrollX, ground: DrawnText.cgColor(Palette.surface.rgba(dark: dark)))
         }
     }
 

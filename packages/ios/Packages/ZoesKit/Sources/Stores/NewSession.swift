@@ -10,7 +10,7 @@ public struct LaunchPlan: Hashable, Sendable {
     public var spec: LaunchSpec
 }
 
-/// The new session sheet's choices, as the desktop's new session page keeps them (`pocket/src/modals/new_session.rs`).
+/// The new session screen's choices, as the desktop's new session page keeps them (`pocket/src/modals/new_session.rs`).
 /// A phone can't pick a base, branch, PR, copy or setup in `agent.create`, so a worktree from any of them is made with
 /// `worktree.create` first and the agent started in it.
 public struct NewSessionDraft: Hashable, Sendable {
@@ -43,6 +43,8 @@ public struct NewSessionDraft: Hashable, Sendable {
     public var provider: ProviderId = .claude
     public var model: String?
     public var effort: String?
+    /// The model's own settings, by the agent's id for each.
+    public var options: [String: String] = [:]
     public var access: Access = .edits
     public var plan = false
     public var account: String?
@@ -96,7 +98,7 @@ public struct NewSessionDraft: Hashable, Sendable {
         var spec = LaunchSpec(
             project: project, checkout: .worktree(project), provider: provider, model: model.flatMap { $0.isEmpty ? nil : $0 },
             effort: effort.flatMap { $0.isEmpty ? nil : $0 }, access: access(neverAsks: neverAsks), plan: plan, prompt: text.isEmpty ? nil : text,
-            account: account.flatMap { $0.isEmpty ? nil : $0 }, chat: chat ? true : nil)
+            options: chat && !options.isEmpty ? options : nil, account: account.flatMap { $0.isEmpty ? nil : $0 }, chat: chat ? true : nil)
         var plan = LaunchPlan(spec: spec)
         switch place {
         case .tree(let path):
@@ -132,6 +134,13 @@ public struct NewSessionDraft: Hashable, Sendable {
         return create
     }
 
+    /// The draft of a start that failed, going on in the worktree or Local it made rather than making another.
+    public func resumed(after creation: Creation) -> NewSessionDraft {
+        var draft = self
+        if let tree = creation.madeTree { draft.place = .tree(tree) } else if let local = creation.madeLocal { draft.place = .local(local) }
+        return draft
+    }
+
     /// Picking another agent drops the model, effort and account picked for the last one; access holds for any.
     /// Another project: the last one's base, branch or pull request and name don't carry over, as the desktop's
     /// `pick_repo`; nor does a workspace of it.
@@ -142,10 +151,26 @@ public struct NewSessionDraft: Hashable, Sendable {
         if place != .newLocal { place = .newWorktree }
     }
 
+    /// Another machine: its paths, branches and accounts are its own, so only a project of the same name carries over, and a model only when it is `listed` there or every Mac has it.
+    public mutating func move(from name: String?, to projects: [Project], listed: [AgentModel] = []) {
+        project = (projects.first { $0.name == name } ?? projects.first)?.path ?? ""
+        (source, base, self.name, account) = (.new, nil, "", nil)
+        if place != .newLocal { place = .newWorktree }
+        if let model, !listed.contains(where: { $0.value == model }), !Self.models(provider).contains(model) { (self.model, options) = (nil, [:]) }
+    }
+
+    /// Drops a model `listed` doesn't have, once the Mac listed any, then the effort and settings the one left doesn't take.
+    public mutating func keepSupported(_ info: ProviderInfo?, listed: [AgentModel]? = nil) {
+        if let model, let listed, !listed.isEmpty, !listed.contains(where: { $0.value == model }) { self.model = nil }
+        let picked = listed?.first { $0.value == model }
+        if let effort, !ModelPill.efforts(picked, info).contains(effort) { self.effort = nil }
+        options = options.filter { id, value in picked?.settings?.contains { $0.id == id && $0.choices.contains { $0.value == value } } == true }
+    }
+
     public mutating func pick(provider: ProviderId) {
         guard provider != self.provider else { return }
         self.provider = provider
-        (model, effort, account) = (nil, nil, nil)
+        (model, effort, options, account) = (nil, nil, [:], nil)
     }
 
     /// The access a draft starts with: the Mac's own default, else Edits. Never Full, which a phone picks only on purpose.
@@ -154,7 +179,7 @@ public struct NewSessionDraft: Hashable, Sendable {
         return Access(rawValue: mac)
     }
 
-    /// The models a picker offers besides the agent's own default.
+    /// The models a picker offers besides the agent's own default, until the Mac lists them.
     public static func models(_ provider: ProviderId) -> [String] {
         provider == .claude ? ["opus", "sonnet", "haiku"] : []
     }

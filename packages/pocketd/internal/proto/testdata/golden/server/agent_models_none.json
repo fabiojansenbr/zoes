@@ -1,0 +1,6 @@
+{
+  "type": "agent.models",
+  "id": "m2",
+  "provider": "cursor",
+  "models": []
+}

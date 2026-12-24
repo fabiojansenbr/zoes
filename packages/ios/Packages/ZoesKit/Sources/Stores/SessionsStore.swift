@@ -57,17 +57,6 @@ public final class SessionsStore: HostStore {
         _ = apply(try await connection.request(.agentList))
     }
 
-    public func pin(_ id: String, _ pinned: Bool) async throws {
-        guard let connection else { throw DaemonError.offline }
-        _ = try await connection.request(.agentPin(.init(agentId: id, pinned: pinned)))
-    }
-
-    /// Stops the agent's turn; the agent and its terminal stay.
-    public func interrupt(_ id: String) async throws {
-        guard let connection else { throw DaemonError.offline }
-        _ = try await connection.request(.agentInterrupt(.init(agentId: id)))
-    }
-
     /// Ends the agent and its terminal.
     public func close(_ id: String) async throws {
         guard let connection else { throw DaemonError.offline }

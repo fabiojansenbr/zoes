@@ -3,6 +3,14 @@ import Testing
 
 @Suite("File text")
 struct FileTextTests {
+    @Test("a path an agent names from a folder inside the tree is the tree's own")
+    func namedInFolder() {
+        #expect(FileText.named("/r/pkg/main.go", cwd: "/r/pkg", top: "/r") == "pkg/main.go")
+        #expect(FileText.named("main.go", cwd: "/r/pkg", top: "/r") == "pkg/main.go")
+        #expect(FileText.named("../go.mod", cwd: "/r/pkg", top: "/r") == "go.mod")
+        #expect(FileText.named("/etc/hosts", cwd: "/r/pkg", top: "/r") == nil)
+    }
+
     @Test("names languages by their id in any case, and sizes, as the desktop's Explorer")
     func languagesAndSizes() {
         #expect(FileText.language("tsx") == "TypeScript")

@@ -11,18 +11,23 @@ import Wire
 public struct ChatView: View {
     let host: HostModel
     let agentId: String
+    let turnChanges: (TurnChangesRequest) -> AnyView
     let open: (Route) -> Void
 
-    /// `open` takes the screens the chat links to, such as a file it names.
-    public init(host: HostModel, agentId: String, open: @escaping (Route) -> Void = { _ in }) {
+    /// `open` takes the screens the chat links to, such as a file it names; `turnChanges` draws what one turn changed.
+    public init(
+        host: HostModel, agentId: String, turnChanges: @escaping (TurnChangesRequest) -> AnyView = { _ in AnyView(EmptyView()) },
+        open: @escaping (Route) -> Void = { _ in }
+    ) {
         self.host = host
         self.agentId = agentId
+        self.turnChanges = turnChanges
         self.open = open
     }
 
     public var body: some View {
         // A Mac paired again is a new host: the chat takes its store, not the dead connection's.
-        HostedChat(host: host, agentId: agentId, open: open).id(ObjectIdentifier(host))
+        HostedChat(host: host, agentId: agentId, turnChanges: turnChanges, open: open).id(ObjectIdentifier(host))
     }
 }
 
@@ -30,6 +35,7 @@ public struct ChatView: View {
 private struct HostedChat: View {
     let host: HostModel
     let agentId: String
+    let turnChanges: (TurnChangesRequest) -> AnyView
     let open: (Route) -> Void
     @State private var store: ChatStore
     @State private var linkedPage: ChatPageLink?
@@ -42,9 +48,10 @@ private struct HostedChat: View {
     @State private var viewed: ViewedImage?
     @Namespace private var images
 
-    init(host: HostModel, agentId: String, open: @escaping (Route) -> Void) {
+    init(host: HostModel, agentId: String, turnChanges: @escaping (TurnChangesRequest) -> AnyView, open: @escaping (Route) -> Void) {
         self.host = host
         self.agentId = agentId
+        self.turnChanges = turnChanges
         self.open = open
         _store = State(initialValue: host.chat(agentId))
     }
@@ -54,9 +61,9 @@ private struct HostedChat: View {
     var body: some View {
         let cwd = store.summary?.cwd
         ChatScreen(
-            store: store, machine: host.name, host: host, openAgent: { open(.subAgent(mac: mac, agentId: agentId, callId: $0)) },
+            store: store, machine: host.name, openAgent: { open(.subAgent(mac: mac, agentId: agentId, callId: $0)) },
             openLink: { follow($0, in: store) },
-            openTurn: { open(.turn(mac: mac, tree: $0.tree, range: $0.range, title: $0.title, chat: agentId)) }, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
+            turnChanges: turnChanges, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
         .toast($toast)
         .simulator($simulator, toast: $toast) { simulated($0) }
         .environment(\.repoImages, cwd.map(replyImages))
@@ -110,7 +117,7 @@ private struct HostedChat: View {
 
     private func more(_ cwd: String) -> [ChatMenuItem] {
         var items = [
-            ChatMenuItem(title: "Changes", icon: .commit) { open(.changes(mac: mac, tree: cwd, chat: agentId)) },
+            ChatMenuItem(title: "Changes", liveHint: { uncommitted(cwd) }, icon: .commit) { open(.changes(mac: mac, tree: cwd, chat: agentId)) },
             ChatMenuItem(title: "Files", icon: .folder) { open(.files(mac: mac, tree: cwd, dir: "", chat: agentId)) },
         ]
         if host.hello?.has(Caps.gh) == true {
@@ -120,6 +127,12 @@ private struct HostedChat: View {
             items.append(ChatMenuItem(title: "Simulator", icon: .phone) { openSimulator() })
         }
         return items
+    }
+
+    /// "+12 −3", what Changes lists.
+    private func uncommitted(_ cwd: String) -> String? {
+        guard let totals = host.git.existingChanges(cwd)?.head?.totals else { return nil }
+        return ChatTitle.change(files: totals.files, added: totals.added, removed: totals.removed)
     }
 
     private func openSimulator() {

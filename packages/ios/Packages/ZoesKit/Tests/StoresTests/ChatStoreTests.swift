@@ -263,6 +263,18 @@ struct ChatStoreTests {
         #expect(pi.settingsMenu == .effort, "Pi lists its levels")
     }
 
+    @Test("a chat offers the efforts of the model it runs, not its agent's")
+    func effortsFollowTheModel() {
+        let c = ChatStore(agentId: "a1")
+        var running = agent()
+        running.model = "claude-opus-5-6"
+        c.seed(running, requests: [], hello: Sample.hello)
+        _ = c.apply(.agentProviders(Sample.providers))
+        let agents = c.efforts
+        _ = c.apply(.agentModels(.init(provider: "claude", models: [AgentModel(value: "opus", resolved: "claude-opus-5-6", efforts: ["low", "ultra"])])))
+        #expect(!agents.isEmpty && c.efforts == ["low", "ultra"])
+    }
+
     @Test("picking /mcp leaves the caret after the tag it puts in")
     func pickMcp() {
         let c = chat([])
@@ -319,8 +331,30 @@ struct ChatStoreTests {
         c.disappear()
         c.appear()
         c.disappear()
-        #expect(c.draft.text == "look at @src/a.rs @src/b.rs \n\nsrc/a.rs:2\n```rust\nlet x = 1;\n```\n")
+        #expect(c.draft.text == "look at", "what was typed stays as it was")
+        #expect(c.draft.references.map(\.title) == ["a.rs", "b.rs", "a.rs:2"])
         #expect(files.takeAdditions(for: "a2", in: "/w") == ["@c.rs"])
+    }
+
+    @Test("a reference is added once, comes off by itself and goes out after the draft's text")
+    func references() {
+        let c = chat([])
+        c.draft.text = "Why this?"
+        c.refer("@src/a.rs")
+        c.refer("src/b.rs:2-3, changed in turn 1\n```diff\n+x\n```")
+        c.refer("@src/a.rs")
+        #expect(c.draft.references.map(\.title) == ["a.rs", "b.rs:2-3"])
+        c.unrefer("@src/a.rs")
+        #expect(c.draft.references.map(\.title) == ["b.rs:2-3"])
+        c.send()
+        #expect(c.draft.isEmpty)
+        #expect(c.session.outgoing.echoed.map(\.pending.text) == ["Why this?\n\nsrc/b.rs:2-3, changed in turn 1\n```diff\n+x\n```"])
+    }
+
+    @Test("a draft saved before references still opens")
+    func oldDraft() throws {
+        let draft = try JSONDecoder().decode(ChatStore.Draft.self, from: Data(#"{"text":"hi","images":[]}"#.utf8))
+        #expect(draft.text == "hi" && draft.references.isEmpty)
     }
 
     @Test("a chat stays viewed while a sub-agent's screen opens over it and after it closes")
@@ -676,14 +710,60 @@ struct ChatStoreTests {
     func answersGoOnce() async {
         let ask = PermissionRequest(requestId: "r1", agentId: "a1", toolName: "Bash", detail: .shell(command: "ls", description: nil))
         let c = chat([.permissionRequest(.init(request: ask))])
-        c.allow()
+        c.allow("r0")
+        #expect(c.answering == nil, "a sheet left open on another ask answers nothing")
+        c.allow("r1")
         #expect(c.answering == "r1")
         for _ in 0..<5 { await Task.yield() }
         #expect(c.answering == nil)
         #expect(c.notice != nil)
         c.follow(online: false, mac: "Studio")
-        c.allow()
+        c.allow("r1")
         #expect(c.answering == nil)
+    }
+
+    @Test("answers so far last through a reconnect that asks again, and go with the ask once another device resolves it")
+    func answersLastThroughAReconnect() {
+        let question = Sample.chatQuestion(agentId: "a1")
+        let c = chat([.permissionRequest(.init(request: question))])
+        c.wizard { $0.select(1) }
+        c.disconnected()
+        c.connected(Sample.hello)
+        c.flush()
+        #expect(c.mode == .prompt)
+        _ = c.apply(.permissionRequest(.init(request: question)))
+        #expect(c.wizard?.isPicked(1) == true)
+        _ = c.apply(.permissionResolved(.init(requestId: question.requestId, decision: .deny)))
+        #expect(c.wizard == nil && c.resolved == question.requestId)
+    }
+
+    @Test("failed answers stay in the wizard to send again")
+    func failedAnswersStay() async {
+        let c = chat([.permissionRequest(.init(request: Sample.chatQuestion(agentId: "a1")))])
+        c.wizard { $0.select(0) }
+        c.wizard { $0.advance() }
+        c.wizard { w in w.setTyped("only the build"); return .stay }
+        c.wizard { $0.advance() }
+        #expect(c.wizard?.sent == true && c.answering != nil)
+        for _ in 0..<5 { await Task.yield() }
+        #expect(c.wizard?.sent == false && c.wizard?.currentTyped == "only the build" && c.notice != nil)
+    }
+
+    @Test("approving takes the approve scope and not drive")
+    func approvingTakesItsOwnScope() {
+        let ask = PermissionRequest(requestId: "r1", agentId: "a1", toolName: "Bash", detail: .shell(command: "ls", description: nil))
+        func scoped(_ scopes: [Scope]) -> ChatStore {
+            var hello = Sample.hello
+            hello.scopes = scopes
+            let c = ChatStore(agentId: "a1")
+            c.seed(agent(), requests: [ask], hello: hello)
+            return c
+        }
+        let watching = scoped([.observe]), approving = scoped([.observe, .approve])
+        watching.allow("r1")
+        approving.allow("r1")
+        #expect(watching.answering == nil && watching.mode == .permission(answerable: false))
+        #expect(approving.answering == "r1" && approving.observeOnly)
     }
 
     @Test("a session the Mac no longer lists closes its composer until it's listed again")

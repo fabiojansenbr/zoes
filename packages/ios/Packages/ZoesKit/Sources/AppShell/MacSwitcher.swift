@@ -5,13 +5,8 @@ import SwiftUI
 
 extension View {
     /// The Mac in the bar's leading corner, a menu of the paired Macs to switch between and pairing another.
-    @ViewBuilder
-    func macSwitcher(app: AppModel, navigator: Navigator, shown: Bool) -> some View {
-        if shown {
-            modifier(MacSwitcher(app: app, navigator: navigator))
-        } else {
-            self
-        }
+    func macSwitcher(app: AppModel, navigator: Navigator) -> some View {
+        modifier(MacSwitcher(app: app, navigator: navigator))
     }
 }
 

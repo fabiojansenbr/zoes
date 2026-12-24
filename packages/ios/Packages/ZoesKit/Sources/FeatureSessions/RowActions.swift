@@ -3,7 +3,7 @@ import Domain
 import Stores
 import SwiftUI
 
-/// A rename, delete or close a row asked for, waiting on the user's word, or a new Local or pin, which need none.
+/// A rename, delete or close a row asked for, waiting on the user's word, or a new Local, which needs none.
 enum RowAction: Identifiable, Hashable {
     case rename(HomeList.Tree)
     case delete(HomeList.Tree)
@@ -11,8 +11,6 @@ enum RowAction: Identifiable, Hashable {
     case forceDelete(Removal)
     case close(sessionId: String, title: String)
     case newLocal(project: String)
-    case pin(sessionId: String, on: Bool)
-    case stop(sessionId: String)
 
     var id: String {
         switch self {
@@ -21,16 +19,13 @@ enum RowAction: Identifiable, Hashable {
         case .forceDelete(let r): "force:" + r.id
         case .close(let id, _): "close:" + id
         case .newLocal(let project): "local:" + project
-        case .pin(let id, _): "pin:" + id
-        case .stop(let id): "stop:" + id
         }
     }
 
-    /// Asks for a word in the confirm dialog.
     var confirms: Bool {
         switch self {
         case .delete, .forceDelete, .close: true
-        case .rename, .newLocal, .pin, .stop: false
+        case .rename, .newLocal: false
         }
     }
 }
@@ -72,7 +67,7 @@ struct RowActions: ViewModifier {
                     }
                 case .close(let id, _):
                     Button("Close Session", role: .destructive) { close(id) }
-                case .rename, .newLocal, .pin, .stop:
+                case .rename, .newLocal:
                     EmptyView()
                 }
             } message: { action in
@@ -81,7 +76,7 @@ struct RowActions: ViewModifier {
                 case .delete: Text("Its terminals close. The project's files stay.")
                 case .forceDelete(let removal): Text(Self.lostMessage(removal.unpushed ?? 0))
                 case .close: Text("The agent and its terminal end.")
-                case .rename, .newLocal, .pin, .stop: EmptyView()
+                case .rename, .newLocal: EmptyView()
                 }
             }
             .alert("Something went wrong", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
@@ -104,12 +99,6 @@ struct RowActions: ViewModifier {
                 case .newLocal(let project)?:
                     action = nil
                     run { try await host.workspace.createLocal(project: project) }
-                case .pin(let id, let on)?:
-                    action = nil
-                    run { try await host.sessions.pin(id, on) }
-                case .stop(let id)?:
-                    action = nil
-                    run { try await host.sessions.interrupt(id) }
                 default:
                     break
                 }
@@ -213,30 +202,22 @@ extension View {
 
 @MainActor
 struct SessionActions: ViewModifier {
-    let host: HostModel
     let session: SessionModel
     @Binding var action: RowAction?
-    var open = false
 
     func body(content: Content) -> some View {
-        let pinned = session.summary.pinned == true
         content
             // No long-press menu: holding a row before a drag would open it instead of scrolling the list.
-            .swipe([.more(Self.more(session, canStop: host.canInterrupt(session.summary.provider), action: $action)), .pin(pinned) { pin(!pinned) }, .close { close() }], open: open)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                // Not the destructive role, which takes the row away before the dialog has asked.
+                Button { action = .close(sessionId: session.id, title: SessionText.title(session.summary)) } label: {
+                    Image(systemName: "xmark").accessibilityLabel("Close")
+                }
+                    .tint(Palette.redBar.color)
+            }
     }
+}
 
-    static func more(_ session: SessionModel, canStop: Bool, action: Binding<RowAction?>) -> [Choice] {
-        let copy = Choice(title: "Copy Path", icon: .copy) { Clipboard.copy(session.summary.cwd) }
-        guard canStop, session.status == .working else { return [copy] }
-        return [copy, Choice(title: "Stop Agent", icon: .stop) { action.wrappedValue = .stop(sessionId: session.id) }]
-    }
-
-    private func pin(_ on: Bool) {
-        Haptics.tap()
-        action = .pin(sessionId: session.id, on: on)
-    }
-
-    private func close() {
-        action = .close(sessionId: session.id, title: SessionText.title(session.summary))
-    }
+enum SwipeTint {
+    static let neutral = Color(red: 0x5E / 255, green: 0x5E / 255, blue: 0x59 / 255)
 }

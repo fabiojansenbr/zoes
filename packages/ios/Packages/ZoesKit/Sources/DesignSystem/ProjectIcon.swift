@@ -65,35 +65,6 @@ extension EnvironmentValues {
 }
 
 @MainActor
-public struct ProjectTile: View {
-    let face: ProjectFace
-    let name: String
-    let selected: Bool
-
-    public init(_ face: ProjectFace, name: String, selected: Bool = false) {
-        self.face = face
-        self.name = name
-        self.selected = selected
-    }
-
-    public var body: some View {
-        VStack(spacing: 6) {
-            ProjectIcon(face, size: 56)
-                .overlay {
-                    if selected {
-                        RoundedRectangle(cornerRadius: Radius.tile, style: .continuous).strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-0.5)
-                    }
-                }
-            Text(name).font(.system(size: 13, weight: selected ? .semibold : .medium)).foregroundStyle(Palette.text.color).lineLimit(1).frame(maxWidth: 60)
-        }
-        .frame(width: 60)
-        .accessibilityElement()
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-@MainActor
 public struct ProjectIcon: View {
     let face: ProjectFace
     let size: CGFloat

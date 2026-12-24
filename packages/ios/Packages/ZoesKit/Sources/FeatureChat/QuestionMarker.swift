@@ -1,23 +1,23 @@
+import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// Where the agent asked a question: "Question" and the first one's header, or that it waits for an answer.
+/// Where the agent asked something: the answers it got, which a tap reads again, or that none came.
 @MainActor
 struct QuestionMarker: View {
-    let value: String
+    let question: AskedQuestion
+    @State private var reading = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "text.bubble").font(.system(size: 11)).foregroundStyle(Palette.text2.color)
-                .frame(width: 22, height: 22).background(Palette.fill.color, in: RoundedRectangle(cornerRadius: 6))
-            Text("Question").foregroundStyle(Palette.text2.color)
-            Text(value).foregroundStyle(Palette.text3.color).lineLimit(1)
+        switch question {
+        case .answered(let answers):
+            DetailsPill(open: { reading = true }, hint: "Shows your answers") {
+                Icon.check.image(size: 13).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.green.color)
+                Text(answers.count == 1 ? "1 answer sent" : "\(answers.count) answers sent")
+            }
+            .sheet(isPresented: $reading) { AnswersSheet(answers: answers) }
+        case .unread(let text):
+            Text(text).font(ChatFont.small).foregroundStyle(Palette.text2.color)
         }
-        .font(ChatFont.small)
-        .padding(.leading, 6)
-        .padding(.trailing, 12)
-        .frame(height: 34)
-        .background(Palette.surface.color, in: Capsule())
-        .overlay(Capsule().strokeBorder(Palette.line.color, lineWidth: Border.width))
     }
 }

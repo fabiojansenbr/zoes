@@ -19,8 +19,10 @@ struct Destination: View {
     let pair: @MainActor () -> Void
     let open: @MainActor (Route) -> Void
     let leave: @MainActor (String) -> Void
-    /// Shows the reconnecting banner under the bar; the iPad's column shows its own.
+    /// Shows the reconnecting banner under the bar; the iPad's column and a new session show their own.
     var banner = false
+    /// The machine picked on a new session, when it isn't the route's.
+    @State private var picked: HostModel?
 
     var body: some View {
         switch route {
@@ -31,14 +33,15 @@ struct Destination: View {
         default:
             if let mac = route.mac, let host = app.host(mac: mac) {
                 // A Mac dialed again is a new host, so the screen's stores bind to it afresh.
-                Self.screen(route, host, open: open, leave: leave)
+                Self.screen(route, host, open: open, leave: leave, picked: { picked = $0 })
                     .id(ObjectIdentifier(host))
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 0) {
-                            if banner { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
-                            EndedStrip(app: app, host: host)
+                            if banner && !route.startsSession { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
+                            EndedStrip(app: app, host: picked ?? host)
                         }
                     }
+                    .onChange(of: ObjectIdentifier(host)) { picked = nil }
             } else {
                 EmptyState("This machine isn’t paired", mood: .stuck, detail: "Pair it again from Settings.").fullScreen()
             }
@@ -47,16 +50,24 @@ struct Destination: View {
 
     @ViewBuilder
     static func screen(
-        _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void
+        _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void,
+        picked: @escaping @MainActor (HostModel) -> Void
     ) -> some View {
         switch route {
-        case .sessions, .project, .worktree, .local, .newSession, .automations:
+        case .sessions, .project, .trees, .worktree, .local, .automations:
             SessionsView(host: host, route: route, open: open, leave: leave)
+        case .newSession, .starting:
+            NewSessionScreen(host: host, route: route, picked: picked) { text, images in AnyView(SentPrompt(text: text, images: images)) }
         case .chat(_, let agentId):
-            ChatView(host: host, agentId: agentId, open: open)
+            ChatView(
+                host: host, agentId: agentId,
+                turnChanges: { r in
+                    AnyView(TurnChanges(
+                        host: host, tree: r.change.tree, range: r.change.range, title: r.change.title, who: r.who, active: r.active, file: r.file, refer: r.refer))
+                }, open: open)
         case .subAgent(_, let agentId, let callId):
             SubAgentView(host: host, agentId: agentId, callId: callId, open: open)
-        case .changes, .diff, .turn, .history, .commit, .branches:
+        case .changes, .diff, .history, .commit, .branches:
             GitView(host: host, route: route, open: open)
         case .pullRequest, .pullRequests, .reviewThreads:
             GitHubView(host: host, route: route, open: open, leave: leave)

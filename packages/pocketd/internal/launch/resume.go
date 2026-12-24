@@ -85,7 +85,7 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, shell, exe string, a
 	argv[0] = path
 	argv = accounts.Argv(saved.Provider, argv, account)
 	if saved.Chat {
-		argv[0] = serverExe(saved.Provider, path)
+		argv[0] = ServerExe(saved.Provider, path)
 		argv = Piped(exe, append(argv, mcp...))
 	}
 	return shell, Wrap(shell, exe, "", argv, account), ""

@@ -16,6 +16,17 @@ export const HostTarget = Schema.Union(
 );
 export type HostTarget = typeof HostTarget.Type;
 
+/** A machine this one is connected to, as a phone sees it. `hostId` is `hello.ok`'s there; without `tailnet` a phone can't reach it. */
+export const Machine = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  hostId: Schema.optional(Schema.String),
+  online: Schema.Boolean,
+  tailnet: Schema.Boolean,
+  projects: Schema.Int,
+});
+export type Machine = typeof Machine.Type;
+
 export const HostFailure = Schema.Literal(
   "auth",
   "unknown_key",

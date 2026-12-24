@@ -45,12 +45,12 @@ public struct CodeQuote: Hashable, Sendable {
         lines.count == 1 ? "Line \(lines.lowerBound)" : "Lines \(lines.lowerBound)–\(lines.upperBound)"
     }
 
-    /// The text to put in the agent's input, naming `path`.
-    public func payload(path: String) -> String {
+    /// The text to put in the agent's input, naming `path` and, for a diff, the change it's from.
+    public func payload(path: String, change: String = "uncommitted change") -> String {
         let at = lines.count == 1 ? "\(lines.lowerBound)" : "\(lines.lowerBound)-\(lines.upperBound)"
         switch body {
         case .code(let language): return "\(path):\(at)\n```\(language)\n\(text)\n```"
-        case .diff(let removed): return "\(path):\(at)\(removed ? " (before)" : ""), uncommitted change\n```diff\n\(text)\n```"
+        case .diff(let removed): return "\(path):\(at)\(removed ? " (before)" : ""), \(change)\n```diff\n\(text)\n```"
         }
     }
 }

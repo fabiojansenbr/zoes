@@ -5,20 +5,20 @@ import SwiftUI
 @MainActor
 struct TreeActions: ViewModifier {
     let tree: HomeList.Tree
-    let project: String
     let canManage: Bool
-    @Binding var making: Making?
+    let newSession: @MainActor () -> Void
     @Binding var action: RowAction?
-    var open = false
 
     func body(content: Content) -> some View {
         content
-            .swipe([SwipeButton(title: "New Session", icon: .newSession, tint: Palette.accent.color) { newSession() }] + Self.manage(tree, canManage: canManage, action: $action).map(SwipeButton.init), open: open)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                ForEach(Self.manage(tree, canManage: canManage, action: $action).reversed()) { choice in
+                    Button(action: choice.action) { Label(choice.title, systemImage: choice.destructive ? "trash" : "pencil") }
+                        .tint(choice.destructive ? Palette.redBar.color : SwipeTint.neutral)
+                }
+                Button(action: newSession) { Label("New Session", systemImage: Icon.newSession.systemName) }.tint(Palette.accent.color)
+            }
             .contextMenu { ChoiceButtons([Choice(title: "New Session Here", icon: .newSession, action: newSession)] + Self.manage(tree, canManage: canManage, action: $action)) }
-    }
-
-    private func newSession() {
-        making = .session(project: .path(project), place: Self.place(tree))
     }
 
     static func manage(_ tree: HomeList.Tree, canManage: Bool, action: Binding<RowAction?>) -> [Choice] {
@@ -26,9 +26,5 @@ struct TreeActions: ViewModifier {
         let rename = Choice(title: "Rename", icon: .edit) { action.wrappedValue = .rename(tree) }
         guard tree.kind != .own else { return [rename] }
         return [rename, Choice(title: "Delete", icon: .trash, destructive: true) { action.wrappedValue = .delete(tree) }]
-    }
-
-    static func place(_ tree: HomeList.Tree) -> NewSessionDraft.Place {
-        tree.kind == .local ? .local(tree.id) : .tree(tree.id)
     }
 }

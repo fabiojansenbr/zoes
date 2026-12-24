@@ -169,3 +169,36 @@ func aClosedChatDropsItsDraft() {
     #expect(input == "")
 }
 
+@Test("a listed model runs by its value or the id it stands for, so an alias isn't mistaken for an older version")
+func theRunningModelOfTheMacsList() {
+    let listed = [
+        AgentModel(value: "opus", name: "Opus 5.6", resolved: "claude-opus-5-6"), AgentModel(value: "claude-opus-4-8", name: "Opus 4.8", older: true),
+    ]
+    #expect(ModelPill.running(summary(model: "claude-opus-5-6"), of: listed)?.name == "Opus 5.6")
+    #expect(ModelPill.running(summary(model: "claude-opus-4-8"), of: listed)?.name == "Opus 4.8")
+    #expect(ModelPill.running(summary(model: "claude-opus-4-1"), of: listed) == nil)
+    #expect(ModelPill.running(summary(model: "claude-opus-4-1"), of: ModelPill.offered("claude", listed: []))?.value == "opus")
+}
+
+@Test("a listed model's own efforts are offered, none included, and the provider's for one that names none")
+func effortsOfAModel() {
+    let info = ProviderInfo(id: "codex", available: true, efforts: ["low"], plan: false)
+    #expect(ModelPill.efforts(AgentModel(value: "a", efforts: ["high", "ultra"]), info) == ["high", "ultra"])
+    #expect(ModelPill.efforts(AgentModel(value: "b", efforts: []), info).isEmpty)
+    #expect(ModelPill.efforts(AgentModel(value: "c"), info) == ["low"])
+    #expect(ModelPill.efforts(nil, info) == ["low"])
+}
+
+@Test("a setting shows the choice picked, else the model's own")
+func aSettingsChoice() {
+    let fast = ModelSetting(id: "fast", name: "Fast", default: "false", choices: [.init(value: "false", name: "Off"), .init(value: "true", name: "On")])
+    #expect(fast.picked(in: nil)?.name == "Off")
+    #expect(fast.picked(in: ["fast": "true"])?.name == "On")
+}
+
+@Test("the older models and each server's own go in submenus")
+func modelGroups() {
+    #expect(ModelPill.group(AgentModel(value: "opus")) == nil)
+    #expect(ModelPill.group(AgentModel(value: "claude-opus-4-8", older: true)) == "Older models")
+    #expect(ModelPill.group(AgentModel(value: "deepseek/v4", upstream: "deepseek")) == "deepseek")
+}

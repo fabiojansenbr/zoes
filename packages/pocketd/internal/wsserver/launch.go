@@ -94,6 +94,15 @@ func (s *Server) providers(id string) proto.AgentProviders {
 	return proto.NewAgentProviders(id, list, "full", "full", defaultAccess)
 }
 
+// models asks m's provider's CLI, which takes seconds the first time; the connection's other messages go on meanwhile.
+func (c *conn) models(m proto.ClientMessage) error {
+	if c.s.Models == nil {
+		return errors.New("Models are off")
+	}
+	go func() { c.send(proto.NewAgentModels(m.ID, m.Provider, c.s.Models(m.Provider))) }()
+	return nil
+}
+
 // skills sends the slash commands m's provider offers in its project as last
 // found, then again if a fresh read of the disk finds others.
 func (c *conn) skills(m proto.ClientMessage) error {

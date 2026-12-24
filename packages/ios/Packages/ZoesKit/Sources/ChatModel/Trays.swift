@@ -93,9 +93,30 @@ public enum ModelPill {
         return m == value || agent.provider == "claude" && m.split(separator: "-").contains { $0 == value }
     }
 
-    /// The models a provider offers by alias, the phone having no catalog to list another's.
+    /// The models a provider offers by alias, until the Mac lists them.
     public static func aliases(_ provider: String) -> [String] {
         provider == "claude" ? claudeAliases : []
+    }
+
+    /// What a picker offers: the models the Mac listed, else the aliases.
+    public static func offered(_ provider: String, listed: [AgentModel]) -> [AgentModel] {
+        listed.isEmpty ? aliases(provider).map { AgentModel(value: $0) } : listed
+    }
+
+    /// The one of `models` the agent runs. An alias listed with the id it stands for is only that model.
+    public static func running(_ agent: AgentSummary, of models: [AgentModel]) -> AgentModel? {
+        models.first { $0.value == agent.model || $0.resolved != nil && $0.resolved == agent.model }
+            ?? models.first { $0.resolved == nil && runs(agent, $0.value) }
+    }
+
+    /// The submenu a model goes in: the older ones, or who serves it; nil for the first list.
+    public static func group(_ model: AgentModel) -> String? {
+        model.older == true ? "Older models" : model.upstream
+    }
+
+    /// The efforts to pick from on `model`: its own once listed, else its provider's.
+    public static func efforts(_ model: AgentModel?, _ info: ProviderInfo?) -> [String] {
+        model?.efforts ?? info?.efforts ?? []
     }
 
     public static func effortLabel(_ effort: String) -> String {

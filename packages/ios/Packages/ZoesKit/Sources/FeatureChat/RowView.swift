@@ -6,15 +6,14 @@ import SwiftUI
 /// What a row asks of the chat when tapped.
 @MainActor
 struct RowActions {
-    var toggle: (_ key: String, _ fallback: Bool) -> Void = { _, _ in }
     var retry: (_ pending: Int) -> Void = { _ in }
     var sendNow: () -> Void = {}
     var retryTurn: (_ turn: Int) -> Void = { _ in }
     /// Asks what taking the chat back to before the prompt at this item seq would do.
     var editFrom: (_ itemSeq: Int) -> Void = { _ in }
-    /// Opens what a turn changed, from its chip.
-    var showTurn: (TurnChange) -> Void = { _ in }
-    /// Scrolls to the phase holding a call, opens it and flashes it.
+    /// Opens what a reply changed and what the agent did in it.
+    var showDetails: (TurnRef) -> Void = { _ in }
+    /// Opens the details of the reply holding a call, at that call.
     var showCall: (_ id: String) -> Void = { _ in }
     var openLink: (MarkdownLink) -> Void = { _ in }
     /// Opens the screen of the sub-agent a call spawned.
@@ -28,11 +27,10 @@ struct RowActions {
 struct RowView: View, Equatable {
     let item: RowItem
     let provider: String
-    let flash: Bool
     let actions: RowActions
 
     nonisolated static func == (a: RowView, b: RowView) -> Bool {
-        a.item == b.item && a.provider == b.provider && a.flash == b.flash
+        a.item == b.item && a.provider == b.provider
     }
 
     var body: some View {
@@ -42,7 +40,6 @@ struct RowView: View, Equatable {
         } else {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .flash(flash)
                 .padding(.top, item.gap)
         }
     }
@@ -52,18 +49,20 @@ struct RowView: View, Equatable {
         switch item.content {
         case .hidden: EmptyView()
         case .prompt(let p): PromptBubble(text: p.text, images: p.images, at: p.at, editFrom: p.edit.map { seq in { actions.editFrom(seq) } })
-        case .fold(let label, let open, let settled):
-            FoldRow(label: label, open: open, settled: settled) { actions.toggle(item.id, false) }
-        case .phase(let p): PhaseRow(phase: p, provider: provider, actions: actions)
+        case .speaker(let who): SpeakerRow(who: who, provider: provider)
+        case .failed(let calls):
+            ForEach(calls, id: \.id) { call in
+                if let agent = call.agent { SubAgentRow(call: call, agent: agent, provider: provider) { actions.openAgent(call.id) } }
+            }
         case .notice(let label, let call): NoticeRow(label: label) { if let call { actions.showCall(call) } }
         case .note(let text, let error): NoteRow(text: text, error: error)
         case .tasks(let todos): TasksCard(todos: todos)
         case .text(let t): TextRow(text: t, reveal: actions.reveal, onLink: actions.openLink)
-        case .question(let value): QuestionMarker(value: value)
+        case .question(let asked): QuestionMarker(question: asked)
         case .page(let page): PageRow(page: page)
         case .compacted(let auto): CompactedRow(auto: auto)
         case .end(let end): EndRow(end: end, actions: actions)
-        case .live(let live): LiveRow(live: live, provider: provider)
+        case .live(let live): LiveRow(live: live) { if let details = live.details { actions.showDetails(details) } }
         case .working: Text("Sending…").font(ChatFont.fold).foregroundStyle(Palette.text2.color).shimmer().padding(.top, 6)
         case .pending(let p): PendingBubble(pending: p, actions: actions)
         }

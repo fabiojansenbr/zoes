@@ -48,12 +48,8 @@ public enum ChatGallery {
                 s.draft.text = "/"
                 return s
             }),
-            Entry(name: "chat-open-every-tool-kind", make: { opened(store(Sample.chat("every-tool-kind"))) }),
-            Entry(name: "chat-open-subagent-brief-report", make: { opened(store(Sample.chat("subagent-brief-report"))) }),
-            Entry(name: "chat-open-errors", make: { opened(store(Sample.chat("errors"))) }),
-            Entry(name: "chat-open-background-agents", make: { opened(store(Sample.chat("background-agents"))) }),
             Entry(name: "chat-composer-context-full", make: { store(Sample.chat("code-blocks"), tokens: 184_000, window: 200_000) }),
-            Entry(name: "chat-composer-offline", host: { HostModel.offline(hello: Sample.hello, messages: [], droppedFor: 60) }, make: {
+            Entry(name: "chat-composer-offline", make: {
                 let s = store(Sample.chat("streaming-live"), status: .working)
                 s.follow(online: false, mac: "Mingo's MacBook Pro")
                 s.draft.text = "Also keep sub-agents as their own rows"
@@ -87,9 +83,22 @@ public enum ChatGallery {
                     AnyView(NavigationStack {
                         ChatScreen(
                             store: once(name, scene.make), machine: "Mingo's MacBook Pro",
-                            host: once(name + "/host") { scene.host?() ?? HostModel.offline(hello: Sample.hello, messages: []) }, openLink: { _ in }, live: false)
+                            openLink: { _ in }, live: false)
                     }
                     .environment(\.frozenNow, Sample.now))
+                }
+            }
+        }
+        let details = ["every-tool-kind", "subagent-brief-report", "errors", "background-agents", "streaming-live"].flatMap { scenario in
+            [false, true].map { dark in
+                let name = "chat-activity-\(scenario)" + (dark ? "-dark" : "")
+                return GalleryScene(name, dark: dark) {
+                    let store = once(name) { store(Sample.chat(scenario)) }
+                    let t = store.session.transcript
+                    let ref = t.turns.indices.lazy.compactMap { TurnRef(t, holding: $0) }.first { TurnWork(t, $0, checkpoints: Checkpoints())?.hasDetails == true }
+                    return AnyView(
+                        TurnSheet(store: store, details: TurnDetails(id: ref ?? TurnRef(turn: "")), changes: { _ in AnyView(EmptyView()) }, openAgent: { _ in }, refer: { _ in })
+                            .environment(\.frozenNow, Sample.now))
                 }
             }
         }
@@ -98,7 +107,7 @@ public enum ChatGallery {
             GalleryScene(dark ? "chat-composer-pills-narrow-dark" : "chat-composer-pills-narrow", size: CGSize(width: 320, height: 568), dark: dark) {
                 let s = store(Sample.chat("long-markdown"), goal: Goal(objective: "every golden test passes", status: "active"), chatOnly: true, access: "full")
                 s.draft.text = "Keep the lanes stable across refreshes"
-                return AnyView(NavigationStack { ChatScreen(store: s, machine: "Mingo's MacBook Pro", host: HostModel.offline(hello: Sample.hello, messages: []), openLink: { _ in }, live: false) })
+                return AnyView(NavigationStack { ChatScreen(store: s, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false) })
             }
         }
         // The keyboard leaves the chat short; an image and a long draft must still keep the text above the pills.
@@ -107,7 +116,7 @@ public enum ChatGallery {
                 let s = store(Sample.chat("long-markdown"))
                 s.draft.images = [.init(id: "a", name: "a.png")]
                 s.draft.text = String(repeating: "Keep the lanes stable across refreshes, and the rows in their order. ", count: 4)
-                return AnyView(NavigationStack { ChatScreen(store: s, machine: "Mingo's MacBook Pro", host: HostModel.offline(hello: Sample.hello, messages: []), openLink: { _ in }, live: false) })
+                return AnyView(NavigationStack { ChatScreen(store: s, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false) })
             }
         }
         let subAgents = [
@@ -129,7 +138,7 @@ public enum ChatGallery {
                 AnyView(NavigationStack {
                     ChatScreen(
                         store: once("images-and-pages") { store(Sample.chatItems(imagesAndPages)) }, machine: "Mingo's MacBook Pro",
-                        host: once("images-and-pages/host") { HostModel.offline(hello: Sample.hello, messages: []) }, openLink: { _ in }, live: false)
+                        openLink: { _ in }, live: false)
                 }
                 .modifier(Viewing())
                 .environment(\.repoImages, RepoImages(scope: "gallery") { source in await pixel(source) })
@@ -142,13 +151,13 @@ public enum ChatGallery {
                 AnyView(NavigationStack {
                     ChatScreen(
                         store: once("html-file") { store(Sample.chatItems(htmlFile)) }, machine: "Mingo's MacBook Pro",
-                        host: once("html-file/host") { HostModel.offline(hello: Sample.hello, messages: []) }, openLink: { _ in }, live: false)
+                        openLink: { _ in }, live: false)
                 }
                 .environment(\.pageText, { _ in builtOnlyByYou })
                 .environment(\.frozenNow, Sample.now))
             }
         }
-        return design + chats + narrow + keyboardUp + subAgents + viewing + writing
+        return design + chats + details + narrow + keyboardUp + subAgents + viewing + writing
     }
 
     /// A pixel icon's PNG by the name a fixture gives it, as `assets/rocket.png`.
@@ -233,12 +242,11 @@ public enum ChatGallery {
             },
             frame("6.6", overlay: .background) { wallet(WalletChat.running(background: 3), goal: goal("paused")) },
             frame("6.13", overlay: .goal) { wallet(WalletChat.solo, goal: goal("active")) },
-            frame("6.14", height: 924, overlay: .send) {
+            frame("6.14", height: 924) {
                 let s = wallet(WalletChat.solo)
                 s.draft.text = "Also cap the delay at 10s"
                 return s
             },
-            frame("6.15", overlay: .more) { wallet(WalletChat.solo) },
             frame("6.16", overlay: .context) { wallet(WalletChat.solo) },
             frame("6.7") {
                 let s = settled()
@@ -275,7 +283,6 @@ public enum ChatGallery {
                 s.draft.text = "Also check how @conn"
                 return s
             },
-            frame("6.9", overlay: .attach) { settled() },
             agent("7.1", height: 942, running: true),
             agent("7.3", running: false),
             GalleryScene("d7.2", size: CGSize(width: 393, height: 890)) {
@@ -284,7 +291,7 @@ public enum ChatGallery {
                 return AnyView(
                     ZStack(alignment: .bottom) {
                         NavigationStack {
-                            ChatScreen(store: once("d7.2") { wallet(WalletChat.running) }, machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd))
+                            ChatScreen(store: once("d7.2") { wallet(WalletChat.running) }, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false, git: host.git.changes(walletCwd))
                         }
                         Color.black.opacity(0.32)
                         AgentMapSheet(transcript: s.session.transcript, provider: s.provider, title: WalletChat.title) { _ in }
@@ -323,21 +330,9 @@ public enum ChatGallery {
         return s
     }
 
-    @MainActor static func running() -> ChatStore {
-        let s = wallet(WalletChat.running)
-        for (ix, row) in s.session.rows.enumerated() {
-            if case .phase(let turn, let blocks) = row, s.session.transcript.turns[turn].blocks[blocks].contains(where: { $0.call?.agent != nil }) {
-                s.toggle(s.session.ids[ix], true)
-            }
-        }
-        return s
-    }
+    @MainActor static func running() -> ChatStore { wallet(WalletChat.running) }
 
-    @MainActor static func settled() -> ChatStore {
-        let s = wallet(WalletChat.done)
-        for id in s.session.ids where id.hasSuffix("#fold") { s.toggle(id, false) }
-        return s
-    }
+    @MainActor static func settled() -> ChatStore { wallet(WalletChat.done) }
 
     @MainActor static func wallet(_ items: [TimelineItem], requests: [PermissionRequest] = [], goal: Goal? = nil) -> ChatStore {
         store(items, requests: requests, goal: goal, tokens: 420_000, chatOnly: true, title: WalletChat.title, branch: WalletChat.branch, cwd: walletCwd)
@@ -362,7 +357,7 @@ public enum ChatGallery {
             let store = once("d\(id)", make)
             return AnyView(NavigationStack {
                 ChatScreen(
-                    store: store, machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
+                    store: store, machine: "Mingo's MacBook Pro", openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
                     overlay: overlay, startAt: startAt?(store))
             }
             .environment(\.frozenNow, Sample.now)
@@ -403,8 +398,6 @@ public enum ChatGallery {
 
     struct Entry {
         let name: String
-        /// Connected unless given.
-        var host: (@MainActor () -> HostModel)?
         let make: @MainActor () -> ChatStore
     }
 
@@ -412,17 +405,6 @@ public enum ChatGallery {
         var p = Sample.permission
         p.agentId = agentId
         return p
-    }
-
-    /// Every fold, phase and step opened, to show the work they hide.
-    @MainActor
-    static func opened(_ s: ChatStore) -> ChatStore {
-        for id in s.session.ids where id.hasSuffix("#fold") || id.contains("#p") { s.toggle(id, false) }
-        for case .phase(let turn, let blocks) in s.session.rows {
-            let id = s.session.ids[s.session.rows.firstIndex(of: .phase(turn: turn, blocks: blocks))!]
-            for b in blocks { s.toggle("\(id)/\(b)", false) }
-        }
-        return s
     }
 
     /// A store holding `items`, as a chat opened on them shows them; working when its last turn is open.

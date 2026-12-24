@@ -3,24 +3,23 @@ import Foundation
 import Observation
 import Stores
 
-/// A row of the Changes list and where it sits in its section's card.
+/// A row of the Changes list and where it sits in its section.
 struct ChangeLine: Identifiable, Equatable {
     let row: ChangeRow
-    /// The card's top row: rounded above.
+    /// Right under the section's header, with no separator above.
     let first: Bool
-    /// The card's bottom row: rounded below, with no separator.
-    let last: Bool
     var id: String { row.id }
 
-    /// Marks each run of rows under a header as one card.
+    /// The row's identity on screen: a file's own, whichever section it is in, so staging it slides its row across. One in
+    /// both sections has two rows, each with its section's.
+    var slot: String {
+        if case .file(_, let f, _) = row, f.staged != f.unstaged { "file:\(f.path)" } else { id }
+    }
+
     nonisolated static func lines(_ rows: [ChangeRow]) -> [ChangeLine] {
         rows.indices.map { i in
-            let header = { (j: Int) -> Bool in
-                guard rows.indices.contains(j) else { return true }
-                if case .header = rows[j] { return true }
-                return false
-            }
-            return ChangeLine(row: rows[i], first: !header(i) && header(i - 1), last: !header(i) && header(i + 1))
+            guard i > 0, case .header = rows[i - 1] else { return ChangeLine(row: rows[i], first: i == 0) }
+            return ChangeLine(row: rows[i], first: true)
         }
     }
 

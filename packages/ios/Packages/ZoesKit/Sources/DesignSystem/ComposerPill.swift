@@ -74,37 +74,3 @@ extension ComposerPill where Leading == AnyView {
         }
     }
 }
-
-@MainActor
-public struct ModelPill: View {
-    let provider: String
-    let model: String?
-    let effort: String?
-    let state: ComposerPill<AgentTile>.State
-
-    public init(provider: String, model: String?, effort: String?, state: ComposerPill<AgentTile>.State = .closed) {
-        self.provider = provider
-        self.model = model
-        self.effort = effort
-        self.state = state
-    }
-
-    public var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(Array(Self.widths(model: model, effort: effort).enumerated()), id: \.offset) { _, words in
-                ComposerPill(words.title, detail: words.detail, state: state) { AgentTile(provider, size: 16) }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([AgentName.full(provider), model, effort].compactMap(\.self).joined(separator: ", "))
-    }
-
-    nonisolated static func widths(model: String?, effort: String?) -> [(title: String?, detail: String?)] {
-        switch (model, effort) {
-        case (let model?, let effort?): [(model, effort), (model, nil), (nil, nil)]
-        case (let model?, nil): [(model, nil), (nil, nil)]
-        case (nil, let effort?): [(effort, nil), (nil, nil)]
-        case (nil, nil): [(nil, nil)]
-        }
-    }
-}

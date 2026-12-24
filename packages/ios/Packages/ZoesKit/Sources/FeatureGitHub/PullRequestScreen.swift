@@ -45,7 +45,6 @@ struct PullRequestScreen: View {
     let fix: FixContext
     /// Asks the Mac again this often while on screen; the Mac answers from its cache while that is fresh.
     var every: Duration? = .seconds(30)
-    let methodMenuOpen: Bool
     let checksOpen: Bool
     let descriptionOpen: Bool
     /// Fixed only by gallery scenes; otherwise each redraw reads the clock, so "opened … ago" keeps up.
@@ -56,7 +55,7 @@ struct PullRequestScreen: View {
     init(
         store: GitHubStore, tree: String, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil,
         deleteTree: (@MainActor () -> Void)? = nil, branches: (@MainActor () async throws -> BranchList)? = nil,
-        fix: FixContext = FixContext(), every: Duration? = .seconds(30), methodMenuOpen: Bool = false,
+        fix: FixContext = FixContext(), every: Duration? = .seconds(30),
         checksOpen: Bool = false, descriptionOpen: Bool = false, now: Int? = nil
     ) {
         self.store = store
@@ -68,7 +67,6 @@ struct PullRequestScreen: View {
         self.branches = branches
         self.fix = fix
         self.every = every
-        self.methodMenuOpen = methodMenuOpen
         self.checksOpen = checksOpen
         self.descriptionOpen = descriptionOpen
         self.now = now
@@ -136,7 +134,7 @@ struct PullRequestScreen: View {
             if let pr = model.pr {
                 PullRequestCard(
                     store: store, model: model, pr: pr, mac: mac, cleanup: cleanup, deleteTree: deleteTree, fix: fix, newPr: newPr,
-                    now: now ?? Int(Date().timeIntervalSince1970), methodMenuOpen: methodMenuOpen, checksOpen: checksOpen, descriptionOpen: descriptionOpen)
+                    now: now ?? Int(Date().timeIntervalSince1970), checksOpen: checksOpen, descriptionOpen: descriptionOpen)
             }
         case .ghMissing, .ghSignedOut:
             Pullable(refresh: { await store.recheck(model.tree) }) {

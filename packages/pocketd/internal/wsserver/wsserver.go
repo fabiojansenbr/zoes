@@ -149,6 +149,8 @@ type Server struct {
 
 	// Skills keeps what skills.list last found; nil serves none.
 	Skills *skills.Store
+	// Models lists what a provider's CLI offers; nil lists none.
+	Models func(provider string) []proto.AgentModel
 	// Orch runs prompts, stops and the queue as commands; nil drives agents directly.
 	Orch *orch.Engine
 	// Checkpoints keeps each chat turn's work tree; nil keeps none.
@@ -787,6 +789,10 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	case "agent.providers":
 		c.providers(m)
 		return nil
+	case "machine.list", "machine.offer":
+		return c.machineVerb(m)
+	case "agent.models":
+		return c.models(m)
 	case "skills.list":
 		return c.skills(m)
 	case "config.set":

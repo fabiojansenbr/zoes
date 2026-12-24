@@ -24,14 +24,12 @@ struct PullRequestCard: View {
     /// Delete after merging, once the reader has set it; until then the cleanup's default.
     @State private var deleteAfter: Bool?
     @State private var confirmingDelete = false
-    @State private var choosing: Bool
-    @State private var barHeight: CGFloat = 0
     @AppStorage private var method: MergeMethod
 
     init(
         store: GitHubStore, model: TreePullRequest, pr: PullRequest, mac: PrMac = PrMac(), cleanup: WorktreeCleanup? = nil,
         deleteTree: (@MainActor () -> Void)? = nil, fix: FixContext = FixContext(), newPr: NewPr = NewPr(), now: Int = Int(Date().timeIntervalSince1970),
-        methodMenuOpen: Bool = false, checksOpen: Bool = false, descriptionOpen: Bool = false
+        checksOpen: Bool = false, descriptionOpen: Bool = false
     ) {
         self.store = store
         self.model = model
@@ -44,7 +42,6 @@ struct PullRequestCard: View {
         self.now = now
         self.checksOpen = checksOpen
         self.descriptionOpen = descriptionOpen
-        _choosing = State(initialValue: methodMenuOpen)
         _method = AppStorage(wrappedValue: .squash, "github.mergeMethod.\(PullRequestText.repo(pr.url) ?? "")")
     }
 
@@ -67,16 +64,6 @@ struct PullRequestCard: View {
         .screenBackground()
         .refreshable { await store.recheck(model.tree) }
         .safeAreaInset(edge: .bottom, spacing: 0) { bar }
-        .overlay { scrim }
-        .overlay(alignment: .bottomTrailing) {
-            if choosing {
-                MergeMethodMenu(method: $method, open: $choosing)
-                    .padding(.trailing, Space.l)
-                    .padding(.bottom, barHeight + 6)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.snappy(duration: 0.18), value: choosing)
         .errorAlert(model)
         .sendsFixes($fixing, store: store, tree: model.tree, context: fix)
         .confirmationDialog(deletable?.confirmTitle ?? "", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -87,23 +74,12 @@ struct PullRequestCard: View {
     }
 
     @ViewBuilder
-    private var scrim: some View {
-        if choosing {
-            Color(red: 24 / 255, green: 24 / 255, blue: 22 / 255).opacity(0.12)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { choosing = false }
-                .accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder
     private var bar: some View {
         Group {
             if pr.state == "OPEN" {
                 MergeBar(
                     store: store, model: model, pr: pr, offline: mac.offline, cleanup: deletable, deleteAfter: deleteAfterBinding,
-                    method: $method, choosing: $choosing, resolving: resolving
+                    method: $method, resolving: resolving
                 ) {
                     if deleteAfter ?? deletable?.deletesByDefault ?? false { startDelete() }
                 }
@@ -115,8 +91,6 @@ struct PullRequestCard: View {
                 }
             }
         }
-        .background(GeometryReader { Color.clear.preference(key: BarHeight.self, value: $0.size.height) })
-        .onPreferenceChange(BarHeight.self) { barHeight = $0 }
     }
 
     private var deletable: WorktreeCleanup? {
@@ -159,14 +133,6 @@ struct PullRequestCard: View {
                 fixing = FixRequest(prompt: FixPrompt.fix(pr, checks: checks, threads: threads), threads: threads.map(\.id), checks: checks.map(\.name))
             }
         }
-    }
-}
-
-private struct BarHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
     }
 }
 

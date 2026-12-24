@@ -18,7 +18,7 @@ enum Places {
         var options: [Option] = []
         if canSpawn { options.append(Option(place: .newWorktree, label: "Worktree", hint: "Its own branch and copy of the files", icon: "worktree")) }
         if canManage {
-            options.append(Option(place: .newLocal, label: "Local", hint: "A new place over the project's checkout: files and branch are shared", icon: "laptop"))
+            options.append(Option(place: .newLocal, label: "Local", hint: "Shares the project's files and branch", icon: "laptop"))
         }
         return options
     }

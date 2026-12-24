@@ -30,16 +30,16 @@ func acpArgv(p *providers.Spec, l state.Launch, argv []string) []string {
 	case &providers.Copilot, &providers.Cline:
 		argv = append(argv, "--acp")
 	case &providers.Vibe:
-		// serverExe runs its server, which takes no subcommand.
+		// ServerExe runs its server, which takes no subcommand.
 	default:
 		argv = append(argv, "acp")
 	}
 	return argv
 }
 
-// serverExe is what runs provider's chat: the ACP server beside exe, its
+// ServerExe is what runs provider's chat: the ACP server beside exe, its
 // command, for one whose server is a program of its own.
-func serverExe(provider, exe string) string {
+func ServerExe(provider, exe string) string {
 	if p := providers.Get(provider); p != nil && p.ACPCommand != "" {
 		return filepath.Join(filepath.Dir(exe), p.ACPCommand)
 	}

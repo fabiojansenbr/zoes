@@ -2,12 +2,12 @@ import DesignSystem
 import Domain
 import Stores
 
-/// Where a session runs, as Up next and Working name it: its project and its branch, or its Local.
 struct SessionPlace: Hashable {
     let project: String
-    let tree: String
-
-    var line: String { "\(project) · \(tree)" }
+    let kind: HomeList.Tree.Kind
+    let name: String
+    /// A worktree's, or its folder when detached.
+    let branch: String?
 }
 
 struct SessionPlaces {
@@ -17,17 +17,30 @@ struct SessionPlaces {
     init(_ built: HomeList.Built) {
         for section in built.sections {
             for tree in section.trees {
-                for id in tree.sessions { places[id] = SessionPlace(project: section.name, tree: tree.sessionPlace) }
+                let branch = tree.kind == .worktree ? tree.branch ?? tree.place ?? tree.label : nil
+                for id in tree.sessions { places[id] = SessionPlace(project: section.name, kind: tree.kind, name: tree.label, branch: branch) }
             }
         }
         threads = Set(built.elsewhere)
     }
 
-    func meta(_ id: String, pinned: Bool) -> [MetaLine.Part] {
-        let pin: [MetaLine.Part] = pinned ? [.icon(.pin)] : []
-        if let place = places[id] { return pin + [.project(place.project), .branch(place.tree)] }
-        if threads.contains(id) { return pin + [.icon(.sessions), .text("Threads")] }
-        return pin
+    @MainActor
+    func line(_ session: SessionModel, inProject: Bool) -> SessionLine {
+        let status = session.status
+        let state = SessionText.state(session.summary, status, requests: session.requests)
+        return SessionLine(pinned: session.summary.pinned == true, parts: parts(session.id, status, state: state, inProject: inProject))
+    }
+
+    /// A state that asks for something, or says what is being done, takes the whole line.
+    func parts(_ id: String, _ status: Status, state: SessionLine.Part?, inProject: Bool) -> [SessionLine.Part] {
+        if let state, status != .done { return [state] }
+        return [state].compactMap(\.self) + place(id, inProject: inProject)
+    }
+
+    private func place(_ id: String, inProject: Bool) -> [SessionLine.Part] {
+        guard let place = places[id] else { return threads.contains(id) ? [.thread] : [] }
+        if inProject { return [place.branch.map { .branch($0) } ?? .local(place.name)] }
+        return [.project(place.project)] + (place.branch.map { [.text($0)] } ?? [])
     }
 }
 
@@ -55,9 +68,14 @@ enum Workspaces {
         cards.filter { $0.status == .working }.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.map(\.id)
     }
 
-    static func recent(_ cards: [Sidebar.Card], skipping: Set<String>, limit: Int = 20) -> [String] {
-        Array(cards.filter { !skipping.contains($0.id) && $0.status != .working }
-            .sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.prefix(limit).map(\.id))
+    static func recent(_ cards: [Sidebar.Card], skipping: Set<String>) -> [String] {
+        cards.filter { !skipping.contains($0.id) && $0.status != .working }
+            .sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.map(\.id)
+    }
+
+    /// Every word of `query` is in the session's title, project, branch or agent.
+    static func matches(_ query: String, in fields: [String]) -> Bool {
+        query.split(whereSeparator: \.isWhitespace).allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } }
     }
 
     /// What a project's corner dot says: the most urgent of the sessions that want a look.
@@ -72,13 +90,5 @@ enum Workspaces {
         if locals > 0 { parts.append("\(locals) Local\(locals == 1 ? "" : "s")") }
         if parts.isEmpty { parts.append("No worktrees") }
         return parts.joined(separator: " · ")
-    }
-}
-
-extension HomeList.Tree {
-    /// What a session's meta line calls where it runs: a worktree's name, its branch until renamed on any client, as
-    /// the desktop's row shows it; else the branch checked out, or a Local's name.
-    var sessionPlace: String {
-        kind == .worktree ? label : branch ?? place ?? label
     }
 }

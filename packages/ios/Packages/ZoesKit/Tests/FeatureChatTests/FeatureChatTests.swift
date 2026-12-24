@@ -22,41 +22,30 @@ private func shown(_ items: [RowItem]) -> [RowContent] {
 @Suite("Chat rows")
 @MainActor
 struct FeatureChatTests {
-    @Test("a shut fold hides the work and keeps the answer")
-    func shutFold() {
+    @Test("the chat keeps the answer and the tasks, and leaves the work to the details")
+    func workStaysOut() {
         let all = shown(rows(ChatGallery.store(Sample.chat("every-tool-kind"))))
-        #expect(!all.contains { if case .phase = $0 { true } else { false } })
-        #expect(!all.contains { if case .tasks = $0 { true } else { false } })
+        #expect(!all.contains { if case .failed = $0 { true } else { false } })
+        #expect(all.contains { if case .tasks = $0 { true } else { false } })
+        #expect(all.contains(.speaker("Claude")))
         #expect(all.contains { if case .text(let t) = $0 { t.text.hasPrefix("Tool runs now fold") } else { false } })
-        #expect(all.contains { if case .fold(let label, false, _) = $0 { label == "Claude worked for 1m 4s" } else { false } })
     }
 
-    @Test("an open fold shows its phases open on their steps, then the tasks")
-    func openFold() {
-        let s = ChatGallery.store(Sample.chat("every-tool-kind"))
-        let fold = s.session.ids.first { $0.hasSuffix("#fold") }!
-        s.toggle(fold, false)
-        let phases = shown(rows(s)).compactMap { c -> PhaseContent? in if case .phase(let p) = c { p } else { nil } }
-        #expect(!phases.isEmpty)
-        #expect(phases.allSatisfy { $0.open })
-        #expect(shown(rows(s)).contains { if case .tasks = $0 { true } else { false } })
-    }
-
-    @Test("a shut phase stays shut")
-    func shutPhase() {
-        let s = ChatGallery.store(Sample.chat("every-tool-kind"))
-        s.toggle(s.session.ids.first { $0.hasSuffix("#fold") }!, false)
-        let id = shown(rows(s)).compactMap { c -> String? in if case .phase(let p) = c { p.id } else { nil } }.first!
-        s.toggle(id, true)
-        #expect(shown(rows(s)).contains { if case .phase(let p) = $0 { p.id == id && !p.open } else { false } })
-    }
-
-    @Test("the live reply's fold gives way to the live line at the bottom")
+    @Test("the live line at the bottom opens the reply it's about")
     func liveTail() {
         let items = rows(ChatGallery.store(Sample.chat("streaming-live")))
-        #expect(items.contains { $0.id.hasSuffix("#fold") && $0.content == .hidden })
         guard case .live(let live) = items.last?.content else { return #expect(Bool(false), "the last row is the live line") }
         #expect(live.label(now: (live.start ?? 0) + 7_000).hasSuffix("working for 7s"))
+        #expect(live.details != nil)
+    }
+
+    @Test("a call shown from elsewhere opens its own fold, and a failure is open already")
+    func showsACall() {
+        let edit = Call(id: "e", name: "Edit", kind: .edit(path: "a.rs", diff: nil), status: .ok)
+        let files = ActivityItem.files(id: "s", edited: true, calls: [edit])
+        #expect(files.fold(of: "e") == files.fold("a.rs"))
+        #expect(ActivityItem.call(id: "s", Call(id: "ok", name: "Bash", kind: .shell(command: "ls"), status: .ok)).fold(of: "ok") == "ok")
+        #expect(ActivityItem.call(id: "s", Call(id: "no", name: "Bash", kind: .shell(command: "ls"), status: .failed)).fold(of: "no") == nil)
     }
 
     @Test("the live line gives way to an ask, whose card says the agent waits on it")
@@ -72,6 +61,23 @@ struct FeatureChatTests {
         #expect(BackgroundTray.lastLine("VITE ready\n  localhost:5173  \n\n") == "localhost:5173")
         #expect(BackgroundTray.lastLine("\n  \n") == nil)
         #expect(BackgroundTray.lastLine(nil) == nil)
+    }
+
+    @Test("the sample turns do and change what the acceptance table says")
+    func acceptance() throws {
+        let t = fold(SampleTurns.items)
+        #expect(t.turns.count == 2)
+        let work = try t.turns.indices.map { ix in
+            try #require(TurnRef(t, holding: ix).flatMap { TurnWork(t, $0, checkpoints: Checkpoints(SampleTurns.turns)) })
+        }
+        func change(_ w: TurnWork) -> TurnChange? { if case .ready(let c) = w.changes { c } else { nil } }
+        #expect(work.map(\.ms) == [42_000, 11_000])
+        #expect(work.map { change($0).map { [$0.files, $0.added, $0.removed] } } == [[3, 24, 4], [1, 1, 0]])
+        #expect(SampleTurns.status.totals.files == 2 && SampleTurns.workingDiffs.reduce(0) { $0 + $1.added } == 5)
+        let items = ActivityItem.items(work[0])
+        guard case .files(_, true, let calls)? = items.dropFirst().first else { return #expect(Bool(false), "edits in a row are one stop") }
+        #expect(ActivityItem.paths(calls).map(\.path).count == 3)
+        #expect(work.map { BackgroundTray.lastLine($0.steps.last?.block.call?.output) } == ["12 tests passed", "3 tests passed"])
     }
 
     @Test("a steer under the reply says when the agent reads it")
@@ -97,7 +103,7 @@ struct FeatureChatTests {
         #expect(footer.stats.hasPrefix("1m 4s · "))
     }
 
-    @Test("a prompt offers Edit from here only when its turn is kept, and its answer says what the turn changed")
+    @Test("a prompt offers Edit from here only when its turn is kept, and its answer opens what the turn did")
     func checkpoints() {
         var items = Sample.chat("every-tool-kind")
         items[0].id = "i1"
@@ -109,15 +115,12 @@ struct FeatureChatTests {
             return shown(s.session.rows.indices.map(b.item))
         }
         func edit(_ rows: [RowContent]) -> Int? { rows.compactMap { if case .prompt(let p) = $0 { p.edit } else { nil } }.first }
-        func changed(_ rows: [RowContent]) -> TurnChange? { rows.compactMap { if case .end(.done(let f?)) = $0 { f.changed } else { nil } }.first }
+        func details(_ rows: [RowContent]) -> TurnRef? { rows.compactMap { if case .end(.done(let f?)) = $0 { f.details } else { nil } }.first }
         let done = CheckpointTurn(itemSeq: 1, top: "/w", start: "s1", end: "e1", files: 7, added: 120, removed: 34)
         #expect(edit(built([done], rewinds: true)) == 1)
-        #expect(changed(built([done], rewinds: true)) == TurnChange(files: 7, added: 120, removed: 34, tree: "/w", range: "s1..e1", number: 1))
+        #expect(details(built([done], rewinds: true))?.turn == "i1")
         #expect(edit(built([done], rewinds: false)) == nil, "a phone that only watches, or a pocketd without checkpoints, offers no rewind")
-        #expect(changed(built([done], rewinds: false)) != nil)
-        var running = done
-        running.end = ""
-        #expect(changed(built([running], rewinds: true)) == nil)
+        #expect(details(built([], rewinds: false)) != nil, "its activity is there without a checkpoint")
         #expect(edit(built([], rewinds: true)) == nil)
     }
 
@@ -126,7 +129,7 @@ struct FeatureChatTests {
         let ends = shown(rows(ChatGallery.store(Sample.chat("repro-ingestion-interrupt-then-done")))).compactMap { c -> EndContent? in
             if case .end(let e) = c { e } else { nil }
         }
-        #expect(ends.contains(.interrupted("Interrupted · What should Claude do instead?")))
+        #expect(ends.contains { if case .interrupted("Interrupted · What should Claude do instead?", _) = $0 { true } else { false } })
     }
 
     @Test("every scenario has a light and a dark scene")
@@ -156,20 +159,6 @@ struct ToolRowTests {
         #expect(tools.contains { $0.verb == "Search" && $0.outcome == .count("6 results") })
         #expect(tools.contains { $0.verb == "Edit" && $0.arg == "src/wallet/session.ts" && $0.outcome == .diff(added: 2, removed: 1) })
         #expect(tools.contains { $0.verb == "Bash" && $0.arg.contains("pnpm test wallet") })
-    }
-
-    @Test("edits open while their phase is live, failures always, reads and commands never")
-    func opens() {
-        let all = calls(WalletChat.running)
-        let edit = all.first { $0.name == "Edit" }!
-        let read = all.first { $0.name == "Read" }!
-        var failed = read
-        failed.status = .failed
-        #expect(RowBuilder.opens(edit, live: true))
-        #expect(!RowBuilder.opens(edit, live: false))
-        #expect(!RowBuilder.opens(read, live: true))
-        #expect(!RowBuilder.opens(all.first { $0.name == "Bash" }!, live: true))
-        #expect(RowBuilder.opens(failed, live: false))
     }
 
     @Test("a sub-agent's line says how far it got in tool calls, or that it waits")

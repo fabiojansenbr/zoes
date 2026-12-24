@@ -1,9 +1,10 @@
+import ChatModel
 import DesignSystem
 import Domain
 import Stores
 import Wire
 
-/// An agent's first stop, "Default", leaves its effort unset; only Claude lists models.
+/// An agent's first stop, "Default", leaves its effort unset.
 enum ModelPicks {
     static func levels(_ efforts: [String]) -> [String] {
         efforts.isEmpty ? [] : ["Default"] + efforts.map(levelName)
@@ -32,16 +33,8 @@ enum ModelPicks {
         }
     }
 
-    static func models(_ provider: ProviderId) -> [ModelEffortPicker.Model] {
-        let own = NewSessionDraft.models(provider)
-        return own.isEmpty ? [] : [.init(id: "", name: "Default")] + own.map { .init(id: $0, name: modelName($0)) }
-    }
-
-    static func pill(provider: ProviderId, model: String?, effort: String?, efforts: [String]) -> (title: String, detail: String?)? {
-        let hasModels = !NewSessionDraft.models(provider).isEmpty
-        guard hasModels || !efforts.isEmpty else { return nil }
-        let level = effort.map(levelName)
-        if hasModels { return (model.map(modelName) ?? "Default", level) }
-        return (level ?? "Default", nil)
+    static func models(_ provider: ProviderId, listed: [AgentModel] = []) -> [ModelEffortPicker.Model] {
+        let own = listed.isEmpty ? NewSessionDraft.models(provider).map { AgentModel(value: $0) } : listed
+        return own.isEmpty ? [] : [.init(id: "", name: "Default")] + own.map { .init(id: $0.value, name: $0.name ?? modelName($0.value), group: ModelPill.group($0)) }
     }
 }

@@ -15,7 +15,6 @@ struct TreeView: View {
     var leave: ((String) -> Void)?
     @AppStorage("sessions.sort") private var sort = Sidebar.SessionSort.newest
     @State private var action: RowAction?
-    @State private var making: Making?
     var bar: ((HomeList.Section, HomeList.Tree) -> AnyView)?
     @Environment(\.dismiss) private var dismiss
 
@@ -24,35 +23,27 @@ struct TreeView: View {
         let found = built.sections.lazy.compactMap { s in s.trees.first { $0.id == key }.map { (s, $0) } }.first
         Group {
             if let (section, tree) = found {
-                let creations = host.workspace.creations.filter { !$0.value.done && $0.value.place == key }.sorted { $0.key < $1.key }
-                ScrollView {
+                let creations = host.workspace.creations.filter { !$0.value.done && $0.value.place == key }.sorted { $0.key < $1.key }.map { Starting(id: $0.key, creation: $0.value) }
+                List {
                     VStack(alignment: .leading, spacing: 0) {
                         if let bar { bar(section, tree) }
                         TreeHeader(section: section, tree: tree, head: host.git.changes(checkout(tree, project: section.id)).head)
                             .padding(.top, Space.s)
                             .padding(.bottom, Space.l)
                         TreeLinks(host: host, mac: mac, project: section.id, tree: checkout(tree, project: section.id), open: open)
-                        SectionHeader("Sessions", count: "\(tree.sessions.count)").padding(.top, Space.xl)
-                        if !creations.isEmpty {
-                            GroupCard(creations, id: \.key, separatorInset: Space.m) { id, creation in
-                                CreationRow(creation: creation, retry: { host.workspace.runKept(id) }, dismiss: { host.workspace.forget(creation: id) })
-                                    .padding(.horizontal, Space.m)
-                                    .onTapGesture { making = .progress(requestId: id) }
-                            }
-                            .padding(.bottom, Space.s)
-                        }
-                        if tree.sessions.isEmpty && creations.isEmpty {
-                            Text("No sessions here yet.").textStyle(.body).foregroundStyle(Palette.text2.color)
-                                .frame(maxWidth: .infinity, minHeight: RowHeight.single).cardBackground()
-                        } else {
-                            SessionCard(host: host, mac: mac, ids: tree.sessions, look: true, answers: false, action: $action, meta: Self.meta)
-                        }
                     }
                     .padding(.horizontal, Space.l)
-                    .padding(.bottom, Space.xl)
-                    // A link outside a List otherwise takes the bordered style.
-                    .buttonStyle(.plain)
+                    .bareRow()
+                    FlatHeader("Sessions", count: tree.sessions.count)
+                    StartingRows(host: host, mac: mac, starting: creations, open: open)
+                    if tree.sessions.isEmpty && creations.isEmpty {
+                        Text("No sessions here yet.").textStyle(.body).foregroundStyle(Palette.text2.color)
+                            .padding(.horizontal, FlatRow.margin).padding(.vertical, Space.m)
+                            .bareRow()
+                    }
+                    SessionRows(host: host, mac: mac, ids: tree.sessions, follows: !creations.isEmpty, open: open, action: $action, line: Self.line)
                 }
+                .flatList()
                 .screenBackground()
                 .navigationTitle(tree.label)
                 .toolbar {
@@ -79,20 +70,19 @@ struct TreeView: View {
             }
         }
         .stale(host)
-        .sheet(item: $making) { making in MakingSheet(host: host, mac: mac, making: making) }
         /* Back to the list first: the tree is gone from it at once, and the list says how the delete went. On iPad this
            screen is the column's root, which only the navigator can leave. */
         .rowActions(host, $action, deleting: { if let leave { leave(key) } else { dismiss() } })
     }
 
-    static func meta(_ session: SessionModel) -> [MetaLine.Part] {
-        let ago = TimeText.ago(ms: session.summary.updatedAt, now: Elapsed.ms(.now))
-        guard let detail = SessionText.detail(session.summary, session.status, model: false) else { return ago.isEmpty ? [] : [.text("\(ago) ago")] }
-        return [.text(detail), .text(ago)]
+    static func line(_ session: SessionModel) -> SessionLine {
+        let s = session.summary
+        let state = SessionText.state(s, session.status, requests: session.requests) ?? SessionText.detail(s, session.status).map { .text($0) }
+        return SessionLine(pinned: s.pinned == true, parts: [state].compactMap(\.self))
     }
 
     private func newSession(_ section: HomeList.Section, _ tree: HomeList.Tree) -> some View {
-        Button { making = .session(project: .path(section.id), place: TreeActions.place(tree)) } label: {
+        Button { open?(.newSession(mac: mac, project: section.id, place: tree.id)) } label: {
             Label("New Session", systemImage: Icon.plus.systemName)
         }
     }

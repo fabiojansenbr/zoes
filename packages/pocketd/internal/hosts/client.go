@@ -21,9 +21,10 @@ var errClientClosed = errors.New("The connection to the host closed")
 // Client is one WebSocket conn to a host's pocketd through its tunnel. Its reader hands each reply to the call
 // that sent its id, and every other frame to on, in the order read.
 type Client struct {
-	ws   *websocket.Conn
-	Caps []string
-	done chan struct{}
+	ws    *websocket.Conn
+	Hello proto.HelloOK
+	Caps  []string
+	done  chan struct{}
 
 	// conn starts every id this conn makes: the host keys a delivery.v1 prompt by its id for good, so a count
 	// that starts over on each link would reuse an earlier link's.
@@ -78,7 +79,7 @@ func Dial(ctx context.Context, socket, token string, on func(kind string, raw []
 	}
 	nonce := make([]byte, 6)
 	rand.Read(nonce)
-	c := &Client{ws: ws, Caps: ok.Caps, conn: hex.EncodeToString(nonce), done: make(chan struct{}), waits: map[string]waiter{}}
+	c := &Client{ws: ws, Hello: ok, Caps: ok.Caps, conn: hex.EncodeToString(nonce), done: make(chan struct{}), waits: map[string]waiter{}}
 	go c.read(on)
 	return c, nil
 }

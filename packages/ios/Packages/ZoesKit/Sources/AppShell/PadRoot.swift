@@ -25,7 +25,10 @@ struct PadRoot: View {
     }
 
     var body: some View {
-        if navigator.tab == .settings { settings } else { sections }
+        Group {
+            if navigator.tab == .settings { settings } else { sections }
+        }
+        .onChange(of: navigator.sessionsPath, initial: true) { _, _ in navigator.unstackSettings() }
     }
 
     private var sidebar: some View {

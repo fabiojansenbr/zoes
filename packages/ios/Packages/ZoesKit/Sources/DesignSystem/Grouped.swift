@@ -46,15 +46,17 @@ extension EnvironmentValues {
 @MainActor
 public struct SearchField: View {
     let prompt: String
+    let floating: Bool
     @Binding var text: String
 
-    public init(_ prompt: String, text: Binding<String>) {
+    public init(_ prompt: String, text: Binding<String>, floating: Bool = false) {
         self.prompt = prompt
+        self.floating = floating
         _text = text
     }
 
     public var body: some View {
-        SearchBox {
+        SearchBox(floating: floating) {
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(Typography.body)
@@ -71,9 +73,12 @@ public struct SearchField: View {
 /// The box a search field sits in, for one that opens elsewhere too.
 @MainActor
 public struct SearchBox<Content: View>: View {
+    let floating: Bool
     @ViewBuilder let content: Content
 
-    public init(@ViewBuilder content: () -> Content) {
+    /// `floating` draws it as glass, for one that sits over a list.
+    public init(floating: Bool = false, @ViewBuilder content: () -> Content) {
+        self.floating = floating
         self.content = content()
     }
 
@@ -82,54 +87,22 @@ public struct SearchBox<Content: View>: View {
             Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text3.color)
             content
         }
-        .padding(.leading, Space.m)
+        .padding(.leading, floating ? Space.l : Space.m)
         .padding(.trailing, Space.xs)
-        .frame(minHeight: 44)
-        .cardBackground()
+        .frame(minHeight: floating ? 50 : 44)
+        .modifier(SearchFace(floating: floating))
     }
 }
 
-/// A row that pushes `value`, without the disclosure chevron a `NavigationLink` row draws: the list's rows are
-/// plainly places to go, and the chevron costs every title its width.
-@MainActor
-public struct PushRow<Content: View>: View {
-    let value: Route
-    let content: Content
-    @Environment(\.showInDetail) private var showInDetail
+private struct SearchFace: ViewModifier {
+    let floating: Bool
 
-    public init(value: Route, @ViewBuilder content: () -> Content) {
-        self.value = value
-        self.content = content()
-    }
-
-    public var body: some View {
-        if let showInDetail {
-            Button { showInDetail(value) } label: {
-                content.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+    func body(content: Content) -> some View {
+        if floating {
+            content.glass(in: Capsule()).floatingShadow()
         } else {
-            link
+            content.cardBackground()
         }
-    }
-
-    @ViewBuilder
-    private var link: some View {
-        #if os(iOS)
-            if #available(iOS 26, *) {
-                NavigationLink(value: value) { content }.navigationLinkIndicatorVisibility(.hidden)
-            } else {
-                // Before iOS 26 only a link hidden behind the row drops the chevron; VoiceOver reads it as a button.
-                ZStack(alignment: .leading) {
-                    NavigationLink(value: value) { EmptyView() }.opacity(0)
-                    content
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-            }
-        #else
-            NavigationLink(value: value) { content }
-        #endif
     }
 }
 
@@ -165,30 +138,5 @@ public struct NoBarTitle: ToolbarContent {
 
     public var body: some ToolbarContent {
         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-    }
-}
-
-/// A navigation bar's title with a quieter line under it.
-@MainActor
-public struct BarTitle: View {
-    let title: String
-    let detail: String?
-    let mono: Bool
-    let truncation: Text.TruncationMode
-
-    public init(_ title: String, detail: String?, mono: Bool = true, truncation: Text.TruncationMode = .middle) {
-        self.title = title
-        self.detail = detail
-        self.mono = mono
-        self.truncation = truncation
-    }
-
-    public var body: some View {
-        VStack(spacing: 2) {
-            Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color).lineLimit(1).truncationMode(.middle)
-            if let detail {
-                Text(detail).font(mono ? Typography.branch : Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1).truncationMode(truncation)
-            }
-        }
     }
 }

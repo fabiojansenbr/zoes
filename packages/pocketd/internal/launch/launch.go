@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"pocketd/internal/accounts"
+	"pocketd/internal/agent"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/events"
@@ -98,9 +99,11 @@ type Launcher struct {
 	// MCPFlags gives the flags that hand a chat agent in a terminal Zoes's
 	// MCP server; nil gives none.
 	MCPFlags func(terminalID, provider string) []string
-	generate func(provider, exe, prompt string, env []string) (naming.Result, error)
-	trees    *receipts[built]
-	running  atomic.Int32
+	// Checkpoint keeps the work tree a chat's first prompt finds, before it goes out; nil keeps none.
+	Checkpoint func(context.Context, *agent.Agent)
+	generate   func(provider, exe, prompt string, env []string) (naming.Result, error)
+	trees      *receipts[built]
+	running    atomic.Int32
 
 	// held are the names of the placeholder Worktrees being made, which git doesn't list yet.
 	heldMu sync.Mutex
@@ -212,7 +215,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	argv = accounts.Argv(s.Provider, argv, account)
 	id := terminal.NewID()
 	if Chat(s) {
-		argv[0] = serverExe(s.Provider, exe)
+		argv[0] = ServerExe(s.Provider, exe)
 		if l.MCPFlags != nil {
 			argv = append(argv, l.MCPFlags(id, s.Provider)...)
 		}
@@ -256,6 +259,9 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	r.Cwd = cwd
 	if r.Err == nil && s.Prompt != "" && Chat(s) {
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
+			if l.Checkpoint != nil {
+				l.Checkpoint(context.Background(), a)
+			}
 			if err := a.Driver().Prompt(s.Prompt); err != nil {
 				r.Err = &Failure{Code: "spawn_failed", Message: "Couldn't send the prompt", Detail: err.Error()}
 			}

@@ -12,7 +12,6 @@ struct MergeBar: View {
     let cleanup: WorktreeCleanup?
     @Binding var deleteAfter: Bool
     @Binding var method: MergeMethod
-    @Binding var choosing: Bool
     /// What the agent says while it resolves a conflict sent to it.
     let resolving: String?
     let merged: () -> Void
@@ -79,13 +78,16 @@ struct MergeBar: View {
                     .contentShape(Rectangle())
                 }
                 .disabled(!ready)
-                Button { choosing.toggle() } label: {
+                Menu {
+                    ForEach(MergeMethod.allCases, id: \.self) { choice in MenuChoice(choice.label, picked: choice == method) { method = choice } }
+                } label: {
                     Icon.chevronDown.image(size: 14)
                         .frame(width: 48, height: 44)
                         .background(Palette.textInverse.color.opacity(0.12))
                         .overlay(alignment: .leading) { Palette.textInverse.color.opacity(0.2).frame(width: Border.width) }
                         .contentShape(Rectangle())
                 }
+                .opensMenu()
                 .accessibilityLabel("Merge method")
                 .accessibilityValue(method.label)
             }

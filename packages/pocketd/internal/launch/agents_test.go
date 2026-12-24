@@ -400,10 +400,10 @@ func TestACreateOfAnAgentThatNeverAttachesEndsOnceItRuns(t *testing.T) {
 
 func TestAChatOfVibeRunsTheACPServerBesideItsCommand(t *testing.T) {
 	bin := filepath.Join("/opt", "vibe", "bin")
-	if got := serverExe("vibe", filepath.Join(bin, "vibe")); got != filepath.Join(bin, "vibe-acp") {
+	if got := ServerExe("vibe", filepath.Join(bin, "vibe")); got != filepath.Join(bin, "vibe-acp") {
 		t.Errorf("vibe: %s", got)
 	}
-	if got := serverExe("hermes", filepath.Join(bin, "hermes")); got != filepath.Join(bin, "hermes") {
+	if got := ServerExe("hermes", filepath.Join(bin, "hermes")); got != filepath.Join(bin, "hermes") {
 		t.Errorf("hermes: %s", got)
 	}
 }

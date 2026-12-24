@@ -69,7 +69,7 @@ final class ScrollState {
     var olderBuilt = false
 }
 
-/// The jump pill, read only by its overlay: a change to it redraws that, not the list.
+/// The jump button, read only by its overlay: a change to it redraws that, not the list.
 @MainActor
 @Observable
 final class Floating {
@@ -81,19 +81,16 @@ final class Floating {
 @MainActor
 struct TranscriptView: View {
     let store: ChatStore
-    /// A call to show, from a tray or the agent map.
-    @Binding var showing: String?
     let openLink: (MarkdownLink) -> Void
     let openAgent: (_ callId: String) -> Void
-    /// Opens what a turn changed, from the chip under its answer.
-    var openTurn: (TurnChange) -> Void = { _ in }
+    let showDetails: (TurnRef) -> Void
+    let showCall: (_ id: String) -> Void
     var startAt: String?
 
     @State private var scroll = ScrollState()
     @State private var floating = Floating()
     @State private var entrance = Entrance()
     @State private var room = Room()
-    @State private var flash: String?
     @State private var halted = false
     @State private var made = Made()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -167,7 +164,7 @@ struct TranscriptView: View {
                         ForEach(ids, id: \.self) { id in
                             // The end rides with the last row: built whenever it is, so a scroll to the end always lands.
                             VStack(alignment: .leading, spacing: 0) {
-                                RowSlot(box: rows.box(id), provider: store.provider, flash: flash == id, actions: actions)
+                                RowSlot(box: rows.box(id), provider: store.provider, actions: actions)
                                     // Inside the frame reader, which would otherwise report the slide as the rows moving.
                                     .modifier(Entering(entrance: entrance, ix: rows.index(id)))
                                     .background(frameReader(rows.index(id)))
@@ -205,6 +202,12 @@ struct TranscriptView: View {
                     if let startAt {
                         scroll.start = startAt
                     } else {
+                        if store.opensOnPrompt {
+                            store.opensOnPrompt = false
+                            scroll.heldSteers = store.steers
+                            scroll.sentAt = Date.timeIntervalSinceReferenceDate
+                            hold(scroll.frames)
+                        }
                         proxy.scrollTo(endId, anchor: .bottom)
                     }
                 }
@@ -212,11 +215,6 @@ struct TranscriptView: View {
                 .onChange(of: outer.size.height) { _, height in
                     scroll.viewport = height
                     hold(scroll.frames)
-                }
-                .onChange(of: showing) { _, id in
-                    guard let id else { return }
-                    showing = nil
-                    show(call: id)
                 }
                 .onChange(of: ids.first) { old, _ in keepTop(old) }
                 .overlay(alignment: .bottom) { JumpOverlay(floating: floating) { toEnd() } }
@@ -226,16 +224,12 @@ struct TranscriptView: View {
 
     private var rowActions: RowActions {
         RowActions(
-            toggle: { [store] key, fallback in
-                Haptics.tap()
-                store.toggle(key, fallback)
-            },
             retry: { [store] id in store.retry(id) },
             sendNow: { [store] in store.sendNow() },
             retryTurn: { [store] turn in store.retryTurn(turn) },
             editFrom: { [store] seq in store.editFrom(seq) },
-            showTurn: openTurn,
-            showCall: { id in show(call: id) },
+            showDetails: showDetails,
+            showCall: showCall,
             openLink: openLink,
             openAgent: openAgent,
             reveal: { [store] in store.reveals[$0] })
@@ -257,7 +251,7 @@ struct TranscriptView: View {
 
     // MARK: Scrolling
 
-    /// Rows moved: the jump pill follows, and the list keeps to the tail if it was there.
+    /// Rows moved: the jump button follows, and the list keeps to the tail if it was there.
     private func laidOut(_ frames: [RowFrame]) {
         if let start = scroll.start, !frames.isEmpty {
             scroll.start = nil
@@ -404,6 +398,8 @@ struct TranscriptView: View {
             // The animation's own completion fires at once for a scroll, so the glide is timed.
             try? await Task.sleep(for: .seconds(Glide.duration + 0.05))
             scroll.gliding = false
+            // The glide's last layout came while the button held still for it, and none may follow.
+            floating.jump = jumpVisibility(wasShown: floating.jump, distance: scroll.distance)
             // Rows that grew meanwhile (the agent starting) moved the end past where the glide lands.
             guard scroll.following, abs(scroll.distance) > 2 else { return }
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
@@ -416,20 +412,6 @@ struct TranscriptView: View {
     private func keepTop(_ old: String?) {
         guard let old, store.session.ids.contains(old), !scroll.following else { return }
         scroll.proxy?.scrollTo(old, anchor: .top)
-    }
-
-    /// Opens what hides the call's phase, then glides to it and flashes it.
-    private func show(call id: String) {
-        let session = store.session
-        guard let (turn, block) = findCall(session.transcript, id), let row = rowOf(session.rows, turn: turn, block: block) else { return }
-        store.show(row)
-        let rowId = session.ids[row]
-        scroll.following = false
-        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
-            scroll.proxy?.scrollTo(rowId, anchor: .center)
-        }
-        flash = nil
-        Task { @MainActor in flash = rowId }
     }
 
     // MARK: Rows
@@ -458,11 +440,10 @@ private func frameReader(_ ix: Int) -> some View {
 private struct RowSlot: View {
     let box: RowBox
     let provider: String
-    let flash: Bool
     let actions: RowActions
 
     var body: some View {
-        RowView(item: box.item, provider: provider, flash: flash, actions: actions).equatable()
+        RowView(item: box.item, provider: provider, actions: actions).equatable()
     }
 }
 
@@ -532,7 +513,7 @@ private struct JumpOverlay: View {
 
     var body: some View {
         ZStack {
-            if floating.jump { JumpPill(action: action).padding(.bottom, Space.m) }
+            if floating.jump { JumpButton(action: action).padding(.bottom, Space.m) }
         }
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: floating.jump)
     }

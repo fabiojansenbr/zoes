@@ -43,6 +43,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case projectList
     case agentCreate(ClientMessage.AgentCreate)
     case agentProviders(ClientMessage.AgentProviders = .init())
+    case agentModels(ClientMessage.AgentModels)
+    case machineList
+    case machineOffer(ClientMessage.MachineOffer)
     case configSet(ClientMessage.ConfigSet)
     case worktreeRename(ClientMessage.WorktreeRename)
     case localCreate(ClientMessage.LocalCreate)
@@ -189,6 +192,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "project.list": self = .projectList
         case "agent.create": self = .agentCreate(try ClientMessage.AgentCreate(from: decoder))
         case "agent.providers": self = .agentProviders(try ClientMessage.AgentProviders(from: decoder))
+        case "agent.models": self = .agentModels(try ClientMessage.AgentModels(from: decoder))
+        case "machine.list": self = .machineList
+        case "machine.offer": self = .machineOffer(try ClientMessage.MachineOffer(from: decoder))
         case "config.set": self = .configSet(try ClientMessage.ConfigSet(from: decoder))
         case "worktree.rename": self = .worktreeRename(try ClientMessage.WorktreeRename(from: decoder))
         case "local.create": self = .localCreate(try ClientMessage.LocalCreate(from: decoder))
@@ -339,6 +345,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .projectList: break
         case .agentCreate(let m): try m.encode(to: encoder)
         case .agentProviders(let m): try m.encode(to: encoder)
+        case .agentModels(let m): try m.encode(to: encoder)
+        case .machineList: break
+        case .machineOffer(let m): try m.encode(to: encoder)
         case .configSet(let m): try m.encode(to: encoder)
         case .worktreeRename(let m): try m.encode(to: encoder)
         case .localCreate(let m): try m.encode(to: encoder)
@@ -474,6 +483,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .projectList: "project.list"
         case .agentCreate: "agent.create"
         case .agentProviders: "agent.providers"
+        case .agentModels: "agent.models"
+        case .machineList: "machine.list"
+        case .machineOffer: "machine.offer"
         case .configSet: "config.set"
         case .worktreeRename: "worktree.rename"
         case .localCreate: "local.create"

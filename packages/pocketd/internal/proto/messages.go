@@ -6,6 +6,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"pocketd/internal/providers"
 )
 
 type ClientMessage struct {
@@ -271,6 +273,8 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			(m.Action == "" && m.Server == "" || slices.Contains(McpActions, m.Action) && m.Server != "")
 	case m.Type == "skills.list":
 		ok = get("provider", &m.Provider) && get("project", &m.Project) && m.Project != "" && optionalString("account", &m.Account)
+	case m.Type == "agent.models":
+		ok = get("provider", &m.Provider) && providers.Get(m.Provider) != nil
 	case m.Type == "agent.settings":
 		ok = get("agentId", &m.AgentID) && optionalString("model", &m.Model) && optionalString("effort", &m.Effort) && optionalString("access", &m.Access) &&
 			(!f.has("options") || get("options", &m.Options)) &&
@@ -338,6 +342,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if decode := machinePolicyVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
+		if decode := machineVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}

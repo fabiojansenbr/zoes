@@ -9,14 +9,12 @@ import Wire
 struct ChatScreen: View {
     let store: ChatStore
     let machine: String
-    /// The chat's Mac; gallery scenes have none.
-    var host: HostModel?
     /// Opens the screen of the sub-agent a call spawned.
     var openAgent: (_ callId: String) -> Void
     /// A link the transcript or the composer names: a file, or a web page.
     let openLink: (MarkdownLink) -> Void
-    /// Opens what a turn changed, from the chip under its answer.
-    var openTurn: (TurnChange) -> Void
+    /// The Changes side of a turn's details.
+    let turnChanges: (TurnChangesRequest) -> AnyView
     /// Off for gallery scenes, which have no Mac to tell.
     var live: Bool
     /// The status of the tree the agent runs in, for the bar.
@@ -25,23 +23,24 @@ struct ChatScreen: View {
     var startAt: String?
     @State private var overlay: ChatOverlay?
     @State private var mapOpen = false
-    @State private var showing: String?
+    @State private var details: TurnDetails?
+    /// The composer takes the keyboard once the details are gone: it had it before, or something was put in its draft.
+    @State private var refocuses = false
     /// Taps on the transcript, which close the suggest list.
     @State private var outsideTaps = 0
-    @FocusState private var focus: ChatField?
+    @FocusState private var focus: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
-        store: ChatStore, machine: String, host: HostModel? = nil, openAgent: @escaping (_ callId: String) -> Void = { _ in },
-        openLink: @escaping (MarkdownLink) -> Void, openTurn: @escaping (TurnChange) -> Void = { _ in }, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], overlay: ChatOverlay? = nil,
+        store: ChatStore, machine: String, openAgent: @escaping (_ callId: String) -> Void = { _ in },
+        openLink: @escaping (MarkdownLink) -> Void, turnChanges: @escaping (TurnChangesRequest) -> AnyView = { _ in AnyView(EmptyView()) }, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], overlay: ChatOverlay? = nil,
         startAt: String? = nil
     ) {
         self.store = store
         self.machine = machine
-        self.host = host
         self.openAgent = openAgent
         self.openLink = openLink
-        self.openTurn = openTurn
+        self.turnChanges = turnChanges
         self.live = live
         self.git = git
         self.more = more
@@ -51,36 +50,27 @@ struct ChatScreen: View {
 
     var body: some View {
         let _ = BodyCount.hit("ChatScreen")
-        let asking = store.mode.asks
         GeometryReader { screen in
             VStack(spacing: 0) {
                 ChatHeader(
                     title: store.summary?.title ?? "Chat", subtitle: ChatTitle.subtitle(store.summary, busy: store.busy, mac: machine),
-                    branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), hasMore: !more.isEmpty,
+                    branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), more: more,
                     overlay: $overlay)
-                TranscriptView(store: store, showing: $showing, openLink: openLink, openAgent: openAgent, openTurn: openTurn, startAt: startAt)
-                    // The tab bar's margin from the shell would land the list short of its end as the chat is pushed.
-                    .contentMargins(.bottom, 0, for: .scrollContent)
+                TranscriptView(store: store, openLink: openLink, openAgent: openAgent, showDetails: { present(TurnDetails(id: $0)) }, showCall: reveal(call:), startAt: startAt)
                     .overlay(alignment: .top) { Fade(down: true).frame(height: 20) }
                     .overlay(alignment: .bottom) { Fade(down: false).frame(height: 24) }
-                    .opacity(asking ? 0.4 : 1)
                     .simultaneousGesture(
                         TapGesture().onEnded {
                             outsideTaps += 1
-                            focus = nil
+                            focus = false
                         }
                     )
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 6).onChanged { drag in
-                            if focus != nil && Composer.hidesKeyboard(dragged: drag.translation.height) { focus = nil }
+                            if focus && Composer.hidesKeyboard(dragged: drag.translation.height) { focus = false }
                         }
                     )
                     .dismissesOverlay($overlay)
-                if let host {
-                    TimelineView(.explicit(host.reachabilityMarks)) { _ in
-                        if let asOf = host.staleAsOf(at: .now) { StaleStrip(mac: machine, asOf: asOf) }
-                    }
-                }
                 ComposerView(
                     store: store, machine: machine, height: screen.size.height, outsideTaps: outsideTaps, show: show, mapOpen: $mapOpen,
                     overlay: $overlay, openLink: openLink, focus: $focus)
@@ -92,12 +82,23 @@ struct ChatScreen: View {
         .screenBackground()
         .hidesNavigationBar()
         .viewed(store, live: live)
-        .onChange(of: store.sends) { _, _ in focus = nil }
-        .onChange(of: store.steers) { _, _ in focus = nil }
+        .onAppear {
+            if store.opensTyping { focus = true }
+            store.opensTyping = false
+        }
+        .onChange(of: store.sends) { _, _ in focus = false }
+        .onChange(of: store.steers) { _, _ in focus = false }
         .onChange(of: store.revealing, initial: true) { _, id in
             guard let id else { return }
             store.revealed()
-            showing = id
+            reveal(call: id)
+        }
+        .sheet(item: $details, onDismiss: { if refocuses { focus = true } }) { details in
+            TurnSheet(store: store, details: details, changes: turnChanges, openAgent: { refocuses = false; openAgent($0) }) { text in
+                store.refer(text)
+                refocuses = true
+                self.details = nil
+            }
         }
         .confirmationDialog(RewindText.title, isPresented: rewinding, titleVisibility: .visible, presenting: store.rewinding) { preview in
             Button(RewindText.chat) { store.rewind(preview, files: false) }
@@ -118,10 +119,6 @@ struct ChatScreen: View {
     @ViewBuilder
     private var topOverlay: some View {
         switch overlay {
-        case .more?:
-            ChatMenu(items: more.map { item in ChatMenuItem(title: item.title, icon: item.icon) { overlay = nil; item.action() } })
-                .padding(.trailing, Space.l)
-                .menuTransition(.topTrailing, reduce: reduceMotion)
         case .context?:
             if let (used, window) = store.summary.flatMap(ContextMeter.context) {
                 ContextCard(used: used, window: window)
@@ -138,9 +135,21 @@ struct ChatScreen: View {
         Binding(get: { store.rewinding != nil }, set: { if !$0 { store.cancelRewind() } })
     }
 
-    /// A tray's sub-agent opens on its own screen; a command is shown where it ran.
+    /// A tray's sub-agent opens on its own screen; a command is shown in its reply's details.
     private func show(_ callId: String) {
-        if store.background.contains(where: { $0.id == callId && $0.agent != nil }) { openAgent(callId) } else { showing = callId }
+        if store.background.contains(where: { $0.id == callId && $0.agent != nil }) { openAgent(callId) } else { reveal(call: callId) }
+    }
+
+    private func reveal(call id: String) {
+        let t = store.session.transcript
+        guard let at = findCall(t, id), let ref = TurnRef(t, holding: at.turn) else { return }
+        present(TurnDetails(id: ref, call: id))
+    }
+
+    private func present(_ details: TurnDetails) {
+        refocuses = focus
+        focus = false
+        self.details = details
     }
 }
 
@@ -151,14 +160,5 @@ private struct Fade: View {
     var body: some View {
         LinearGradient(colors: [Palette.bg.color, Palette.bg.color.opacity(0)], startPoint: down ? .top : .bottom, endPoint: down ? .bottom : .top)
             .allowsHitTesting(false)
-    }
-}
-
-extension Composer.Mode {
-    fileprivate var asks: Bool {
-        switch self {
-        case .permission, .question: true
-        default: false
-        }
     }
 }

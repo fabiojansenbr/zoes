@@ -31,13 +31,13 @@ func aSingleSelectPickAdvances() {
     #expect(second == .stay)
 }
 
-@Test("the last page offers submit and waits for it")
-func theLastPageOffersSubmit() {
+@Test("the last page offers to send the answers and waits for it")
+func theLastPageOffersToSend() {
     var w = wizard([question("A?", 2, false), question("B?", 2, false)])
     #expect(w.primary == "Next")
     let next = w.advance()
     #expect(next == .stay)
-    #expect(w.primary == "Submit")
+    #expect(w.primary == "Send answers")
     let pick = w.select(0)
     #expect(pick == .stay)
     guard case .done = w.advance() else { Issue.record("the last page submits"); return }

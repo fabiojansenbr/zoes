@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -71,7 +72,7 @@ type Host struct {
 	Checkpoints *rewind.Tracker
 
 	engine      *orch.Engine
-	models      sync.Map // kind -> func() listing
+	models      sync.Map // kind -> *lister
 	taskCancels sync.Map
 	linkLocks   sync.Map
 }
@@ -540,41 +541,106 @@ func (h *Host) Agents() []mcp.AgentKind {
 	return out
 }
 
-// Models is mcp.Host: what an ACP agent's last session opened with, else what
-// kind's CLI lists, asked once per run.
+// Models is mcp.Host: what an ACP agent's last session opened with, or what
+// another kind's CLI lists.
 func (h *Host) Models(kind string) []string {
-	if m := acp.Models(kind); m != nil {
-		return m
+	if isACP(kind) {
+		return acp.Models(kind)
 	}
-	return h.listing(kind).models
+	return catalog.Values(h.listing(kind).models)
 }
 
-// Efforts is mcp.Host: the efforts kind's CLI lists with its models, from the
-// same ask.
-func (h *Host) Efforts(kind string) []string { return h.listing(kind).efforts }
+// Efforts is mcp.Host: the efforts the models kind's CLI lists take.
+func (h *Host) Efforts(kind string) []string {
+	if isACP(kind) {
+		return nil
+	}
+	return catalog.Efforts(h.listing(kind).models)
+}
 
-type listing struct{ models, efforts []string }
+func isACP(kind string) bool {
+	p := providers.Get(kind)
+	return p != nil && p.Transport == providers.ACP
+}
+
+// AgentModels is what kind's CLI lists, with each model's name, efforts and
+// settings, else what an ACP agent's last session opened with.
+func (h *Host) AgentModels(kind string) []proto.AgentModel {
+	list := h.listing(kind)
+	opened := acp.Models(kind)
+	if list.ok || opened == nil {
+		if p := providers.Get(kind); p != nil && p.Transport == providers.PiRPC {
+			sorted := slices.Clone(list.models)
+			catalog.SortByName(sorted)
+			return sorted
+		}
+		return list.models
+	}
+	out := make([]proto.AgentModel, len(opened))
+	for i, value := range opened {
+		out[i] = proto.AgentModel{Value: value}
+	}
+	return out
+}
+
+// A CLI is asked again an hour after it answered, as an update brings models,
+// and a minute after it didn't.
+const (
+	listingHolds = time.Hour
+	listingRetry = time.Minute
+)
+
+type listing struct {
+	models []proto.AgentModel
+	// ok is false for the backup a CLI that listed none is given.
+	ok    bool
+	until time.Time
+}
+
+type lister struct {
+	mu   sync.Mutex
+	last listing
+}
 
 func (h *Host) listing(kind string) listing {
-	list, _ := h.models.LoadOrStore(kind, sync.OnceValue(func() listing { return h.listModels(kind) }))
-	return list.(func() listing)()
+	v, _ := h.models.LoadOrStore(kind, &lister{})
+	l := v.(*lister)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if time.Now().After(l.last.until) {
+		models, whole := h.listModels(kind)
+		l.last = listing{models: models, ok: len(models) > 0}
+		if !l.last.ok {
+			l.last.models = catalog.Backup(kind)
+		}
+		holds := listingRetry
+		if whole {
+			holds = listingHolds
+		}
+		l.last.until = time.Now().Add(holds)
+	}
+	return l.last
 }
 
-func (h *Host) listModels(kind string) listing {
+// listModels is what kind's CLI lists, and whether that is all it has.
+func (h *Host) listModels(kind string) (models []proto.AgentModel, whole bool) {
 	exe := h.Launcher.Paths()[kind]
-	argv := catalog.Command(kind, exe)
-	if exe == "" || argv == nil {
-		return listing{models: catalog.Backup(kind)}
+	if exe == "" {
+		return nil, false
+	}
+	argv := catalog.Command(kind, launch.ServerExe(kind, exe))
+	if argv == nil {
+		return nil, true
 	}
 	if !filepath.IsAbs(exe) {
 		argv = launch.InShell(shellenv.LoginShell(), argv)
 	}
-	models, efforts, err := catalog.List(context.Background(), kind, argv, h.LoginEnv())
+	models, err := catalog.List(context.Background(), kind, argv, h.LoginEnv())
 	if len(models) == 0 {
 		log.Printf("models: %s listed none: %v", kind, err)
-		return listing{models: catalog.Backup(kind)}
+		return nil, false
 	}
-	return listing{models, efforts}
+	return models, !catalog.Partial(kind, models)
 }
 
 func (h *Host) Dirty(cwd string) bool {

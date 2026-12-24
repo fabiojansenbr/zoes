@@ -26,6 +26,8 @@ public struct SettingsView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var forgetting: HostModel?
     @State private var collapsed = false
+    /// Pushed on iPhone; on iPad it is a column's root.
+    @Environment(\.isPresented) private var isPresented
 
     /// `pair` shows the pairing flow; the shell owns it because features don't import each other.
     public init(app: AppModel, pair: (@MainActor () -> Void)? = nil) {
@@ -45,9 +47,13 @@ public struct SettingsView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
-                    LargeTitle("Settings").padding(.top, 18).padding(.bottom, -Space.s)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if isPresented { BackButton().frame(height: 52) }
+                        LargeTitle("Settings").padding(.top, isPresented ? Space.xs : 18).padding(.bottom, -Space.s)
+                    }
                     if let cloud = app.cloud { CloudSection(app: app, account: cloud) }
                     macs
+                    ForEach(app.hosts) { MachinesSection(app: app, host: $0).id(ObjectIdentifier($0)) }
                     if let alerts { NotificationsSection(center: center, rows: alerts) } else { NotificationsSection(hosts: app.hosts) }
                     appearanceGroup
                     about
@@ -58,6 +64,11 @@ public struct SettingsView: View {
             .onAppear { if scrolled { proxy.scrollTo(NotificationsSection.alertsId, anchor: .top) } }
         }
         .modifier(CollapsedTitle(collapsed: $collapsed, title: "Settings"))
+        .task(id: app.hosts.filter { $0.link == .online }.map(\.id)) {
+            await withTaskGroup { group in
+                for host in app.hosts { group.addTask { await host.loadMachines() } }
+            }
+        }
         .screenBackground()
         .hidesNavigationBar()
         .tint(Palette.text.color)
@@ -162,7 +173,7 @@ private struct CollapsedTitle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .modifier(Watching(collapsed: $collapsed))
+            .collapsesTitle($collapsed, past: 56)
             .overlay(alignment: .top) {
                 if collapsed {
                     Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color)
@@ -171,17 +182,5 @@ private struct CollapsedTitle: ViewModifier {
                         .accessibilityHidden(true)
                 }
             }
-    }
-
-    private struct Watching: ViewModifier {
-        @Binding var collapsed: Bool
-
-        func body(content: Content) -> some View {
-            if #available(macOS 15, *) {
-                content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 56 } action: { _, now in collapsed = now }
-            } else {
-                content
-            }
-        }
     }
 }

@@ -22,6 +22,11 @@ enum DiffFiles: Hashable {
         return siblings[((i + by) % n + n) % n]
     }
 
+    /// The files within `reach` of the one at `i`: a menu of a thousand is slow to open and no use to scroll.
+    static func near(_ i: Int, in siblings: [String], reach: Int = 15) -> [String] {
+        Array(siblings[max(i - reach, 0)..<min(i + reach + 1, siblings.count)])
+    }
+
     /// The file to show once `path` leaves the list: the next, else the one before.
     static func after(removing path: String, in siblings: [String]) -> String? {
         step(from: path, by: 1, in: siblings) ?? step(from: path, by: -1, in: siblings)

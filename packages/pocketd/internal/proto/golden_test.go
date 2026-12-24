@@ -174,11 +174,21 @@ var serverGolden = map[string]any{
 	"agent_created":         NewAgentCreated("c1", "r1", "a1", "t1"),
 	"agent_progress":        NewAgentProgress("c1", "r1", StepFetch, "Couldn't fetch, using local main"),
 	"agent_providers":       NewAgentProviders("p1", providerInfos(), "full", "ask", "edits"),
-	"error_detail":          NewCodedError("create-r1", "spawn_failed", "Setup exited 1", "npm ERR! missing script: setup"),
-	"hello_ok_host":         helloOKHost(),
-	"host_changed":          NewHostChanged(HostState{Tailnet: true, KeepingAwake: true, Terminals: true}),
-	"error_coded":           NewErrorCode("h1", "client_too_old", "Update Pocket on this phone"),
-	"pair_ok":               NewPairOK("p1", "3fa9c1d2e5f60718293a4b5c6d7e8f90", "dG9rZW4tdG9rZW4tdG9rZW4tdG9rZW4tdG9rZW4tdG9"),
+	"agent_models": NewAgentModels("m1", "claude", []AgentModel{
+		{Value: "opus", Name: "Opus 5.5", Resolved: "claude-opus-5-5"}, {Value: "claude-opus-4-8", Name: "Opus 4.8", Older: true}, {Value: "haiku"},
+	}),
+	"agent_models_settings": NewAgentModels("m3", "cursor", []AgentModel{
+		{Value: "luna", Efforts: []string{"low", "high"}, DefaultEffort: "low"},
+		{Value: "gpt-5.4", Name: "GPT-5.4", Upstream: "openai", Efforts: []string{}, Settings: []ModelSetting{
+			{ID: "fast", Name: "Fast", Default: "false", Choices: []SettingChoice{{"false", "Off"}, {"true", "On"}}},
+		}},
+	}),
+	"agent_models_none": NewAgentModels("m2", "cursor", nil),
+	"error_detail":      NewCodedError("create-r1", "spawn_failed", "Setup exited 1", "npm ERR! missing script: setup"),
+	"hello_ok_host":     helloOKHost(),
+	"host_changed":      NewHostChanged(HostState{Tailnet: true, KeepingAwake: true, Terminals: true}),
+	"error_coded":       NewErrorCode("h1", "client_too_old", "Update Pocket on this phone"),
+	"pair_ok":           NewPairOK("p1", "3fa9c1d2e5f60718293a4b5c6d7e8f90", "dG9rZW4tdG9rZW4tdG9rZW4tdG9rZW4tdG9rZW4tdG9"),
 	"hello_ok_scopes": func() HelloOK {
 		h := NewHelloOK("h1", "mac", 3, []string{"pair.v1", "scopes.v1"})
 		h.Scopes = []string{"observe", "drive", "approve", "spawn", "owner"}
@@ -194,6 +204,11 @@ var serverGolden = map[string]any{
 		h.LAN, h.Pin = []string{"192.168.1.20:4517"}, "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE"
 		return h
 	}(),
+	"machine_list": NewMachineList("m1", []Machine{
+		{ID: "build-box", Name: "build-box", HostID: "3fa9c1d2e5f60718", Online: true, Tailnet: true, Projects: 3},
+		{ID: "old-nas", Name: "old-nas"},
+	}),
+	"machine_list_none":  NewMachineList("m2", nil),
 	"pair_offer":         NewPairOffer("b1", "anywhere://pair?v=1&h=100.64.0.1:4517&c=abcdefghijklmnopqrstuv", "abcdefghijklmnopqrstuv", 1790000000000),
 	"pair_done":          NewPairDone("d1", "iPhone"),
 	"error_scope_denied": NewErrorCode("r1", CodeScopeDenied, "permission.resolve needs approve; run it outside Pocket Terminals, or against a scratch pocketd (POCKETD_SOCK)"),
@@ -315,6 +330,9 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"agent.close","id":null,"agentId":"a"}`,
 		`{"type":"agent.view","id":"1"}`,
 		`{"type":"agent.pin","id":"1","agentId":"a"}`,
+		`{"type":"agent.models","id":"1"}`,
+		`{"type":"machine.offer","id":"1"}`,
+		`{"type":"agent.models","id":"1","provider":"gemini"}`,
 		`{"type":"skills.list","id":"1","provider":"claude"}`,
 		`{"type":"skills.list","id":"1","provider":"claude","project":""}`,
 		`{"type":"agent.settings","id":"1","agentId":"a"}`,

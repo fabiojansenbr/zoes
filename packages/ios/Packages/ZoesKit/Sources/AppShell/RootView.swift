@@ -2,10 +2,12 @@ import DesignSystem
 import Domain
 import FeatureChat
 import FeaturePairing
+import FeatureSessions
 import FeatureSettings
 import FileIcons
 import Stores
 import SwiftUI
+import Wire
 
 /// The app's root: pairing until a Mac is paired, then tabs on iPhone and a split view on iPad. It opens deep links,
 /// restores where the user was, keeps only the chats on a stack, and tells each Mac when the app goes to the background.
@@ -20,6 +22,7 @@ public struct RootView: View {
     let layout: Layout?
     @State private var navigator: Navigator
     @State private var restored = false
+    @State private var importing: Importing?
     @SceneStorage("navigation") private var savedNavigation: Data?
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.scenePhase) private var scenePhase
@@ -44,6 +47,7 @@ public struct RootView: View {
                 PhoneRoot(app: app, navigator: navigator)
             }
         }
+        .environment(\.launchHosts, app.hosts)
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
         .task { await Task.detached(priority: .utility) { MaterialIcons.preload() }.value }
@@ -57,12 +61,12 @@ public struct RootView: View {
         .sheet(item: pairingSheet) { request in
             PairingView(app: app, link: request.link, knownHost: request.knownHost, onPaired: { navigator.pairing = nil })
         }
-        .sheet(isPresented: Binding(get: { navigator.sheet != nil }, set: { if !$0 { navigator.sheet = nil } })) {
-            // New Session brings its own stack.
-            if let route = navigator.sheet {
-                Destination(route: route, app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push, leave: navigator.leave)
-            }
-        }
+        .task(id: justPaired) { await offerMachines() }
+        #if os(iOS)
+            .fullScreenCover(item: $importing) { importView($0) }
+        #else
+            .sheet(item: $importing) { importView($0) }
+        #endif
         .onOpenURL { url in
             guard let link = DeepLink.parse(url) else { return }
             navigator.open(link, macs: macs)
@@ -86,7 +90,10 @@ public struct RootView: View {
         // Links a feature opens, such as a new session's chat, push over the current screen; links from outside replace it.
         .environment(\.openURL, OpenURLAction { url in
             guard let link = DeepLink.parse(url) else { return .systemAction }
-            navigator.show(link, macs: macs)
+            var transaction = Transaction()
+            // A started session's screen already looks like the chat that takes its place.
+            transaction.disablesAnimations = navigator.path(navigator.tab).last?.startsSession == true
+            withTransaction(transaction) { navigator.show(link, macs: macs) }
             return .handled
         })
     }
@@ -97,6 +104,32 @@ public struct RootView: View {
             app: app, link: navigator.pairing?.link, intro: true, onPaired: { navigator.pairing = nil }, cloud: app.cloud
         )
         .id(navigator.pairing?.id)
+    }
+
+    private struct Importing: Identifiable {
+        let host: HostModel
+        let machines: [Machine]
+        var id: String { host.id }
+    }
+
+    /// The Mac pairing saved last, once it has said hello.
+    private var justPaired: String? {
+        app.hosts.first { $0.id == app.lastPaired && $0.hello != nil }?.id
+    }
+
+    private func offerMachines() async {
+        guard let host = app.hosts.first(where: { $0.id == justPaired }) else { return }
+        // The pairing sheet is still going down, and nothing can be shown over it until it's gone.
+        async let gone: Void? = try? Task.sleep(for: .milliseconds(700))
+        await host.loadMachines()
+        _ = await gone
+        let machines = app.unpaired(on: host)
+        guard !Task.isCancelled, machines.contains(where: { MachineStatus($0).addable }) else { return }
+        importing = Importing(host: host, machines: machines)
+    }
+
+    private func importView(_ request: Importing) -> some View {
+        ImportMachinesView(app: app, host: request.host, machines: request.machines) { importing = nil }
     }
 
     /// A saved cloud Mac is in `macs` only once the account first lists it, so restoring waits for that.

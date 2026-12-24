@@ -11,11 +11,11 @@ struct CreationRow: View {
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: Space.m) {
+        HStack(spacing: FlatRow.gap) {
             Group {
                 if creation.error != nil { StatusGlyph(.failed) } else { StatusGlyph(.working) }
             }
-            .frame(width: 28)
+            .frame(width: FlatRow.tile)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(creation.title.isEmpty ? "New session" : creation.title).textStyle(.rowTitle).foregroundStyle(Palette.text.color).lineLimit(1)
                 Text(creation.error?.message ?? SessionText.creating(creation))
@@ -29,7 +29,9 @@ struct CreationRow: View {
             }
         }
         .buttonStyle(.borderless)
-        .padding(.vertical, Space.xxs)
+        .padding(.horizontal, FlatRow.margin)
+        .padding(.vertical, Space.s)
+        .frame(minHeight: RowHeight.double)
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
     }

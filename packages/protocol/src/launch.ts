@@ -80,6 +80,30 @@ export const ProviderInfo = Schema.Struct({
 });
 export type ProviderInfo = typeof ProviderInfo.Type;
 
+/** A choice a model has besides its effort, as Cursor's "Fast"; set by `options`. */
+export const ModelSetting = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  default: Schema.optional(Schema.String),
+  choices: Schema.Array(Schema.Struct({ value: Schema.String, name: Schema.String })),
+});
+
+/**
+ * A model a provider's CLI offers. `resolved` is the id an agent on it reports, when that isn't `value`; `upstream` who
+ * serves it. Without `efforts` its provider's hold; an empty list is none.
+ */
+export const AgentModel = Schema.Struct({
+  value: Schema.String,
+  name: Schema.optional(Schema.String),
+  resolved: Schema.optional(Schema.String),
+  older: Schema.optional(Schema.Boolean),
+  upstream: Schema.optional(Schema.String),
+  efforts: Schema.optional(Schema.Array(Schema.String)),
+  defaultEffort: Schema.optional(Schema.String),
+  settings: Schema.optional(Schema.Array(ModelSetting)),
+});
+export type AgentModel = typeof AgentModel.Type;
+
 export const ErrorCode = Schema.Literal(
   "unknown_project",
   "unknown_worktree",

@@ -13,7 +13,7 @@ public final class LaunchImages {
     public private(set) var notice: String?
     @ObservationIgnored private let files: (any ChatFiles)?
     @ObservationIgnored private let macName: String
-    /// Each image's data until it lands, so a failed upload can go again.
+    /// Each image's data, so a failed upload can go again and another machine can be sent them all.
     @ObservationIgnored private var data: [String: Data] = [:]
 
     public init(files: (any ChatFiles)?, macName: String, list: [ChatStore.Attachment] = []) {
@@ -51,6 +51,16 @@ public final class LaunchImages {
         data[id] = nil
     }
 
+    /// The same images for another machine, where none has landed yet.
+    public func moved(to files: (any ChatFiles)?, macName: String) -> LaunchImages {
+        let moved = LaunchImages(files: files, macName: macName)
+        for image in list {
+            guard let bytes = data[image.id] else { continue }
+            moved.attach(bytes, name: image.name, thumbnail: image.thumbnail)
+        }
+        return moved
+    }
+
     func upload(_ id: String) {
         guard let image = data[id], let name = list.first(where: { $0.id == id })?.name else { return }
         guard let files else { return failed(id, DaemonError.offline) }
@@ -65,7 +75,6 @@ public final class LaunchImages {
     }
 
     func landed(_ id: String, _ path: String) {
-        data[id] = nil
         list.mark(id) { $0.path = path }
     }
 
@@ -76,4 +85,9 @@ public final class LaunchImages {
             $0.reason = reason
         }
     }
+}
+
+extension LaunchImages: Hashable {
+    nonisolated public static func == (a: LaunchImages, b: LaunchImages) -> Bool { a === b }
+    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }

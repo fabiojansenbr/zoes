@@ -26,8 +26,7 @@ public struct CircleButton: View {
                 .font(.system(size: icon.circleGlyphSize + (large ? 2 : 0), weight: .medium))
                 .foregroundStyle(Palette.text.color)
                 .frame(width: diameter, height: diameter)
-                .background(ghost ? Color.clear : Palette.surface.color, in: Circle())
-                .overlay(Circle().strokeBorder(Palette.line.color, lineWidth: Border.width))
+                .modifier(CircleFace(ghost: ghost))
                 .overlay(alignment: .topTrailing) {
                     if badge {
                         Circle().fill(Palette.accent.color).frame(width: 9, height: 9)
@@ -40,8 +39,20 @@ public struct CircleButton: View {
                 .contentShape(Circle())
                 .padding((diameter - 44) / 2)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel(label)
+    }
+}
+
+private struct CircleFace: ViewModifier {
+    let ghost: Bool
+
+    func body(content: Content) -> some View {
+        if ghost {
+            content.overlay(Circle().strokeBorder(Palette.line.color, lineWidth: Border.width))
+        } else {
+            content.glass(in: Circle(), interactive: true)
+        }
     }
 }
 

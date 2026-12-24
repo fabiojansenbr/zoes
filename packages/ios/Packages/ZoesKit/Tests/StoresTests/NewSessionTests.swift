@@ -23,6 +23,56 @@ struct NewSessionTests {
         #expect(draft(.local("review")).plan(taken: [], localId: "l", localName: "x", neverAsks: false).spec.checkout == .local("review"))
     }
 
+    @Test("another machine keeps the prompt and the project's name, and nothing that names a place on the old one")
+    func movesMachine() {
+        var d = draft(.tree("/w")) { $0.prompt = "fix it"; $0.base = "origin/dev"; $0.name = "t"; $0.account = "work" }
+        let there = [Project(path: "/srv/api", name: "api", worktrees: []), Project(path: "/srv/zoes", name: "zoes", worktrees: [])]
+        d.move(from: "zoes", to: there)
+        #expect(d.prompt == "fix it" && d.project == "/srv/zoes" && d.place == .newWorktree)
+        #expect(d.base == nil && d.name.isEmpty && d.account == nil)
+        d.move(from: "gone", to: [])
+        #expect(d.project.isEmpty)
+    }
+
+    @Test("another machine keeps a model only when it has it too")
+    func movesModel() {
+        var d = draft(.newWorktree) { $0.model = "sol"; $0.options = ["fast": "true"] }
+        d.move(from: nil, to: [], listed: [AgentModel(value: "sol")])
+        #expect(d.model == "sol" && d.options == ["fast": "true"])
+        d.move(from: nil, to: [])
+        #expect(d.model == nil && d.options.isEmpty)
+        d.model = "opus"
+        d.move(from: nil, to: [])
+        #expect(d.model == "opus")
+    }
+
+    @Test("a model or effort the new machine's agent doesn't offer goes back to its default")
+    func keepsSupported() {
+        var d = draft(.newWorktree) { $0.model = "opus"; $0.effort = "max" }
+        d.keepSupported(ProviderInfo(id: "claude", available: true, efforts: ["low", "high"], plan: true))
+        #expect(d.model == "opus" && d.effort == nil)
+        d.effort = "high"
+        d.keepSupported(ProviderInfo(id: "claude", available: true, efforts: ["low", "high"], plan: true))
+        #expect(d.effort == "high")
+        d.keepSupported(nil, listed: [AgentModel(value: "opus")])
+        #expect(d.model == "opus")
+        d.keepSupported(nil, listed: [AgentModel(value: "sonnet")])
+        #expect(d.model == nil)
+    }
+
+    @Test("another model keeps only the effort and settings it takes, and a start sends them")
+    func anotherModelKeepsWhatItTakes() {
+        let fast = ModelSetting(id: "fast", name: "Fast", default: "false", choices: [.init(value: "false", name: "Off"), .init(value: "true", name: "On")])
+        let listed = [AgentModel(value: "sol", efforts: ["low", "ultra"], settings: [fast]), AgentModel(value: "luna", efforts: ["low"])]
+        var d = draft(.newWorktree) { $0.model = "sol"; $0.effort = "ultra"; $0.options = ["fast": "true"] }
+        d.keepSupported(nil, listed: listed)
+        #expect(d.effort == "ultra" && d.options == ["fast": "true"])
+        #expect(d.plan(taken: [], localId: "l", localName: "L", neverAsks: false).spec.options == ["fast": "true"])
+        d.model = "luna"
+        d.keepSupported(nil, listed: listed)
+        #expect(d.effort == nil && d.options.isEmpty)
+    }
+
     @Test("a new Local is made first under the id the agent then starts in")
     func newLocal() {
         let plan = draft(.newLocal).plan(taken: [], localId: "local-1f", localName: "Local 2", neverAsks: false)
@@ -102,7 +152,7 @@ struct NewSessionTests {
         #expect(!d.confirmsStart(neverAsks: true) && !d.confirmsStart(neverAsks: false))
     }
 
-    @Test("only Claude's models are offered by name: another agent's catalog is on the Mac")
+    @Test("until the Mac lists models, only Claude's are offered by name")
     func models() {
         #expect(NewSessionDraft.models(.claude) == ["opus", "sonnet", "haiku"])
         for provider in AgentName.allCases.map(\.rawValue).filter({ $0 != "claude" }) + ["gemini"] {
@@ -155,5 +205,32 @@ struct NewSessionTests {
         #expect(images.notice == "Couldn't read that image")
         images.attach(Data([1]), name: "a.png")
         #expect(images.notice == nil)
+    }
+
+    @Test("images go to another machine whole, keeping none of the first one's paths")
+    @MainActor func imagesMove() {
+        let images = LaunchImages(files: nil, macName: "Studio")
+        images.attach(Data([1]), name: "a.png")
+        images.landed(images.list[0].id, "/studio/a.png")
+        let moved = images.moved(to: nil, macName: "Mini")
+        #expect(moved.list.map(\.name) == ["a.png"] && moved.list[0].path == nil)
+        #expect(images.list[0].path == "/studio/a.png")
+    }
+
+    @Test("a failed start set up again still has its images to send another machine")
+    @MainActor func failedStartKeepsImages() {
+        let images = LaunchImages(files: nil, macName: "Studio")
+        images.attach(Data([1]), name: "a.png")
+        let creation = Creation(kind: .session, images: images)
+        #expect(creation.images?.moved(to: nil, macName: "Mini").list.map(\.name) == ["a.png"])
+    }
+
+    @Test("setting a failed start up again goes on in the worktree or Local it made, else keeps the place picked")
+    func resumed() {
+        let draft = NewSessionDraft(project: "/a", place: .newWorktree)
+        #expect(draft.resumed(after: Creation(kind: .session)).place == .newWorktree)
+        #expect(draft.resumed(after: Creation(kind: .session, madeTree: "/a/w")).place == .tree("/a/w"))
+        #expect(draft.resumed(after: Creation(kind: .session, madeLocal: "l1")).place == .local("l1"))
+        #expect(draft.resumed(after: Creation(kind: .session, madeLocal: "l1", madeTree: "/a/w")).place == .tree("/a/w"))
     }
 }
