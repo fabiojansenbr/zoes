@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/agent"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
@@ -264,17 +265,44 @@ func TestAChatResumeRunsTheAgentBehindAPipe(t *testing.T) {
 	}
 }
 
+func TestAnAntigravitySessionResumesInItsAccountsFolder(t *testing.T) {
+	account := (&accounts.Store{Root: "/a"}).Env("antigravity", "abc")
+	find := func(string) (string, bool) { return "/opt/agy", true }
+	for chat, want := range map[bool]string{true: "/pd pipe /opt/agy acp --gemini_dir /a/antigravity/abc", false: " /opt/agy --gemini_dir /a/antigravity/abc "} {
+		s := saved("antigravity", state.Launch{Access: "ask"})
+		s.Chat = chat
+		_, args, reason := resumeCmd(s, config.AgentArgs{Resume: []string{"--conversation"}}, Bots{}, "/bin/zsh", "/pd", account, nil, find)
+		if line := strings.Join(args, " "); reason != "" || !strings.Contains(line, want) || !strings.Contains(line, "export AGY_CLI_FORCE_FILE_TOKEN_STORAGE='1'") {
+			t.Errorf("chat %v: %q %q", chat, line, reason)
+		}
+	}
+}
+
+func TestABotOnAntigravityKeepsTheBuiltInLogin(t *testing.T) {
+	l := launcher(t, `["/p"]`)
+	home := t.TempDir()
+	l.d.Accounts = &accounts.Store{Root: filepath.Join(home, "accounts"), Home: home}
+	os.MkdirAll(l.d.Accounts.Root, 0o700)
+	os.WriteFile(filepath.Join(l.d.Accounts.Root, "accounts.json"), []byte(`{"accounts":[{"id":"abc","provider":"antigravity"}]}`), 0o600)
+	if env, f := l.account("antigravity", "abc", true); f != nil || env != nil {
+		t.Errorf("a bot runs with %q, %v", env, f)
+	}
+	if env, f := l.account("antigravity", "abc", false); f != nil || len(env) != 2 {
+		t.Errorf("a session runs with %q, %v", env, f)
+	}
+}
+
 func TestSignInRunsTheCommandEachCLISignsInWith(t *testing.T) {
 	for provider, want := range map[string]string{
 		"claude": "x auth login", "codex": "x login --device-auth", "cursor": "x login", "grok": "x login", "opencode": "x auth login",
-		"fx": "x login", "hermes": "x model", "antigravity": "x", "copilot": "x login", "kimi": "x login", "cline": "x auth", "vibe": "x --setup", "pi": "", "omp": "",
+		"fx": "x login", "hermes": "x model", "antigravity": "x login --no-browser", "copilot": "x login", "kimi": "x login", "cline": "x auth", "vibe": "x --setup", "pi": "", "omp": "",
 	} {
 		if got := strings.Join(loginArgv(provider, "x"), " "); got != want {
 			t.Errorf("%s: got %q, want %q", provider, got, want)
 		}
 	}
 	for _, p := range providers.All {
-		if p != &providers.Claude && p != &providers.Codex && clis[p.ID].logout("x") != nil {
+		if p != &providers.Claude && p != &providers.Codex && p != &providers.Antigravity && clis[p.ID].logout("x") != nil {
 			t.Errorf("%s has a logout, and no account to sign out of", p.ID)
 		}
 	}

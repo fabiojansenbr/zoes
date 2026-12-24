@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/bots"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
@@ -209,7 +210,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		}
 	}
 	env := l.d.LoginEnv()
-	account, fl := l.account(s.Provider, l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider]))
+	account, fl := l.account(s.Provider, l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider]), s.Bot != nil)
 	if fl != nil {
 		return Result{Err: fl}
 	}
@@ -232,6 +233,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		return Result{Err: fl}
 	}
 	argv[0] = exe
+	argv = accounts.Argv(s.Provider, argv, account)
 	id := terminal.NewID()
 	if s.Bot != nil {
 		l.botTerms.Store(id, s.Bot.Run)
@@ -643,7 +645,7 @@ func (l *Launcher) ResumeCmd(saved state.Terminal) (string, []string, string) {
 	account := []string(nil)
 	if saved.Account != "" {
 		var fl *Failure
-		if account, fl = l.account(saved.Provider, saved.Account); fl != nil {
+		if account, fl = l.account(saved.Provider, saved.Account, savedBot(saved) != nil); fl != nil {
 			return "", nil, fl.Code
 		}
 	}
@@ -683,11 +685,11 @@ func savedBot(saved state.Terminal) *bots.Bot {
 func (l *Launcher) AgentTab(provider, cwd, shell string, argv []string) []string {
 	f := l.reg.Load()
 	project, _ := worktree.Project(f, cwd)
-	account, fl := l.account(provider, l.pick(provider, "", f.Repos[project].Accounts[provider]))
+	account, fl := l.account(provider, l.pick(provider, "", f.Repos[project].Accounts[provider]), false)
 	if fl != nil {
 		account = nil
 	}
-	return Wrap(shell, l.d.Exe, "", argv, account)
+	return Wrap(shell, l.d.Exe, "", accounts.Argv(provider, argv, account), account)
 }
 
 // pick is the account a new session of provider runs on, id being the one
@@ -704,9 +706,10 @@ func (l *Launcher) pick(provider, id, prefer string) string {
 }
 
 // account is the env that runs provider on account id, "" being its default.
-// It first links a managed account to the user's own config.
-func (l *Launcher) account(provider, id string) ([]string, *Failure) {
-	if l.d.Accounts == nil {
+// It first links a managed account to the user's own config, which a bot on
+// Antigravity must not read, so that one keeps the built-in login.
+func (l *Launcher) account(provider, id string, bot bool) ([]string, *Failure) {
+	if l.d.Accounts == nil || bot && provider == providers.Antigravity.ID {
 		return nil, nil
 	}
 	id, err := l.d.Accounts.Resolve(provider, id)

@@ -487,3 +487,15 @@ func TestWithSwitchingAtALimitOffTheAgentStays(t *testing.T) {
 
 	noAsk(t, asks, "moved with switching off")
 }
+
+func TestABotOnAntigravityCannotSwitchAccounts(t *testing.T) {
+	d := newDaemon(t)
+	d.Accounts = agyOnWork(t)
+	d.Resume = func(state.Terminal) (string, []string, string) { return "", nil, "no" }
+	pr := chatIn(t, d)
+	pr.typed, pr.provider = false, "antigravity"
+	pr.a.SetBot(&proto.Bot{})
+	if err := d.Switch(pr.a.ID(), "work"); err != errNoSwitch {
+		t.Fatal(err)
+	}
+}

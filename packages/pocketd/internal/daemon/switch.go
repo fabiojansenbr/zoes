@@ -8,6 +8,7 @@ import (
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 	"pocketd/internal/state"
 	"pocketd/internal/terminal"
 )
@@ -27,10 +28,14 @@ var LimitRefresh = 10 * time.Second
 
 // Switch moves agent id to account, accounts.BuiltIn being the built-in
 // login: now when it is between turns, else once its turn ends. An agent the
-// user started in a shell stays on its account.
+// user started in a shell stays on its account, and a bot on Antigravity on the
+// built-in login.
 func (d *Daemon) Switch(agentID, account string) error {
 	pr := d.presenceOf(agentID)
 	if pr == nil || pr.typed || d.Resume == nil || d.Accounts == nil {
+		return errNoSwitch
+	}
+	if pr.provider == providers.Antigravity.ID && pr.a.Summary().Bot != nil {
 		return errNoSwitch
 	}
 	id, err := d.Accounts.Resolve(pr.provider, account)

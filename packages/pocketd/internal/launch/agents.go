@@ -162,7 +162,7 @@ func (c specCLI) resume(t state.Terminal, l state.Launch, argv []string) []strin
 func (specCLI) untrusted([]string, string) *Failure { return nil }
 
 func (c specCLI) login(exe string) []string {
-	if c.p.SignIn == nil && !c.p.SignInBare {
+	if c.p.SignIn == nil {
 		return nil
 	}
 	return append([]string{exe}, c.p.SignIn...)

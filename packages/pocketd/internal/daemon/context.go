@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 	"pocketd/internal/state"
@@ -81,7 +82,7 @@ func (d *Daemon) prepareContext(pr *presence, provider, model string) (proto.Con
 	}
 	account := ""
 	cwd := pr.t.Info().Cwd
-	if d.Accounts != nil && (provider == "claude" || provider == "codex") {
+	if d.Accounts != nil && accounts.Managed(provider) {
 		f := d.Registry.Load()
 		project, _ := worktree.Project(f, cwd)
 		picked, err := d.Accounts.Pick(provider, "", f.Repos[project].Accounts[provider])

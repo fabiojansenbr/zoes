@@ -584,8 +584,9 @@ struct ComposerView: View {
         store.accounts.filter { $0.provider == agent.provider }
     }
 
-    /// The account the agent runs on, when the Mac has several to switch between.
+    /// The account the agent runs on, when the Mac has several to switch between. A bot on Antigravity has only agy's own login.
     private func currentAccount(_ agent: AgentSummary) -> (AgentSummary, Account)? {
+        if agent.bot != nil, agent.provider == "antigravity" { return nil }
         let all = providerAccounts(agent)
         guard all.count > 1, let current = all.first(where: { $0.id == agent.account }) ?? all.first(where: { $0.isDefault == true }) ?? all.first else { return nil }
         return (agent, current)

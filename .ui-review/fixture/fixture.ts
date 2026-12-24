@@ -81,8 +81,8 @@
 // FIXTURE_LOOSE=1 runs a Claude session in ~/Downloads and a shell in ~/notes, folders no project holds.
 // FIXTURE_EXPIRED=1 adds two Claude accounts whose login expired: one never read, one with stale usage.
 // FIXTURE_ONE_ACCOUNT=1 lists only the built-in Claude login.
-// FIXTURE_ANTIGRAVITY=usage|live|out|old adds Antigravity's built-in login: read (5h full, week at 25%), as a signed-in agy 1.5.16 reported it
-// (no 5h pool, week at 16%), signed out, or on an agy too old to say its usage.
+// FIXTURE_ANTIGRAVITY=usage|live|out|old|two adds Antigravity's built-in login: read (5h full, week at 25%), as a signed-in agy 1.5.16 reported it
+// (no 5h pool, week at 16%), signed out, or on an agy too old to say its usage. =two adds a second account beside the first of these.
 // FIXTURE_DELIVERY=1 speaks delivery.v1: a prompt is acked at once, then agent.delivery says it started, FIXTURE_DELIVERED_MS later, and the
 // agent takes it; a resent id gets the same answers but reaches the agent once. FIXTURE_DELIVERY_FAIL=<reason> fails each delivery with it.
 // FIXTURE_DROP_FIRST_PROMPT=<ms> drops the link on the first prompt, unanswered, and refuses the socket for <ms>.
@@ -688,6 +688,9 @@ const CODEX = [
 const ROWS = 37;
 const screen = (id: string) => {
   if (id.startsWith("sh")) return "dev@fixture ~ % ";
+  // As agy 1.6.1's `login --no-browser` prints it.
+  if (id === "signin-antigravity")
+    return "Open this URL in a browser to sign in with Google:\r\n\r\n  https://accounts.google.com/o/oauth2/auth?client_id=fixture&state=fixture\r\n\r\nPaste the authorization code (or full callback URL) and press Enter:\r\n";
   const body = scenario.agents.find((a) => a.id === id)?.term === "codex" ? CODEX : [];
   return `${ESC}?25l` + [...Array(ROWS - body.length).fill(""), ...body].join("\r\n");
 };
@@ -839,6 +842,7 @@ function antigravity(state?: string) {
     case "usage": return [{ ...row, signedIn: true, usage: usage(100, 25) }];
     case "live": return [{ ...row, signedIn: true, usage: { week: { percent: 16.229522228240967, resetsAt: now + 7 * 1440 * MIN }, at: now } }];
     case "out": return [{ ...row, signedIn: false, usage: { at: now } }];
+    case "two": return [{ ...row, signedIn: true, usage: usage(100, 25) }, { id: "agy-work", provider: "antigravity", email: "work@example.com", signedIn: true, usage: usage(12, 8) }];
     case "old": return [{ ...row, signedIn: true, usage: { at: now }, error: "Update agy to 1.1.11 or later to see its usage" }];
     default: return [];
   }
@@ -960,6 +964,8 @@ let spawned = 0;
 const ops = (c: Socket, first: Buffer) => {
   conns.add(c);
   c.on("close", () => conns.delete(c));
+  // A one-shot request hangs up on its answer, so the announce behind it can hit a closed pipe.
+  c.on("error", () => conns.delete(c));
   let buf = "";
   const read = (raw: Buffer) => {
     const lines = (buf + raw.toString()).split("\n");
@@ -988,7 +994,7 @@ const ops = (c: Socket, first: Buffer) => {
         else if (op.op === "voice.stop") reply({ ev: "ok", text: process.env.FIXTURE_VOICE_TEXT ?? "Refactor the login handler to use OAuth" });
         else reply({ ev: "ok" });
       }
-      if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close"].includes(op.op))
+      if (process.env.FIXTURE_LOG && ["input", "resize", "spawn", "close", "accounts.signin"].includes(op.op))
         appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-terminals.jsonl"), JSON.stringify({ ...op, ...(op.data && { data: Buffer.from(op.data, "base64").toString("latin1") }) }) + "\n");
       // A new terminal (a split, a new tab) is a shell with a prompt; input is echoed back as output.
       if (op.op === "spawn") {

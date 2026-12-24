@@ -131,6 +131,9 @@ pub struct Builtin {
     pub pastes_code: bool,
     /// pocketd keeps more accounts of it beside its own login, so Settings › Accounts offers Add account.
     pub adds_accounts: bool,
+    /// A new session waits until one of its accounts is signed in. agy says whether it is only once asked, so
+    /// Antigravity's doesn't.
+    pub waits_for_sign_in: bool,
     /// `None` for an agent that writes no commit messages.
     pub oneshot: Option<Oneshot>,
     pub install: Install,
@@ -180,6 +183,7 @@ const CHAT_ONLY_DEFAULTS: Builtin = Builtin {
     unattached: "This agent reports status in a chat only, so Zoes sees this terminal's activity but not its status.",
     pastes_code: false,
     adds_accounts: false,
+    waits_for_sign_in: false,
     oneshot: None,
     install: Install::NONE,
     assumed_installed: false,
@@ -344,6 +348,7 @@ pub const ALL: [Builtin; 14] = [
         unattached: "Claude skips hooks in folders it doesn't trust. Trust this folder in Claude to see status.",
         pastes_code: true,
         adds_accounts: true,
+        waits_for_sign_in: true,
         oneshot: Some(Oneshot { args: &["-p"], model_flag: "--model", model: "haiku" }),
         install: Install { command: "curl -fsSL https://claude.ai/install.sh | bash", ..Install::NONE },
         assumed_installed: true,
@@ -369,6 +374,7 @@ pub const ALL: [Builtin; 14] = [
         unattached: "This codex runs without the app-server, so Zoes can't see its status.",
         pastes_code: false,
         adds_accounts: true,
+        waits_for_sign_in: true,
         oneshot: Some(Oneshot { args: &["exec", "-s", "read-only", "--skip-git-repo-check", "--color", "never"], model_flag: "-m", model: "" }),
         install: Install { command: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", ..Install::NONE },
         assumed_installed: true,
@@ -478,6 +484,8 @@ pub const ALL: [Builtin; 14] = [
         id: "antigravity",
         command: "agy",
         plan: true,
+        pastes_code: true,
+        adds_accounts: true,
         models: Catalog { args: &["acp"], fallback: &["gemini-3.8-flash-high"], ..ACP_MODELS },
         install: Install { command: "curl -fsSL https://antigravity.google/cli/install.sh | bash", then: "run agy once to sign in" },
         ..CHAT_ONLY_DEFAULTS
@@ -654,9 +662,11 @@ mod tests {
     }
 
     #[test]
-    fn only_claude_and_codex_take_more_accounts() {
-        let adds: Vec<_> = ALL.iter().filter(|b| b.adds_accounts).map(|b| b.id).collect();
-        assert_eq!(adds, ["claude", "codex"]);
+    fn claude_codex_and_antigravity_take_more_accounts_and_only_the_first_two_wait_for_a_sign_in() {
+        let ids = |has: fn(&Builtin) -> bool| ALL.iter().filter(|b| has(b)).map(|b| b.id).collect::<Vec<_>>();
+        assert_eq!(ids(|b| b.adds_accounts), ["claude", "codex", "antigravity"]);
+        assert_eq!(ids(|b| b.waits_for_sign_in), ["claude", "codex"]);
+        assert_eq!(ids(|b| b.pastes_code), ["claude", "antigravity"]);
     }
 
     #[test]

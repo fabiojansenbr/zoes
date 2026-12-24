@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/config"
@@ -108,6 +109,7 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, b Bots, shell, exe s
 		return "", nil, "resume_not_accepted"
 	}
 	argv[0] = path
+	argv = accounts.Argv(saved.Provider, argv, account)
 	if saved.Chat {
 		argv[0] = serverExe(saved.Provider, path)
 		argv = Piped(exe, append(argv, mcp...))

@@ -67,7 +67,7 @@ func (claude) shared() []string {
 	return []string{"settings.json", "CLAUDE.md", "skills", "commands", "agents", "hooks", "plugins", "rules", "output-styles", "keybindings.json", "projects"}
 }
 
-func (claude) history() string { return "projects" }
+func (claude) history() []string { return []string{"projects"} }
 
 type claudeWindow struct {
 	Utilization float64   `json:"utilization"`

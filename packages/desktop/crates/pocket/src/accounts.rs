@@ -1,4 +1,4 @@
-//! Claude Code and Codex sign-ins on each machine: what its pocketd lists, their usage, and the terminals that sign in.
+//! Claude Code, Codex and Antigravity sign-ins on each machine: what its pocketd lists, their usage, and the terminals that sign in.
 
 use crate::desktop::Desktop;
 use crate::util::now_ms;
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-/// Each provider's own login: `~/.claude` or `~/.codex`.
+/// Each provider's own login, as in `~/.claude` or `~/.codex`.
 pub(crate) const BUILT_IN: &str = "builtin";
 /// Seconds between usage checks.
 pub(crate) const CHECK_EVERY: u64 = 300;
@@ -174,6 +174,11 @@ impl Accounts {
 
 pub(crate) fn host_of(project: Option<&str>) -> Host {
     project.and_then(|p| hosts::split(p).0).map(str::to_string)
+}
+
+/// pocketd runs a bot on Antigravity on agy's own login only.
+pub(crate) fn pinned(provider: &str, bot: bool) -> bool {
+    bot && provider == "antigravity"
 }
 
 /// A terminal's screen as lines, with the rows a long line wraps onto joined to it.
@@ -651,7 +656,7 @@ impl Desktop {
 mod tests {
     use super::{
         Accounts, BUILT_IN, FLASH_FOR, Flash, Key, Tone, alias, back_at, checked, choices, default_of, device_code, flash_target, in_use, meter, name, on_page,
-        peak, project_picks, screen_lines, session_label, shared, sign_in_link, signed_out, subline, tags, tone, until,
+        peak, pinned, project_picks, screen_lines, session_label, shared, sign_in_link, signed_out, subline, tags, tone, until,
     };
     use chrono::Utc;
     use daemon::Account;
@@ -839,6 +844,12 @@ mod tests {
     }
 
     #[test]
+    fn only_a_bot_on_antigravity_is_kept_on_its_account() {
+        assert!(pinned("antigravity", true));
+        assert!(!pinned("antigravity", false) && !pinned("claude", true));
+    }
+
+    #[test]
     fn a_sign_in_still_running_is_not_an_account_to_pick() {
         let list = [account("claude", BUILT_IN), Account { pending: true, ..account("claude", "new") }];
         assert!(!shared(&list, "claude"));
@@ -902,6 +913,15 @@ mod tests {
         let lines = screen("Opening browser\r\nvisit: https://claude.com/oauth?code=true&state=abc\r\nPaste code here >");
         assert_eq!(lines[1], "visit: https://claude.com/oauth?code=true&state=abc");
         assert_eq!(sign_in_link(&lines).as_deref(), Some("https://claude.com/oauth?code=true&state=abc"));
+        assert_eq!(device_code(&lines), None);
+    }
+
+    #[test]
+    fn antigravity_s_sign_in_gives_its_link_and_no_device_code() {
+        let lines = screen(
+            "Open this URL in a browser to sign in with Google:\r\n\r\n  https://accounts.google.com/o/oauth2/auth?client_id=1&state=abc\r\n\r\nPaste the authorization code",
+        );
+        assert_eq!(sign_in_link(&lines).as_deref(), Some("https://accounts.google.com/o/oauth2/auth?client_id=1&state=abc"));
         assert_eq!(device_code(&lines), None);
     }
 

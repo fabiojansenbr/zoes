@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"pocketd/internal/accounts"
 )
 
 // stub stands in for pocketd: it appends its arguments to log.
@@ -111,9 +113,28 @@ func TestAnAccountsAgentAndSignInRunInItsFolderWithoutTheKeysTheUsersRcSets(t *t
 	}
 }
 
-func TestPowerShellSetsTheAccountBeforeTheAgent(t *testing.T) {
+func TestTheShellAnAntigravityAccountLeavesRunsAgyOnTheBuiltInLogin(t *testing.T) {
+	account := (&accounts.Store{Root: "/a"}).Env("antigravity", "abc")
+	print := `echo "$ZOES_ANTIGRAVITY_DIR|$AGY_CLI_FORCE_FILE_TOKEN_STORAGE"`
+	for _, shell := range posixShells(t) {
+		exe, log := stub(t)
+		cmd := exec.Command(shell, Wrap(shell, exe, "", []string{"/bin/sh", "-c", print + "; exit 3"}, account)...)
+		cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin"}
+		cmd.Stdin = strings.NewReader(print + "\n")
+		out, _ := cmd.Output()
+		if exit, _ := os.ReadFile(log); string(out) != "/a/antigravity/abc|1\n|\n" || string(exit) != "hook exit agent 3\n" {
+			t.Errorf("%s: %q, then %q", shell, out, exit)
+		}
+	}
+}
+
+func TestPowerShellSetsTheAccountBeforeTheAgentAndDropsAntigravitysAfter(t *testing.T) {
 	got := Wrap(`C:\pwsh.exe`, `C:\p\pocketd.exe`, "", []string{"codex"}, []string{`CODEX_HOME=C:\a`})[3]
 	if !strings.HasPrefix(got, "Remove-Item Env:ANTHROPIC_API_KEY, Env:ANTHROPIC_AUTH_TOKEN, ") || !strings.Contains(got, "\n$env:CODEX_HOME = 'C:\\a'\n& 'codex'") {
+		t.Errorf("%q", got)
+	}
+	agy := (&accounts.Store{Root: "/a"}).Env("antigravity", "abc")
+	if got := Wrap(`C:\pwsh.exe`, `C:\p\pocketd.exe`, "", []string{"agy"}, agy)[3]; !strings.Contains(got, "else { 1 }; Remove-Item Env:ZOES_ANTIGRAVITY_DIR, Env:AGY_CLI_FORCE_FILE_TOKEN_STORAGE -ErrorAction SilentlyContinue\n& 'C:\\p\\pocketd.exe' hook exit agent $s") {
 		t.Errorf("%q", got)
 	}
 }

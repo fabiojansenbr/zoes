@@ -3,6 +3,8 @@ package accounts
 import (
 	"slices"
 	"time"
+
+	"pocketd/internal/providers"
 )
 
 // Peak is the larger of an account's 5-hour and weekly use, in percent; 0
@@ -37,9 +39,10 @@ func (u *Usage) Limited() bool {
 
 // Pick is the account a new session of provider runs on: id when the launch
 // names one, else prefer, the Project's choice, else the default, else the
-// built-in one, else any other. One signed out gives way to the next; with
-// none signed in it is the built-in one. One at its limit gives way to the
-// one with the most left, when switching at a limit is on.
+// built-in one, else any other. One signed out is skipped, though Antigravity's
+// built-in one stays in until agy has answered; with none signed in it is the
+// built-in one. One at its limit gives way to the one with the most left, when
+// switching at a limit is on.
 func (s *Store) Pick(provider, id, prefer string) (string, error) {
 	if id != "" {
 		if _, err := s.Resolve(provider, id); err != nil {
@@ -61,7 +64,7 @@ func (s *Store) Pick(provider, id, prefer string) (string, error) {
 	}
 	picked := BuiltIn
 	for _, c := range order {
-		if a := listed(c); a != nil && a.SignedIn {
+		if a := listed(c); a != nil && (a.SignedIn || provider == providers.Antigravity.ID && c == BuiltIn && s.agy.unread()) {
 			picked = c
 			break
 		}

@@ -49,6 +49,7 @@ var clis = func() map[string]cli {
 			m[p.ID] = specCLI{p}
 		}
 	}
+	m[providers.Antigravity.ID] = antigravity{specCLI{&providers.Antigravity}}
 	return m
 }()
 

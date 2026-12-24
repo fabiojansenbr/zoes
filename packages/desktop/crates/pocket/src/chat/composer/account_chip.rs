@@ -64,6 +64,7 @@ impl Desktop {
         }
         let host: Host = hosts::session::untag(&agent.id).0.map(str::to_string);
         let (a, switch) = self.accounts.chip(&host, &agent.provider, agent.shown_account())?;
+        let switch = switch && !accounts::pinned(&agent.provider, agent.bot.is_some());
         let list = self.accounts.list(&host);
         let more = accounts::choices(list, &agent.provider, &[]).filter(|x| x.id != a.id && x.signed_in).count();
         // The account it runs on stays listed while it switches away, as picking it calls the switch off.

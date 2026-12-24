@@ -850,7 +850,7 @@ impl Desktop {
         }
         let pick = self.new_form_pick(cx);
         let account = self.accounts.list(&host.map(str::to_string));
-        let signed_in = !agents::providers::known(&pick.provider).adds_accounts
+        let signed_in = !agents::providers::known(&pick.provider).waits_for_sign_in
             || account.iter().any(|a| a.provider == pick.provider && a.signed_in && (pick.account.is_empty() || a.id == pick.account));
         if self.machine_reach(host) == project::start::Reach::Online
             && let Some(note) = host.and_then(|id| self.fleet.cloud.reads.get(id)).and_then(|r| r.note(has_project))

@@ -17,6 +17,7 @@ import (
 type fakeAgy struct {
 	mu      sync.Mutex
 	runs    [][]string
+	envs    [][]string
 	version string
 	usage   agyRun
 	err     error
@@ -25,7 +26,7 @@ type fakeAgy struct {
 
 func (f *fakeAgy) run(ctx context.Context, exe string, env []string, dir string, args ...string) (agyRun, error) {
 	f.mu.Lock()
-	f.runs = append(f.runs, args)
+	f.runs, f.envs = append(f.runs, args), append(f.envs, env)
 	version, usage, err, hang := f.version, f.usage, f.err, f.hang
 	f.mu.Unlock()
 	if args[0] == "--version" {
@@ -198,7 +199,7 @@ func TestAVersionAgyCantSayCountsAsTooOld(t *testing.T) {
 		t.Fatalf("%+v, ran %q", a, f.runs)
 	}
 	for out, want := range map[string]bool{"1.1.11": true, "1.1.12": true, "1.2.0": true, "2.0.0": true, "agy 10.0.0 (abc)": true, "1.1.10": false, "1.0.99": false, "0.9.20": false, "1.1": false, "": false, "99999999999999999999.0.0": false} {
-		if got := newEnough([]byte(out)); got != want {
+		if got := newEnough([]byte(out), agyMinimum); got != want {
 			t.Errorf("%q: %v", out, got)
 		}
 	}
@@ -475,6 +476,20 @@ func TestASignedOutAgysErrorReportMarksTheRowSignedOut(t *testing.T) {
 	refresh(s)
 	if a := agyRow(t, s); !a.SignedIn || a.Usage.Week == nil {
 		t.Fatalf("after a sign-in: %+v", a)
+	}
+}
+
+func TestALoginGoogleRevokedMarksTheRowSignedOut(t *testing.T) {
+	// As agy 1.6.1 answered /usage with a refresh token Google refused.
+	out := `{"status":"ERROR","error":"Eligibility check failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist\": oauth2: \"invalid_grant\" \"Bad Request\"","num_turns":0}`
+	f := &fakeAgy{version: "1.6.1", usage: agyRun{out: report(t)}}
+	s, _ := agyStore(t, f)
+	refresh(s)
+	floorPassed(s)
+	f.set(agyRun{out: []byte(out), code: 1}, nil)
+	refresh(s)
+	if a := agyRow(t, s); a.SignedIn {
+		t.Fatalf("%+v", a)
 	}
 }
 
