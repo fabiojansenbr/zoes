@@ -18,7 +18,7 @@ const turnFig = figure({
 				<h2 id="see-what-a-turn-changed">See what a turn changed</h2>
 				<Fragment set:html={turnFig} />
 				<p>Under an answer that changed files, a chip shows how many files changed and the lines added and removed, such as <code>3 files +40 −12</code>. Click it to open <strong>Changes</strong> with only that turn's changes. On iPhone, tap it to see the turn's files, and tap a file for its diff.</p>
-				<p>You can also pick a turn from the scope switch in the <strong>Changes</strong> header. Under <strong>Chat turns</strong>, it lists the 20 newest turns in the worktree, named by chat and numbered within it. The switch then reads the turn's name, and the view is read-only, as when you compare with a branch. To go back, pick <strong>Uncommitted</strong>.</p>
+				<p>You can also click <strong>Turns</strong> in the scope switch of the <strong>Changes</strong> header. It lists the 20 newest turns in the worktree, each with the prompt that started it. The view is read-only, as when you compare with a branch. To go back, click <strong>Uncommitted</strong>.</p>
 
 				<h2 id="edit-from-here">Edit a message and go on from there</h2>
 				<ol>
@@ -49,7 +49,7 @@ const turnFig = figure({
 					<li><strong>Claude Code</strong> resumes the conversation at its last answer before the message. Going back to before the first message starts a new conversation.</li>
 					<li><strong>Codex</strong> drops the turns from the message on.</li>
 					<li><strong>Pi</strong> and <strong>omp</strong> fork the conversation at the message.</li>
-					<li><strong>Antigravity</strong>, <strong>OpenCode</strong>, <strong>Cursor</strong>, <strong>Grok</strong> and <strong>Hermes</strong> start a new session. The conversation up to the message goes with your next message, so the agent knows what came before.</li>
+					<li>The other agents start a new session. The conversation up to the message goes with your next message, so the agent knows what came before.</li>
 				</ul>
 
 				<h2 id="what-isnt-saved">What isn't saved</h2>

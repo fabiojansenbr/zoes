@@ -69,6 +69,7 @@ The dark window is glass: the desktop shows through it as far as **Window opacit
 | `window`, `window.solid` | The window; `window.solid` where nothing may show through |
 | `surface`, `surface.solid` | Cards; `surface.solid` where nothing may show through |
 | `surface.raised` | Board cards, lifted off their column |
+| `composer.surface` | The chat's prompt box |
 | `card` | The PR panel's cards and bars |
 | `card.raised` | The PR panel's merge card |
 | `surface.sunken` | The terminal, the diff and other recessed panes |
@@ -91,6 +92,7 @@ The dark window is glass: the desktop shows through it as far as **Window opacit
 |---|---|
 | `waiting`, `waiting.text`, `waiting.bg`, `waiting.dot`, `waiting.on` | A session that needs you: glyph, text, tint, the badge and the text on it |
 | `failed`, `failed.text`, `failed.bg` | Errors |
+| `danger` | A destructive button's fill |
 | `success`, `success.text`, `success.bg` | Things that passed |
 | `working` | A running session |
 | `merged` | A merged pull request |

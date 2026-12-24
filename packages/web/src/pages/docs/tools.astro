@@ -17,7 +17,7 @@ List their access limits. Don't start a session or change anything.</code></pre>
 				<thead><tr><th>Goal</th><th>Tools and behavior</th></tr></thead>
 				<tbody>
 					<tr><td>Find an earlier chat</td><td><code>zoes_thread_list</code> lists sessions. <code>zoes_thread_search</code> matches conversation text, titles, branches and pull requests. Use <code>zoes_thread_read</code> for messages or tool activity.</td></tr>
-					<tr><td>Continue a session</td><td><code>zoes_thread_send</code> queues a prompt if the session is busy by default. <code>zoes_thread_wait</code> waits up to 45 seconds. A timeout means the wait ended, and the task may still be running.</td></tr>
+					<tr><td>Continue a session</td><td><code>zoes_thread_send</code> sends a prompt. By default, a prompt sent to a busy session joins the running turn of a Claude Code or Codex session, and waits for the turn to end in any other. <code>zoes_thread_wait</code> waits up to 45 seconds. A timeout means the wait ended, and the task may still be running.</td></tr>
 					<tr><td>Start independent work</td><td><code>zoes_thread_launch</code> starts a session in a project or worktree. <code>create_threads</code> starts independent sessions in the same checkout. They don't wake the caller.</td></tr>
 					<tr><td>Get a result back</td><td>Call <code>orchestrator_capabilities</code> before <code>delegate_task</code>. Use <code>task_status</code> to read the result or follow up. See <a href="/docs/delegation">Delegation</a>.</td></tr>
 					<tr><td>Move work</td><td><code>zoes_environment_links</code> lists machines available to agents. <code>zoes_thread_move</code> moves a session and its code. See <a href="/docs/move">Move a session</a>.</td></tr>

@@ -20,7 +20,7 @@ const move = figure({
 		<ul>
 			<li><a href="/docs/hosts">Connect the machine</a> and sign in to the same agent there.</li>
 			<li>For a Git project, check that the worktree is on a branch. A detached HEAD can't move.</li>
-			<li>Review uncommitted and untracked files. They travel with the branch. Ignored files such as a Git-ignored <code>.env</code> stay behind.</li>
+			<li>Review uncommitted and untracked files. They travel with the branch. Ignored files stay behind unless you select them under <strong>Copy ignored files</strong> when you move. <code>.env</code> files and the files the project's <code>.worktreeinclude</code> lists start selected.</li>
 		</ul>
 		<p>To keep the work on this machine and change agents, <a href="/docs/sessions#switch-providers">switch providers</a> instead.</p>
 

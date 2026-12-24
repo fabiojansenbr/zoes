@@ -18,9 +18,9 @@ const statusFig = figure({
 				<ul>
 					<li>A session runs one agent: one of the <a href="/docs/agents">supported agents</a>.</li>
 					<li>A session belongs to a project and to one of its worktrees or Locals. It stays there wherever the agent changes directory.</li>
-					<li>A session with no project lives in a folder Zoes makes under <code>~/.zoes/sessions</code>. The sidebar lists these under <strong>Sessions</strong>, above the projects. To start one, pick <strong>No project</strong> on the new session page.</li>
+					<li>A session with no project lives in a folder Zoes makes under <code>~/.zoes/sessions</code>. The sidebar lists these under <strong>Chats</strong>. To start one, pick <strong>No project</strong> on the new session page.</li>
 					<li>pocketd runs every session, so agents keep running after the window closes.</li>
-					<li>A session ends, and leaves the list, when its agent exits. Closing a session closes its terminal.</li>
+					<li>A session ends, and leaves the list, when its agent exits. Closing a session closes its terminal. You can't close the only session of a worktree, of Local, or of a chat with no project. You can in a project's main worktree.</li>
 					<li><code>/clear</code> keeps the same session.</li>
 				</ul>
 
@@ -34,7 +34,7 @@ const statusFig = figure({
 					<tbody>
 						<tr><td>What it is</td><td>Zoes's own chat view. pocketd drives the agent.</td><td>Your login shell, with the agent's own terminal interface running inside it.</td></tr>
 						<tr><td>Agents</td><td>All <a href="/docs/agents">supported agents</a>.</td><td>All supported agents. Only Claude Code and Codex report their status from a terminal.</td></tr>
-						<tr><td>How to start one</td><td>The new session page (<kbd>⌘N</kbd>), or <strong>New chat</strong> in a tab's <strong>+</strong> menu.</td><td>An agent's row in a tab's <strong>+</strong> menu. Claude Code and Codex also start in a terminal from the new session page when <strong>Start as a chat</strong> is off.</td></tr>
+						<tr><td>How to start one</td><td>The new session page (<kbd>⌘N</kbd>).</td><td>The agent's command in a shell, or a new tab (<kbd>⌘T</kbd>) when Settings › <strong>Agents</strong> › <strong>New tabs and splits open</strong> is <strong>Default agent</strong>. Claude Code and Codex also start in a terminal from the new session page when <strong>Start as a chat</strong> is off.</td></tr>
 					</tbody>
 				</table>
 				</div>
@@ -116,7 +116,7 @@ const statusFig = figure({
 				</div>
 
 				<h3>Inbox</h3>
-				<p>To open the Inbox, click the bell at the top of the sidebar. The bell shows a count. The Inbox lists sessions that are Needs you, and Failed and Done sessions you haven't seen. It has the filters <strong>All</strong>, <strong>Needs you</strong>, <strong>Failed</strong>, and <strong>Done</strong>, and a <strong>Mark all seen</strong> button. In the Inbox, <kbd>J</kbd> and <kbd>K</kbd> move to the next and previous session, and <kbd>⌘↩</kbd> opens the session.</p>
+				<p>To open the Inbox, click the inbox button in the sidebar. The button shows a count. The Inbox has two tabs. <strong>Needs you</strong> lists sessions that need you, and Failed sessions you haven't seen. <strong>Updates</strong> lists Done sessions you haven't seen, and has a <strong>Mark all seen</strong> button.</p>
 
 				<h3>Dock badge</h3>
 				<p>The number on the app icon. Set it in Settings › <strong>Notifications &amp; Sounds</strong> › <strong>Dock badge</strong>:</p>
@@ -132,22 +132,22 @@ const statusFig = figure({
 				<p>A delegated session's Done doesn't alert, because the session that delegated the work reads the result. See <a href="/docs/delegation">Let a chat delegate work to other sessions</a>.</p>
 
 				<h3>Activity</h3>
-				<p>Activity lists every session across projects in columns. To open it, click <strong>Activity</strong> in the sidebar, or choose <strong>Go to Activity</strong> in the command palette (<kbd>⌘K</kbd>).</p>
+				<p>Activity lists every session across projects, grouped by status. To open it, click <strong>Activity</strong> in the sidebar, or choose <strong>Go to Activity</strong> in the command palette (<kbd>⌘K</kbd>).</p>
 				<div class="table-wrap">
 				<table>
 					<thead>
-						<tr><th>Column</th><th>Holds</th></tr>
+						<tr><th>Group</th><th>Holds</th></tr>
 					</thead>
 					<tbody>
-						<tr><td><strong>Idle</strong></td><td>At the prompt, nothing unseen.</td></tr>
-						<tr><td><strong>Working</strong></td><td>Agents mid-turn.</td></tr>
 						<tr><td><strong>Needs you</strong></td><td>Questions and permissions, and failed turns.</td></tr>
 						<tr><td><strong>Done</strong></td><td>Ended turns you haven't seen yet.</td></tr>
+						<tr><td><strong>Working</strong></td><td>Agents mid-turn.</td></tr>
 						<tr><td><strong>In review</strong></td><td>Idle sessions whose worktree's branch has an open or draft pull request.</td></tr>
+						<tr><td><strong>Idle</strong></td><td>At the prompt, nothing unseen.</td></tr>
 					</tbody>
 				</table>
 				</div>
-				<p>Clicking a card previews the session and marks a Done or Failed one seen. <strong>Open session</strong> goes to its pane.</p>
+				<p>Clicking a row previews the session and marks a Done or Failed one seen. <strong>Open session</strong> goes to its pane.</p>
 
 				<h3>Up next</h3>
 				<p>Up next is the sessions that want a look, in the order to handle them: Needs you, then Failed, then Done, each oldest first. <kbd>⌘⇧J</kbd> goes to the first one. <kbd>⌘J</kbd> goes to the next session that needs you.</p>
@@ -161,17 +161,17 @@ const statusFig = figure({
 				<h2 id="switch-providers">Switch a chat to another provider</h2>
 				<p>A chat can move to another agent, say from Claude Code to Codex, and stay the same chat. Before the switch, Zoes shows you the context it will pass on, and you can edit it.</p>
 				<ol>
-					<li>In the chat's model menu, pick a model from another provider. Nothing switches yet. A card above the composer reads <strong>Preparing context…</strong>, then <strong>Context handoff pending</strong>, with the current model and the one you picked.</li>
-					<li>Click <strong>View &amp; edit</strong> to read the suggested context. Edit it as you like.</li>
+					<li>In the chat's model menu, pick a model from another provider. Nothing switches yet. A card above the composer reads <strong>Preparing context…</strong>, then <strong>Handoff</strong>, with the current model and the one you picked.</li>
+					<li>Click <strong>Review &amp; edit</strong> to read the suggested context. Edit it as you like.</li>
 					<li>Type your next message and send it. The switch happens on send, and your message goes to the new provider along with the context in the editor.</li>
 				</ol>
 				<figure class="d-fig z-example" role="img" aria-label="Example of a pending Claude Code to Codex handoff. The edited context above the composer keeps the parser path and API constraint. The next message asks for a regression test.">
 					<div class="z-ui d-stage d-handoff">
 						<div class="d-context">
 							<div class="d-context-row">
-								<span>Context handoff pending</span>
+								<span>Handoff</span>
 								<span><Fragment set:html={ui.providerIcon("claude")} /> Opus 5.5 → <Fragment set:html={ui.providerIcon("codex")} /> GPT-5.5</span>
-								<span>Hide Undo</span>
+								<span>Hide ✕</span>
 							</div>
 							<div class="d-context-row">
 								<span>Edited · New session · ~18 tokens · Built-in account</span>
@@ -189,7 +189,7 @@ const statusFig = figure({
 					<li><strong>Clear</strong> sends no additional history, just the new message and its attachments. It does not erase any conversation the destination already has.</li>
 					<li><strong>Reset</strong> puts back the suggested context.</li>
 					<li><strong>Details</strong> says whether the destination starts a new session or resumes its own, and counts the history items included, omitted for space, shortened, redacted and excluded.</li>
-					<li><strong>Undo</strong> drops the pending switch. The chat stays on its current model.</li>
+					<li>The <strong>✕</strong> button cancels the handoff. The chat stays on its current model.</li>
 					<li>Picking another model from the same destination provider keeps your edits.</li>
 				</ul>
 				<p>The suggestion leaves out raw tool output, private reasoning and messages from nested agents, and lists files as paths, not contents. Zoes may redact what looks like a secret, but don't rely on that. Read the text before you send it.</p>
@@ -229,7 +229,7 @@ const statusFig = figure({
 						<tr><td><kbd>⌘K</kbd></td><td>Command palette</td></tr>
 						<tr><td><kbd>⌘,</kbd></td><td>Settings</td></tr>
 						<tr><td><kbd>⌘⇧A</kbd></td><td>Go to Automations</td></tr>
-						<tr><td><kbd>⌘T</kbd></td><td>New shell tab</td></tr>
+						<tr><td><kbd>⌘T</kbd></td><td>New tab</td></tr>
 						<tr><td><kbd>⌘D</kbd></td><td>Split right</td></tr>
 						<tr><td><kbd>⌘⇧D</kbd></td><td>Split down</td></tr>
 						<tr><td><kbd>⌘P</kbd></td><td>Go to file</td></tr>
