@@ -14,8 +14,6 @@ pub(crate) struct Frame {
     pub(super) side: Option<AnyElement>,
     pub(super) tree: String,
     pub(super) bar: BarFrame,
-    /// What a washed space fills the framed pane area with.
-    pub(super) fill: Option<Hsla>,
     pub(super) banner: Option<Div>,
     pub(super) ghost: Option<Lead>,
     pub(super) draw: Drawing,
@@ -120,14 +118,13 @@ impl Desktop {
         };
         let panes = shown.iter().map(|pane| (pane.id, self.dress(tree, pane, window, cx))).collect();
         // The side panel first: it steps its glide, which says whether it takes the caption buttons before the bar can.
-        let side = self.side_panel_view(None, window, cx);
+        let side = self.side_panel_view(window, cx);
         let bar = self.bar_frame(cx);
         let ghost = self.panels.read(cx).ghost_tab(cx).map(|tab| self.tab_lead(&tab, false, true, cx));
         let frame = Frame {
             side,
             tree: tree.to_string(),
             bar,
-            fill: None,
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx), lead: None, trail: None },
@@ -143,13 +140,13 @@ impl Desktop {
 
     /// The New session form, framed as a session's panes are.
     pub(crate) fn new_session_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let side = self.side_panel_view(None, window, cx);
+        let side = self.side_panel_view(window, cx);
         let mut bar = self.bar_frame(cx);
         if self.store.appearance.background.is_some() {
             bar.toggle = bar.toggle.map(|t| t.bg(crate::field::veil()));
         }
         let form = self.new_form.clone().into_any_element();
-        self.panels.update(cx, |p, _| p.page(bar, None, side, form))
+        self.panels.update(cx, |p, _| p.page(bar, side, form))
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {

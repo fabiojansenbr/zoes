@@ -165,7 +165,7 @@ impl Desktop {
     }
 
     /// The dock beside the panes, springing open and shut; nothing once it is shut.
-    pub(crate) fn side_panel_view(&mut self, fill: Option<Hsla>, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn side_panel_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let open = self.side_panel.shown.open;
         if self.side_panel.glide.tick(if open { 1. } else { 0. }, Instant::now(), cx.reduce_motion()) {
             window.request_animation_frame();
@@ -186,7 +186,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .when_some(fill.or_else(crate::panels::bare_card), |d, fill| d.bg(fill))
+            .when_some(crate::panels::bare_card(), |d, fill| d.bg(fill))
             .border_1()
             .border_color(SEPARATOR)
             .rounded(px(crate::desktop::chrome::CARD_RADIUS))

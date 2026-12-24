@@ -64,10 +64,6 @@ pub(super) fn boat_id() -> String {
     format!("{}{}", crate::boat::BOAT, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-pub(super) fn login_id() -> String {
-    format!("{}{}", crate::agent_login::LOGIN, NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
 pub(super) fn host_id() -> String {
     format!("{}{}", hosts::HOST, NEXT.fetch_add(1, Ordering::Relaxed))
 }

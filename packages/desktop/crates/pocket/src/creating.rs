@@ -760,7 +760,7 @@ impl Desktop {
         crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
         let (pad, toggle) = self.bar_start(12., cx);
         let bar = crate::desktop::chrome::drag_area(ui::page_bar()).absolute().top_0().left_0().right_0().pl(px(pad)).children(toggle);
-        crate::panels::shell(None, [self.creates.clone().into_any_element(), bar.into_any_element()], [])
+        crate::panels::shell([self.creates.clone().into_any_element(), bar.into_any_element()], [])
     }
 }
 

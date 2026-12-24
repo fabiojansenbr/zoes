@@ -311,20 +311,6 @@ func (pr *PR) Gate() string {
 	return "ready"
 }
 
-// ThreadState is how far a review thread has got: open, replied, sent or resolved.
-// sent is when it was handed to an agent since the last push.
-func ThreadState(t proto.Thread, sent bool) string {
-	switch {
-	case t.Resolved:
-		return "resolved"
-	case sent:
-		return "sent"
-	case len(t.Comments) > 0 && t.Comments[len(t.Comments)-1].Author != t.Comments[0].Author:
-		return "replied"
-	}
-	return "open"
-}
-
 // Wire is pr as gh.pr sends it.
 func (pr *PR) Wire() *proto.PR {
 	return &proto.PR{

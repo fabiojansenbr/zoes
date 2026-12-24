@@ -661,6 +661,3 @@ func (t *Tracker) capturing(session string) bool {
 	_, pending := t.pending[session]
 	return pending || t.ending[session]
 }
-
-// Item names a user item by its seq, as a client sends it.
-func Item(seq int64) string { return "i" + strconv.FormatInt(seq, 10) }

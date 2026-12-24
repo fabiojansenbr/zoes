@@ -284,7 +284,6 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| crate::sim::decode(&f.kind, &raw))
             .or_else(|| crate::setup::decode(&f.kind, &raw))
             .or_else(|| crate::boat::decode(&f.kind, &raw))
-            .or_else(|| crate::agent_login::decode(&f.kind, &raw))
             .or_else(|| hosts::decode(&f.kind, &raw))
             .or_else(|| cloud::decode(&f.kind, &raw))
             .or_else(|| delegation_event(&f.kind, &raw))

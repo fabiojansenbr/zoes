@@ -17,7 +17,6 @@ pub const SPRING: SpringConfig = SpringConfig::new(900., 60., 1.);
 
 pub mod contrast;
 mod themes;
-pub mod wash;
 
 pub use themes::{GRAPHITE_DARK, GRAPHITE_LIGHT, Theme, presets};
 
@@ -800,7 +799,6 @@ pub fn gradient_still(size: f32) -> Div {
 /// Every dot of a `dot_matrix`, one bit per dot from the top-left, row by row.
 pub const MATRIX_FULL: u16 = 0b111_111_111;
 pub const MATRIX_CROSS: u16 = 0b101_010_101;
-pub const MATRIX_NONE: u16 = 0;
 
 /// The gradient spinner's grid at rest: `lit` dots in `color`, the rest at `GRADIENT_DIM`.
 pub fn dot_matrix(size: f32, color: impl Into<Hsla>, lit: u16) -> Div {

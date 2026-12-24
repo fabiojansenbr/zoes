@@ -298,7 +298,7 @@ impl Panels {
 
     /// Worktree `tree`'s panes: all of them, or only the zoomed one.
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { side, tree, bar, fill, banner, ghost, mut draw } = frame;
+        let Frame { side, tree, bar, banner, ghost, mut draw } = frame;
         // gpui ends a drag on any mouse up, and one outside the panels never reaches the drop.
         if !cx.has_active_drag() {
             self.row = None;
@@ -309,7 +309,7 @@ impl Panels {
             let t = &self.workspaces.read(cx)[tree.as_str()].tree;
             (t.root.clone(), t.zoomed.and_then(|z| t.pane(z)).cloned())
         };
-        let card = fill.unwrap_or_else(pane_fill);
+        let card = pane_fill();
         draw.seams &= zoomed.is_none() && self.flip.is_none();
         let head = self.head(bar);
         let layout = self.workspaces.read(cx)[tree.as_str()].tree.drawn_layout(self.bounds);
@@ -331,7 +331,7 @@ impl Panels {
         .size_full();
         let marks = self.drop_marks(&tree, ghost, cx);
         // The measure goes in the card, so the panes' bounds leave out the side panel beside it.
-        shell(fill, [measure.into_any_element(), body], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
+        shell([measure.into_any_element(), body], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
             .when_some(banner, |d, banner| d.child(banner))
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<strip::DragTab>, _, cx| this.aim_tab((e.event.position.x.into(), e.event.position.y.into()), cx)),
@@ -343,12 +343,12 @@ impl Panels {
     }
 
     /// The New session form, framed as the panes are, its head floating over it without the side panel's toggle.
-    pub(crate) fn page(&mut self, mut bar: BarFrame, fill: Option<Hsla>, side: Option<AnyElement>, body: AnyElement) -> Div {
+    pub(crate) fn page(&mut self, mut bar: BarFrame, side: Option<AnyElement>, body: AnyElement) -> Div {
         let caption = bar.caption.take().map(|c| strip_end(c).into_any_element());
         let head::Head { lead, .. } = self.head(bar);
         let top = head_row(Some(lead), caption).absolute().top_0().left_0().right_0();
         let card = div().relative().size_full().flex().child(body).child(top);
-        shell(fill, [card.into_any_element()], side)
+        shell([card.into_any_element()], side)
     }
 
     fn node_view(&mut self, draw: &mut Drawing, tree: &str, node: &Node<Tab>, path: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -640,7 +640,7 @@ pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {
     Rect { x: b.origin.x.into(), y: b.origin.y.into(), w: b.size.width.into(), h: b.size.height.into() }
 }
 
-/// A pane card's colour with no wash: none where the window's glass shows through; in dark, the window's own colour, as a wash gives it.
+/// A pane card's colour: none where the window's glass shows through; in dark, the window's own colour.
 pub(crate) fn bare_card() -> Option<Hsla> {
     (!see_through()).then(|| if is_dark() { WINDOW_SOLID.into() } else { SURFACE_SUNKEN.into() })
 }
@@ -668,9 +668,9 @@ fn strip_end(caption: Div) -> Div {
     caption.self_stretch().mr(px(-STRIP_PAD))
 }
 
-/// The main area's frame: a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
-pub(crate) fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
-    div().relative().flex_1().min_h_0().flex().flex_col().when(fill.is_none(), |d| d.bg(nav_fill())).child(
+/// The main area's frame: a bordered card holding `card`, with `beside` to its right, the window's background showing round it.
+pub(crate) fn shell(card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
+    div().relative().flex_1().min_h_0().flex().flex_col().bg(nav_fill()).child(
         div()
             .relative()
             .flex_1()
@@ -684,7 +684,7 @@ pub(crate) fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElemen
                     .size_full()
                     .flex()
                     .overflow_hidden()
-                    .when_some(fill.or_else(bare_card), |d, fill| d.bg(fill))
+                    .when_some(bare_card(), |d, fill| d.bg(fill))
                     .border_1()
                     .border_color(SEPARATOR)
                     .rounded(px(crate::desktop::chrome::CARD_RADIUS))

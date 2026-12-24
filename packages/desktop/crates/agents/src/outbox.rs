@@ -4,7 +4,7 @@ use crate::checkpoints;
 use crate::hosts;
 use crate::ids::{
     BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, MOVE, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id,
-    boat_id, cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id,
+    boat_id, cloud_id, delete_id, host_id, inspect_id, prompt_id, queue_id, registry_id, request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -566,19 +566,6 @@ impl Outbox {
         self.boat(json!({"type": "host.sleep", "hostId": host_id}))
     }
 
-    /// Answered with the URL to authorize `provider`'s own login on `host_id`.
-    pub fn host_agent_login(&self, host_id: &str, provider: &str) -> String {
-        let id = login_id();
-        self.send(json!({"type": "host.agent_login", "id": id, "hostId": host_id, "provider": provider}));
-        id
-    }
-
-    pub fn host_agent_login_cancel(&self, host_id: &str) -> String {
-        let id = login_id();
-        self.send(json!({"type": "host.agent_login.cancel", "id": id, "hostId": host_id}));
-        id
-    }
-
     fn boat(&self, mut m: Value) -> String {
         let id = boat_id();
         m["id"] = id.clone().into();
@@ -595,20 +582,6 @@ impl Outbox {
     pub fn cloud_revoke(&self, device: &str) -> String {
         let id = cloud_id(crate::cloud::Verb::Revoke);
         self.send(json!({"type": "cloud.revoke", "id": id, "deviceId": device}));
-        id
-    }
-
-    pub fn cloud_route(&self, ask: &crate::cloud::relay::RouteAsk) -> String {
-        let id = cloud_id(crate::cloud::Verb::Route);
-        let route = match ask.route {
-            crate::cloud::Route::Network => "network",
-            crate::cloud::Route::Relay => "relay",
-        };
-        let mut m = json!({"type": "cloud.route", "id": id, "hostId": ask.host, "route": route});
-        if let Some(from) = &ask.from {
-            m["from"] = from.as_str().into();
-        }
-        self.send(m);
         id
     }
 

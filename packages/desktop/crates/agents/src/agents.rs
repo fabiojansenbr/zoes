@@ -2,7 +2,6 @@
 #[macro_use]
 mod golden;
 
-pub mod agent_login;
 pub mod automations;
 pub mod boat;
 pub mod browser;
@@ -374,7 +373,7 @@ impl Agents {
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
-            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) | Event::Down => {}
+            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::Down => {}
         }
         if lineage {
             self.adopt_children();

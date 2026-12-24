@@ -142,16 +142,6 @@ func TestAHunkTravelsAsItsLastLinesWithoutItsHeader(t *testing.T) {
 	}
 }
 
-func TestAThreadReadsAsRepliedOnceSomeoneElseAnswers(t *testing.T) {
-	threads, _ := threadsResult(fixture(t, "threads.json"))
-	alone := threads[0]
-	alone.Comments = alone.Comments[:1]
-	got := []string{ThreadState(alone, false), ThreadState(threads[0], false), ThreadState(alone, true), ThreadState(threads[1], true)}
-	if !reflect.DeepEqual(got, []string{"open", "replied", "sent", "resolved"}) {
-		t.Fatalf("%v", got)
-	}
-}
-
 func TestMergedClosedAndDraftPRsKeepTheirState(t *testing.T) {
 	merged := mustView(t, `{"isDraft":false,"number":7,"state":"MERGED","title":"t","url":"u","statusCheckRollup":[]}`)
 	closed := mustView(t, `{"isDraft":false,"number":8,"state":"CLOSED","title":"t","url":"u","statusCheckRollup":[]}`)
