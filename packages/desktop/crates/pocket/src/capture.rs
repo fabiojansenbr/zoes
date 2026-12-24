@@ -693,6 +693,15 @@ const STEPS: &[(&str, Step)] = &[
         d.open_browser(None, window, cx);
         d.browsers.tabs.values_mut().for_each(|b| b.loading = true);
     }),
+    // A browser tab with no page yet, which Linux has too: `browser` opens none where pages can't open in the app.
+    ("web-tab", |d, _, cx| {
+        let Some(tree) = d.place(cx) else { return };
+        let id = d.browsers.open();
+        d.workspace(&tree, cx, |w| w.open_web(id, workspace::Place::Pane(None)));
+    }),
+    // A page the app draws itself sits under a cover, so nothing parks it.
+    ("browser-assert-parked", |d, _, _| assert!(web::OFFSCREEN || d.browsers.shown.is_empty(), "a page stays placed over what covers it")),
+    ("browser-assert-placed", |d, _, _| assert!(!d.browsers.shown.is_empty(), "no page is placed")),
     ("pr-overview", |d, _, cx| d.show_pr_side(cx)),
     ("file", |d, _, cx| {
         if let Some(path) = d.cwd(cx).zip(d.repo(cx).and_then(|r| r.files.first())).map(|(root, f)| format!("{root}/{}", f.path)) {
