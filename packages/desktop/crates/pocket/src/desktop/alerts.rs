@@ -198,6 +198,8 @@ impl Desktop {
             cx.notify();
             self.pair.update(cx, |p, _| p.lost());
             self.outbox.local.providers();
+            // The read at launch fails while an update restarts pocketd, and the next is minutes away.
+            self.check_accounts(None, true, cx);
         }
         if connected {
             self.chat_reconnected(cx);

@@ -61,6 +61,7 @@
 // FIXTURE_MOVE_DETAIL=<output> (with FIXTURE_MOVE=failed) fails the move as an agent that exited 1 after printing <output>, or leaves it out when empty.
 // FIXTURE_MOVE_REFUSE=<reason> refuses every session.move with that reason, as pocketd does when it can't find the session.
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
+// FIXTURE_ACCOUNTS_FAILS=n refuses this Mac's first n account reads, as a pocketd restarting for an update does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
 // past 80%, /data 84% full); This Mac alone has a GPU, a battery and apps' energy. FIXTURE_STATS_OLD=1 leaves stats.v1 out of devbox's caps, as a pocketd too old to report metrics.
 // FIXTURE_MACHINES=1 lists the Machines design's hosts instead: M1 and Linux online with readings, PC (Windows) connecting; This Mac
@@ -952,6 +953,7 @@ function statsReading(host: string, procs: boolean) {
 // The sockets of the desktop's line-JSON channel, to tell of terminals that appear while it runs.
 const conns = new Set<Socket>();
 let spawned = 0;
+let accountsFails = Number(process.env.FIXTURE_ACCOUNTS_FAILS ?? 0);
 const ops = (c: Socket, first: Buffer) => {
   conns.add(c);
   c.on("close", () => conns.delete(c));
@@ -967,7 +969,8 @@ const ops = (c: Socket, first: Buffer) => {
       if (op.op === "list") reply({ ev: "terminals", items: sessions });
       if (op.op === "status") reply({ ev: "status", status: { hostId: CLOUD_SESSIONS ? "fixture" : undefined, os: "darwin", caps: ["stats.v1"] } });
       if (op.op === "stats") reply({ ev: "stats", id: op.id, stats: statsReading("here", !!op.procs) });
-      if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: ACCOUNTS, autoSwitch: true });
+      if (op.op === "accounts" && accountsFails-- > 0) reply({ ev: "error", error: "pocketd is starting" });
+      else if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: ACCOUNTS, autoSwitch: true });
       if (op.op === "attach") reply({ ev: "snapshot", id: op.id, cols: 140, rows: ROWS, data: Buffer.from(screen(op.id)).toString("base64") });
       if (op.op === "accounts.signin") {
         const id = `signin-${op.key}`;
