@@ -243,7 +243,7 @@ func TestAChatOpensOnTheDesktopThatShowsIt(t *testing.T) {
 		return string(v), err
 	}
 	connect("away", false)
-	if _, err := call("browser_open"); err == nil || err.Error() != NotShown {
+	if _, err := call("browser_open"); err == nil || err.Error() != offScreen {
 		t.Fatalf("no desktop shows the chat: %v", err)
 	}
 	connect("linked", true)

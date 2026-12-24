@@ -61,6 +61,8 @@ impl Driver {
     }
 }
 
+const ASKING: &str = "The page asked the user a question in the browser tab and waits for their answer. Retrying won't help: ask the user to answer it.";
+
 /// `url`, if an agent may open it.
 fn web_page(url: &str) -> Option<url::Url> {
     let url = url::Url::parse(url).ok()?;
@@ -248,7 +250,7 @@ impl Desktop {
             }
             let weak = Rc::downgrade(&page);
             let (stop, stopped) = oneshot::channel();
-            let task = cx.spawn(async move |_, _| reply.finish(page.wait_for_page(), stopped, page.settled()).await);
+            let task = cx.spawn(async move |_, _| reply.finish(page.first_look(), stopped, page.settled()).await);
             b.driver = Some(Driver {
                 agent: req.agent_id,
                 page: weak,
@@ -297,8 +299,11 @@ impl Desktop {
             driver.running = Some(Running { request: req.id, stop: None, _task: task });
             return;
         }
-        if !shown || b.asking.is_some() {
-            return reply.refuse("Show the browser tab and dismiss any dialogs first");
+        if !shown {
+            return reply.refuse(web::HIDDEN);
+        }
+        if b.asking.is_some() {
+            return reply.refuse(ASKING);
         }
         let Some(page) = b.page.clone() else { return reply.refuse("Page closed") };
         // A request is the agent at work, whatever its status says yet.
