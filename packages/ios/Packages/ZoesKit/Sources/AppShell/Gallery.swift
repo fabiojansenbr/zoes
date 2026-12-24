@@ -39,6 +39,14 @@ public enum AppShellGallery {
                 GalleryScene("root-phone-turns\(suffix)", size: phone, dark: dark) { AnyView(turns()) },
                 GalleryScene("root-phone-turn\(suffix)", size: phone, dark: dark) { AnyView(turns(showing: "tu-0-4")) },
                 GalleryScene("root-phone-edit-from\(suffix)", size: phone, dark: dark) { AnyView(turns(editing: true)) },
+                GalleryScene("root-phone-links\(suffix)", size: phone, dark: dark) {
+                    AnyView(root(.phone, tab: .sessions) { navigator, app in
+                        let host = app.hosts[0]
+                        _ = host.chat(SampleLinks.agentId)
+                        host.apply(SampleLinks.messages.map { .message($0) })
+                        navigator.sessionsPath = [.chat(mac: host.mac, agentId: SampleLinks.agentId)]
+                    })
+                },
                 GalleryScene("root-pad\(suffix)", size: pad, dark: dark) { AnyView(root(.pad, tab: .sessions)) },
                 GalleryScene("root-pad-tree\(suffix)", size: pad, dark: dark) {
                     AnyView(root(.pad, tab: .sessions, tree: .worktree(mac: Sample.mac, path: "/Users/mingo/.worktrees/zoes/fix-login")))

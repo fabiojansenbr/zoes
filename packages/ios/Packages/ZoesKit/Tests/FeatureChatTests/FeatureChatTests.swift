@@ -248,6 +248,45 @@ func aPageSharedAsAFileLeavesNothingBehindOnceRemoved() throws {
     PageFile.remove(nil)
 }
 
+@Test("web links open in the app's browser; App Store pages and other schemes go to the system")
+func webLinksOpenInTheBrowser() throws {
+    func inApp(_ link: String) throws -> Bool { BrowserLink.opensInApp(try #require(URL(string: link))) }
+    for link in ["https://zoes.app/docs?a=1#b", "http://studio.local:3000", "HTTPS://GitHub.com/a/b"] { #expect(try inApp(link), "\(link)") }
+    for link in ["https://apps.apple.com/app/tailscale/id1470499037", "mailto:a@b.co", "tel:123", "itms-apps://", "file:///etc/hosts", "https:"] {
+        #expect(try !inApp(link), "\(link)")
+    }
+}
+
+@Test("only a tapped link leaves an HTML preview, and only for the web or another app")
+func onlyATapLeavesAPreview() throws {
+    let file = try #require(URL(string: "file:///tmp/pages/1/chart.html"))
+    func move(_ link: String, tapped: Bool = true, onFile: Bool = true, file: URL? = file) throws -> BrowserLink.Move {
+        BrowserLink.move(to: try #require(URL(string: link)), tapped: tapped, onFile: onFile, file: file)
+    }
+    #expect(try move("https://zoes.app") == .load)
+    #expect(try move("https://zoes.app", tapped: false) == .stop, "a page's own script can't send it elsewhere")
+    #expect(try move("https://zoes.app", tapped: false, onFile: false) == .load, "a website may redirect")
+    #expect(try move("file:///tmp/pages/1/chart.html", tapped: false) == .load)
+    #expect(try move("file:///tmp/pages/1/chart.html#q3") == .load, "a heading in the page")
+    #expect(try move("file:///tmp/pages/1/other.html") == .stop)
+    #expect(try move("file:///etc/hosts", onFile: false, file: nil) == .stop)
+    #expect(try move("mailto:a@b.co") == .leave)
+    #expect(try move("https://apps.apple.com/app/id1", onFile: false, file: nil) == .leave)
+    #expect(try move("https://apps.apple.com/app/id1", tapped: false, onFile: false, file: nil) == .load, "a website may redirect there")
+    #expect(try move("zoes://pair?h=x", tapped: false, onFile: false, file: nil) == .stop)
+    #expect(try move("about:blank", tapped: false) == .load)
+}
+
+@Test("the browser names a site by its host and shows a lock only over https")
+func theBrowserNamesTheSite() throws {
+    let url = try #require(URL(string: "https://www.zoes.app/docs"))
+    #expect(BrowserTitle.web(url, title: " Docs\n", loading: false, secure: true) == BrowserTitle(name: "zoes.app", detail: "Docs", secure: true))
+    #expect(BrowserTitle.web(url, title: "", loading: true, secure: false) == BrowserTitle(name: "zoes.app", detail: "Loading…"))
+    #expect(BrowserTitle.web(url, title: "", loading: false, secure: true).detail == "Web page")
+    let plain = try #require(URL(string: "http://studio.local:3000"))
+    #expect(BrowserTitle.web(plain, title: "", loading: true, secure: true) == BrowserTitle(name: "studio.local", detail: "Loading…"))
+}
+
 @Test("a page file's own stylesheet and script go into it, and nothing else does")
 @MainActor func aPageFilesOwnStylesheetAndScriptGoIntoItAndNothingElseDoes() async {
     let files = ["/r/site/app.js": "go()</script>", "/r/site/css/a.css": "b{}"]

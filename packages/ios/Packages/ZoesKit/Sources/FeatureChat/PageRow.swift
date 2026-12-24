@@ -35,7 +35,7 @@ enum PageHeights {
 }
 
 /// A page `html_render` showed, live in the reply: its title over it, and the page drawn at its own height. It takes no
-/// touches, so the chat scrolls over it; a tap opens it full screen.
+/// touches, so the chat scrolls over it; a tap opens it in the browser.
 @MainActor
 struct PageRow: View {
     let page: PageContent
@@ -72,7 +72,7 @@ struct PageRow: View {
         }
         #if os(iOS)
             .fullScreenCover(isPresented: $open) {
-                PageScreen(title: page.title, name: FileText.baseName(page.path), html: html ?? "") { open = false }
+                PageScreen(title: page.title, name: FileText.baseName(page.path), html: html) { open = false }
                     .navigationTransition(.zoom(sourceID: page.id, in: zoom))
             }
         #endif
@@ -137,7 +137,7 @@ private struct InlinePage: View {
         Group {
             #if os(iOS)
                 if let html {
-                    PageWeb(html: html, interactive: false) { reported in
+                    PageWeb(html: html) { reported in
                         let h = PageHeights.clamp(reported)
                         PageHeights.known[id] = h
                         if h != height { height = h }
@@ -185,21 +185,7 @@ struct ChatPageLink: Identifiable {
 
         var body: some View {
             let name = FileText.baseName(page.path)
-            if let html {
-                PageScreen(title: name, name: name, html: html) { dismiss() }
-            } else {
-                NavigationStack {
-                    Group {
-                        if failed {
-                            ContentUnavailableView("This page can't be read from here", systemImage: "exclamationmark.triangle")
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                    .navigationTitle(name)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-                }
+            PageScreen(title: name, name: name, html: html, failed: failed) { dismiss() }
                 .task(id: page.id) {
                     let loaded = await PageText.load(page.path) { path in
                         await files.pageText(tree: page.tree, path: path, agentId: agentId, max: PageText.max)
@@ -208,59 +194,34 @@ struct ChatPageLink: Identifiable {
                     html = loaded?.html
                     failed = loaded == nil
                 }
-            }
         }
     }
 
-    /// The page full screen, scrolling and taking touches, or its source; links open in Safari, and Share sends the page as
-    /// a file.
     @MainActor
     private struct PageScreen: View {
         let title: String
         /// The file the page was kept in; empty when it was never kept.
         let name: String
-        let html: String
+        let html: String?
+        var failed = false
         let close: () -> Void
-        @State private var source = false
+        @State private var browser = Browser(keepsCookies: false)
         @State private var file: URL?
+        @State private var unwritten = false
 
         var body: some View {
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Button(action: close) { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)) }
-                        .accessibilityLabel("Close")
-                    Text(name.isEmpty ? title : name).font(.headline).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
-                    if let file {
-                        ShareLink(item: file, preview: SharePreview(title)) { Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold)) }
-                    } else {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold)).hidden()
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                Picker("Show", selection: $source) {
-                    Text("Preview").tag(false)
-                    Text("Source").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .padding(.bottom, 10)
-                // The page stays loaded under its source, so going back finds it as it was left.
-                ZStack {
-                    PageWeb(html: html, interactive: true) { _ in }
-                        .opacity(source ? 0 : 1)
-                        .allowsHitTesting(!source)
-                    if source {
-                        CodeTextView(text: html, language: "html", wrap: true).background(Color.white)
-                    }
-                }
-            }
-            .background(Color.white.ignoresSafeArea())
-            // The page is drawn on white whatever the app's appearance, so its bar is too.
-            .environment(\.colorScheme, .light)
+            BrowserScreen(
+                browser: browser, preview: BrowserPreview(title: name.isEmpty ? title : name, html: html, failed: failed || unwritten), close: close
+            )
             .task(id: html) {
-                PageFile.remove(file)
-                file = PageFile.write(html, named: name.isEmpty ? title : name)
+                guard let html else { return }
+                if let file {
+                    try? html.write(to: file, atomically: true, encoding: .utf8)
+                } else {
+                    file = PageFile.write(html, named: name.isEmpty ? title : name)
+                }
+                unwritten = file == nil
+                if let file { browser.show(file: file) }
             }
             .onDisappear {
                 PageFile.remove(file)
@@ -269,11 +230,10 @@ struct ChatPageLink: Identifiable {
         }
     }
 
-    /// A WKWebView showing `html` and reporting its body's height. Off the network's cookies: each page gets a store of
-    /// its own that goes with it.
+    /// A WKWebView showing `html` in the reply and reporting its body's height. Off the network's cookies: each page gets
+    /// a store of its own that goes with it.
     private struct PageWeb: UIViewRepresentable {
         let html: String
-        let interactive: Bool
         let resized: (CGFloat) -> Void
 
         func makeCoordinator() -> Coordinator { Coordinator() }
@@ -284,16 +244,14 @@ struct ChatPageLink: Identifiable {
             let scripts = config.userContentController
             scripts.addUserScript(WKUserScript(source: PageScript.viewport, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             scripts.addUserScript(WKUserScript(source: PageScript.height, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            if !interactive {
-                scripts.addUserScript(WKUserScript(source: PageScript.still, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            }
+            scripts.addUserScript(WKUserScript(source: PageScript.still, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             scripts.add(WeakHandler(context.coordinator), name: "height")
             let view = WKWebView(frame: .zero, configuration: config)
             view.navigationDelegate = context.coordinator
             view.isOpaque = false
             view.backgroundColor = .clear
-            view.scrollView.isScrollEnabled = interactive
-            view.isUserInteractionEnabled = interactive
+            view.scrollView.isScrollEnabled = false
+            view.isUserInteractionEnabled = false
             context.coordinator.resized = resized
             context.coordinator.shown = html
             view.loadHTMLString(html, baseURL: nil)
@@ -320,11 +278,10 @@ struct ChatPageLink: Identifiable {
                 if let h = message.body as? Double, h.isFinite, h >= 0 { resized(CGFloat(h)) }
             }
 
-            /// Only the page itself loads in its frame: a link opens in Safari, and a script sending it elsewhere is stopped.
+            /// Only the page itself loads in its frame: a script sending it elsewhere is stopped.
             func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-                guard action.targetFrame?.isMainFrame ?? true, let url = action.request.url, url.absoluteString != "about:blank" else { return .allow }
-                if action.navigationType == .linkActivated { await UIApplication.shared.open(url) }
-                return .cancel
+                guard action.targetFrame?.isMainFrame ?? true, let url = action.request.url else { return .allow }
+                return url.absoluteString == "about:blank" ? .allow : .cancel
             }
         }
 

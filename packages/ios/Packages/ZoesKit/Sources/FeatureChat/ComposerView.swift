@@ -96,7 +96,12 @@ struct ComposerView: View {
         .frame(maxWidth: .infinity)
         .onChange(of: store.authUrl) { _, url in
             guard let url, let link = URL(string: url) else { return }
-            openURL(link)
+            // Google and others refuse to sign anyone in inside an app's own web view.
+            #if os(iOS)
+                UIApplication.shared.open(link)
+            #else
+                openURL(link)
+            #endif
             store.openedAuthUrl()
         }
         .onChange(of: outsideTaps) { _, _ in closedOn = store.draft.text }

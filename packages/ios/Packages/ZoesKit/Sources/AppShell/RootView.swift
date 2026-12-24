@@ -88,14 +88,14 @@ public struct RootView: View {
             if phase == .active, let cloud = app.cloud { Task { await cloud.refresh() } }
         }
         // Links a feature opens, such as a new session's chat, push over the current screen; links from outside replace it.
-        .environment(\.openURL, OpenURLAction { url in
-            guard let link = DeepLink.parse(url) else { return .systemAction }
+        .inAppBrowser { url in
+            guard let link = DeepLink.parse(url) else { return false }
             var transaction = Transaction()
             // A started session's screen already looks like the chat that takes its place.
             transaction.disablesAnimations = navigator.path(navigator.tab).last?.startsSession == true
             withTransaction(transaction) { navigator.show(link, macs: macs) }
-            return .handled
-        })
+            return true
+        }
     }
 
     private var firstPairing: some View {
