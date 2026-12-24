@@ -556,10 +556,11 @@ mod tests {
         let (address, seen) = machine_port(&key, |_| {});
         let stale = machine(&b64(&stale.subject_public_key_info()), &[address, closed_port()]);
         let pocketd = FakePocketd { lifetime_ms: 60_000, fetched: Some(stale.clone()), ..Default::default() };
-        let (_out, _events) = connect(stale, pocketd.clone(), None);
+        let (_out, mut events) = connect(stale, pocketd.clone(), None);
         for _ in ["before the fetch", "after it", "the next round"] {
             assert_eq!(seen.recv_timeout(Duration::from_secs(3)).unwrap(), None, "pinned, so never upgraded");
         }
+        assert!(matches!(reaches(&mut events, 4).last(), Some(Reach::Unreachable(_))));
         assert_eq!(*pocketd.fetches.lock().unwrap(), 2, "the next round may fetch the machine again");
     }
 

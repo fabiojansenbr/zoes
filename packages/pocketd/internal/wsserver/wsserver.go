@@ -171,7 +171,8 @@ type Server struct {
 	preauth                   atomic.Int64
 	failures                  limiter
 	// deleting holds the worktrees a delete is taking: reap leaves them to it.
-	deleting sync.Map
+	deleting      sync.Map
+	deferredReaps sync.WaitGroup
 
 	mu       sync.Mutex
 	byDevice map[string]map[*conn]bool
