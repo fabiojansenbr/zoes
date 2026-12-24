@@ -1,6 +1,13 @@
 import SessionGroups from "../components/SessionGroups.astro";
+import SidebarStyle from "../components/SidebarStyle.astro";
 
 export const releases = [
+	{
+		version: "0.1.105", date: "2026-12-24",
+		title: "A sidebar with a bottom bar",
+		summary: "Pick Bottom bar under Settings › Sidebar & Inbox › Sidebar style to move the page buttons under the list. Projects with a working agent come first, and the rest follow by last activity. Agents on an SSH host can now use the browser beside their chat, and Antigravity takes several accounts.",
+		Demo: SidebarStyle,
+	},
 	{
 		version: "0.1.104", date: "2026-12-23",
 		title: "A more flexible sidebar",
