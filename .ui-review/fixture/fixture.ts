@@ -95,6 +95,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
+// FIXTURE_LONG_REPLY=1 answers a prompt starting "Explain" with a reply taller than the pane, streamed over 9s.
 // FIXTURE_CLOUD=in|out|failed|kicked: signed in (default), signed out, signed out after a failed sign-in, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -1670,8 +1671,20 @@ const hold = (ws: Ws, agentId: string) => {
 // What a turn does with a prompt once pocketd lets it run.
 const takeTurn = (ws: Ws, agentId: string, text: string) => {
   item(ws, agentId, { id: `u-${Date.now()}-${++userSeq}`, kind: "user", text });
-  reply(ws, agentId);
+  if (process.env.FIXTURE_LONG_REPLY && /^explain/i.test(text)) reply(ws, agentId, LONG_REPLY, 300);
+  else reply(ws, agentId);
 };
+const LONG_REPLY = [
+  "The transcript keeps one row per item, and the list lays out only the rows on screen, so a long chat costs what shows rather than what exists.",
+  "A sent prompt goes through three steps. It shows at once as a pending row, so the chat never waits on pocketd to see what you typed. Then pocketd echoes it into the timeline and the pending row gives way to the prompt itself. Last, the reply streams in under it, a few words at a time.",
+  "While the reply streams, the chat decides where the prompt sits. Where the chat still fits the pane, the prompt stays where it showed, right under the turn before. Where the chat already fills the pane, the prompt glides up a quarter of the way, and room padded under the reply holds it there.",
+  "That room shrinks as the reply grows. Once the reply fills what is under the prompt, the room is gone and the chat follows the end again, the way it does for tool rows that keep arriving.",
+  "Scrolling takes over at any point. A wheel up leaves the prompt where you scrolled; back at the end, the chat picks the prompt up again if the reply hasn't filled the pane yet, or follows the end if it has.",
+  "Opening a tool row or a fold while the reply streams keeps that row where it shows while it eases open, so the rows above it don't jump.",
+  "A steer sent mid-turn lands under the reply it steers, and the held prompt stays held, since the steer belongs to the same turn.",
+  "The prompt ticks on the right jump straight to a prompt. In a chat that fits the pane they change nothing, since every prompt already shows; in a longer one they scroll the prompt to the top, or as near as the end allows.",
+  "None of this touches what pocketd keeps: it's how this desktop shows the timeline, and the phone shows its own the same way.",
+].join("\n\n");
 // `chunks` chunks 30ms apart into one item, as pocketd streams a reply.
 const reply = (ws: Ws, agentId: string, text = REPLY, chunks = Number(process.env.FIXTURE_CHUNKS) || 40) => {
   const words = text.split(" ");
