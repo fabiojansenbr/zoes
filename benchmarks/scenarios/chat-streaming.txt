@@ -1,0 +1,10 @@
+# A chat while a reply streams in
+fixture chat
+chat
+wait 2000
+chat-stream-code
+expect #live-a-*
+
+# 3 s of the 4.5 s its code block takes
+cpu 3000
+expect #live-a-*

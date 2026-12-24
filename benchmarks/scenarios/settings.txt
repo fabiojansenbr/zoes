@@ -1,0 +1,12 @@
+# Settings, on the keyboard shortcuts
+fixture sessions
+settings
+settings-keyboard
+wait 1000
+expect #settings-body
+
+# at the top
+bench
+
+# scrolling down
+bench-scroll #settings-body 0 -2

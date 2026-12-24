@@ -1,0 +1,16 @@
+# A diff of 5000 added lines
+fixture sessions
+env FIXTURE_DIFF_LINES=5000
+session
+changes-wide
+changes-preview
+wait 2000
+click #file:changes:hooks/use-restore-preview.ts
+wait 3000
+expect #line-30
+
+# at its top
+bench
+
+# scrolling down
+bench-scroll #line-10 0 -40
