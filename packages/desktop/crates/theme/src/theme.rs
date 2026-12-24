@@ -947,6 +947,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "mascot-body",
     "mascot-eyes",
     "mascot-eyes-closed",
+    "mascot-eyes-happy",
     "mascot-eyes-squint",
     "mascot-halo",
     "mascot-light",
