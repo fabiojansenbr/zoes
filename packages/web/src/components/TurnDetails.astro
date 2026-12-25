@@ -1,0 +1,165 @@
+---
+import { fileIcon, icon, seal } from "../lib/ui.js";
+
+const files = [
+	{ name: "connect.ts", added: 3, removed: 1, lines: [
+		["", "async function connect() {"],
+		["-", "  return connect()"],
+		["+", "  for (const s of [1, 2, 4]) {"],
+		["+", "    if (await open()) return"],
+		["+", "    await sleep(s * 1000)"],
+	] },
+	{ name: "connect.test.ts", added: 8, removed: 0, lines: [] },
+];
+const sides = ["Changes", "Activity"];
+---
+<div class="turn-details z-ui" role="group" aria-label="Try a turn’s details in the iOS app">
+	<div class="phone">
+		<div class="chat">
+			<div class="top">
+				<span class="round back" set:html={icon("chevron-right", 16)} />
+				<div><b class="z-truncate">Wallet connect retry loop</b><span class="z-mono z-truncate">fix/wallet-retry</span></div>
+				<span class="round" set:html={icon("more", 16)} />
+			</div>
+			<p class="prompt">Wallet connect keeps looping after a timeout. Cap it at 3 retries and add backoff.</p>
+			<div class="who"><span set:html={icon("claude", 14)} />Claude</div>
+			<p>I fixed the loop. The wallet now retries up to <b>3 times</b>, waiting <b>1s, 2s, then 4s</b> between attempts.</p>
+			<div class="foot">
+				<button type="button" class="open" aria-expanded="false" aria-controls="turn-details-sheet">
+					<Fragment set:html={icon("layers", 14)} />View details<Fragment set:html={icon("chevron-right", 12)} />
+				</button>
+				<span>42s</span>
+			</div>
+		</div>
+		<div class="sheet" id="turn-details-sheet" role="group" aria-label="Turn details" inert>
+			<div class="bar">
+				<button type="button" class="round close" aria-label="Close"><Fragment set:html={icon("x", 16)} /></button>
+				<div class="sides">
+					{sides.map((side, i) => <button type="button" class="side" aria-pressed={i === 0}>{side}</button>)}
+				</div>
+			</div>
+			<div class="body">
+				<div class="head"><b>2 files changed</b><span><i>+11</i> <s>−1</s></span></div>
+				{files.map(({ name, added, removed, lines }) => (
+					<div class="card">
+						<div class="file"><Fragment set:html={fileIcon(name)} /><span class="z-grow">{name}</span><span><i>+{added}</i>{removed > 0 && <> <s>−{removed}</s></>}</span></div>
+						{lines.length > 0 && <pre>{lines.map(([sign, code]) => <code class:list={{ add: sign === "+", del: sign === "-" }}>{`${sign || " "} ${code}`}</code>)}</pre>}
+					</div>
+				))}
+			</div>
+			<div class="body" hidden>
+				<div class="head"><b>4 tool calls</b><span class="dim">42s total</span></div>
+				<div class="stop"><span set:html={icon("file", 15)} /><div>Read file<small>src/wallet/connect.ts</small></div></div>
+				<div class="stop"><span set:html={icon("pencil", 15)} /><div>Edited 2 files{files.map(({ name, added, removed }) => (
+					<small class="file"><Fragment set:html={fileIcon(name)} /><span class="z-grow">{name}</span><span><i>+{added}</i>{removed > 0 && <> <s>−{removed}</s></>}</span></small>
+				))}</div></div>
+				<div class="stop"><span set:html={icon("terminal", 15)} /><div>Ran command<small class="z-mono command">pnpm test wallet</small><small class="passed"><Fragment set:html={seal(14)} />12 tests passed</small></div></div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<script>
+	const demo = document.querySelector(".turn-details")!;
+	const open = demo.querySelector<HTMLButtonElement>(".open")!;
+	const close = demo.querySelector<HTMLButtonElement>(".close")!;
+	const chat = demo.querySelector<HTMLElement>(".chat")!;
+	const sheet = demo.querySelector<HTMLElement>(".sheet")!;
+	const sides = demo.querySelectorAll(".side");
+	const bodies = demo.querySelectorAll<HTMLElement>(".body");
+	const show = (shown: boolean) => {
+		sheet.inert = !shown;
+		chat.inert = shown;
+		open.setAttribute("aria-expanded", String(shown));
+		(shown ? close : open).focus({ preventScroll: true });
+	};
+	open.addEventListener("click", () => show(true));
+	close.addEventListener("click", () => show(false));
+	sheet.addEventListener("keydown", event => { if (event.key === "Escape") show(false); });
+	sides.forEach((side, index) => side.addEventListener("click", () => {
+		sides.forEach((button, i) => {
+			button.setAttribute("aria-pressed", String(i === index));
+			bodies[i].hidden = i !== index;
+		});
+	}));
+</script>
+
+<style>
+	.turn-details {
+		margin-top: 24px;
+		border-radius: var(--site-radius);
+		overflow: hidden;
+		display: flex;
+		justify-content: center;
+		background: var(--site-grain), url("/orbit/moon.webp") center bottom / 100% auto no-repeat,
+			radial-gradient(ellipse at 90% 90%, #ffce98, transparent 58%), linear-gradient(150deg, #9584eb, #dab5ff 50%, #ffb1bc);
+	}
+	.phone {
+		position: relative;
+		width: min(350px, 100% - 32px);
+		height: 430px;
+		margin-top: 30px;
+		border: 7px solid #030303;
+		border-bottom: 0;
+		border-radius: 44px 44px 0 0;
+		overflow: hidden;
+		background: var(--zi-bg);
+		color: var(--zi-text);
+		box-shadow: 0 0 0 1.5px #626369, 0 24px 60px #230e4299;
+	}
+	.chat { height: 100%; padding: 18px 16px; font-size: 15px; line-height: 21px; transition: opacity .3s; }
+	.chat[inert] { opacity: .35; }
+	.top, .who, .foot, .bar, .head, .file, .passed { display: flex; align-items: center; }
+	.top { justify-content: space-between; gap: 8px; text-align: center; }
+	.top div { min-width: 0; }
+	.top b, .top div span { display: block; }
+	.top div span { font-size: 12px; line-height: 16px; color: var(--zi-text-2); }
+	.round { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--zi-surface); box-shadow: inset 0 0 0 1px var(--zi-line); }
+	.back :global(svg) { transform: rotate(180deg); }
+	.chat p { margin: 0; font-size: 15px; line-height: 21px; letter-spacing: 0; }
+	.chat .prompt { width: fit-content; max-width: 84%; margin: 20px 0 20px auto; padding: 10px 14px; border-radius: 20px 20px 6px 20px; background: var(--zi-fill); }
+	.who { gap: 8px; margin-bottom: 8px; font-weight: 600; }
+	.who span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: #d97757; background: #412d26; }
+	.foot { justify-content: space-between; margin-top: 12px; font-size: 13px; color: var(--zi-text-3); }
+	button { border: 0; font: inherit; color: inherit; cursor: pointer; }
+	button:focus-visible { outline: 2px solid var(--zi-accent); outline-offset: 2px; }
+	.open { display: flex; align-items: center; gap: 7px; height: 44px; padding: 0 16px; border-radius: 22px; background: var(--zi-fill); color: var(--zi-text); font-weight: 500; }
+	.open:hover { background: var(--zi-press); }
+	.sheet {
+		position: absolute;
+		inset: 62px 0 0;
+		padding: 14px 14px 0;
+		border-radius: 28px 28px 0 0;
+		background: #1b1b1a;
+		box-shadow: 0 0 0 1px var(--zi-line), 0 -12px 30px #0006;
+		transition: transform .35s cubic-bezier(.32, .72, 0, 1);
+	}
+	.sheet[inert] { transform: translateY(105%); visibility: hidden; transition: transform .35s cubic-bezier(.32, .72, 0, 1), visibility 0s .35s; }
+	.bar { justify-content: center; position: relative; height: 40px; }
+	.close { position: absolute; left: 0; padding: 0; width: 40px; height: 40px; background: var(--zi-fill); }
+	.sides { display: flex; width: min(190px, 100% - 96px); padding: 3px; border-radius: 12px; background: var(--zi-fill); }
+	.side { flex: 1; padding: 0; height: 34px; border-radius: 9px; background: none; font-size: 13px; font-weight: 500; color: var(--zi-text-2); }
+	.side[aria-pressed="true"] { background: #ffffff24; color: var(--zi-text); }
+	.head { justify-content: space-between; padding: 14px 2px 10px; font-size: 15px; }
+	.head span { font-size: 13px; }
+	.dim { color: var(--zi-text-2); }
+	i, s { font-style: normal; text-decoration: none; color: #56c985; }
+	s { color: #f2766e; }
+	.card { border-radius: 12px; overflow: hidden; background: var(--zi-bg); box-shadow: inset 0 0 0 1px var(--zi-line); }
+	.card + .card { margin-top: 10px; }
+	.file { gap: 8px; font-size: 14px; }
+	.card .file { height: 42px; padding: 0 12px; }
+	.file > span:last-child { font-size: 13px; }
+	pre { margin: 0; padding-bottom: 8px; font: 12px/20px var(--z-mono); overflow: hidden; }
+	code { display: block; padding: 0 12px; font: inherit; white-space: pre; }
+	.add { background: #3fb46124; box-shadow: inset 2px 0 var(--zi-green-bar); }
+	.del { background: #e5534b24; box-shadow: inset 2px 0 var(--zi-red-bar); }
+	.stop { display: flex; gap: 12px; padding-bottom: 16px; font-size: 14px; font-weight: 500; }
+	.stop > span { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--zi-fill); color: var(--zi-text-2); }
+	.stop > div { flex: 1; min-width: 0; padding-top: 6px; }
+	small { display: block; margin-top: 5px; font-size: 13px; font-weight: 400; color: var(--zi-text-2); }
+	small.file { display: flex; margin-top: 9px; color: var(--zi-text); }
+	.command { padding: 9px 12px; border-radius: 10px; background: var(--zi-fill); font-size: 12px; color: var(--zi-text); }
+	small.passed { display: flex; gap: 6px; }
+	@media (prefers-reduced-motion: reduce) { .sheet, .sheet[inert], .chat { transition: none; } }
+</style>

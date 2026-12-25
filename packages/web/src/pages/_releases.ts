@@ -1,7 +1,14 @@
 import SessionGroups from "../components/SessionGroups.astro";
 import SidebarStyle from "../components/SidebarStyle.astro";
+import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.106", date: "2026-12-25",
+		title: "A simpler chat on iPhone",
+		summary: "The iOS app now shows each answer on its own. Tap View details to see what that turn changed and what the agent did. Links and HTML previews open in a browser inside the app, and after you pair with a Mac you can add the machines it’s connected to.",
+		Demo: TurnDetails,
+	},
 	{
 		version: "0.1.105", date: "2026-12-24",
 		title: "A sidebar with a bottom bar",

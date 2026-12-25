@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.106
+
+- A session moved to another machine keeps its name (#1021): (fdf2e11af)
+- A Dev upgrade leaves the installed Zoes alone, and a lost chat keeps its session (#1019): (f0ff0e268)
+- docs(web): answer whether Claude Code sessions sync between computers (#1014): (fbaf31515)
+- A chat reads from the top down, and a send in a chat that fits doesn't move it (#1006): (e83189a10)
+- Links and HTML previews open in a browser inside the iOS app (#1016): (8439cb59e)
+- The update cover fits the window, and Claude Code stays signed in after an update (#1015): (6603003fb)
+- The iOS app is redesigned around answers, with each turn's work a tap away (#1005): (272eb2cc2)
+
 ## 0.1.105
 
 - Four pocketd and desktop tests no longer fail at random in CI (#1011): (15cb829e3)
