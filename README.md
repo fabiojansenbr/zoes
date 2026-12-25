@@ -40,7 +40,7 @@ curl -fsSL https://zoes.dev/install.sh | sh
 | macOS 13+ | Apple silicon or Intel | [Zoes.dmg](https://zoes.dev/download/mac) |
 | Linux | x86-64, glibc 2.35+ | [Tarball](https://zoes.dev/download/linux) |
 | Windows | x64 | [Installer](https://zoes.dev/download/windows) |
-| iPhone | [Pair with a Mac over Tailscale](https://zoes.dev/docs/iphone) | [TestFlight beta](https://zoes.dev/download/ios) |
+| iPhone | [Pair with a Mac over Tailscale](https://zoes.dev/docs/iphone) | [App Store](https://zoes.dev/download/ios) |
 
 The macOS app is signed and notarized. Linux and Windows builds are unsigned. See the [install guide](https://zoes.dev/docs/install) for updates and the `zoes` CLI.
 
