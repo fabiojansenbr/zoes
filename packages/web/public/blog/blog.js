@@ -103,12 +103,7 @@ async function copy(text) {
 function share() {
 	const url = document.querySelector('link[rel="canonical"]')?.href ?? location.href;
 	const copyButton = document.querySelector("[data-copy-link]");
-	const shareButton = document.querySelector("[data-share]");
 	copyButton?.addEventListener("click", async () => flash(copyButton, (await copy(url)) ? "Copied" : "Copy failed"));
-	if (shareButton && navigator.share) {
-		shareButton.hidden = false;
-		shareButton.addEventListener("click", () => navigator.share({ title: document.title, url }).catch(() => {}));
-	}
 }
 
 function codeCopy(article) {

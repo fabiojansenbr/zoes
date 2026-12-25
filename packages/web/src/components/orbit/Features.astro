@@ -19,7 +19,7 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 				))}
 			</svg>
 			{["research", "build", "write", "plan"].map(name => (
-				<img loading="lazy" width="100" height="100" alt="" src={`/orbit/${name}.webp`}>
+				<img loading="lazy" width="100" height="100" alt="" src={`/orbit/${name}-200.webp`} srcset={`/orbit/${name}-200.webp 2x, /orbit/${name}.webp 4x`}>
 			))}
 			<div class="window" set:html={delegated} />
 		</div>

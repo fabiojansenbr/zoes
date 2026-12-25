@@ -7,7 +7,7 @@ import { desktop, sessions } from "./launch.js";
 	<div class="tasks" role="group" aria-label="Preview a session">
 		{sessions.map(({ label, avatar, color, title }, i) => (
 			<button aria-pressed={i === 0} data-title={title} data-avatar={avatar} style={`--color:${color}`}>
-				<img width="46" height="46" src={`/orbit/${avatar}.webp`} alt="">{label}
+				<img width="46" height="46" src={`/orbit/${avatar}-200.webp`} alt="">{label}
 			</button>
 		))}
 	</div>
