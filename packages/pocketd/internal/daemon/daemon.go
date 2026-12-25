@@ -43,6 +43,8 @@ type Daemon struct {
 	// OnRestore hears how each saved Agent came back.
 	OnRestore func(agentID string, ok bool, ms int64, outcome, reason string)
 	Registry  *registry.Registry // the Projects an agent is placed in
+	// LastIn gives, as a saved entry, the session of provider's agent that runs in terminal since started.
+	LastIn func(terminal, provider string, started time.Time) (state.Terminal, bool)
 	// Capture reads the user's login-shell environment. Nil keeps pocketd's own.
 	Capture func() shellenv.Result
 	// OnEnv hears a capture that worked where none had: what was looked up in

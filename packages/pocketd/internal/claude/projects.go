@@ -81,6 +81,19 @@ func Transcript(cwd, session string, env []string) string {
 	return filepath.Join(root, strings.Map(dash, cwd), session+".jsonl")
 }
 
+// FindTranscript is the transcript the claude that runs with env keeps of session, whichever folder it started in;
+// "" if there is none.
+func FindTranscript(session string, env []string) string {
+	root := projectsDir(env)
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if path := filepath.Join(root, e.Name(), session+".jsonl"); InProjects(path, env) {
+			return path
+		}
+	}
+	return ""
+}
+
 // LinkMoved gives each transcripts dir in projects of a cwd under from, a folder that moved to to, a link named for
 // the cwd under to, so a claude resuming there finds the sessions from before. A name already taken is left alone.
 func LinkMoved(projects, from, to string) error {

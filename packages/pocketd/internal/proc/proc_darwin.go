@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"slices"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -62,6 +63,14 @@ func Parent(pid int) (int, error) {
 		return 0, err
 	}
 	return int(kp.Eproc.Ppid), nil
+}
+
+func Started(pid int) (time.Time, error) {
+	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(kp.Proc.P_starttime.Unix()), nil
 }
 
 // parse reads kern.procargs2: argc, the exec path, NUL padding, argc argv

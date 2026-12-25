@@ -298,6 +298,20 @@ func (s *Store) Unhold() error {
 	})
 }
 
+// endSeenWithin is how long after an agent exits its session may be closed: the watch finds it gone at a later look.
+const endSeenWithin = 5 * time.Second
+
+// LastIn is the newest session agent had in terminal, or nil, for the one running there since started. It skips the
+// empty ones left by restarts that lost the entry, and any that closed as this one started, which were another agent's.
+func (s *Store) LastIn(terminal, agent string, started time.Time) (*Session, error) {
+	found, err := s.Sessions(`terminal = ? AND agent = ? AND conversation != '' AND instr(id, '/') = 0 AND (closed_at = 0 OR closed_at > ?)
+		ORDER BY created_at DESC LIMIT 1`, terminal, agent, started.Add(endSeenWithin).UnixMilli())
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
+}
+
 // SetRestorable makes entries, by session id, all that a restart brings back.
 func (s *Store) SetRestorable(entries map[string][]byte) error {
 	return s.Tx(func(tx *Tx) error {

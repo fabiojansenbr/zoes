@@ -5,8 +5,11 @@ import (
 	"maps"
 	"slices"
 
+	"pocketd/internal/claude"
 	"pocketd/internal/handoff"
 	"pocketd/internal/holder"
+	"pocketd/internal/proc"
+	"pocketd/internal/providers"
 	"pocketd/internal/state"
 	"pocketd/internal/terminal"
 )
@@ -123,8 +126,8 @@ func (d *Daemon) Adopt(f handoff.File) {
 // Reattach takes over the Terminals whose holders outlived the pocketd before
 // this one, each under its id with its Agent. carried is what that pocketd
 // handed down when it stopped cleanly; without it, an Agent goes on from its
-// saved entry and its store. It returns the saved entries no running holder
-// kept, for Restore.
+// saved entry and its store, or from the store alone when that entry was lost.
+// It returns the saved entries no running holder kept, for Restore.
 func (d *Daemon) Reattach(clients []*holder.Client, carried []handoff.Terminal, saved []state.Terminal) []state.Terminal {
 	if len(clients) > 0 && d.Capture != nil {
 		go d.Recapture()
@@ -156,7 +159,9 @@ func (d *Daemon) Reattach(clients []*holder.Client, carried []handoff.Terminal, 
 			e, ok, agent = h.Saved, true, h.Agent
 		}
 		if !ok || e.AgentID == "" {
-			continue
+			if e, ok = d.lostEntry(t); !ok {
+				continue
+			}
 		}
 		if agent == nil {
 			agent = &handoff.Agent{Phase: phaseOf(e.Status), LaunchUnchecked: true}
@@ -170,6 +175,38 @@ func (d *Daemon) Reattach(clients []*holder.Client, carried []handoff.Terminal, 
 		}
 	}
 	return rest
+}
+
+// lostEntry is the entry of the agent running in t, made again from its session.
+func (d *Daemon) lostEntry(t *terminal.Terminal) (state.Terminal, bool) {
+	_, procs, _ := foreground(t)
+	provider, p, ok := agentProc(procs)
+	if !ok || d.LastIn == nil {
+		return state.Terminal{}, false
+	}
+	started, err := proc.Started(p.Pid)
+	if err != nil {
+		return state.Terminal{}, false
+	}
+	info := t.Info()
+	e, ok := d.LastIn(info.ID, provider, started)
+	if !ok {
+		return state.Terminal{}, false
+	}
+	e.Cols, e.Rows, e.Local = info.Cols, info.Rows, info.Local
+	// An agent Pocket launched shares the group of the Terminal's own process. Once it exits a login shell takes over,
+	// which gives an agent typed there a group of its own.
+	_, byPocket := launched(provider, info.Args)
+	pgid, _ := t.Pgrp()
+	e.Typed = !e.Chat && (!byPocket || pgid != t.Pid())
+	env := proc.WithEnv(p).Env
+	if d.Accounts != nil {
+		e.Account = d.Accounts.Of(provider, env)
+	}
+	if provider == providers.Claude.ID {
+		e.TranscriptPath = claude.FindTranscript(e.ConversationID, env)
+	}
+	return e, true
 }
 
 // phaseOf is the turn phase a saved status stands for.

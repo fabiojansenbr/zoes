@@ -42,6 +42,14 @@ func created(pid int) (int64, error) {
 	return c.Nanoseconds(), nil
 }
 
+func Started(pid int) (time.Time, error) {
+	at, err := created(pid)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(0, at), nil
+}
+
 // Parent fails when the parent is gone or its pid was reused: Windows keeps
 // a dead parent's pid in the child's entry.
 func Parent(pid int) (int, error) {

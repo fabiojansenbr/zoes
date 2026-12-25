@@ -449,6 +449,22 @@ func (o *orchestrator) takeIn(entries []state.Terminal) {
 	o.saved(state.File{Terminals: entries})
 }
 
+func (o *orchestrator) lastIn(terminal, provider string, started time.Time) (state.Terminal, bool) {
+	x, err := o.store.LastIn(terminal, provider, started)
+	if err != nil {
+		log.Printf("orch: the session lost in %s: %v", terminal, err)
+	}
+	if x == nil {
+		return state.Terminal{}, false
+	}
+	status := x.Status
+	if status == "closed" {
+		status = "idle"
+	}
+	return state.Terminal{AgentID: x.ID, Provider: x.Agent, LaunchDir: x.Cwd, TerminalID: x.Terminal, ConversationID: x.Conversation,
+		Launch: &state.Launch{Access: x.Access, Model: x.Model, Effort: x.Effort}, Pinned: x.Pinned, Chat: x.Chat, Origin: x.Origin, Status: status, Failed: x.Failed, CreatedAt: x.CreatedAt}, true
+}
+
 // openSessions reads the store's open sessions with what the sink hasn't
 // written yet laid over them, so a session just closed isn't read as open and
 // the read doesn't wait on the sink.
