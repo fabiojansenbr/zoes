@@ -1,7 +1,6 @@
 pub(crate) mod aside;
 pub(crate) mod column;
 pub(crate) mod drawer;
-mod facts;
 mod filter;
 pub(crate) mod fold;
 pub(crate) mod header;
@@ -39,9 +38,9 @@ use crate::sidebar::reorder::Reorder;
 use crate::sidebar::sections::{Kind, Organize, TreeRow};
 use crate::sidebar::sessions::SessionList;
 use crate::sidebar::tree_card::Hover;
-use crate::spaces::Space;
+use crate::spaces::space_of;
 use crate::status::{self, Card};
-use crate::util::basename;
+use crate::util::{ago_long, basename, now_ms};
 use agents::Agents;
 use agents::hosts::Link;
 use aside::{AsideFrame, CardFrame, MachineMark, RowMark, SidebarEvent, Tools, TreeFrame};
@@ -64,6 +63,11 @@ impl State {
     pub fn new(store: &store::Store) -> Self {
         Self { machines: crate::machines::Machines::new(store.sidebar.machine.as_deref()), merges: merged::Merges::default(), flashed: open::Flash::default() }
     }
+}
+
+/// How long ago the last of `cards` moved, as a hover card says it.
+fn last_moved(cards: &[Card], now: i64) -> Option<String> {
+    cards.iter().map(|c| c.at).max().map(|at| ago_long(at, now)).filter(|w| !w.is_empty())
 }
 
 fn rolled_state(cards: &[Card]) -> Option<ui::State> {
@@ -539,16 +543,20 @@ impl Desktop {
         }
     }
 
-    fn row_machine(&self, project: &str) -> Option<MachineMark> {
-        let host = hosts::split(project).0?;
-        let space = Space::Host(host.to_string());
-        let asleep = self.is_boat(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep);
-        Some(MachineMark {
+    fn machine_mark(&self, project: &str) -> MachineMark {
+        let space = space_of(project);
+        let asleep = space.host().is_some_and(|host| self.is_boat(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep));
+        MachineMark {
             glyph: if asleep { "moon" } else { self.space_glyph(&space) },
             tint: self.space_colour(&space),
-            name: self.host_name(host),
+            name: self.space_name(&space),
             offline: self.space_offline(&space),
-        })
+        }
+    }
+
+    /// The machine a row marks: none for This Mac.
+    fn row_machine(&self, project: &str) -> Option<MachineMark> {
+        hosts::split(project).0.map(|_| self.machine_mark(project))
     }
 
     /// A tree's pull request icon, if it has one.
@@ -573,14 +581,11 @@ impl Desktop {
             project: p.to_string(),
             key: key.to_string(),
             was: row_was(&self.renames, key, &label),
-            card: hovered.then(|| {
-                let cards = self.tree_cards(p, key, cx);
-                CardFrame {
-                    pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
-                    when: facts::last_moved(&cards),
-                    ticket: crate::board::origin::tree_ticket_line(&self.agents, key),
-                    facts: if self.has_rail() { vec![] } else { self.tree_facts(p, row, cards, cx) },
-                }
+            card: hovered.then(|| CardFrame {
+                machine: self.machine_mark(p),
+                pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
+                when: last_moved(&self.tree_cards(p, key, cx), now_ms()),
+                ticket: crate::board::origin::tree_ticket_line(&self.agents, key),
             }),
             label,
             tip: row.tip.clone(),
@@ -645,7 +650,7 @@ fn with_sub(label: AnyElement, sub: Option<String>, editing: bool) -> AnyElement
 
 #[cfg(test)]
 mod tests {
-    use super::{ProjectRow, in_tree, lead_stop, lead_width, row_of, setting_up, sweep_base, tree_label};
+    use super::{ProjectRow, in_tree, last_moved, lead_stop, lead_width, row_of, setting_up, sweep_base, tree_label};
     use crate::desktop::chrome::Layout;
     use crate::status::{self, Card};
     use agents::{Agents, Summary};
@@ -653,6 +658,15 @@ mod tests {
 
     fn card(id: &str, cwd: &str) -> Card {
         status::card(&Summary { id: id.into(), status: "idle".into(), attached: true, ..Default::default() }, cwd)
+    }
+
+    #[test]
+    fn a_hover_card_says_when_its_last_session_moved_and_nothing_for_none() {
+        let at = |at| Card { at, ..card("a", "/w") };
+        let min = 60_000;
+        assert_eq!(last_moved(&[at(min), at(10 * min), at(4 * min)], 13 * min).as_deref(), Some("3m ago"));
+        assert_eq!(last_moved(&[at(0)], 13 * min), None);
+        assert_eq!(last_moved(&[], 13 * min), None);
     }
 
     fn ids(cards: Vec<Card>) -> Vec<String> {

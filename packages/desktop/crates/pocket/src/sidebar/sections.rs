@@ -8,7 +8,6 @@ use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
 use crate::sidebar::recency::Key;
 use crate::sidebar::rename::rename_field;
-use crate::sidebar::tree_card::project_row;
 use crate::sidebar::{ProjectRow, Sidebar, rolled, rolled_state, tree_label, tree_place};
 use crate::status::{Card, Status};
 use gpui_kit::component::input::InputState;
@@ -169,7 +168,7 @@ impl Desktop {
         rows
     }
 
-    pub(super) fn shown_checkouts(&self, id: &str) -> impl Iterator<Item = &String> {
+    fn shown_checkouts(&self, id: &str) -> impl Iterator<Item = &String> {
         self.aside.merges.checkouts(id).iter().filter(|c| self.aside.machines.shown().admits_key(c))
     }
 
@@ -481,7 +480,6 @@ impl Desktop {
             flashed: self.aside.flashed.lit(p, Instant::now()),
             section,
             manual: self.store.sections.sort == Sort::Manual && !self.by_recency(),
-            card: self.sidebar.read(cx).hover.shows(&project_row(p)).filter(|_| self.by_recency()).map(|_| Box::new(self.project_row_card(p, cx))),
             rows,
         }
     }

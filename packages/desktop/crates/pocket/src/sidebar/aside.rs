@@ -1,10 +1,9 @@
-use super::facts::Fact;
 use super::fold;
 use super::rail::{Rail, bottom_bar};
 use super::reorder::{DragRow, List, Size};
 use super::row_menu::{MenuEvent, MenuFrame, menu_button, open_on_right_click};
 use super::sections::{Section, emoji_mark, lane_name, section_head};
-use super::tree_card::{self, WAIT, project_row};
+use super::tree_card::{self, WAIT};
 use super::{Kind, Sidebar, done_name, row_name, with_sub};
 use crate::desktop::chrome::{Column, RailToggle, RowMenu, drag_area, id, seam_grip};
 use crate::desktop::chrome::{HEADER, TOGGLE};
@@ -42,8 +41,6 @@ pub(crate) struct ProjectFrame {
     pub(crate) flashed: bool,
     pub(crate) section: Section,
     pub(crate) manual: bool,
-    /// Shown while hovered, only in the sidebar with the bottom bar.
-    pub(crate) card: Option<Box<CardFrame>>,
     pub(crate) rows: Vec<TreeFrame>,
 }
 
@@ -84,11 +81,10 @@ pub(crate) enum RowMark {
 
 #[derive(PartialEq)]
 pub(crate) struct CardFrame {
+    pub(crate) machine: MachineMark,
     pub(crate) pr: Option<Pr>,
     pub(crate) when: Option<String>,
     pub(crate) ticket: Option<String>,
-    /// Where it is and what runs in it, which the bottom bar's sidebar says in place of the branch alone.
-    pub(crate) facts: Vec<Fact>,
 }
 
 #[derive(PartialEq)]
@@ -187,25 +183,8 @@ pub(crate) enum Body {
 
 #[derive(PartialEq)]
 pub(crate) enum ScratchRow {
-    Loose {
-        path: String,
-        title: String,
-        folder: String,
-        selected: bool,
-        state: Option<ui::State>,
-        was: Option<(String, Instant)>,
-        card: Option<CardFrame>,
-    },
-    Folder {
-        ix: usize,
-        path: String,
-        name: String,
-        selected: bool,
-        state: Option<ui::State>,
-        was: Option<(String, Instant)>,
-        renames: bool,
-        card: Option<CardFrame>,
-    },
+    Loose { path: String, title: String, folder: String, selected: bool, state: Option<ui::State>, was: Option<(String, Instant)> },
+    Folder { ix: usize, path: String, name: String, selected: bool, state: Option<ui::State>, was: Option<(String, Instant)>, renames: bool },
 }
 
 #[derive(PartialEq)]
@@ -334,44 +313,23 @@ impl Sidebar {
         .into_any_element()
     }
 
-    /// Tells the project or thread row `path` it is pointed at, and shows its card where it has one, `by_recency`.
-    /// A `collapsed` project row also previews its sessions while pointed at.
-    #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
-    fn pointed(
-        &self,
-        row: Stateful<Div>,
-        path: &str,
-        name: &str,
-        card: Option<&CardFrame>,
-        collapsed: bool,
-        rf: &AsideFrame,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let (key, path, by_recency) = (project_row(path), path.to_string(), rf.by_recency);
-        let row = if by_recency { Self::with_press(row, self.card_of(&key, name, "", card, rf.reduce_motion), cx) } else { row };
-        row.on_hover(cx.listener(move |this, over: &bool, window, cx| {
+    /// Tracks the pointer over the project or thread folder row `path`; a `collapsed` project also previews its sessions.
+    fn pointed(row: Stateful<Div>, path: &str, collapsed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let path = path.to_string();
+        row.on_hover(cx.listener(move |this, over: &bool, _, cx| {
             this.hover.point_project(&path, *over);
             if this.preview.point(&path, *over && collapsed && !cx.has_active_drag()) {
                 this.update_preview(cx);
             }
-            if by_recency {
-                this.hover_tree(&key, *over, window.mouse_position().y.into(), cx);
-            } else {
-                cx.notify();
-            }
+            cx.notify();
         }))
     }
 
     /// Shows `card` off `tree`'s row once the pointer rests there.
     fn with_card(row: Stateful<Div>, tree: &str, card: Option<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = tree.to_string();
-        Self::with_press(row, card, cx)
-            .on_hover(cx.listener(move |this, over: &bool, window, cx| this.hover_tree(&key, *over, window.mouse_position().y.into(), cx)))
-    }
-
-    /// `row` with `card` hung from it, which a press on the row hides.
-    fn with_press(row: Stateful<Div>, card: Option<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         row.relative()
+            .on_hover(cx.listener(move |this, over: &bool, window, cx| this.hover_tree(&key, *over, window.mouse_position().y.into(), cx)))
             .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 if this.hover.press() {
                     cx.notify();
@@ -380,10 +338,10 @@ impl Sidebar {
             .children(card)
     }
 
-    fn card_of(&self, row: &str, title: &str, branch: &str, card: Option<&CardFrame>, reduce_motion: bool) -> Option<Div> {
-        self.hover.shows(row).zip(card).map(|(fades, card)| {
+    fn card_for(&self, f: &TreeFrame, reduce_motion: bool) -> Option<Div> {
+        self.hover.shows(&f.key).zip(f.card.as_ref()).map(|(fades, card)| {
             let slide = self.hover.slide().filter(|_| !reduce_motion);
-            tree_card::hung(title.to_string(), branch.to_string(), card, fades && !reduce_motion, slide)
+            tree_card::hung(f.label.clone(), f.tip.clone(), card, fades && !reduce_motion, slide)
         })
     }
 
@@ -465,7 +423,7 @@ impl Sidebar {
             Some(ix) => self.holds(row, List::Trees(list.to_string()), ix, true, cx),
             None => row,
         };
-        Self::with_card(row, key, self.card_of(key, &f.label, &f.tip, f.card.as_ref(), rf.reduce_motion), cx).into_any_element()
+        Self::with_card(row, key, self.card_for(f, rf.reduce_motion), cx).into_any_element()
     }
 
     /// `p`'s block, item `at` of its section's. The last block in a box drops its rows' bottom pad, so the box's own padding is all that sits under them.
@@ -491,8 +449,7 @@ impl Sidebar {
         let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
         let (target, git) = (path.to_string(), p.git);
-        // By recency the row's card says what the project holds, so it doesn't also open a preview.
-        let collapsed = git && !p.open && rf.menu.is_none() && !rf.by_recency;
+        let collapsed = git && !p.open && rf.menu.is_none();
         let row = ui::repo_row(("aside-repo", i), chevron, &p.name, &p.mark, p.selected)
             .child(trail)
             .when(p.preview && !p.selected, |row| row.bg(FILL_2))
@@ -508,7 +465,7 @@ impl Sidebar {
                 }
             }))
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx));
-        let row = self.pointed(row, path, &p.name, p.card.as_deref(), collapsed, rf, cx);
+        let row = Self::pointed(row, path, collapsed, cx);
         let (section, manual) = (p.section, p.manual);
         let row = self.holds(row, List::Projects(section), at, manual && section != Section::Pinned, cx);
         let trees = List::Trees(path.to_string());
@@ -731,19 +688,18 @@ impl Sidebar {
         let (mut folders, mut loose) = (Vec::new(), Vec::new());
         for r in &s.rows {
             match r {
-                ScratchRow::Loose { path, title, folder, selected, state, was, card } => {
-                    let row = self.loose_row(path, title, folder, *selected, *state, was.as_ref(), rf, cx);
-                    loose.push(if rf.by_recency { self.pointed(row, path, title, card.as_ref(), false, rf, cx) } else { row }.into_any_element());
+                ScratchRow::Loose { path, title, folder, selected, state, was } => {
+                    loose.push(self.loose_row(path, title, folder, *selected, *state, was.as_ref(), rf, cx).into_any_element());
                 }
-                ScratchRow::Folder { ix, path, name, selected, state, was, renames, card } => {
+                ScratchRow::Folder { ix, path, name, selected, state, was, renames } => {
                     let row = self.scratch_row(path, name, *selected, *state, was.as_ref(), *renames, rf, cx);
                     if rf.by_recency {
                         // By recency folders and loose threads mix, and none is put in place by hand.
-                        loose.push(self.pointed(row, path, name, card.as_ref(), false, rf, cx).into_any_element());
+                        loose.push(Self::pointed(row, path, false, cx).into_any_element());
                         continue;
                     }
                     let row = self.holds(row, List::Threads, *ix, true, cx);
-                    folders.push(self.placed(self.pointed(row, path, name, None, false, rf, cx).into_any_element(), &List::Threads, *ix));
+                    folders.push(self.placed(Self::pointed(row, path, false, cx).into_any_element(), &List::Threads, *ix));
                 }
             }
         }

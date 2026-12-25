@@ -6,7 +6,6 @@ use crate::sidebar::aside::{ScratchFrame, ScratchRow};
 use crate::sidebar::fold::Fold;
 use crate::sidebar::recency::Key;
 use crate::sidebar::sections::matches;
-use crate::sidebar::tree_card::project_row;
 use crate::sidebar::{rolled_state, row_was};
 use crate::spaces::unadded;
 use crate::status::Card;
@@ -41,7 +40,6 @@ impl Desktop {
                 .enumerate()
                 .map(|(ix, p)| {
                     let selected = current.as_deref() == Some(p.as_str());
-                    let hovered = self.by_recency() && self.sidebar.read(cx).hover.shows(&project_row(p)).is_some();
                     if loose.contains(p) {
                         let cards = self.cards(p, cx);
                         let title = thread_title(&cards);
@@ -51,7 +49,6 @@ impl Desktop {
                             state: rolled_state(&cards),
                             was: row_was(&self.renames, p, &title),
                             folder: short_folder(&tilde(p)),
-                            card: hovered.then(|| self.thread_card(p, &title, cx)),
                             title,
                         }
                     } else {
@@ -63,7 +60,6 @@ impl Desktop {
                             state: rolled_state(&self.cards(p, cx)),
                             was: row_was(&self.renames, p, &name),
                             renames: self.agents.names_offered(),
-                            card: hovered.then(|| self.thread_card(p, &name, cx)),
                             name,
                         }
                     }
