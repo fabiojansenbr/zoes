@@ -455,6 +455,34 @@ func (r moveRuntime) Configure(ctx context.Context, id string, source proto.Agen
 	return r.Checkpoint(ctx, id)
 }
 
+func (r moveRuntime) PlaceName(ctx context.Context, id string) (string, error) {
+	if hosts.Tagged(id) {
+		host, agent := hosts.Untag(id)
+		hm, err := r.online(ctx, host)
+		if err != nil {
+			return "", err
+		}
+		reply, err := hm.Operation(ctx, host, ops.Msg{Op: "session.move.name", Agent: agent})
+		return reply.Text, err
+	}
+	a, err := r.ws.Agents.Get(id)
+	if err != nil {
+		return "", err
+	}
+	return r.ws.PlaceName(a), nil
+}
+
+func (r moveRuntime) NamePlace(ctx context.Context, machine, path, name string) error {
+	if machine != "" {
+		hm, err := r.online(ctx, machine)
+		if err != nil {
+			return err
+		}
+		return hm.Send(ctx, machine, map[string]any{"type": "worktree.rename", "path": path, "title": name})
+	}
+	return r.ws.Names.Rename(path, name)
+}
+
 func (r moveRuntime) Checkpoint(ctx context.Context, agent string) error {
 	if hosts.Tagged(agent) {
 		host, _ := hosts.Untag(agent)

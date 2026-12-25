@@ -695,6 +695,7 @@ func serve(sock, handed string) error {
 			a.SetPinned(pinned)
 			return nil
 		},
+		MoveName: (moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint}).PlaceName,
 		MoveCheckpoint: func(ctx context.Context) error {
 			if err := d.WaitRestored(ctx); err != nil {
 				return err

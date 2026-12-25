@@ -23,6 +23,7 @@ type Source struct {
 	Summary                                proto.AgentSummary
 	Machine, Name, Project, Asked, Replied string
 	Paths                                  []string
+	PlaceName                              string
 }
 type Runtime interface {
 	Source(context.Context, string) (Source, error)
@@ -35,6 +36,8 @@ type Runtime interface {
 	Interrupt(context.Context, string) error
 	Open(context.Context, string, string, proto.LaunchSpec) (string, error)
 	Configure(context.Context, string, proto.AgentSummary) error
+	PlaceName(ctx context.Context, agent string) (string, error)
+	NamePlace(ctx context.Context, machine, path, name string) error
 	Close(context.Context, string) error
 	Deliver(context.Context, string, string, string) error
 	Untrack(context.Context, string, string) error
@@ -450,6 +453,13 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 			return err
 		}
 		source.Summary.Access = machinepolicy.Ceiling(j.Source.Summary.Access, source.Summary.Access)
+		if source.PlaceName, err = m.runtime.PlaceName(ctx, j.View.AgentID); err != nil {
+			if hosts.Disconnected(err) {
+				return err
+			}
+			// A host older than session.move.name refuses it.
+			source.PlaceName = source.Summary.Title
+		}
 		messages, err := m.runtime.Guard(ctx, j.View.AgentID, id, "freeze")
 		if err != nil {
 			return err
@@ -707,6 +717,11 @@ func (m *Manager) openThere(ctx context.Context, j *job) error {
 		j = m.snapshot(id)
 	}
 	if j.Started == "" {
+		if j.Source.PlaceName != "" {
+			if err = m.runtime.NamePlace(ctx, j.View.MachineID, j.Placed.Path, j.Source.PlaceName); err != nil {
+				return err
+			}
+		}
 		s := j.Source.Summary
 		spec := proto.LaunchSpec{Project: j.Placed.Project, Checkout: proto.Checkout{Worktree: j.Placed.Path}, Provider: s.Provider, Model: s.Model, Effort: s.Effort, Access: s.Access, Chat: s.ChatOnly, Fork: j.Carried}
 		if j.View.SummaryOnly {

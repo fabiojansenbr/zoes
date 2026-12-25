@@ -198,6 +198,7 @@ var Needs = map[string]Scope{
 	"ops:pair.begin":              Own,
 	"ops:session.move.checkpoint": Own,
 	"ops:session.move.metadata":   Own,
+	"ops:session.move.name":       Own,
 	"ops:session.move.busy":       Own,
 	"ops:session.move.stop":       Own,
 	"ops:session.move.close":      Own,

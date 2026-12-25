@@ -185,6 +185,7 @@ type Server struct {
 	LinkTask       func(context.Context, string, []byte) ([]byte, error)
 	MoveCheckpoint func(context.Context) error
 	MoveMetadata   func(string, string, bool) error
+	MoveName       func(context.Context, string) (string, error)
 	MoveBusy       func(context.Context, string) (bool, error)
 	MoveStop       func(context.Context, string) error
 	MoveClose      func(context.Context, string) error
@@ -541,6 +542,17 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 				c.Send(Msg{Ev: "error", ID: m.ID, Error: err.Error()})
 			} else {
 				c.Send(Msg{Ev: m.Op, ID: m.ID})
+			}
+			continue
+		case "session.move.name":
+			if s.MoveName == nil {
+				c.Send(Msg{Ev: "error", ID: m.ID, Error: "Session moves aren't available"})
+				continue
+			}
+			if name, err := s.MoveName(ctx, m.Agent); err != nil {
+				c.Send(Msg{Ev: "error", ID: m.ID, Error: err.Error()})
+			} else {
+				c.Send(Msg{Ev: m.Op, ID: m.ID, Text: name})
 			}
 			continue
 		case "session.move.busy", "session.move.stop", "session.move.close":
