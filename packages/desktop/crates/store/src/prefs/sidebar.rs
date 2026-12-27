@@ -42,9 +42,9 @@ pub enum InboxSort {
 #[serde(rename_all = "lowercase")]
 pub enum Pages {
     /// A rail of their own at the window's left; projects list as the user sorts them.
-    #[default]
     Rail,
     /// A bar under the list; projects and their threads list by recency, those at work first.
+    #[default]
     Bottom,
 }
 
@@ -54,6 +54,8 @@ pub enum Pages {
 pub struct Sidebar {
     #[serde(deserialize_with = "crate::lenient")]
     pub pages: Pages,
+    /// Compact other projects while keeping their actionable sessions visible.
+    pub focus_projects: bool,
     #[serde(deserialize_with = "crate::lenient")]
     pub sort: SessionSort,
     pub details: Details,
@@ -79,6 +81,7 @@ impl Default for Sidebar {
     fn default() -> Self {
         Self {
             pages: Pages::default(),
+            focus_projects: true,
             sort: SessionSort::default(),
             details: Details::default(),
             jump_hints: true,
@@ -103,9 +106,9 @@ mod tests {
     }
 
     #[test]
-    fn the_page_buttons_place_is_kept_and_an_unknown_one_falls_back_to_the_rail() {
+    fn an_explicit_rail_is_kept_and_new_sidebars_use_the_bottom_bar() {
         let pages = |json: &str| serde_json::from_str::<Sidebar>(json).unwrap().pages;
-        assert_eq!([r#"{"pages":"bottom"}"#, r#"{"pages":"top"}"#, "{}"].map(pages), [Pages::Bottom, Pages::Rail, Pages::Rail]);
+        assert_eq!([r#"{"pages":"rail"}"#, r#"{"pages":"top"}"#, "{}"].map(pages), [Pages::Rail, Pages::Bottom, Pages::Bottom]);
     }
 
     #[test]

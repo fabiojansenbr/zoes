@@ -75,6 +75,10 @@ impl ProjectsHeader {
         }
     }
 
+    pub(super) fn grouped_by_project(&self) -> bool {
+        self.frame.as_ref().is_some_and(|f| f.group_by == GroupBy::Project)
+    }
+
     pub(crate) fn menu_open(&self) -> bool {
         self.add_menu || self.organize_menu.is_some()
     }
@@ -299,7 +303,8 @@ impl Render for ProjectsHeader {
             let search = icon_button_sized("aside-filter", "search", 22., TEXT_3)
                 .rounded(px(6.))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HeaderEvent::OpenFilter)));
-            section_head().pl(px(6.)).child(ui::section_label(i18n::t("Sessions")).flex_1()).child(search)
+            let title = if self.frame.as_ref().is_some_and(|f| f.sort.is_none() && f.group_by == GroupBy::Project) { "Projects" } else { "Sessions" };
+            section_head().pl(px(6.)).child(ui::section_label(i18n::t(title)).flex_1()).child(search)
         };
         header.child(self.organize_menu(cx)).child(self.add_menu(cx))
     }

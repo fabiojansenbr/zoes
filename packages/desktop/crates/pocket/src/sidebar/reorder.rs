@@ -67,7 +67,7 @@ impl List {
             List::Projects(Section::Other) => paths(other()),
             List::Trees(project) => pinned()
                 .filter_map(|i| match i {
-                    PinnedItem::Project(b) => Some(b),
+                    PinnedItem::Project(b) => Some(b.as_ref()),
                     PinnedItem::Tree { .. } => None,
                 })
                 .chain(groups().flat_map(|g| match &g.body {
@@ -99,12 +99,12 @@ pub(crate) struct Lay {
 
 fn lay(s: Section, f: &AsideFrame) -> Lay {
     let Body::Sections(b) = &f.body else { return Lay::default() };
-    let sizes = |blocks: &[ProjectFrame]| blocks.iter().map(ProjectFrame::size).collect();
+    let sizes = |blocks: &[ProjectFrame]| blocks.iter().map(|b| b.size(f.by_recency)).collect();
     match s {
         Section::Pinned => {
             let item = |i: &PinnedItem| match i {
-                PinnedItem::Project(p) => p.size(),
-                PinnedItem::Tree { row, .. } => Size { bare: if row.is_some() { ui::SIDEBAR_ROW_H } else { 0. }, pad: 0. },
+                PinnedItem::Project(p) => p.size(f.by_recency),
+                PinnedItem::Tree { row, .. } => Size { bare: row.as_ref().map_or(0., |r| r.height()), pad: 0. },
             };
             Lay { rows: b.pinned.iter().flat_map(|p| &p.items).map(item).collect(), placeholder: 0. }
         }

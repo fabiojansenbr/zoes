@@ -640,8 +640,13 @@ fn sidebar_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
 }
 
 pub fn repo_row(id: impl Into<ElementId>, chevron: Option<Stateful<Div>>, name: &str, mark: &Mark, selected: bool) -> Stateful<Div> {
+    project_row(id, chevron, name, repo_tile(mark, ROW_MARK_SIZE, false), selected)
+}
+
+/// The bottom bar's project chip keeps its colour when a different project moves above it.
+pub fn project_row(id: impl Into<ElementId>, chevron: Option<Stateful<Div>>, name: &str, tile: Div, selected: bool) -> Stateful<Div> {
     let title = div().flex_1().min_w_0().flex().items_center().child(div().min_w_0().truncate().child(name.to_string())).children(chevron);
-    sidebar_row(id, selected).child(repo_tile(mark, ROW_MARK_SIZE, false)).child(title)
+    sidebar_row(id, selected).child(tile).child(title)
 }
 
 pub fn chevron(id: impl Into<ElementId>, open: bool) -> Stateful<Div> {

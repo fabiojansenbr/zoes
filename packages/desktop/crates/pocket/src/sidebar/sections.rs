@@ -1,3 +1,4 @@
+use super::topics;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::sidebar::aside::{
@@ -228,8 +229,21 @@ impl Desktop {
             let only = if query.is_empty() {
                 None
             } else {
-                let trees: Vec<(String, String)> =
-                    self.listed_rows(p, cx).into_iter().filter(|(c, r)| !self.tree_pinned(c, &r.key)).map(|(_, r)| (r.key, r.label)).collect();
+                let trees: Vec<(String, String)> = self
+                    .listed_rows(p, cx)
+                    .into_iter()
+                    .filter(|(c, r)| !self.tree_pinned(c, &r.key))
+                    .map(|(c, r)| {
+                        let mut text = r.label;
+                        if self.by_recency() {
+                            for card in self.tree_cards(&c, &r.key, cx) {
+                                text.push(' ');
+                                text.push_str(&card.title);
+                            }
+                        }
+                        (r.key, text)
+                    })
+                    .collect();
                 Some(shown(query, &self.repo_name(p), &trees)?)
             };
             Some(Block { ix, project: p.clone(), only, named: !query.is_empty() && matches(&self.repo_name(p), query) })
@@ -248,7 +262,10 @@ impl Desktop {
                         return query.is_empty().then(|| Item::Tree { project: project.clone(), key: tree.clone() });
                     };
                     let row = self.tree_rows(project, &trees, cx).into_iter().find(|r| &r.key == tree)?;
-                    let shows = query.is_empty() || matches(&self.repo_name(project), query) || matches(&row.label, query);
+                    let shows = query.is_empty()
+                        || matches(&self.repo_name(project), query)
+                        || matches(&row.label, query)
+                        || (self.by_recency() && self.tree_cards(project, tree, cx).iter().any(|card| matches(&card.title, query)));
                     shows.then(|| Item::Tree { project: project.clone(), key: row.key })
                 }
             })
@@ -336,6 +353,7 @@ impl Desktop {
         TreeFrame {
             project: p.to_string(),
             key: p.to_string(),
+            topics: self.topics(p, &cards),
             tip: name.clone(),
             label: name,
             kind: Kind::Own,
@@ -390,7 +408,7 @@ impl Desktop {
                     .pinned
                     .iter()
                     .map(|item| match item {
-                        Item::Project(b) => PinnedItem::Project(self.project_frame(b.ix, &b.project, b.only.as_deref(), Section::Pinned, cx)),
+                        Item::Project(b) => PinnedItem::Project(Box::new(self.project_frame(b.ix, &b.project, b.only.as_deref(), Section::Pinned, cx))),
                         Item::Tree { project, key } => PinnedItem::Tree { key: key.clone(), row: self.pinned_tree_frame(project, key, cx).map(Box::new) },
                     })
                     .collect()
@@ -448,16 +466,19 @@ impl Desktop {
         let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref().is_some_and(|c| self.aside.merges.id_of(c) == p));
         let trees = self.merged_trees(p, cx);
         let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
-        let fold = ProjectRow::new(trees.as_deref(), only.is_none() && self.store.collapsed.contains(p), &setups);
+        let sidebar = self.sidebar.read(cx);
+        let recent = self.by_recency();
+        let focus = recent && self.store.sidebar.focus_projects && only.is_none();
+        let compact = focus && sidebar.expanded_project.as_deref() != Some(p);
+        let fold = ProjectRow::new(trees.as_deref(), !focus && only.is_none() && self.store.collapsed.contains(p), &setups);
         let selected = fold.selected(current.as_deref());
         let ProjectRow { git, open, setting_up } = fold;
         let lead = if open { None } else { rolled(&self.calm_cards(p, cx)).filter(|_| !setting_up) };
         let name = self.repo_name(p);
         let offline = self.shown_checkouts(p).all(|c| self.checkout_offline(c));
-        let sidebar = self.sidebar.read(cx);
         let drawn = sidebar.closing.drawn(&Fold::Project(p.to_string()), open);
         let preview = git && !drawn && sidebar.preview.path.as_deref() == Some(p);
-        let rows = if drawn || preview {
+        let mut rows: Vec<TreeFrame> = if drawn || preview || recent {
             self.listed_rows(p, cx)
                 .iter()
                 .filter(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key))
@@ -466,17 +487,50 @@ impl Desktop {
         } else {
             vec![]
         };
+        // Focusing never writes to the manual fold set. Keep every actionable session, even on a shared checkout.
+        let mut visible = open;
+        let mut latest = None;
+        if recent {
+            if !git && rows.is_empty() {
+                let row = self.folder_frame(p, cx);
+                if !row.topics.is_empty() {
+                    rows.push(row);
+                }
+            }
+            if compact && current.is_none() && !offline {
+                latest = rows.iter().flat_map(|r| &r.topics).find(|t| !t.offline).map(|t| t.agent().to_string());
+            }
+            if compact || !open {
+                rows.retain_mut(|row| {
+                    let visible = compact && row.selected;
+                    let empty = row.topics.is_empty();
+                    row.topics.retain(|t| if compact { t.visible_in_focus() } else { t.urgent() });
+                    !row.topics.is_empty() || (empty && (visible || matches!(row.mark, RowMark::Failed | RowMark::Setting)))
+                });
+            }
+            visible = !rows.is_empty();
+        }
+        let machine = if recent && !visible {
+            let mut shown = self.shown_checkouts(p);
+            shown.next().filter(|_| shown.next().is_none()).map(|c| self.space_name(&crate::spaces::space_of(c)))
+        } else {
+            None
+        };
         ProjectFrame {
             ix,
+            machine,
+            latest,
+            color: topics::accent(&name, self.store.repos.get(p).map_or(0, |r| r.color)),
             path: p.to_string(),
-            mark: self.project_mark(p, ui::mark_letter(&name)),
+            mark: self.project_mark(p, if recent { crate::util::initials(&name) } else { ui::mark_letter(&name) }),
             name,
             git,
-            open,
+            open: visible,
+            expanded: if focus { !compact } else { open },
             preview,
             setting_up,
             selected,
-            rolled: lead,
+            rolled: lead.filter(|_| !visible),
             offline,
             lit: self.sidebar.read(cx).lit(cx, p, None),
             flashed: self.aside.flashed.lit(p, Instant::now()),

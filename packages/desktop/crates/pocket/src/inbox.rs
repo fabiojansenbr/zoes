@@ -180,6 +180,8 @@ pub(crate) enum InboxEvent {
 
 pub struct Inbox {
     pub(crate) open: bool,
+    /// One session answering in place instead of showing the popover.
+    pub(crate) inline: Option<String>,
     tab: Tab,
     cards: Vec<Card>,
     observe_only: bool,
@@ -199,10 +201,11 @@ impl Inbox {
                 this.send_reply(window, cx);
             }
         });
-        Self { open: false, tab: Tab::NeedsYou, cards: Vec::new(), observe_only: false, answers: Answers::default(), replying: None, reply, _sub }
+        Self { open: false, inline: None, tab: Tab::NeedsYou, cards: Vec::new(), observe_only: false, answers: Answers::default(), replying: None, reply, _sub }
     }
 
     pub(crate) fn show(&mut self, cards: Vec<Card>, observe_only: bool, cx: &mut Context<Self>) {
+        self.inline = None;
         (self.open, self.tab, self.replying) = (true, opening_tab(&cards), None);
         self.set(cards, observe_only, cx);
     }
@@ -224,7 +227,7 @@ impl Inbox {
     }
 
     pub(crate) fn shut(&mut self, cx: &mut Context<Self>) {
-        if self.open {
+        if self.inline.take().is_some() || self.open {
             (self.open, self.replying) = (false, None);
             cx.notify();
         }
@@ -372,9 +375,22 @@ impl Desktop {
         let open = !inbox.read(cx).open;
         self.close_menus(cx);
         if open {
-            let (cards, observe_only) = (self.inbox_cards(cx), self.agents.observe_only());
+            let (cards, observe_only) = (self.inbox_cards(cx, None), self.agents.observe_only());
             inbox.update(cx, |i, cx| i.show(cards, observe_only, cx));
         }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_inline(&mut self, agent: &str, cx: &mut Context<Self>) {
+        let inbox = self.inbox(cx);
+        let close = inbox.read(cx).inline.as_deref() == Some(agent);
+        self.close_menus(cx);
+        inbox.update(cx, |i, cx| {
+            i.shut(cx);
+            if !close {
+                i.inline = Some(agent.to_string());
+            }
+        });
         cx.notify();
     }
 
@@ -382,19 +398,34 @@ impl Desktop {
         let inbox = self.inbox(cx);
         if !bell_shown(self.layout, self.screen, self.sidebar.read(cx).drawer.open) {
             inbox.update(cx, |i, cx| i.shut(cx));
+        } else if let Some(agent) = inbox.read(cx).inline.clone() {
+            let cards = self.inbox_cards(cx, Some(&agent));
+            inbox.update(cx, |i, cx| {
+                // A resolution can arrive before the new agent status. Don't replace the
+                // answered question with an unrelated terminal prompt in that gap.
+                let finished = i.card(&agent).is_some_and(|old| matches!(old.body, Body::Asks(_))) && !cards.iter().any(|c| matches!(c.body, Body::Asks(_)));
+                if self.has_rail() || finished || !cards.iter().any(|c| matches!(c.status, Status::NeedsYou | Status::Failed)) {
+                    i.shut(cx);
+                } else {
+                    i.set(cards, self.agents.observe_only(), cx);
+                }
+            });
         } else if inbox.read(cx).open {
-            let (cards, observe_only) = (self.inbox_cards(cx), self.agents.observe_only());
+            let (cards, observe_only) = (self.inbox_cards(cx, None), self.agents.observe_only());
             inbox.update(cx, |i, cx| i.set(cards, observe_only, cx));
         }
     }
 
-    fn inbox_cards(&self, cx: &App) -> Vec<Card> {
+    fn inbox_cards(&self, cx: &App, only: Option<&str>) -> Vec<Card> {
         let quiet = quiet_done(&self.agents);
         let mut cards: Vec<Card> = self
             .agents
             .list
             .iter()
             .filter_map(|a| {
+                if only.is_some_and(|id| id != a.id) {
+                    return None;
+                }
                 let status = noted(a, &quiet)?;
                 let asks = self.agents.pending.iter().filter(|p| p.agent_id == a.id).cloned().collect();
                 let path = self.project_path(&a.id, cx);

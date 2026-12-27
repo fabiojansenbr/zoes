@@ -18,6 +18,7 @@ pub(crate) mod row_menu;
 mod scratch;
 pub(crate) mod sections;
 pub(crate) mod sessions;
+mod topics;
 mod tree_card;
 
 use crate::desktop::Desktop;
@@ -208,6 +209,8 @@ pub struct Sidebar {
     pub(crate) organize: Organize,
     pub(crate) closing: Closing,
     recency: Recency,
+    /// The project temporarily opened to show its other sessions in focus mode.
+    expanded_project: Option<String>,
     /// Set only while the sidebar draws; see `Desktop::placed`.
     pub(crate) placement: RefCell<Option<Placement>>,
     frame: Option<AsideFrame>,
@@ -240,6 +243,7 @@ impl Sidebar {
             organize: Organize::default(),
             closing: Closing::default(),
             recency: Recency::default(),
+            expanded_project: None,
             placement: RefCell::default(),
             frame: None,
             lead: Glide::default().response(LEAD_RESPONSE),
@@ -270,7 +274,8 @@ impl Sidebar {
     }
 
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
-        self.rail.read(cx).update_open || self.inbox.read(cx).open || self.header.read(cx).menu_open() || self.machine_menu.read(cx).is_open()
+        let inbox = self.inbox.read(cx);
+        self.rail.read(cx).update_open || inbox.open || inbox.inline.is_some() || self.header.read(cx).menu_open() || self.machine_menu.read(cx).is_open()
     }
 
     pub(crate) fn close(&mut self, fold: Fold, cx: &mut Context<Self>) {
@@ -336,6 +341,10 @@ impl Desktop {
                 self.store.save();
             }
             HeaderEvent::FoldAll(fold) => {
+                if self.by_recency() {
+                    self.store.sidebar.focus_projects = false;
+                    self.sidebar.update(cx, |s, _| s.expanded_project = None);
+                }
                 let ids: Vec<String> = self.aside.merges.projects().iter().map(|m| m.id.clone()).collect();
                 let folds: Vec<Fold> =
                     if *fold { ids.iter().filter(|p| !self.store.collapsed.contains(*p)).cloned().map(Fold::Project).collect() } else { vec![] };
@@ -358,9 +367,30 @@ impl Desktop {
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),
+            SidebarEvent::OpenTopic(agent) => {
+                self.sidebar.update(cx, |s, _| s.expanded_project = None);
+                self.inbox(cx).update(cx, |i, cx| i.shut(cx));
+                self.focus_agent(agent, window, cx);
+            }
+            SidebarEvent::AnswerTopic(agent) => self.toggle_inline(agent, cx),
+            SidebarEvent::ToggleFocus => {
+                self.store.sidebar.focus_projects = !self.store.sidebar.focus_projects;
+                self.store.save();
+                self.sidebar.update(cx, |s, cx| {
+                    s.expanded_project = None;
+                    cx.notify();
+                });
+            }
             SidebarEvent::Bell => self.toggle_inbox(cx),
             SidebarEvent::Collapse => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
             SidebarEvent::ToggleProject(p) => {
+                if self.by_recency() && self.store.sidebar.focus_projects {
+                    self.sidebar.update(cx, |s, cx| {
+                        s.expanded_project = (s.expanded_project.as_ref() != Some(p)).then(|| p.clone());
+                        cx.notify();
+                    });
+                    return;
+                }
                 self.store.toggle(p);
                 if self.store.collapsed.contains(p) {
                     self.sidebar.update(cx, |s, cx| s.close(Fold::Project(p.clone()), cx));
@@ -442,7 +472,7 @@ impl Desktop {
 
     /// How wide the expanded sidebar is.
     pub(crate) fn aside_width(&self) -> f32 {
-        self.width(Column::Projects, 272.)
+        self.width(Column::Projects, if self.has_rail() { 272. } else { 348. })
     }
 
     /// How wide the lead column is now, as it moves between layouts; Settings, a page of its own, has none.
@@ -557,6 +587,8 @@ impl Desktop {
             toggle: title.toggle,
             pages,
             by_recency: self.by_recency(),
+            focus_projects: self.store.sidebar.focus_projects,
+            answering: self.inbox(cx).read(cx).inline.clone(),
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.has_rail(), self.store.appearance.zoom_factor()),
             tools: self
@@ -600,18 +632,17 @@ impl Desktop {
         let selected = current == Some(key);
         let hovered = self.sidebar.read(cx).hover.shows(key).is_some();
         let lit = self.sidebar.read(cx).lit(cx, self.aside.merges.id_of(p), Some(key));
+        let cards = self.tree_cards(p, key, cx);
         let base = |label: String, state, mark, pr, renames, menus, shows_pr: bool| TreeFrame {
             project: p.to_string(),
+            topics: self.topics(p, &cards),
             key: key.to_string(),
             was: row_was(&self.renames, key, &label),
-            card: hovered.then(|| {
-                let cards = self.tree_cards(p, key, cx);
-                CardFrame {
-                    pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
-                    when: facts::last_moved(&cards),
-                    ticket: crate::bots::origin::tree_ticket_line(&self.agents, key),
-                    facts: if self.has_rail() { vec![] } else { self.tree_facts(p, row, cards, cx) },
-                }
+            card: hovered.then(|| CardFrame {
+                pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
+                when: facts::last_moved(&cards),
+                ticket: crate::bots::origin::tree_ticket_line(&self.agents, key),
+                facts: if self.has_rail() { vec![] } else { self.tree_facts(p, row, cards.clone(), cx) },
             }),
             label,
             tip: row.tip.clone(),
@@ -632,7 +663,6 @@ impl Desktop {
         match row.kind {
             Kind::Worktree => {
                 let (failed, setting) = (self.creates.read(cx).failed(key), setting_up(setups, key));
-                let cards = self.tree_cards(p, key, cx);
                 let state = self.calm(p, rolled_state(&cards).filter(|_| !failed && !setting));
                 let mark = if failed {
                     RowMark::Failed
@@ -649,7 +679,6 @@ impl Desktop {
                 let own = row.kind == Kind::Own;
                 let renames = self.agents.renames_offered(key);
                 let pins = self.store.projects.iter().any(|k| k == p);
-                let cards = self.tree_cards(p, key, cx);
                 let state = self.calm(p, rolled_state(&cards));
                 let (label, sub) = match sub {
                     Some(project) if own => (project, Some(self.local_name(key))),

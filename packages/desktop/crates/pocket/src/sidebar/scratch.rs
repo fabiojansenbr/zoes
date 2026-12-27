@@ -30,7 +30,7 @@ impl Desktop {
         if self.by_recency() {
             self.sidebar.read(cx).recency.sort(&mut rows, |p| Key::Project(p.clone()));
         }
-        if filtering && rows.is_empty() {
+        if (filtering || self.by_recency()) && rows.is_empty() {
             return None;
         }
         let open = filtering || !self.store.scratch_folded;
@@ -72,7 +72,17 @@ impl Desktop {
         } else {
             vec![]
         };
-        Some(ScratchFrame { open, roll, count: rows.len(), rows: drawn })
+        let mut topics = std::collections::HashMap::new();
+        if self.by_recency() && open {
+            for path in &rows {
+                let cards = self.cards(path, cx);
+                let items = self.topics(path, &cards);
+                if !items.is_empty() {
+                    topics.insert(path.clone(), items);
+                }
+            }
+        }
+        Some(ScratchFrame { open, roll, count: rows.len(), rows: drawn, topics })
     }
 
     pub(crate) fn make_scratch_on(&self, host: Option<String>, cx: &mut Context<Self>) -> Task<Result<String, String>> {

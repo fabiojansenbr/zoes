@@ -49,6 +49,7 @@ pub(crate) enum RailEvent {
     Page(Screen),
     Settings,
     RestartToUpdate,
+    NewSession,
     ToggleSidebar,
 }
 
@@ -65,6 +66,7 @@ pub(crate) struct RailFrame {
     pub(crate) pages: Vec<(&'static str, &'static str, Screen, bool)>,
     /// Drawn as a bar under the sidebar's list, rather than as a column.
     pub(crate) bottom: bool,
+    width: f32,
     /// The sidebar toggle in the title bar's stretch above the rail, where no traffic lights hold it.
     pub(crate) toggle: Option<RailToggle>,
 }
@@ -79,7 +81,11 @@ pub(crate) fn bottom_bar(rail: &Entity<Rail>) -> AnyElement {
 
 /// A button's side in the bottom bar, so that `count` of them fit the narrowest sidebar.
 fn bar_slot(count: usize) -> f32 {
-    if count > 5 { 30. } else { NAV_SLOT }
+    match count {
+        7.. => 26.,
+        6 => 30.,
+        _ => NAV_SLOT,
+    }
 }
 
 /// The global rail at the window's left in every layout but Focus and on every screen but Settings: global pages,
@@ -175,7 +181,17 @@ impl Rail {
     }
 
     fn bar(&self, f: &RailFrame, cx: &mut Context<Self>) -> Div {
-        let side = bar_slot(1 + f.pages.len() + usize::from(f.update_ready.is_some()));
+        let n = 1 + f.pages.len() + usize::from(f.update_ready.is_some());
+        let side = bar_slot(n + 1);
+        let wide = f.width >= 154. + n as f32 * (side + 5.);
+        let new = ui::button("aside-new-session", ui::Variant::Primary, Some("plus"), if wide { i18n::t("New session") } else { "" })
+            .rounded(px(9.))
+            .h(px(side.min(32.)))
+            .px(px(if wide { 10. } else { 0. }))
+            .justify_center()
+            .when(!wide, |b| b.w(px(side)).gap_0())
+            .text_size(px(ui::SIDEBAR_META_TEXT))
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::NewSession)));
         let (pages, settings) = self.buttons(f, side, cx);
         let update = f.update_ready.as_deref().map(|version| {
             let button = self.update_button(side, cx);
@@ -193,6 +209,7 @@ impl Rail {
             .child(settings)
             .children(pages)
             .children(update)
+            .child(div().ml_auto().child(tipped(new, "New session")))
     }
 }
 
@@ -260,6 +277,7 @@ impl Desktop {
                 _ => None,
             },
             bottom: !self.has_rail(),
+            width: self.aside_width(),
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen, p.screen == Screen::Bots && needs_you)).collect(),
             toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
@@ -276,6 +294,7 @@ impl Desktop {
     pub(crate) fn on_rail_event(&mut self, _: &Entity<Rail>, ev: &RailEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             RailEvent::Page(screen) => self.toggle_screen(*screen, window, cx),
+            RailEvent::NewSession => self.start_session_action(window, cx),
             RailEvent::Settings => self.open_settings(&crate::actions::OpenSettings, window, cx),
             RailEvent::RestartToUpdate => self.restart_to_update(cx),
             RailEvent::ToggleSidebar => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
@@ -290,6 +309,6 @@ mod tests {
     #[test]
     fn every_button_the_bottom_bar_can_hold_fits_the_narrowest_sidebar() {
         // 240pt less the sidebar's padding and the bar's.
-        assert!((1..=6).all(|n| bar_slot(n) * n as f32 + 5. * (n - 1) as f32 <= 220.));
+        assert!((1..=7).all(|n| bar_slot(n) * n as f32 + 5. * (n - 1) as f32 <= 220.));
     }
 }

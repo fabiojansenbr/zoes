@@ -155,10 +155,7 @@ impl Inbox {
                 .child(i18n::t("Delegated by"))
                 .child(div().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(parent))
         });
-        let body = match self.answers.settled(c) {
-            Some(line) => settled(line),
-            None => self.ask_box(c, cx),
-        };
+        let body = self.response(c, cx);
         div()
             .id(id(format!("inbox-card:{}", c.agent)))
             .p(px(12.))
@@ -169,6 +166,13 @@ impl Inbox {
             .child(title)
             .children(via)
             .child(div().mt(px(8.)).child(body))
+    }
+
+    pub(super) fn response(&self, c: &Card, cx: &mut Context<Self>) -> Div {
+        match self.answers.settled(c) {
+            Some(line) => settled(line),
+            None => self.ask_box(c, cx),
+        }
     }
 
     fn ask_box(&self, c: &Card, cx: &mut Context<Self>) -> Div {
@@ -340,6 +344,7 @@ impl Inbox {
                 .flex()
                 .items_center()
                 .gap(px(6.))
+                .flex_wrap()
                 .child(
                     btn(id(format!("inbox-deny:{request}")), Btn::Ghost, i18n::t("Deny"))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.decide(&deny, Decision::Deny, cx))),

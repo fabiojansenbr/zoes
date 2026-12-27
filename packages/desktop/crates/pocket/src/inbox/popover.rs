@@ -31,6 +31,17 @@ fn empty(text: &'static str) -> Div {
 
 impl Render for Inbox {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(agent) = &self.inline {
+            return div()
+                .id("sidebar-reply")
+                .min_w_0()
+                .w_full()
+                .flex_none()
+                .px(px(10.))
+                .pb(px(12.))
+                .text_size(px(ui::SIDEBAR_ROW_TEXT))
+                .children(self.card(agent).map(|c| self.response(c, cx)));
+        }
         let (needs, done): (Vec<&Card>, Vec<&Card>) = self.cards.iter().partition(|c| Tab::of(c.status) == Tab::NeedsYou);
         let segment = |value, label: &'static str, n: usize| Segment { icon: None, value, label: i18n::t(label).into(), badge: Some(n.to_string()) };
         let tabs = ui::segmented(

@@ -1,0 +1,18 @@
+# The bottom bar keeps every project's place while focus changes which sessions it shows.
+fixture sessions
+env FIXTURE_ONE_SIDEBAR=1
+shot sidebar-focus
+click #aside-focus
+wait 400
+shot sidebar-all
+click #aside-focus
+inbox-cases
+wait 400
+click #topic:crash
+shot sidebar-question
+click #inbox-q-opt:inbox-crash-1:0
+wait 700
+shot sidebar-answered
+inbox-observe
+click #topic:fix
+shot sidebar-observe
