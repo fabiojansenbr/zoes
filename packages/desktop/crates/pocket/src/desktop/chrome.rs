@@ -66,6 +66,8 @@ pub enum Overlay {
     AddTo,
     /// The preview of an HTML page the agent left.
     Preview,
+    /// A file linked in chat, with the focus to restore on dismissal.
+    FilePreview(Option<FocusHandle>),
 }
 
 #[derive(Clone)]

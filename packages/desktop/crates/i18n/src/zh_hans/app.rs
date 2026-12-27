@@ -2,6 +2,8 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Check for Updates…", "检查更新…"),
     ("Services", "服务"),
     ("Quit Zoes", "退出 Zoes"),
+    ("Quit Zoes?", "退出 Zoes？"),
+    ("Your agents will keep working in the background.", "你的智能体将在后台继续运行。"),
     ("Update ready", "更新已就绪"),
     ("Later", "稍后"),
     ("Restart now", "立即重新启动"),

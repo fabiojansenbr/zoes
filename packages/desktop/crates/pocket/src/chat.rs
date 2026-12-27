@@ -97,6 +97,8 @@ pub(crate) struct ChatState {
     transcripts: HashMap<String, (String, Entity<Region>)>,
     pub(crate) composer: Entity<composer::ComposerState>,
     pub(crate) files: Option<locate::Choice>,
+    /// A newer click cancels an earlier lookup that may still be listing the repo.
+    locating: Option<Task<()>>,
     pub(crate) select: Entity<selection::Select>,
     /// The chats whose attachments are being copied to their host; each sends nothing until its copy is done.
     pub(crate) copying: HashSet<String>,
@@ -146,6 +148,7 @@ impl ChatState {
                 transcripts: HashMap::new(),
                 composer,
                 files: None,
+                locating: None,
                 select,
                 copying: HashSet::new(),
                 copied: HashMap::new(),
@@ -515,6 +518,7 @@ impl Desktop {
 
     /// Opens a page in the browser the settings pick, or a file in the preview.
     pub(super) fn chat_open(&mut self, agent: &str, link: &str, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.chats.locating = None;
         match markdown::target(link, cwd, &self.host_agents.home_of(cwd)) {
             markdown::Target::Web(url) if self.store.terminal.system_browser => cx.open_url(&url),
             markdown::Target::Web(url) => self.open_browser(Some(url), window, cx),

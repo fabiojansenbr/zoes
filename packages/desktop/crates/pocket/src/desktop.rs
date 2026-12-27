@@ -882,7 +882,7 @@ impl Render for Desktop {
         });
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
-        let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
+        let overlay = if shown { self.overlay_view(window, cx).or_else(|| self.host_finder_view(cx)) } else { None };
         let consent = shown.then(|| self.consent_view()).flatten();
         // Under the caption strip, where there is one, so whatever covers the window leaves its buttons in reach.
         let body = div()
@@ -930,6 +930,10 @@ impl Render for Desktop {
                 // The open image preview takes its own Esc.
                 if ev.keystroke.key != "escape" || this.screen == Screen::Board && this.board.read(cx).previewing_image() || this.chat_previewing_image(cx) {
                     return;
+                }
+                if matches!(this.overlay, Some(Overlay::FilePreview(_))) {
+                    this.close_overlay(window, cx);
+                    return cx.stop_propagation();
                 }
                 if this.leave_prompt_dictation(false, window, cx)
                     || this.dismiss_consent(cx)

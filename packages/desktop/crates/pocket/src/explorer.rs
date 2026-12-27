@@ -615,6 +615,35 @@ impl Desktop {
         }
     }
 
+    /// Reveal a linked directory in Files, listing its ancestors without folding already-open folders.
+    pub(crate) fn show_chat_folder(&mut self, path: String, cx: &mut Context<Self>) {
+        let path = PathBuf::from(path);
+        let Some(root) = self.explore_root(cx).map(PathBuf::from) else { return };
+        if !path.starts_with(&root) || path.components().any(|c| c == std::path::Component::ParentDir) {
+            return self.fail("Files can only show folders inside the open project.", cx);
+        }
+        self.show_panel(workspace::Panel::Files, cx);
+        self.sync_explorer(cx);
+        self.explorer.update(cx, |e, cx| {
+            e.close_preview(cx);
+            e.close_search();
+            let dirs = path.ancestors().take_while(|d| d.starts_with(&root)).map(Path::to_path_buf).collect();
+            let files = e.inputs.files.clone();
+            cx.spawn(async move |this, cx| {
+                let shown = files.clone();
+                let fresh = cx.background_spawn(async move { list_dirs(dirs, &shown) }).await;
+                _ = this.update(cx, |e, cx| {
+                    if e.inputs.root.as_deref().map(Path::new) == Some(root.as_path()) && e.inputs.files == files {
+                        e.tree.extend(fresh);
+                        e.flash_row(path, cx);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        });
+    }
+
     pub fn open_file(&mut self, path: String, pin: bool, cx: &mut Context<Self>) {
         self.open_doc(Doc::File(path), pin, cx);
     }

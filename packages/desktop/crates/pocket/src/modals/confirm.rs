@@ -535,8 +535,9 @@ impl Desktop {
     /// Ahead of the keymap: a text field behind the sheet keeps focus, and its Enter would send its draft as well.
     pub(crate) fn confirm_on_enter(cx: &mut Context<Self>) -> Subscription {
         let desktop = cx.entity().downgrade();
-        cx.intercept_keystrokes(move |ev, _, cx| {
-            if desktop.update(cx, |d, cx| d.take_enter(&ev.keystroke, cx)).unwrap_or(false) {
+        cx.intercept_keystrokes(move |ev, window, cx| {
+            // A quit prompt can sit above a pending delete. Enter must not reach it.
+            if !window.has_active_prompt() && desktop.update(cx, |d, cx| d.take_enter(&ev.keystroke, cx)).unwrap_or(false) {
                 cx.stop_propagation();
             }
         })

@@ -26,6 +26,7 @@ pub struct Files {
     #[serde(deserialize_with = "crate::lenient")]
     pub new_tabs: NewTabs,
     pub preview_tabs: bool,
+    pub chat_links_in_panel: bool,
     pub markdown_source: bool,
     pub soft_wrap: bool,
     pub line_numbers: bool,
@@ -45,6 +46,7 @@ impl Default for Files {
         Self {
             new_tabs: NewTabs::default(),
             preview_tabs: true,
+            chat_links_in_panel: false,
             markdown_source: false,
             soft_wrap: false,
             line_numbers: true,
@@ -94,6 +96,7 @@ mod tests {
     fn files_from_before_these_settings_keep_todays_editor() {
         let f: Files = serde_json::from_str("{}").unwrap();
         assert_eq!(f, Files::default());
+        assert!(!f.chat_links_in_panel);
         assert_eq!((f.soft_wrap, f.line_numbers, f.autosave, f.case_sensitive), (false, true, Autosave::Off, true));
     }
 

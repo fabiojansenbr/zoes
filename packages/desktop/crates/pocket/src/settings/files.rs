@@ -23,6 +23,15 @@ pub(super) const ROWS: &[Setting] = &[
     Setting::switch("preview-tabs", "Tabs", "Preview tabs", |s| s.files.preview_tabs, |s, on| s.files.preview_tabs = on)
         .hint("A single click opens a temporary tab; the next click replaces it"),
     Setting::choice(
+        "chat-file-links",
+        "Tabs",
+        "Open chat file links in",
+        &["Dialog", "Side panel"],
+        Look::Segmented,
+        |s| usize::from(s.files.chat_links_in_panel),
+        |s, i| s.files.chat_links_in_panel = i == 1,
+    ),
+    Setting::choice(
         "markdown",
         "Tabs",
         "Open Markdown as",

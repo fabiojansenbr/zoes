@@ -39,6 +39,15 @@ impl Fs {
         }
     }
 
+    /// Check on the machine that owns the link, never against a local path of the same name.
+    pub fn is_dir(&self, path: &str) -> bool {
+        match self {
+            Fs::Local => Path::new(path).is_dir(),
+            Fs::Remote(c) => c.stat(path).ok().flatten().is_some_and(|s| s.dir),
+            Fs::NotConnected => false,
+        }
+    }
+
     /// One folder's entries on a host, `(is_dir, key)`, filtered and sorted as `files` asks.
     pub fn list(&self, dir: &Path, files: &store::prefs::files::Files) -> io::Result<Vec<(bool, PathBuf)>> {
         let Fs::Remote(c) = self else { return Err(not_connected()) };

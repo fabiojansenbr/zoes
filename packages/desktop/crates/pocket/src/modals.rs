@@ -20,7 +20,15 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
         Overlay::Boat => agents.boat_offered(),
-        Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => true,
+        Overlay::Palette
+        | Overlay::AddRepo
+        | Overlay::Clone
+        | Overlay::More
+        | Overlay::Confirm
+        | Overlay::Handoff
+        | Overlay::AddTo
+        | Overlay::Preview
+        | Overlay::FilePreview(_) => true,
     }
 }
 
@@ -36,7 +44,8 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::Boat
         | Overlay::AddTo
         // It dims the panes around it, and a press there closes it.
-        | Overlay::Preview => true,
+        | Overlay::Preview
+        | Overlay::FilePreview(_) => true,
     }
 }
 
@@ -46,7 +55,14 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => (200, 8.),
+        Overlay::AddRepo
+        | Overlay::Clone
+        | Overlay::Confirm
+        | Overlay::PairPhone
+        | Overlay::Handoff
+        | Overlay::Boat
+        | Overlay::AddTo
+        | Overlay::FilePreview(_) => (200, 8.),
         // It grows into place itself.
         Overlay::Preview => (200, 0.),
     };
@@ -66,7 +82,7 @@ impl Desktop {
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
             Overlay::Boat => self.focus_boat(window, cx),
-            Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => {}
+            Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview | Overlay::FilePreview(_) => {}
         }
         cx.notify();
     }
@@ -79,7 +95,12 @@ impl Desktop {
             _ => {}
         }
         self.host_finder.update(cx, |f, _| f.drop_finder());
-        self.refocus(window, cx);
+        if let Some(Overlay::FilePreview(Some(focus))) = closed {
+            window.focus(&focus, cx);
+            cx.notify();
+        } else {
+            self.refocus(window, cx);
+        }
         self.tell_cloud_signed_out(cx);
     }
 
@@ -92,7 +113,7 @@ impl Desktop {
         cx.notify();
     }
 
-    pub fn overlay_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn overlay_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let o = self.overlay.clone()?;
         if o == Overlay::Palette && self.screen == Screen::Board {
             return None;
@@ -108,6 +129,7 @@ impl Desktop {
             Overlay::Boat => self.boat_view(cx),
             Overlay::AddTo => self.add_to_view(cx),
             Overlay::Preview => self.page_preview_view(cx),
+            Overlay::FilePreview(_) => self.file_dialog_view(window, cx),
         };
         let entrance = entrance(o.clone(), cx.reduce_motion() || self.capturing);
         let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }

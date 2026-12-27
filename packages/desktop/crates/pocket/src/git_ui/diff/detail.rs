@@ -4,13 +4,14 @@ use gpui_kit::*;
 use theme::*;
 use workspace::tree::{Axis, PaneId};
 
-/// The keys the Changes and Files panels keep their previews under, apart from any pane's tabs so a preview never takes over a tab.
+/// Preview keys outside the workspace tab tree, so a preview never takes over a tab.
 pub(crate) const CHANGES_PREVIEW: PaneId = PaneId::MAX;
 pub(crate) const FILES_PREVIEW: PaneId = PaneId::MAX - 1;
+pub(crate) const CHAT_FILE_PREVIEW: PaneId = PaneId::MAX - 2;
 
-/// Whether `pane` is a panel's preview, kept while no pane holds it.
+/// Whether `pane` is a preview, kept while no pane holds it.
 pub(crate) fn is_preview(pane: PaneId) -> bool {
-    pane >= FILES_PREVIEW
+    pane >= CHAT_FILE_PREVIEW
 }
 
 /// How a Changes or Files panel lays out its list and the file it previews, by its own width.
@@ -179,8 +180,6 @@ impl Head<'_> {
         });
         let x = (!narrow).then(|| {
             ui::glyph_frame("preview-close", 20., 20., 5.)
-                .hover(|s| s.bg(FILL_2))
-                .active(|s| s.bg(FILL_3))
                 .child(icon("x", 12., TEXT_2))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| close(this, window, cx)))
         });

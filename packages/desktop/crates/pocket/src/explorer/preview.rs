@@ -1,12 +1,13 @@
 mod code;
+mod dialog;
 mod markdown;
 mod video;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::empty;
+use crate::desktop::chrome::{Overlay, empty};
 use crate::explorer::mermaid::Diagrams;
 use crate::fs::fs_for;
-use crate::git_ui::diff::detail::is_preview;
+use crate::git_ui::diff::detail::{CHAT_FILE_PREVIEW as DIALOG, is_preview};
 use crate::syntax::language_for;
 use crate::util::basename;
 use code::{Mark, code_pane, gutter};
@@ -331,7 +332,7 @@ impl<V> PreviewState<V> {
     pub fn take_goto(&mut self, pane: PaneId) -> Option<(u32, u32)> {
         let f = self.pane(pane)?;
         let (path, ..) = self.goto.as_ref()?;
-        if f.file.as_ref() != Some(path) || f.code_file.as_ref() != Some(path) {
+        if pane == DIALOG || f.file.as_ref() != Some(path) || f.code_file.as_ref() != Some(path) {
             return None;
         }
         self.goto.take().map(|(_, line, column)| (line, column))
@@ -397,6 +398,10 @@ impl<V> PreviewState<V> {
 
     /// The file `pane`'s editor holds, when it has edits not yet saved.
     pub fn unsaved(&self, pane: PaneId) -> Option<String> {
+        // Reading a shared draft in the dialog must not autosave its editor on blur.
+        if pane == DIALOG {
+            return None;
+        }
         self.pane(pane)?.code_file.clone().filter(|f| self.dirty(f))
     }
 
@@ -470,7 +475,7 @@ impl Previews {
         let began = covered && !self.videos.parked;
         let freed = self.videos.show(&shown, covered);
         if covered {
-            for (pane, page) in self.videos.paned() {
+            for (pane, page) in self.videos.paned().filter(|(pane, _)| *pane != DIALOG) {
                 // Before it parks: a parked page has nothing on screen to picture.
                 if began {
                     picture(pane, page);
@@ -590,7 +595,7 @@ impl FileView {
 
     /// The pane's web page, playing its video or drawing its HTML, parked under menus and sheets.
     fn page(model: &Entity<Previews>, pane: PaneId, path: &str, failed: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (wants, parked, shot) = model.update(cx, |m, _| (m.videos.wants(pane, path), m.videos.parked, m.videos.shot(pane).cloned()));
+        let (wants, parked, shot) = model.update(cx, |m, _| (m.videos.wants(pane, path), m.videos.parked && pane != DIALOG, m.videos.shot(pane).cloned()));
         if wants {
             let (weak, path, parent) = (model.downgrade(), path.to_string(), web::Parent::of(&*window));
             // Opening a page runs the platform's message loop, which polls the app's queued tasks, so it must not happen while render holds the app.
@@ -656,6 +661,24 @@ impl FileView {
     }
 }
 
+/// The same switch sits above a dialog's content and floats over a tab's content.
+fn mode_switch<V: 'static>(model: WeakEntity<Previews>, pane: PaneId, source: bool, cx: &mut Context<V>) -> Stateful<Div> {
+    div().id("md-mode").flex_none().child(ui::segmented(
+        vec![
+            Segment { icon: None, value: false, label: "Preview".into(), badge: None },
+            Segment { icon: None, value: true, label: "Source".into(), badge: None },
+        ],
+        source,
+        true,
+        false,
+        move |_, source, cx| {
+            _ = model.update(cx, |m, cx| m.set_md_source(pane, source, cx));
+            cx.notify();
+        },
+        cx,
+    ))
+}
+
 impl Render for FileView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pane = self.pane;
@@ -667,27 +690,11 @@ impl Render for FileView {
         let (code, md, diagrams, marks) = (views.code.clone(), views.md.clone(), views.diagrams.clone(), marks.clone());
         let (renders, md_source, body, code_size, editable) = (file.markdown() || file.html(), file.md_source, m.body(pane), m.code_size, file.editable());
         let page = matches!(body, Body::Page);
-        let switch = renders.then(|| {
-            div().absolute().top(px(8.)).right(px(16.)).child(div().id("md-mode").child(ui::segmented(
-                vec![
-                    Segment { icon: None, value: false, label: "Preview".into(), badge: None },
-                    Segment { icon: None, value: true, label: "Source".into(), badge: None },
-                ],
-                md_source,
-                true,
-                false,
-                move |this: &mut Self, v, cx| {
-                    if let Some(model) = this.model.upgrade() {
-                        model.update(cx, |m, cx| m.set_md_source(pane, v, cx));
-                    }
-                    cx.notify();
-                },
-                cx,
-            )))
-        });
+        let switch =
+            (renders && pane != DIALOG).then(|| div().absolute().top(px(8.)).right(px(16.)).child(mode_switch(self.model.clone(), pane, md_source, cx)));
         let body = match body {
             Body::Markdown => Self::offers_chat(markdown_pane(&md, &diagrams, &path), cx).into_any_element(),
-            Body::Code => Self::offers_chat(code_pane(&code, marks, code_size as f32, !editable), cx).into_any_element(),
+            Body::Code => Self::offers_chat(code_pane(&code, marks, code_size as f32, pane == DIALOG || !editable), cx).into_any_element(),
             Body::Image(bytes) => frame()
                 .p(px(24.))
                 .flex()
@@ -704,6 +711,7 @@ impl Render for FileView {
             Body::Video => Self::page(&model, pane, &path, "This video can't play", window, cx),
             Body::Page => Self::page(&model, pane, &path, "This page can't show", window, cx),
             Body::Note(note) => empty(note).into_any_element(),
+            Body::Blank if pane == DIALOG => empty("Loading…").into_any_element(),
             Body::Blank => div().flex_1().into_any_element(),
         };
         let root = div().relative().flex_1().min_h_0().flex().flex_col();
@@ -749,6 +757,9 @@ impl Desktop {
     }
 
     pub fn save(&mut self, _: &crate::actions::Save, _: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.overlay, Some(Overlay::FilePreview(_))) {
+            return;
+        }
         let Some(Doc::File(path)) = self.active_doc(cx) else { return };
         self.pin_doc(&Doc::File(path.clone()), cx);
         self.save_file(path, false, cx);
@@ -804,7 +815,7 @@ impl Desktop {
     /// Parks video pages under overlays, and drops those no longer shown.
     pub(crate) fn sync_videos(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let covered = self.covers_pages(cx);
-        let shown: Vec<(PaneId, String)> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
+        let mut shown: Vec<(PaneId, String)> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
             Some(w) if !self.preview.read(cx).videos.is_empty() => w
                 .shown()
                 .into_iter()
@@ -815,8 +826,18 @@ impl Desktop {
                 .collect(),
             _ => Vec::new(),
         };
+        let dialog = matches!(self.overlay, Some(Overlay::FilePreview(_)));
         let mut asked = Vec::new();
         let freed = self.preview.update(cx, |p, _| {
+            // Dropping an overlay (even by replacing it) releases its editors and stops playback.
+            if dialog {
+                if let Some(path) = p.file(DIALOG).filter(|_| !p.videos.is_empty()) {
+                    shown.push((DIALOG, path.to_string()));
+                }
+            } else {
+                p.state.panes.remove(&DIALOG);
+                p.views.remove(&DIALOG);
+            }
             p.show_videos(&shown, covered, |pane, page| {
                 let (tx, rx) = futures::channel::oneshot::channel();
                 page.snapshot(move |tiff| _ = tx.send(tiff));

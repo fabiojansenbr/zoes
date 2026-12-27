@@ -92,7 +92,7 @@ pub fn grammar(name: &str) -> &'static str {
         | "stylelintrc" | "jshintrc" | "swcrc" | "luaurc" => "json",
         "kotlin" | "kt" | "kts" => "kotlin",
         "make" | "makefile" | "gnumakefile" | "ocamlmakefile" | "mk" | "mak" => "make",
-        "markdown" | "md" | "mdx" | "mdwn" | "mdc" => "markdown",
+        "markdown" | "md" | "mdx" | "mdwn" | "mdc" | "mdown" | "mkd" => "markdown",
         "php" | "phtml" | "phpt" => "php",
         "proto" | "protobuf" => "proto",
         "python" | "py" | "pyi" | "mpy" => "python",
@@ -254,6 +254,8 @@ mod tests {
         for (path, language) in [
             ("src/a.tsx", "tsx"),
             ("README.md", "markdown"),
+            ("guide.mdown", "markdown"),
+            ("notes.MKD", "markdown"),
             ("src/App.vue", "vue"),
             ("src/routes/+page.svelte", "svelte"),
             ("src/pages/index.astro", "astro"),
