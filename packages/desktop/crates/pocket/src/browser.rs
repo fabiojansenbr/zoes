@@ -261,6 +261,7 @@ impl Desktop {
             || self.menu_open(cx)
             || self.sidebar.read(cx).menu_at.is_some()
             || self.chat_previewing_image(cx)
+            || self.pr_previewing_image(cx)
             || self.covers_moving_panes(cx)
     }
 

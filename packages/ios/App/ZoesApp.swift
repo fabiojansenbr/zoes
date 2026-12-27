@@ -18,12 +18,19 @@ struct ZoesApp: App {
                 } else if SceneRun.demo {
                     RootView(app: delegate.demo)
                 } else {
-                    RootView(app: delegate.app)
+                    root
                 }
             #else
-                RootView(app: delegate.app)
+                root
             #endif
         }
+    }
+
+    private var root: some View {
+        RootView(app: delegate.app)
+            .onChange(of: delegate.app.hosts.isEmpty) { _, empty in
+                if !empty { Task { await delegate.registerForNotifications() } }
+            }
     }
 }
 

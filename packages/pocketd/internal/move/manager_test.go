@@ -3,8 +3,11 @@ package move
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -283,6 +286,9 @@ type threadRuntime struct {
 	source   Source
 	src, dst *Host
 	opened   []proto.LaunchSpec
+	place    string
+	placeErr error
+	named    []string
 }
 
 func (r *threadRuntime) Source(context.Context, string) (Source, error) { return r.source, nil }
@@ -298,8 +304,15 @@ func (r *threadRuntime) Boat(string) bool                                       
 func (r *threadRuntime) Busy(context.Context, string) (bool, error)                  { return false, nil }
 func (r *threadRuntime) Interrupt(context.Context, string) error                     { return nil }
 func (r *threadRuntime) Configure(context.Context, string, proto.AgentSummary) error { return nil }
-func (r *threadRuntime) Close(context.Context, string) error                         { return nil }
-func (r *threadRuntime) Untrack(context.Context, string, string) error               { return nil }
+func (r *threadRuntime) PlaceName(context.Context, string) (string, error) {
+	return r.place, r.placeErr
+}
+func (r *threadRuntime) NamePlace(_ context.Context, machine, path, name string) error {
+	r.named = append(r.named, machine+" "+path+" "+name)
+	return nil
+}
+func (r *threadRuntime) Close(context.Context, string) error           { return nil }
+func (r *threadRuntime) Untrack(context.Context, string, string) error { return nil }
 func (r *threadRuntime) Guard(context.Context, string, string, string) ([]proto.MoveHeld, error) {
 	return nil, nil
 }
@@ -364,6 +377,37 @@ func TestAThreadMovesIntoANewScratchFolderAndNeverIntoAProject(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(taken); len(entries) != 2 {
 		t.Fatal("another thread's folder touched")
+	}
+}
+
+func TestAMoveNamesTheNewFolderAsTheOldOneWas(t *testing.T) {
+	for name, c := range map[string]struct {
+		place string
+		err   error
+		want  []string
+	}{
+		"named":                      {"Fix login", nil, []string{"host /new Fix login"}},
+		"unnamed":                    {"", nil, nil},
+		"on a host too old to say":   {"", errors.New("session.move.name is not a known verb"), []string{"host /new Its title"}},
+		"on a host whose link broke": {"", io.EOF, nil},
+	} {
+		m, j := savedManager(t)
+		r := &threadRuntime{place: c.place, placeErr: c.err, source: Source{Summary: proto.AgentSummary{Cwd: "/old", Title: "Its title"}}}
+		m.runtime = r
+		j.View.MachineID, j.View.State, j.Guarded = "host", "waiting", true
+		if err := m.advance(t.Context(), j); err != nil {
+			if !errors.Is(err, c.err) || j.View.State != "waiting" {
+				t.Errorf("%s: %v in %s", name, err, j.View.State)
+			}
+			continue
+		}
+		j.View.State, j.Placed, j.ConversationDone = "opening", &Placed{Path: "/new"}, true
+		if err := m.advance(t.Context(), j); err != nil {
+			t.Fatal(err)
+		}
+		if j.View.State != "moved" || !slices.Equal(r.named, c.want) {
+			t.Errorf("%s: %s, named %q, want %q", name, j.View.State, r.named, c.want)
+		}
 	}
 }
 

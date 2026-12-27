@@ -16,7 +16,7 @@ pub(crate) mod tools;
 
 use crate::creating::{self, Creates};
 use crate::desktop::caption::{self, card_top, strip_shown};
-use crate::desktop::chrome::{drag_area, id, move_area};
+use crate::desktop::chrome::{drag_area, id, move_area, thin_drag_listener};
 use crate::glide::Glide;
 use crate::modals::more::MoreMenu;
 use crate::slide::Slide;
@@ -298,7 +298,7 @@ impl Panels {
 
     /// Worktree `tree`'s panes: all of them, or only the zoomed one.
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { side, tree, bar, fill, banner, ghost, mut draw } = frame;
+        let Frame { side, tree, bar, banner, ghost, mut draw } = frame;
         // gpui ends a drag on any mouse up, and one outside the panels never reaches the drop.
         if !cx.has_active_drag() {
             self.row = None;
@@ -309,7 +309,7 @@ impl Panels {
             let t = &self.workspaces.read(cx)[tree.as_str()].tree;
             (t.root.clone(), t.zoomed.and_then(|z| t.pane(z)).cloned())
         };
-        let card = fill.unwrap_or_else(pane_fill);
+        let card = pane_fill();
         draw.seams &= zoomed.is_none() && self.flip.is_none();
         let head = self.head(bar);
         let layout = self.workspaces.read(cx)[tree.as_str()].tree.drawn_layout(self.bounds);
@@ -331,7 +331,7 @@ impl Panels {
         .size_full();
         let marks = self.drop_marks(&tree, ghost, cx);
         // The measure goes in the card, so the panes' bounds leave out the side panel beside it.
-        shell(fill, [measure.into_any_element(), body], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
+        shell([measure.into_any_element(), body], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
             .when_some(banner, |d, banner| d.child(banner))
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<strip::DragTab>, _, cx| this.aim_tab((e.event.position.x.into(), e.event.position.y.into()), cx)),
@@ -343,12 +343,12 @@ impl Panels {
     }
 
     /// The New session form, framed as the panes are, its head floating over it without the side panel's toggle.
-    pub(crate) fn page(&mut self, mut bar: BarFrame, fill: Option<Hsla>, side: Option<AnyElement>, body: AnyElement) -> Div {
+    pub(crate) fn page(&mut self, mut bar: BarFrame, side: Option<AnyElement>, body: AnyElement) -> Div {
         let caption = bar.caption.take().map(|c| strip_end(c).into_any_element());
         let head::Head { lead, .. } = self.head(bar);
         let top = head_row(Some(lead), caption).absolute().top_0().left_0().right_0();
         let card = div().relative().size_full().flex().child(body).child(top);
-        shell(fill, [card.into_any_element()], side)
+        shell([card.into_any_element()], side)
     }
 
     fn node_view(&mut self, draw: &mut Drawing, tree: &str, node: &Node<Tab>, path: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -478,9 +478,10 @@ impl Panels {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(2.))
-            .px(px(STRIP_PAD))
-            .border_b(px(1.))
+            .gap(px(strip::GAP))
+            .when(lead.is_none(), |d| d.pl(px(TAB_INSET)))
+            .pr(px(STRIP_PAD))
+            .border_b(px(STRIP_RULE))
             .border_color(SEPARATOR)
             .children(lead)
             .child(self.strip_tabs(draw, tree, pane, faces.tabs, compact(width), window, cx))
@@ -601,8 +602,10 @@ fn empty_pane() -> Div {
         .child(i18n::t("Press + to open a panel here."))
 }
 
-/// A strip's inset from each side of its pane.
 const STRIP_PAD: f32 = 6.;
+const STRIP_RULE: f32 = 1.;
+/// Centering the tab above the bottom rule takes half its thickness off the top inset.
+const TAB_INSET: f32 = STRIP_PAD - STRIP_RULE / 2.;
 
 /// Whether the strip of a pane `width` px wide shows only its active tab's label, the rest as icons.
 fn compact(width: f32) -> bool {
@@ -640,7 +643,7 @@ pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {
     Rect { x: b.origin.x.into(), y: b.origin.y.into(), w: b.size.width.into(), h: b.size.height.into() }
 }
 
-/// A pane card's colour with no wash: none where the window's glass shows through; in dark, the window's own colour, as a wash gives it.
+/// A pane card's colour: none where the window's glass shows through; in dark, the window's own colour.
 pub(crate) fn bare_card() -> Option<Hsla> {
     (!see_through()).then(|| if is_dark() { WINDOW_SOLID.into() } else { SURFACE_SUNKEN.into() })
 }
@@ -657,7 +660,7 @@ fn head_row(lead: Option<Div>, trail: Option<AnyElement>) -> Div {
         .flex_none()
         .flex()
         .items_center()
-        .px(px(STRIP_PAD))
+        .pr(px(STRIP_PAD))
         .children(lead)
         .child(caption::drag_space(drag_area(div().flex_1().self_stretch())))
         .children(trail)
@@ -668,15 +671,33 @@ fn strip_end(caption: Div) -> Div {
     caption.self_stretch().mr(px(-STRIP_PAD))
 }
 
-/// The main area's frame: a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
-pub(crate) fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
-    div().relative().flex_1().min_h_0().flex().flex_col().when(fill.is_none(), |d| d.bg(nav_fill())).child(
+/// macOS resizes the window from its outer 3 to 4, so much less leaves nothing to move it by.
+pub(crate) const CARD_INSET: f32 = 6.;
+/// The width a page loses to its card: the inset and the border, either side.
+pub(crate) const CARD_FRAME: f32 = 2. * (CARD_INSET + 1.);
+
+fn card_grips(top: f32) -> [Div; 4] {
+    let (out, thick) = (px(-CARD_INSET), px(CARD_INSET + 1.));
+    let grip = || caption::drag_space(drag_area(div().absolute()));
+    [
+        grip().left(out).right(out).top(px(-top)).h(px(top + 1.)),
+        grip().left(out).right(out).bottom(out).h(thick),
+        grip().top_0().bottom_0().left(out).w(thick),
+        grip().top_0().bottom_0().right(out).w(thick),
+    ]
+}
+
+/// The main area's frame: a bordered card holding `card`, with `beside` to its right, the window's background showing round it. Every
+/// screen sits in it, so a page draws no frame of its own.
+pub(crate) fn shell(card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
+    let top = card_top(strip_shown(), CARD_INSET);
+    div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(nav_fill()).child(
         div()
             .relative()
             .flex_1()
             .min_h_0()
-            .m(px(8.))
-            .mt(px(card_top(strip_shown(), 8.)))
+            .m(px(CARD_INSET))
+            .mt(px(top))
             .flex()
             .child(
                 div()
@@ -684,13 +705,15 @@ pub(crate) fn shell(fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElemen
                     .size_full()
                     .flex()
                     .overflow_hidden()
-                    .when_some(fill.or_else(bare_card), |d, fill| d.bg(fill))
+                    .when_some(bare_card(), |d, fill| d.bg(fill))
                     .border_1()
                     .border_color(SEPARATOR)
                     .rounded(px(crate::desktop::chrome::CARD_RADIUS))
                     .children(card),
             )
-            .children(beside),
+            .children(beside)
+            .children(card_grips(top))
+            .child(thin_drag_listener()),
     )
 }
 

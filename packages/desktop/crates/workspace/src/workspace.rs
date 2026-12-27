@@ -328,25 +328,6 @@ impl Workspace {
         self.at += 1;
     }
 
-    /// Closes top tab `i` and hands back the tabs it held; the one after it shows, else the one before. The last top tab empties instead.
-    pub fn close_top(&mut self, i: usize) -> Vec<Tab> {
-        if i > self.others.len() {
-            return Vec::new();
-        }
-        let mut bar = self.take_bar();
-        let gone = bar.remove(i);
-        let at = if i < self.at { self.at - 1 } else { self.at };
-        self.put_bar(bar, at);
-        let tabs: Vec<Tab> = gone.panes().iter().flat_map(|p| p.tabs.clone()).collect();
-        if let Some(d) = &self.preview {
-            let tab = Tab::Doc(d.clone());
-            if tabs.contains(&tab) && self.tops().iter().all(|t| t.find(|x| *x == tab).is_none()) {
-                self.preview = None;
-            }
-        }
-        tabs
-    }
-
     /// Whether any top tab holds terminal `id`.
     pub fn holds_term(&self, id: &str) -> bool {
         self.tops().iter().any(|t| t.find(|tab| matches!(tab, Tab::Term(t) if t == id)).is_some())
@@ -756,36 +737,6 @@ mod tests {
         assert_eq!((w.at, w.holds_term("a"), w.holds_term("x")), (2, true, false));
         w.open_term("a".into(), Place::Pane(None));
         assert_eq!((w.at, shown(&w)), (0, Some(&term("a"))));
-    }
-
-    #[test]
-    fn closing_the_shown_top_tab_shows_the_one_after_it_else_before() {
-        let mut w = three();
-        assert_eq!(w.close_top(1), vec![term("b")]);
-        assert_eq!((w.at, shown(&w)), (1, Some(&term("c"))));
-        w.close_top(1);
-        assert_eq!((w.at, shown(&w)), (0, Some(&term("a"))));
-        w.close_top(0);
-        assert!(w.is_empty());
-    }
-
-    #[test]
-    fn closing_a_top_tab_keeps_the_preview_another_top_tab_still_shows() {
-        let mut w = three();
-        w.open_doc(file("/x"), false, None);
-        w.switch(0);
-        w.open_doc(file("/x"), false, None);
-        w.close_top(1);
-        assert_eq!(w.preview, Some(file("/x")));
-        w.close_top(0);
-        assert_eq!(w.preview, None);
-    }
-
-    #[test]
-    fn closing_a_hidden_top_tab_leaves_the_shown_one_shown() {
-        let mut w = three();
-        w.close_top(0);
-        assert_eq!((w.at, shown(&w)), (0, Some(&term("b"))));
     }
 
     #[test]

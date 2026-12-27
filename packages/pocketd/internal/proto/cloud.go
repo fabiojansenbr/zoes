@@ -1,8 +1,6 @@
 package proto
 
 import (
-	"slices"
-
 	"pocketd/internal/cloud"
 )
 
@@ -178,13 +176,4 @@ var cloudVerbs = map[string]verbDecoder{
 	"cloud.deleteAccount": func(fields, *ClientMessage) bool { return true },
 	"cloud.devices":       func(fields, *ClientMessage) bool { return true },
 	"cloud.revoke":        func(f fields, m *ClientMessage) bool { return f.text("deviceId", &m.DeviceID) },
-}
-
-func CloudVerbs() []string {
-	verbs := make([]string, 0, len(cloudVerbs))
-	for verb := range cloudVerbs {
-		verbs = append(verbs, verb)
-	}
-	slices.Sort(verbs)
-	return verbs
 }

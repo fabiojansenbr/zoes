@@ -21,14 +21,16 @@ struct OnboardingView: View {
     var body: some View {
         GeometryReader { screen in
             let width = screen.size.width
-            ZStack(alignment: .topTrailing) {
+            let horizontal = width >= 540 && width > screen.size.height
+            VStack(spacing: horizontal ? Space.m : Space.xl) {
                 HStack(spacing: 0) {
                     ForEach(OnboardingSlide.allCases) { slide in
-                        page(slide, live: slide == pager.slide, insets: screen.safeAreaInsets).frame(width: width).accessibilityHidden(slide != pager.slide)
+                        page(slide, live: slide == pager.slide, horizontal: horizontal).frame(width: width).accessibilityHidden(slide != pager.slide)
                     }
                 }
                 .offset(x: -width * CGFloat(pager.slide.rawValue) + drag)
                 .frame(width: width, alignment: .leading)
+                .clipped()
                 .contentShape(Rectangle())
                 // One gesture for both, as the design's: a touch that moves under 6 points is a tap, which moves on.
                 .gesture(
@@ -43,26 +45,28 @@ struct OnboardingView: View {
                             }
                         }
                 )
-                // In a stack of its own, so the button's frame is the word and not the room above it.
-                VStack {
-                    Button { turn { pager.skip() } } label: {
-                        Text("Skip").padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Palette.text2.color)
-                    .opacity(pager.isLast ? 0 : 1)
-                    .allowsHitTesting(!pager.isLast)
-                    .accessibilityHidden(pager.isLast)
-                    .animation(.easeOut(duration: 0.25), value: pager.isLast)
-                }
-                .padding(.trailing, 8)
-                .fromScreenTop(58)
+                footer.frame(maxWidth: 560)
             }
-            .overlay(alignment: .bottom) { footer.fromScreenBottom(34) }
+            .padding(.top, horizontal ? HitTarget.minimum : max(0, 96 - screen.safeAreaInsets.top))
+            .padding(.bottom, max(0, (horizontal ? Space.s : 34) - screen.safeAreaInsets.bottom))
+            .frame(maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                Button { turn { pager.skip() } } label: {
+                    Text("Skip").padding(.horizontal, 10).hitTarget()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.text2.color)
+                .opacity(pager.isLast ? 0 : 1)
+                .allowsHitTesting(!pager.isLast)
+                .accessibilityHidden(pager.isLast)
+                .animation(.easeOut(duration: 0.25), value: pager.isLast)
+                .padding(.trailing, Space.s)
+                .padding(.top, horizontal ? 0 : max(0, 52 - screen.safeAreaInsets.top))
+            }
         }
         .background(alignment: .top) {
-            DitherBackground(.onboarding(dark: scheme == .dark)).frame(height: 540).opacity(0.6).ignoresSafeArea(edges: .top)
+            DitherBackground(.onboarding(dark: scheme == .dark)).frame(height: 540).opacity(0.6).ignoresSafeArea(edges: [.top, .horizontal])
         }
         .screenBackground()
         .hidesNavigationBar()
@@ -75,18 +79,18 @@ struct OnboardingView: View {
         }
     }
 
-    /// The design measures from the screen's edges; the page starts inside the safe area, so its insets come off.
-    private func page(_ slide: OnboardingSlide, live: Bool, insets: EdgeInsets) -> some View {
-        VStack(spacing: 0) {
+    private func page(_ slide: OnboardingSlide, live: Bool, horizontal: Bool) -> some View {
+        let layout = horizontal ? AnyLayout(HStackLayout(spacing: Space.xxl)) : AnyLayout(VStackLayout(spacing: Space.l))
+        return layout {
             // The art takes the room the words leave, shrinking on a short screen and gone when too little is left.
             GeometryReader { room in
                 let scale = min(1, room.size.height / OnboardingArt.height, room.size.width / OnboardingArt.width)
                 art(slide, live: live)
-                    .scaleEffect(scale, anchor: .top)
-                    .frame(width: room.size.width, alignment: .top)
-                    .opacity(scale < 0.4 ? 0 : 1)
+                    .scaleEffect(scale)
+                    .frame(width: room.size.width, height: room.size.height)
+                    .opacity(!horizontal && scale < 0.4 ? 0 : 1)
             }
-            .padding(.top, max(0, 96 - insets.top))
+            .frame(maxHeight: OnboardingArt.height)
             VStack(spacing: 10) {
                 Text(slide.title)
                     .font(.system(size: 28, weight: .bold))
@@ -101,11 +105,12 @@ struct OnboardingView: View {
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 32)
-            .padding(.bottom, max(0, 178 - insets.bottom))
+            .frame(minWidth: horizontal ? 280 : nil, maxWidth: 340)
+            .padding(.horizontal, horizontal ? Space.s : Space.xxl)
             .accessibilityElement(children: .combine)
             .accessibilityValue("\(slide.rawValue + 1) of \(OnboardingSlide.allCases.count)")
         }
+        .frame(maxWidth: 780)
     }
 
     private func art(_ slide: OnboardingSlide, live: Bool) -> some View {

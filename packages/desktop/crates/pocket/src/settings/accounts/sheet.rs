@@ -11,7 +11,12 @@ use ui::Variant;
 /// The sheet's title, as the design words it.
 fn title(provider: &str, machine: &str, account: &str) -> String {
     let name = provider_name(provider);
-    if account.is_empty() { tf("Add a {} account on {}", &[name, machine]) } else { tf("Sign in again to {} on {}", &[name, machine]) }
+    let line = match account {
+        "" if name.starts_with(['A', 'E', 'I', 'O', 'U']) => "Add an {} account on {}",
+        "" => "Add a {} account on {}",
+        _ => "Sign in again to {} on {}",
+    };
+    tf(line, &[name, machine])
 }
 
 impl Settings {
@@ -140,13 +145,13 @@ impl Settings {
         let links = link.map(|link| {
             let copy = link.clone();
             [
-                small(id("open"), Variant::Secondary, Some("external"), t("Open again"))
+                small(id("open"), Variant::Secondary, Some("external"), t("Open link"))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&link))),
                 small(id("copy"), Variant::Ghost, Some("link"), t("Copy link"))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())))),
             ]
         });
-        // Codex signs in with a code typed into the browser, so only Claude can be handed one back.
+        // Codex signs in with a code typed into the browser, so it can't be handed one back.
         let paste = agents::providers::get(&provider).is_some_and(|b| b.pastes_code).then(|| {
             let enter = enter_visible(code_input.read(cx).value().as_ref()).then(|| {
                 let (host, provider) = (host.clone(), provider.clone());
@@ -218,6 +223,7 @@ mod tests {
     #[test]
     fn the_sheet_says_whether_it_adds_an_account_or_signs_one_in_again() {
         assert_eq!(title("claude", "This Mac", ""), "Add a Claude Code account on This Mac");
+        assert_eq!(title("antigravity", "This Mac", ""), "Add an Antigravity account on This Mac");
         assert_eq!(title("codex", "devbox", "work"), "Sign in again to Codex on devbox");
     }
 }

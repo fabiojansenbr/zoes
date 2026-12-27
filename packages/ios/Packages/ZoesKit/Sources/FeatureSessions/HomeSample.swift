@@ -77,7 +77,7 @@ enum HomeSample {
             totals: GitTotals(files: files, added: added, removed: removed, staged: 0), files: [], commits: [])
     }
 
-    static func host(empty: Bool = false) -> HostModel {
+    static func host(empty: Bool = false, droppedFor: TimeInterval? = nil) -> HostModel {
         let messages: [ServerMessage] = empty
             ? [.agentList(AgentList(agents: [])), .projectList(ProjectList(projects: []))]
             : [
@@ -85,7 +85,7 @@ enum HomeSample {
                 .worktreeNames(WorktreeNames(names: [ferry: "Local 1"])), .localList(LocalList(locals: [])), .projectList(ProjectList(projects: projects)),
                 .ghStatus(GhStatus(state: .ready)),
             ]
-        let host = HostModel.offline(hello: hello, messages: messages)
+        let host = HostModel.offline(hello: hello, messages: messages, droppedFor: droppedFor)
         guard !empty else { return host }
         host.git.take(status(walletRetry, branch: "fix/wallet-retry", files: 3, added: 45, removed: 2, ahead: 3, pushed: true))
         host.git.take(status(applePay, branch: "feat/apple-pay", files: 7, added: 312, removed: 40, ahead: 5, pushed: false))

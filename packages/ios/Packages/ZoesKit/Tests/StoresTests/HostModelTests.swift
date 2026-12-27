@@ -52,6 +52,25 @@ struct HostModelTests {
         #expect(h.link == .ended(.revoked))
     }
 
+    @Test("a retry shows until it fails, for long enough to be seen, and a cancel ends it at once")
+    func retries() async throws {
+        let h = host()
+        h.apply([.connected(Sample.hello), .closed(.retrying(seconds: 60))])
+        h.retry()
+        h.apply([.closed(.retrying(seconds: 60))])
+        #expect(h.retrying)
+        for _ in 0..<200 where h.retrying { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!h.retrying)
+        h.retry()
+        h.cancelRetry()
+        #expect(!h.retrying)
+        h.retry()
+        h.apply([.connected(Sample.hello)])
+        #expect(!h.retrying && h.link == .online)
+        h.retry()
+        #expect(!h.retrying, "a link that's up has nothing to retry")
+    }
+
     @Test("a launch that starts tells the chats, so the one whose /new asked for it lets its draft go")
     func startTellsChats() {
         let h = host()

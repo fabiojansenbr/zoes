@@ -69,11 +69,8 @@ impl Sidebar {
                 let glyph = if worktree { WORKTREE_ICON } else { LOCAL_ICON };
                 let mark = Self::tree_mark(f).unwrap_or_else(|| icon(glyph, 14., TEXT_3).into_any_element());
                 let tree = (f.kind != Kind::Own).then(|| f.key.clone());
-                ui::menu_pick(("aside-preview-session", ix), mark, &f.label, f.selected).on_click(pick(SidebarEvent::SelectTree {
-                    project: f.project.clone(),
-                    tree,
-                    progress: worktree,
-                }))
+                ui::menu_pick(("aside-preview-session", ix), mark, &f.label, f.selected)
+                    .on_click(pick(SidebarEvent::SelectTree { project: f.project.clone(), tree }))
             })
             .collect();
         let list_height = ROW * sessions.len().min(10) as f32;

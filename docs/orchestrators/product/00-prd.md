@@ -53,7 +53,7 @@
 6. **Additive protocol behind `hello.caps`.** Old clients keep working [R02 idea 02-9; C §3].
 7. **Nothing fails silently.** Every failable action returns a coded error [C §3 invariant 4].
 8. **Stable order; urgency only on attention surfaces** (D2) [UXD §1].
-9. **Local only.** No telemetry unless the user turns it on: crash reports and usage statistics are each off until opted in, and send only what `docs/TELEMETRY.md` lists. No env or raw argv on disk. Conversation text is on disk only in `state/orchestrator.db` (0600), deleted 15 days after its session closes [C §3 invariant 3].
+9. **Local only.** No telemetry before the user answers the first-run question, which opens with crash reports and usage statistics both on. Each can be turned off there or in Settings, and they send only what `docs/TELEMETRY.md` lists. No env or raw argv on disk. Conversation text is on disk only in `state/orchestrator.db` (0600), deleted 15 days after its session closes [C §3 invariant 3].
 10. **The human approves.** Agents never hold `approve` [R18 R6; C §3 invariant 1].
 11. **One look, two clients.** Desktop and phone share status words, tones and Up next ranking (D1, D39) [UXD §2.2; UXP §2.1].
 

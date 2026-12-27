@@ -49,6 +49,7 @@ var clis = func() map[string]cli {
 			m[p.ID] = specCLI{p}
 		}
 	}
+	m[providers.Antigravity.ID] = antigravity{specCLI{&providers.Antigravity}}
 	return m
 }()
 
@@ -100,11 +101,8 @@ func Piped(exe string, argv []string) []string {
 // Argv is a Session's command line. An agent run for the chat gets its
 // prompt as the first message instead. name is a new Worktree's name; without
 // one, claude's session is named after the prompt. A fork's args come first,
-// since codex forks with a subcommand. A Bot runs from b.
-func Argv(s proto.LaunchSpec, name string, args config.AgentArgs, b Bots) ([]string, *Failure) {
-	if f := b.bot(s.Provider, Chat(s), s.Bot); f != nil {
-		return nil, f
-	}
+// since codex forks with a subcommand.
+func Argv(s proto.LaunchSpec, name string, args config.AgentArgs) ([]string, *Failure) {
 	if s.Model != "" && !model.MatchString(s.Model) {
 		return nil, fail("invalid_spec", badModel)
 	}
@@ -131,20 +129,9 @@ func Argv(s proto.LaunchSpec, name string, args config.AgentArgs, b Bots) ([]str
 			return nil, f
 		}
 		if done {
-			// ACP already carries the run in chatArgv.
-			if s.Bot != nil && s.Provider == providers.Codex.ID {
-				out = append(out, state.Launch{Access: s.Access, Plan: s.Plan, Model: s.Model, Effort: s.Effort, Bot: s.Bot}.Carried()...)
-			}
 			return out, nil
 		}
 		argv = out
-	}
-	if s.Bot != nil {
-		flags, f := b.flags(s.Provider, *s.Bot, false)
-		if f != nil {
-			return nil, f
-		}
-		argv = append(argv, flags...)
 	}
 	if prompt != "" && !Chat(s) {
 		argv = append(append(argv, args.Prompt...), prompt)

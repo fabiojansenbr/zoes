@@ -252,6 +252,12 @@ public actor DaemonConnection {
         }
     }
 
+    /// Gives up the dial in flight, as if it had failed, so the backoff goes on dialing.
+    public func cancelDial() {
+        guard case .connecting = state, retry == nil else { return }
+        lost(closeCode: nil)
+    }
+
     /// Closes for good; the stream ends after `.closed(.stopped)`.
     public func stop() {
         guard !isStopped else { return }

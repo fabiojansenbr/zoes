@@ -10,6 +10,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // stat is the part of /proc/<pid>/stat this package uses.
@@ -17,7 +19,8 @@ type stat struct {
 	comm                string
 	state               byte
 	ppid, pgrp, session int
-	thread              bool // a thread's own, not its process's
+	thread              bool  // a thread's own, not its process's
+	started             int64 // in ticks since boot
 }
 
 // readStat parses /proc/<pid>/stat. comm sits in parentheses and may itself
@@ -52,6 +55,8 @@ func parseStat(b []byte) (stat, error) {
 			s.pgrp, err = strconv.Atoi(string(f))
 		case 3:
 			s.session, err = strconv.Atoi(string(f))
+		case startTime:
+			s.started, err = strconv.ParseInt(string(f), 10, 64)
 		case exitSignal:
 			s.thread = string(f) == "-1"
 		}
@@ -71,6 +76,24 @@ func parseStat(b []byte) (stat, error) {
 // exitSignal is where, counting from the state, stat has the signal a task's end sends its parent: -1 for a thread that
 // isn't its process's first, and for nothing else.
 const exitSignal = 35
+
+// startTime is where stat has when the process started, counted as exitSignal is.
+const startTime = 19
+
+// tick is USER_HZ, which is 100 on every Linux ABI that matters.
+const tick = 10 * time.Millisecond
+
+func Started(pid int) (time.Time, error) {
+	s, err := readStat(pid)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var up unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &up); err != nil {
+		return time.Time{}, err
+	}
+	return time.Now().Add(time.Duration(s.started)*tick - time.Duration(up.Nano())), nil
+}
 
 // slurp appends what the file at path holds to buf. A file of /proc is read with the three calls it takes, where
 // os.ReadFile also asks its size and offers it to the poller.

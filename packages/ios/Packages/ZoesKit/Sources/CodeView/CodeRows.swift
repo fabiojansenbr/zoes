@@ -7,6 +7,8 @@ public struct CodeRows: Sendable, Equatable {
         /// The row after a line cut short, offering the rest of it.
         public var more = false
         public var fold = false
+        /// Columns a wrapped line's later rows sit in from the code's edge.
+        public var indent = 0
 
         /// Whether the row starts its line, so it carries the line's number.
         public var first: Bool { !more && !fold && (range?.lowerBound ?? 0) == 0 }
@@ -21,27 +23,37 @@ public struct CodeRows: Sendable, Equatable {
         lines = lineCount
     }
 
-    public init(lineCount: Int, foldedBefore: Set<Int>) {
+    /// A diff's rows: `hunks` says for each hunk header whether lines are folded away above it, which takes two rows; one
+    /// without takes none.
+    public init(lineCount: Int, hunks: [Int: Bool]) {
         var rows: [Row] = []
-        rows.reserveCapacity(lineCount + foldedBefore.count)
-        for line in 0..<lineCount where !foldedBefore.isEmpty {
-            if foldedBefore.contains(line) { rows.append(Row(line: line, range: nil, fold: true)) }
-            rows.append(Row(line: line, range: nil))
+        rows.reserveCapacity(lineCount + hunks.count)
+        for line in 0..<lineCount {
+            if let folds = hunks[line] { rows += Self.fold(line, folds) } else { rows.append(Row(line: line, range: nil)) }
         }
-        wrapped = foldedBefore.isEmpty ? nil : rows
+        wrapped = rows
         lines = lineCount
+    }
+
+    private static func fold(_ line: Int, _ folds: Bool) -> [Row] {
+        folds ? Array(repeating: Row(line: line, range: nil, fold: true), count: 2) : []
     }
 
     /// Each line cut into rows of at most `columns`, after its last space when one fits. A line longer than `limit`
     /// columns stops there and gets a `more` row, unless it's in `expanded`. A wide character takes two columns.
-    public init(_ texts: [String], columns: Int, limit: Int? = CodeStyle.maxChars, expanded: Set<Int> = [], foldedBefore: Set<Int> = []) {
+    /// With `hangs`, later rows sit two columns in from where their line starts.
+    public init(_ texts: [String], columns: Int, limit: Int? = CodeStyle.maxChars, expanded: Set<Int> = [], hunks: [Int: Bool] = [:], hangs: Bool = false) {
         let columns = max(columns, 1)
         var rows: [Row] = []
         rows.reserveCapacity(texts.count)
         for (line, text) in texts.enumerated() {
-            if foldedBefore.contains(line) { rows.append(Row(line: line, range: nil, fold: true)) }
-            let cut = Self.cut(text, columns: columns, limit: expanded.contains(line) ? nil : limit)
-            for r in cut.ranges { rows.append(Row(line: line, range: r)) }
+            if let folds = hunks[line] {
+                rows += Self.fold(line, folds)
+                continue
+            }
+            let indent = hangs ? min(text.utf8.prefix { $0 == 32 || $0 == 9 }.count + 2, columns / 2) : 0
+            let cut = Self.cut(text, columns: columns, limit: expanded.contains(line) ? nil : limit, indent: indent)
+            for r in cut.ranges { rows.append(Row(line: line, range: r, indent: r.lowerBound == 0 ? 0 : indent)) }
             if cut.more { rows.append(Row(line: line, range: nil, more: true)) }
         }
         wrapped = rows
@@ -71,7 +83,7 @@ public struct CodeRows: Sendable, Equatable {
     }
 
     /// A line's rows as UTF-16 ranges, and whether it stopped at `limit` with more to show.
-    static func cut(_ text: String, columns: Int, limit: Int?) -> (ranges: [Range<Int>], more: Bool) {
+    static func cut(_ text: String, columns: Int, limit: Int?, indent: Int = 0) -> (ranges: [Range<Int>], more: Bool) {
         var ranges: [Range<Int>] = []
         var start = 0
         var at = 0
@@ -80,7 +92,7 @@ public struct CodeRows: Sendable, Equatable {
         var afterSpace: (offset: Int, used: Int)?
         func step(_ length: Int, width: Int, space: Bool) -> Bool {
             if let limit, total + width > limit { return false }
-            if used + width > columns, at > start {
+            if used + width > columns - (ranges.isEmpty ? 0 : indent), at > start {
                 let end = afterSpace.map { $0.offset > start ? $0.offset : at } ?? at
                 ranges.append(start..<end)
                 used = end == at ? 0 : used - (afterSpace?.used ?? 0)

@@ -147,11 +147,10 @@ type Agent struct {
 	contextWindow   int64
 	origin          string
 	chatOnly        bool
-	bot             *proto.Bot // never changed once set, so summaries share it
-	activity        string     // the provider's live line; each report replaces it
-	stopped         bool       // the user stopped the turn; the next one forgets it
-	refilled        bool       // stopped since the last typed prompt: Claude may have put it back in its input
-	prompted        bool       // a prompt went to claude and its turn hasn't begun
+	activity        string // the provider's live line; each report replaces it
+	stopped         bool   // the user stopped the turn; the next one forgets it
+	refilled        bool   // stopped since the last typed prompt: Claude may have put it back in its input
+	prompted        bool   // a prompt went to claude and its turn hasn't begun
 	goal            proto.Goal
 	holding         bool // the turn ended with sub-agents running on in the background, so it ends with them
 	starts          int  // the turns it began
@@ -262,6 +261,7 @@ type Restored struct {
 	Origin                                    string
 	Fallback                                  string // title until the provider names the Conversation
 	CreatedAt                                 int64
+	UpdatedAt                                 int64 // when it last moved; none is now, as for a save from before it was kept
 	Done, Failed, Pinned                      bool
 	Account                                   string
 	ChatOnly                                  bool
@@ -275,7 +275,7 @@ type Restored struct {
 func (r *Registry) Restore(x Restored, d Driver) *Agent {
 	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: &driverSlot{d}, terminal: x.Terminal,
 		conversation: x.Conversation, named: x.Named, fallback: x.Fallback, phase: cmp.Or(x.Phase, "idle"), unseenEnd: x.Done, failed: x.Failed, pinned: x.Pinned, account: x.Account, chatOnly: x.ChatOnly, attached: true,
-		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now(), remoteURL: x.RemoteURL}
+		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: cmp.Or(x.UpdatedAt, now()), remoteURL: x.RemoteURL}
 	if x.Seq > 0 {
 		a.Timeline.Continue(x.Epoch, x.Seq)
 	}
@@ -459,7 +459,6 @@ func (a *Agent) summary() proto.AgentSummary {
 		Project: a.project, ProjectID: a.projectID, Tree: a.tree, Worktree: a.worktree, MainWorktree: a.mainWorktree, Branch: a.branch,
 		TokensUsed: a.tokensUsed, ContextWindow: a.contextWindow, Origin: a.origin, Activity: a.activity, ChatOnly: a.chatOnly, Goal: a.goal,
 		Options: maps.Clone(a.options), Parent: a.parent, Relationship: a.relationship, CreatedBy: a.createdBy, Delegation: a.delegation, Recap: a.recap,
-		Bot: a.bot,
 	}
 }
 
@@ -955,9 +954,6 @@ func (a *Agent) SetOrigin(origin string) {
 
 func (a *Agent) SetChatOnly(chatOnly bool) { a.update(false, func() { a.chatOnly = chatOnly }) }
 
-// SetBot names the bot the agent runs as; nil for none.
-func (a *Agent) SetBot(b *proto.Bot) { a.update(false, func() { a.bot = b }) }
-
 func (a *Agent) SetActivity(text string) { a.update(false, func() { a.activity = text }) }
 
 // SetGoal takes the agent's /goal; the zero Goal is none, as is a met one.
@@ -983,7 +979,7 @@ func (a *Agent) Record(e timeline.Event) {
 		a.contextEcho(&e)
 		a.Timeline.StartEpoch()
 		a.update(false, func() {
-			if a.title == "" && !proto.IsBotKickoff(e.Text) {
+			if a.title == "" {
 				a.title = firstLine(e.Text)
 			}
 		})

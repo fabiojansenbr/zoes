@@ -29,7 +29,7 @@ struct PromptBubble: View {
 @MainActor
 struct BubbleBody: View {
     static let maxWidth: CGFloat = 300
-    static let lineHeight: CGFloat = 24
+    @ScaledMetric(relativeTo: .body) private var collapsedHeight = CGFloat(Bubble.collapsedLines) * CGFloat(Bubble.lineHeight)
 
     let text: String
     let images: [String]
@@ -37,7 +37,7 @@ struct BubbleBody: View {
     @State private var fullHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var collapses: Bool { fullHeight > CGFloat(Bubble.collapsedLines) * Self.lineHeight + 1 }
+    private var collapses: Bool { fullHeight > collapsedHeight + 1 }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -45,7 +45,9 @@ struct BubbleBody: View {
             if !text.isEmpty {
                 VStack(alignment: .leading, spacing: Space.s) {
                     BubbleText(text: text)
-                        .frame(maxHeight: collapses && !expanded ? CGFloat(Bubble.collapsedLines) * Self.lineHeight : nil, alignment: .top)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onHeight { fullHeight = $0 }
+                        .frame(maxHeight: expanded ? nil : collapsedHeight, alignment: .top)
                         .clipped()
                         .mask {
                             if collapses && !expanded {
@@ -54,13 +56,9 @@ struct BubbleBody: View {
                                 Color.black
                             }
                         }
-                        .background(alignment: .topLeading) {
-                            BubbleText(text: text).hidden()
-                                .onHeight { fullHeight = $0 }
-                        }
                     if collapses {
                         Button {
-                            let tween = Bubble.tween(fullHeight - CGFloat(Bubble.collapsedLines) * Self.lineHeight)
+                            let tween = Bubble.tween(fullHeight - collapsedHeight)
                             withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: tween)) {
                                 expanded.toggle()
                             }
@@ -69,7 +67,7 @@ struct BubbleBody: View {
                                 Text(expanded ? "Show less" : "Show more")
                                 Image(systemName: expanded ? "chevron.up" : "chevron.down").imageScale(.small)
                             }
-                            .font(ChatFont.caption.weight(.medium))
+                            .font(Typography.footnote.weight(.medium))
                             .foregroundStyle(Palette.text2.color)
                         }
                         .buttonStyle(.plain)
@@ -94,7 +92,7 @@ struct BubbleText: View {
         VStack(alignment: .leading, spacing: Space.s) {
             ForEach(Array(Bubble.blocks(text).enumerated()), id: \.offset) { _, block in
                 let line = Self.styled(block.segments)
-                    .lineSpacing(BubbleBody.lineHeight - 17 * 1.19)
+                    .lineSpacing(PromptStyle.lineSpacing)
                     .foregroundStyle((block.kind == .quote ? Palette.text2 : Palette.text).color)
                     .fixedSize(horizontal: false, vertical: true)
                     .promptChips(block.segments)
@@ -129,7 +127,7 @@ struct BubbleText: View {
         // Thin spaces pad the fill; they take the chip's mark so the renderer boxes them with it.
         let pad = Text(verbatim: "\u{2009}")
         let body = Text(verbatim: text)
-            .font(.system(size: kind == .chip ? PromptStyle.chipSize : PromptStyle.codeSize, weight: kind == .chip ? .medium : .regular, design: .monospaced))
+            .font(kind == .chip ? PromptStyle.chipFont : PromptStyle.codeFont)
             .foregroundStyle((kind == .chip ? Palette.accent : Palette.text).color)
         let whole = Text("\(pad)\(body)\(pad)")
         if #available(macOS 15, *) { return whole.customAttribute(BubbleChip(kind: kind)) }

@@ -1,6 +1,6 @@
 # Telemetry
 
-Zoes sends two kinds of report, crash reports and usage statistics. Each is off until the user turns it on, in the question shown once after the welcome screen or in Settings → Privacy. Closing the question with Esc or a click outside leaves both off. The choice is kept per Mac in `desktop.json` under `privacy`.
+Zoes sends two kinds of report, crash reports and usage statistics. A question shown once after the welcome screen opens with both on, and Done saves what its switches show. Nothing is sent before that, and closing it with Esc or a click outside leaves both off. Settings → Privacy changes either one later. The choice is kept per Mac in `desktop.json` under `privacy`.
 
 Zoes never sends what you type, your code, file paths, or anything from your terminals. No email, name, account or IP-based location goes with a report.
 

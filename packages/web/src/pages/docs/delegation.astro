@@ -11,7 +11,7 @@ import Docs from "../../layouts/Docs.astro";
 				<ul>
 					<li>The session must be a chat. Sessions in a terminal don't get the tools.</li>
 					<li>Claude Code and Codex chats can delegate.</li>
-					<li>Cursor CLI, Grok Build, OpenCode, fx, Hermes Agent, and Antigravity chats can delegate when the agent supports MCP servers over HTTP.</li>
+					<li>Other agents' chats can delegate when the agent supports MCP servers over HTTP.</li>
 					<li>Pi and omp can't delegate.</li>
 				</ul>
 				<p>Claude Code chats are allowed to call the tools without asking. Codex chats approve them by default.</p>
@@ -36,7 +36,7 @@ Include my uncommitted changes. Report the failing tests and the machine used.</
 
 				<h2 id="follow-delegated-sessions">Follow delegated sessions</h2>
 				<p>The parent chat shows a <strong>Delegated</strong> panel with a row for each delegated session and its status. Open a row to read that session's chat, which says <strong>Delegated by</strong> and the parent agent. The sidebar, Activity, and the command palette don't list a delegated session while its parent is listed.</p>
-				<p>When a delegated session settles, pocketd queues a message for the parent. The message names the task and tells the agent to read the result with <code>task_status</code>. If the parent is in a turn, the message waits until the turn ends. Sessions that settle before the message is sent share one message.</p>
+				<p>When a delegated session settles, pocketd queues a message for the parent. The message names each task and carries its report. <code>task_status</code> reads a report again, or in full when the message cut it short. If the parent is in a turn, a Claude Code or Codex parent gets the message while it works, and any other parent gets it when the turn ends. Sessions that settle before the message is sent share one message.</p>
 				<p>A delegated session's Done doesn't alert you or join Up next, because the parent reads the result. Its Needs you and Failed alert you like any session's. If a delegated session asks a question, the parent is told. Permission requests always come to you.</p>
 
 				<h2 id="change-the-limits">Change the limits</h2>

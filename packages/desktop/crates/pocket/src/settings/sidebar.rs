@@ -32,7 +32,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s| s.sidebar.pages as usize,
         |s, i| s.sidebar.pages = PAGES[i],
     )
-    .hint("Bottom bar moves the page buttons under the list, and lists projects by recent activity with working agents first"),
+    .hint("Bottom bar moves the page buttons under the list. Sorting by recent activity there puts working agents first"),
     Setting::choice(
         "session-sort",
         "Session list",

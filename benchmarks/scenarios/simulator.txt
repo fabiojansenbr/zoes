@@ -1,0 +1,18 @@
+# The Simulator with two emulators streaming at 60 frames a second
+fixture sessions
+devices 2
+session
+click #tools
+click #tool-7
+wait 2000
+click #device-bench-1
+click #device-bench-2
+click #devices-close
+wait 3000
+expect #sim-stage
+
+# one frame of the window
+bench
+
+# while both play
+cpu 10000

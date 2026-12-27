@@ -33,7 +33,7 @@ func (c *conn) regenerate(a *agent.Agent, id string) error {
 	}
 	// Read before the model call: the terminal may close during it and take its Local with it.
 	s := a.Summary()
-	local, ok := c.localOf(s.TerminalID)
+	local, ok := c.s.localOf(s.TerminalID)
 	if !ok {
 		// Its place is unknown without its terminal; naming only the session beats renaming the project's folder.
 		s.Tree = ""
@@ -86,13 +86,27 @@ func (c *conn) renameWorktree(path, title string) error {
 	return nil
 }
 
+func (s *Server) PlaceName(a *agent.Agent) string {
+	sum := a.Summary()
+	id, ok := s.localOf(sum.TerminalID)
+	if id != "" {
+		l, _ := s.Locals.Get(id)
+		return l.Name
+	}
+	if !ok && sum.MainWorktree {
+		// It may have run in a Local, which only its terminal knew.
+		return sum.Title
+	}
+	return s.Names.Titles()[sum.Tree]
+}
+
 // localOf is the Local the terminal id was opened in; "" in a Worktree's.
 // false when pocketd has no such terminal.
-func (c *conn) localOf(id string) (string, bool) {
-	if c.s.Terminals == nil || id == "" {
+func (s *Server) localOf(id string) (string, bool) {
+	if s.Terminals == nil || id == "" {
 		return "", false
 	}
-	if t := c.s.Terminals.Get(id); t != nil {
+	if t := s.Terminals.Get(id); t != nil {
 		return t.Info().Local, true
 	}
 	return "", false

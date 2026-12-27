@@ -1,0 +1,16 @@
+# A chat 1200 items long
+fixture chat
+chat
+chat-perf
+wait 3000
+expect #perf-1200-*
+
+# at its end
+bench
+
+# scrolling back
+bench-scroll #pane:0 0 40
+expect #chat-jump
+
+# scrolling forward
+bench-scroll #pane:0 0 -30

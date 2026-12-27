@@ -5,13 +5,8 @@ import SwiftUI
 
 extension View {
     /// The Mac in the bar's leading corner, a menu of the paired Macs to switch between and pairing another.
-    @ViewBuilder
-    func macSwitcher(app: AppModel, navigator: Navigator, shown: Bool) -> some View {
-        if shown {
-            modifier(MacSwitcher(app: app, navigator: navigator))
-        } else {
-            self
-        }
+    func macSwitcher(app: AppModel, navigator: Navigator) -> some View {
+        modifier(MacSwitcher(app: app, navigator: navigator))
     }
 }
 
@@ -24,6 +19,10 @@ private struct MacSwitcher: ViewModifier {
     func body(content: Content) -> some View {
         content.environment(\.macSwitch, MacMenu.macSwitch(app: app, navigator: navigator))
     }
+}
+
+extension AppModel {
+    var sessionHosts: [HostModel] { hosts.filter { !$0.reachability(at: .now).isFinal } }
 }
 
 enum OtherMacs {
@@ -41,10 +40,15 @@ enum MacMenu {
             let reachability = host.reachability(at: .now)
             return MacSwitch.Mac(
                 id: host.id, name: host.name, detail: detail(upNext: host.sessions.upNext.count, reachability: reachability),
-                tone: reachability.tone, current: host.id == navigator.macId)
+                tone: reachability.tone, current: !navigator.allMachines && host.id == navigator.macId)
         }
         return MacSwitch(
-            othersWaiting: OtherMacs.waiting(upNext, selected: navigator.macId), macs: macs,
+            othersWaiting: !navigator.allMachines && OtherMacs.waiting(upNext, selected: navigator.macId), macs: macs,
+            allMachines: navigator.allMachines,
+            selectAll: {
+                Haptics.tap()
+                navigator.selectAllMachines()
+            },
             select: { id in
                 Haptics.tap()
                 navigator.select(mac: id)

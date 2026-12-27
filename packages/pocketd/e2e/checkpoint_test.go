@@ -244,3 +244,17 @@ func TestRewindingACodexChatsFirstPromptRevertsItsWholeThread(t *testing.T) {
 	h.WaitScreen(term, "revert: before ")
 	promptOnceSettled(t, phone, id, "history", streamOf(id, "assistant", "echo: "), statusOf(id, "done"))
 }
+
+func TestAChatsLaunchPromptIsATurnWithItsOwnChanges(t *testing.T) {
+	h := Start(t, launchReady(""))
+	phone := h.Owner()
+	create(phone, "r1", inRepo(h, map[string]any{"chat": true, "prompt": "put-file notes.txt one"}))
+	made := reply(phone, "agent.created", "error")
+	if made.Type != "agent.created" {
+		t.Fatalf("got %s", made.Raw)
+	}
+	phone.WaitFor("the launch prompt's turn", recorded(made.AgentID))
+	if turns := turnsOf(t, phone, made.AgentID); len(turns) != 1 || turns[0].Files != 1 || turns[0].Added != 1 || turns[0].Status != "captured" {
+		t.Fatalf("turns %+v", turns)
+	}
+}

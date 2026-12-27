@@ -45,9 +45,7 @@ struct PullRequestScreen: View {
     let fix: FixContext
     /// Asks the Mac again this often while on screen; the Mac answers from its cache while that is fresh.
     var every: Duration? = .seconds(30)
-    let methodMenuOpen: Bool
     let checksOpen: Bool
-    let descriptionOpen: Bool
     /// Fixed only by gallery scenes; otherwise each redraw reads the clock, so "opened … ago" keeps up.
     let now: Int?
 
@@ -56,8 +54,8 @@ struct PullRequestScreen: View {
     init(
         store: GitHubStore, tree: String, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil,
         deleteTree: (@MainActor () -> Void)? = nil, branches: (@MainActor () async throws -> BranchList)? = nil,
-        fix: FixContext = FixContext(), every: Duration? = .seconds(30), methodMenuOpen: Bool = false,
-        checksOpen: Bool = false, descriptionOpen: Bool = false, now: Int? = nil
+        fix: FixContext = FixContext(), every: Duration? = .seconds(30),
+        checksOpen: Bool = false, now: Int? = nil
     ) {
         self.store = store
         model = store.pullRequest(tree)
@@ -68,9 +66,7 @@ struct PullRequestScreen: View {
         self.branches = branches
         self.fix = fix
         self.every = every
-        self.methodMenuOpen = methodMenuOpen
         self.checksOpen = checksOpen
-        self.descriptionOpen = descriptionOpen
         self.now = now
     }
 
@@ -83,8 +79,11 @@ struct PullRequestScreen: View {
                     UnreachableStrip { recheck() }
                 }
             }
-            .topBar { topBar }
             .navigationTitle(model.pr.map { "#\($0.number)" } ?? "Pull request")
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { navigation }
             .overlay(alignment: .bottom) {
                 if let notice = model.notice {
                     ToastBar(notice.text, actionTitle: "Undo", act: notice.undo == nil ? nil : { Task { await store.undo(model.tree) } }).disabled(mac.offline)
@@ -103,22 +102,20 @@ struct PullRequestScreen: View {
             }
     }
 
-    @ViewBuilder
-    private var topBar: some View {
-        if let pr = model.pr {
-            TopBar {
-                EmptyView()
-            } trailing: {
-                if let url = URL(string: pr.url) { OpenOnGitHub(url: url) }
+    @ToolbarContentBuilder
+    private var navigation: some ToolbarContent {
+        if let pr = model.pr, let url = URL(string: pr.url) {
+            ToolbarItem(placement: .primaryAction) {
+                Link(destination: url) {
+                    Label("Open on GitHub", systemImage: "arrow.up.right.square")
+                }
             }
-        } else {
-            TopBar {
+        } else if model.pr == nil, let branch = newPr.branch {
+            ToolbarItem(placement: .principal) {
                 TopBarTitle("Pull request") {
-                    if let branch = newPr.branch {
-                        HStack(spacing: Space.xs) {
-                            Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
-                            Text(branch).font(.system(size: 12, weight: .medium, design: .monospaced)).truncationMode(.middle)
-                        }
+                    HStack(spacing: Space.xs) {
+                        Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
+                        Text(branch).font(.caption.monospaced()).truncationMode(.middle)
                     }
                 }
             }
@@ -136,7 +133,7 @@ struct PullRequestScreen: View {
             if let pr = model.pr {
                 PullRequestCard(
                     store: store, model: model, pr: pr, mac: mac, cleanup: cleanup, deleteTree: deleteTree, fix: fix, newPr: newPr,
-                    now: now ?? Int(Date().timeIntervalSince1970), methodMenuOpen: methodMenuOpen, checksOpen: checksOpen, descriptionOpen: descriptionOpen)
+                    now: now ?? Int(Date().timeIntervalSince1970), checksOpen: checksOpen)
             }
         case .ghMissing, .ghSignedOut:
             Pullable(refresh: { await store.recheck(model.tree) }) {
@@ -165,7 +162,7 @@ struct PullRequestScreen: View {
                 PrEmpty(title: "Couldn't load the pull request", mood: .stuck, detail: error, actionTitle: "Try Again") { recheck() }
             }
         case .loading:
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).screenBackground()
+            PullRequestSkeleton(branch: newPr.branch)
         }
     }
 }

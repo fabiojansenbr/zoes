@@ -5,15 +5,17 @@ import SwiftUI
 struct CommentAvatar: View {
     let author: String
     var size: CGFloat = 24
+    @Environment(\.redactionReasons) private var redaction
 
     private nonisolated static let colours: [Token] = [0x7A6FD0, 0xC9705F, 0x4F9A82, 0xB98A3E, 0x5F89C9, 0xAD6896].map { .fixed($0 << 8 | 0xFF) }
 
     var body: some View {
-        Text(Self.initials(author))
+        let placeholder = redaction.contains(.placeholder)
+        Text(placeholder ? "" : Self.initials(author))
             .font(.system(size: size * 0.42, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Self.colour(author).color, in: Circle())
+            .background(placeholder ? Palette.text.color.opacity(0.12) : Self.colour(author).color, in: Circle())
             .accessibilityHidden(true)
     }
 

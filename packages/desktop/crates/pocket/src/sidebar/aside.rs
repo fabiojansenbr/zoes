@@ -1,12 +1,11 @@
-use super::facts::Fact;
 use super::fold;
 use super::rail::{Rail, bottom_bar};
 use super::reorder::{DragRow, List, Size};
 use super::row_menu::{MenuEvent, MenuFrame, menu_button, open_on_right_click};
 use super::sections::{Section, emoji_mark, lane_name, section_head};
 use super::topics;
-use super::tree_card::{self, WAIT, project_row};
-use super::{Kind, Sidebar, done_name, row_name, with_sub};
+use super::tree_card::{self, WAIT};
+use super::{Kind, Sidebar, done_name, row_name, with_sub, with_under};
 use crate::desktop::chrome::{Column, RailToggle, RowMenu, drag_area, id, seam_grip};
 use crate::desktop::chrome::{HEADER, TOGGLE};
 use crate::inbox::{Inbox, hung};
@@ -48,8 +47,6 @@ pub(crate) struct ProjectFrame {
     pub(crate) flashed: bool,
     pub(crate) section: Section,
     pub(crate) manual: bool,
-    /// Shown while hovered, only in the sidebar with the bottom bar.
-    pub(crate) card: Option<Box<CardFrame>>,
     pub(crate) rows: Vec<TreeFrame>,
 }
 
@@ -90,12 +87,10 @@ pub(crate) enum RowMark {
 
 #[derive(PartialEq)]
 pub(crate) struct CardFrame {
+    pub(crate) machine: MachineMark,
     pub(crate) pr: Option<Pr>,
     pub(crate) when: Option<String>,
-    /// The ticket that runs in the tree, with the bot that filed it.
     pub(crate) ticket: Option<String>,
-    /// Where it is and what runs in it, which the bottom bar's sidebar says in place of the branch alone.
-    pub(crate) facts: Vec<Fact>,
 }
 
 #[derive(PartialEq)]
@@ -113,9 +108,10 @@ pub(crate) struct TreeFrame {
     pub(crate) state: Option<ui::State>,
     pub(crate) mark: RowMark,
     pub(crate) pr: Option<(&'static str, Token)>,
+    pub(crate) under: Option<String>,
     pub(crate) diff: Option<(usize, usize)>,
-    /// Whether a Bot's session runs in this checkout, which marks its row.
-    pub(crate) bot: bool,
+    /// How long ago its sessions last moved, as "5m". In the frame as text, so the row redraws when it changes.
+    pub(crate) age: Option<String>,
     pub(crate) was: Option<(String, Instant)>,
     pub(crate) lit: bool,
     pub(crate) renames: bool,
@@ -197,25 +193,8 @@ pub(crate) enum Body {
 
 #[derive(PartialEq)]
 pub(crate) enum ScratchRow {
-    Loose {
-        path: String,
-        title: String,
-        folder: String,
-        selected: bool,
-        state: Option<ui::State>,
-        was: Option<(String, Instant)>,
-        card: Option<CardFrame>,
-    },
-    Folder {
-        ix: usize,
-        path: String,
-        name: String,
-        selected: bool,
-        state: Option<ui::State>,
-        was: Option<(String, Instant)>,
-        renames: bool,
-        card: Option<CardFrame>,
-    },
+    Loose { path: String, title: String, folder: String, selected: bool, state: Option<ui::State>, was: Option<(String, Instant)> },
+    Folder { ix: usize, path: String, name: String, selected: bool, state: Option<ui::State>, was: Option<(String, Instant)>, renames: bool },
 }
 
 #[derive(PartialEq)]
@@ -258,8 +237,6 @@ pub(crate) struct AsideFrame {
     pub(crate) update: Update,
     pub(crate) star: Option<Entity<Star>>,
     pub(crate) menu: Option<MenuFrame>,
-    /// Bots shows its list in the aside's place: only the aside's stretch of the title bar is drawn, over the list.
-    pub(crate) head_only: bool,
 }
 
 #[derive(Clone)]
@@ -269,7 +246,7 @@ pub(crate) enum SidebarEvent {
     OpenTopic(String),
     AnswerTopic(String),
     Collapse,
-    SelectTree { project: String, tree: Option<String>, progress: bool },
+    SelectTree { project: String, tree: Option<String> },
     NewPlace(String),
     ToggleProject(String),
     OpenChanges,
@@ -352,44 +329,23 @@ impl Sidebar {
         .into_any_element()
     }
 
-    /// Tells the project or thread row `path` it is pointed at, and shows its card where it has one, `by_recency`.
-    /// A `collapsed` project row also previews its sessions while pointed at.
-    #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
-    fn pointed(
-        &self,
-        row: Stateful<Div>,
-        path: &str,
-        name: &str,
-        card: Option<&CardFrame>,
-        collapsed: bool,
-        rf: &AsideFrame,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let (key, path, by_recency) = (project_row(path), path.to_string(), rf.by_recency);
-        let row = if by_recency { Self::with_press(row, self.card_of(&key, name, "", card, rf.reduce_motion), cx) } else { row };
-        row.on_hover(cx.listener(move |this, over: &bool, window, cx| {
+    /// Tracks the pointer over the project or thread folder row `path`; a `collapsed` project also previews its sessions.
+    fn pointed(row: Stateful<Div>, path: &str, collapsed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let path = path.to_string();
+        row.on_hover(cx.listener(move |this, over: &bool, _, cx| {
             this.hover.point_project(&path, *over);
             if this.preview.point(&path, *over && collapsed && !cx.has_active_drag()) {
                 this.update_preview(cx);
             }
-            if by_recency {
-                this.hover_tree(&key, *over, window.mouse_position().y.into(), cx);
-            } else {
-                cx.notify();
-            }
+            cx.notify();
         }))
     }
 
     /// Shows `card` off `tree`'s row once the pointer rests there.
     fn with_card(row: Stateful<Div>, tree: &str, card: Option<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = tree.to_string();
-        Self::with_press(row, card, cx)
-            .on_hover(cx.listener(move |this, over: &bool, window, cx| this.hover_tree(&key, *over, window.mouse_position().y.into(), cx)))
-    }
-
-    /// `row` with `card` hung from it, which a press on the row hides.
-    fn with_press(row: Stateful<Div>, card: Option<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         row.relative()
+            .on_hover(cx.listener(move |this, over: &bool, window, cx| this.hover_tree(&key, *over, window.mouse_position().y.into(), cx)))
             .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 if this.hover.press() {
                     cx.notify();
@@ -398,10 +354,10 @@ impl Sidebar {
             .children(card)
     }
 
-    fn card_of(&self, row: &str, title: &str, branch: &str, card: Option<&CardFrame>, reduce_motion: bool) -> Option<Div> {
-        self.hover.shows(row).zip(card).map(|(fades, card)| {
+    fn card_for(&self, f: &TreeFrame, reduce_motion: bool) -> Option<Div> {
+        self.hover.shows(&f.key).zip(f.card.as_ref()).map(|(fades, card)| {
             let slide = self.hover.slide().filter(|_| !reduce_motion);
-            tree_card::hung(title.to_string(), branch.to_string(), card, fades && !reduce_motion, slide)
+            tree_card::hung(f.label.clone(), f.tip.clone(), card, fades && !reduce_motion, slide)
         })
     }
 
@@ -468,20 +424,23 @@ impl Sidebar {
                     } else {
                         line
                     };
-                    let card = if rf.answering.is_none() { self.card_of(key, &f.label, &f.tip, f.card.as_ref(), rf.reduce_motion) } else { None };
+                    let card = if rf.answering.is_none() { self.card_for(f, rf.reduce_motion) } else { None };
                     Self::with_card(line, key, card, cx)
                 } else {
                     line
                 };
                 topics = topics.child(line);
             }
+            if let Some(ix) = at.filter(|_| !rf.by_recency && f.sub.is_none()) {
+                topics = self.holds(topics, List::Trees(list.to_string()), ix, true, cx);
+            }
             return topics.into_any_element();
         }
         let mark = Self::tree_mark(f);
-        let label = with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key));
+        let label = with_under(with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key)), f.under.clone());
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on(key);
         let button = menu_button(key, menu.clone(), rf.menu.as_ref(), f.renames, Self::send, cx);
-        let bot = f.bot.then(|| icon("bot", 13., TEXT_3).into_any_element());
+        let age = f.age.clone().map(|age| div().flex_none().text_size(px(ui::SIDEBAR_META_TEXT)).text_color(TEXT_3).child(age).into_any_element());
         let trail = if worktree {
             let diff = f.diff.map(|(added, removed)| {
                 ui::meta_diff(added, removed, ui::SIDEBAR_META_TEXT)
@@ -489,13 +448,14 @@ impl Sidebar {
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenChanges)))
                     .into_any_element()
             });
-            Some(ui::row_trail(beside(bot, diff), vec![button], open))
+            Some(ui::row_trail(beside(diff, age), vec![button], open))
         } else {
-            (f.menus || f.bot).then(|| ui::row_trail(bot, vec![button], open))
+            (f.menus || age.is_some()).then(|| ui::row_trail(age, vec![button], open))
         };
         let glyph = if worktree { WORKTREE_ICON } else { LOCAL_ICON };
         let (target, path, renames, kind) = (f.project.clone(), f.key.clone(), f.renames, f.kind);
         let row = ui::worktree_row(id(format!("aside-tree:{key}")), glyph, label, f.selected, mark)
+            .h(px(f.height()))
             .children(trail)
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 // The rename input sits inside the row; its clicks must not restart or leave it.
@@ -506,7 +466,7 @@ impl Sidebar {
                     return cx.emit(SidebarEvent::Rename(path.clone()));
                 }
                 let tree = (kind != Kind::Own).then(|| path.clone());
-                cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree, progress: kind == Kind::Worktree });
+                cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree });
             }))
             .when(f.sub.is_some() && at.is_none(), |row| row.pl(px(6.)))
             .when(f.lit, |row| row.bg(FILL_3))
@@ -516,7 +476,7 @@ impl Sidebar {
             Some(ix) => self.holds(row, List::Trees(list.to_string()), ix, true, cx),
             None => row,
         };
-        Self::with_card(row, key, self.card_of(key, &f.label, &f.tip, f.card.as_ref(), rf.reduce_motion), cx).into_any_element()
+        Self::with_card(row, key, self.card_for(f, rf.reduce_motion), cx).into_any_element()
     }
 
     /// `p`'s block, item `at` of its section's. The last block in a box drops its rows' bottom pad, so the box's own padding is all that sits under them.
@@ -556,10 +516,10 @@ impl Sidebar {
         let mark = setup.or(working).or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
         let (target, expandable) = (path.to_string(), p.expandable);
-        // By recency the row's card says what the project holds, so it doesn't also open a preview.
-        let collapsed = p.git && !p.open && rf.menu.is_none() && !rf.by_recency;
-        let head_h = p.header_height(rf.by_recency);
-        let row = if rf.by_recency {
+        // In the bottom layout, even a compact project can already show its sessions.
+        let collapsed = p.git && !p.open && rf.menu.is_none() && rf.pages.is_none();
+        let head_h = p.header_height(rf.pages.is_some());
+        let row = if rf.pages.is_some() {
             ui::project_row(("aside-repo", i), chevron, &p.name, topics::chip(&p.mark, p.color), p.selected)
                 .h(px(head_h))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -586,18 +546,18 @@ impl Sidebar {
                 if expandable {
                     cx.emit(SidebarEvent::ToggleProject(target.clone()));
                 } else {
-                    cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree: None, progress: false });
+                    cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree: None });
                 }
             }))
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx));
-        let row = self.pointed(row, path, &p.name, p.card.as_deref(), collapsed, rf, cx);
+        let row = Self::pointed(row, path, collapsed, cx);
         let (section, manual) = (p.section, p.manual);
         let row = self.holds(row, List::Projects(section), at, manual && section != Section::Pinned, cx);
         let trees = List::Trees(path.to_string());
         let inline = if p.preview { &[][..] } else { &p.rows[..] };
         let out: Vec<AnyElement> = inline.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), path, rf, cx), &trees, ix)).collect();
         let bottom = if ends_box { 0. } else { ROWS_PAD };
-        let height = if out.is_empty() { 0. } else { 1. + fold::stacked(inline.iter().map(TreeFrame::height), 1.) + bottom };
+        let height = if out.is_empty() { 0. } else { rows_height(inline) + bottom };
         let rows = fold::springing(
             id(format!("aside-fold:{path}")),
             p.open,
@@ -682,12 +642,11 @@ impl Sidebar {
                 .map(|(at, item)| match item {
                     PinnedItem::Project(b) => self.project_block(b, at, Some(at) == last, rf, cx),
                     PinnedItem::Tree { key, row } => {
-                        let h = row.as_ref().map_or(ui::SIDEBAR_ROW_H, |r| r.height());
+                        let height = row.as_ref().map(|r| r.height());
                         let row = row.as_ref().map(|r| self.tree_row(r, None, "", rf, cx));
-                        let open = row.is_some();
-                        let height = if open { h } else { 0. };
-                        let row = fold::springing(id(format!("aside-pin-fold:{key}")), open, h, div().children(row)).into_any_element();
-                        (self.placed(row, &List::Projects(Section::Pinned), at), height)
+                        let shut = height.unwrap_or(ui::SIDEBAR_ROW_H);
+                        let row = fold::springing(id(format!("aside-pin-fold:{key}")), height.is_some(), shut, div().children(row)).into_any_element();
+                        (self.placed(row, &List::Projects(Section::Pinned), at), height.unwrap_or(0.))
                     }
                 })
                 .collect();
@@ -850,19 +809,18 @@ impl Sidebar {
                 continue;
             }
             match r {
-                ScratchRow::Loose { path, title, folder, selected, state, was, card } => {
-                    let row = self.loose_row(path, title, folder, *selected, *state, was.as_ref(), rf, cx);
-                    loose.push(if rf.by_recency { self.pointed(row, path, title, card.as_ref(), false, rf, cx) } else { row }.into_any_element());
+                ScratchRow::Loose { path, title, folder, selected, state, was } => {
+                    loose.push(self.loose_row(path, title, folder, *selected, *state, was.as_ref(), rf, cx).into_any_element());
                 }
-                ScratchRow::Folder { ix, path, name, selected, state, was, renames, card } => {
+                ScratchRow::Folder { ix, path, name, selected, state, was, renames } => {
                     let row = self.scratch_row(path, name, *selected, *state, was.as_ref(), *renames, rf, cx);
                     if rf.by_recency {
                         // By recency folders and loose threads mix, and none is put in place by hand.
-                        loose.push(self.pointed(row, path, name, card.as_ref(), false, rf, cx).into_any_element());
+                        loose.push(Self::pointed(row, path, false, cx).into_any_element());
                         continue;
                     }
                     let row = self.holds(row, List::Threads, *ix, true, cx);
-                    folders.push(self.placed(self.pointed(row, path, name, None, false, rf, cx).into_any_element(), &List::Threads, *ix));
+                    folders.push(self.placed(Self::pointed(row, path, false, cx).into_any_element(), &List::Threads, *ix));
                 }
             }
         }
@@ -901,7 +859,7 @@ impl Sidebar {
         let key = path.to_string();
         ui::worktree_row(id(format!("aside-tree:{path}")), "terminal", label, selected, mark)
             .pl(px(6.))
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None, progress: false })))
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None })))
     }
 
     #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
@@ -936,7 +894,7 @@ impl Sidebar {
                 if ev.click_count() > 1 && renames {
                     return cx.emit(SidebarEvent::Rename(key.clone()));
                 }
-                cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None, progress: false });
+                cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None });
             }))
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx))
     }
@@ -1037,6 +995,7 @@ impl Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.slide_rows(window, cx);
+        self.glide_list(window, cx);
         let root = div().size_full().flex().flex_col();
         let Some(f) = self.frame.as_ref() else { return root };
         // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
@@ -1054,14 +1013,14 @@ impl Render for Sidebar {
             .text_color(TEXT)
             .children(keys)
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::NewSession)));
-        let focus = (f.by_recency && !f.head_only && self.header.read(cx).grouped_by_project()).then(|| {
+        let focus = (f.pages.is_some() && self.header.read(cx).grouped_by_project()).then(|| {
             let tip = if f.focus_projects { "Show all sessions" } else { "Show current session, requests and new replies" };
             let button = slot("aside-focus", f.focus_projects, 28.)
                 .child(icon("eye", 16., TEXT_2))
                 .when(f.width >= 320., |b| b.w_auto().px(px(9.)).gap(px(6.)).text_color(TEXT_2).text_size(px(ui::SIDEBAR_META_TEXT)).child(i18n::t("Focus")));
             super::rail::tipped(button, tip).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleFocus)))
         });
-        let tools = f.tools.as_ref().filter(|t| !f.by_recency || t.inbox.is_some()).map(|t| {
+        let tools = f.tools.as_ref().filter(|t| f.pages.is_none() || t.inbox.is_some()).map(|t| {
             let bell = inbox_button("aside-inbox", 28., t.unseen, t.inbox.is_some(), cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SidebarEvent::Bell)));
             div()
                 .flex_none()
@@ -1093,10 +1052,6 @@ impl Render for Sidebar {
             .gap(px(4.))
             .children(toggle)
             .child(head);
-        if f.head_only {
-            let strip = ui::side(div()).bg(nav_fill());
-            return root.child(strip.w(px(f.width)).h(px(HEADER)).flex_none().px(px(8.)).flex().flex_col().child(top));
-        }
         let sections = match &f.body {
             Body::Empty(name) => vec![self.empty_space(name, cx)],
             Body::Sections(s) => self.sections(s, f, cx),
@@ -1105,7 +1060,6 @@ impl Render for Sidebar {
         let body = div().id("aside-repos").track_scroll(&self.reorder.projects).flex_1().min_h_0().overflow_y_scroll().flex().flex_col().child(list);
         let scratch = f.scratch.as_ref().map(|s| self.scratch_section(s, f, cx));
         let aside = ui::side(div())
-            .bg(nav_fill())
             .relative()
             .w(px(f.width))
             .flex_none()
@@ -1116,10 +1070,10 @@ impl Render for Sidebar {
             .flex()
             .flex_col()
             .child(top)
-            .when(!f.by_recency, |d| d.child(new_session))
+            .when(f.pages.is_none(), |d| d.child(new_session))
             .children(scratch)
             .child(self.header.clone())
-            .child(body)
+            .child(self.with_jump(body, cx))
             .child(self.agent_cli.clone())
             .children(self.notice(f, cx))
             .children(f.pages.as_ref().map(bottom_bar))
@@ -1141,9 +1095,20 @@ const SECTION_GAP: f32 = 1.;
 /// The pad under a project's open rows, which the last block in a box drops.
 const ROWS_PAD: f32 = 6.;
 
+/// The height of a project's open rows: top pad, rows, gaps between them.
+fn rows_height(rows: &[TreeFrame]) -> f32 {
+    1. + fold::stacked(rows.iter().map(TreeFrame::height), 1.)
+}
+
 impl TreeFrame {
     pub(super) fn height(&self) -> f32 {
-        if self.topics.is_empty() { ui::SIDEBAR_ROW_H } else { topics::HEIGHT * self.topics.len() as f32 }
+        if !self.topics.is_empty() {
+            topics::HEIGHT * self.topics.len() as f32
+        } else if self.under.is_some() {
+            ui::SIDEBAR_TWO_LINE_ROW_H
+        } else {
+            ui::SIDEBAR_ROW_H
+        }
     }
 }
 
@@ -1160,11 +1125,7 @@ impl ProjectFrame {
 
     pub(super) fn size(&self, bottom: bool) -> Size {
         let header = self.header_height(bottom);
-        if self.open && !self.rows.is_empty() {
-            Size { bare: header + 1. + fold::stacked(self.rows.iter().map(TreeFrame::height), 1.), pad: ROWS_PAD }
-        } else {
-            Size { bare: header, pad: 0. }
-        }
+        if self.open && !self.rows.is_empty() { Size { bare: header + rows_height(&self.rows), pad: ROWS_PAD } } else { Size { bare: header, pad: 0. } }
     }
 }
 

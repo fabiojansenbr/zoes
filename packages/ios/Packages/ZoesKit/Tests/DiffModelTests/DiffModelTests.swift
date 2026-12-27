@@ -310,12 +310,12 @@ struct ComposerTests {
                 == .run(all: false, busy: "Committing…"))
     }
 
-    @Test("the commit button says Commit All when nothing is staged, and what git does while busy")
-    func label() {
-        #expect(Composer.label(files: [file("a.rs")], busy: nil, commitAll: true) == "Commit All")
-        #expect(Composer.label(files: [file("a.rs"), staged("b.rs")], busy: nil, commitAll: true) == "Commit")
-        #expect(Composer.label(files: [], busy: nil, commitAll: true) == "Commit")
-        #expect(Composer.label(files: [file("a.rs")], busy: "Pushing…", commitAll: true) == "Pushing…")
+    @Test("a commit counts the staged files, or every one when none is staged and the settings take them all")
+    func count() {
+        let none = GitTotals(files: 5, added: 0, removed: 0, staged: 0)
+        #expect(Composer.count(totals: none, commitAll: true) == 5)
+        #expect(Composer.count(totals: none, commitAll: false) == 0)
+        #expect(Composer.count(totals: GitTotals(files: 5, added: 0, removed: 0, staged: 2), commitAll: true) == 2)
     }
 
     @Test("commit is ready with changes, a message and git idle")
@@ -333,7 +333,6 @@ struct ComposerTests {
         #expect(Composer.step(files: loose, kind: .commit, message: "Edit", busy: false, commitAll: false) == .stageFirst)
         #expect(Composer.step(files: loose, kind: .amend, message: "", busy: false, commitAll: false) == .run(all: false, busy: "Amending…"))
         #expect(Composer.step(files: [staged("a.rs")], kind: .commit, message: "Edit", busy: false, commitAll: false) == .run(all: false, busy: "Committing…"))
-        #expect(Composer.label(files: loose, busy: nil, commitAll: false) == "Commit")
         #expect(!Composer.ready(files: loose, message: "Edit", busy: false, commitAll: false))
         #expect(Composer.ready(files: [staged("a.rs")], message: "Edit", busy: false, commitAll: false))
     }

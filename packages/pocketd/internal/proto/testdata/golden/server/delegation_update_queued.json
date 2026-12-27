@@ -8,6 +8,6 @@
     "agent": "claude",
     "status": "queued",
     "createdAt": 1,
-    "queuedFor": "start"
+    "queuedFor": "slot"
   }
 }

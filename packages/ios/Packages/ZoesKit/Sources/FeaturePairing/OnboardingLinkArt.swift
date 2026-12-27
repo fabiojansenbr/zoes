@@ -1,5 +1,8 @@
 import DesignSystem
 import SwiftUI
+#if os(iOS)
+    import UIKit
+#endif
 
 @MainActor
 struct OnboardingLinkArt: View {
@@ -9,7 +12,7 @@ struct OnboardingLinkArt: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            device("iphone", "iPhone").arrives(live, from: .pop, delay: 0.05)
+            localDevice.arrives(live, from: .pop, delay: 0.05)
             wire.padding(.horizontal, 10)
             device("laptopcomputer", "Machine").arrives(live, from: .pop, delay: 0.17)
         }
@@ -25,6 +28,13 @@ struct OnboardingLinkArt: View {
             }
             withAnimation(reduceMotion ? .easeOut(duration: 0.2).delay(0.2) : .timingCurve(0.4, 0, 0.2, 1, duration: 0.6).delay(0.35)) { drawn = true }
         }
+    }
+
+    private var localDevice: some View {
+        #if os(iOS)
+            if UIDevice.current.userInterfaceIdiom == .pad { return device("ipad", "iPad") }
+        #endif
+        return device("iphone", "iPhone")
     }
 
     private func device(_ symbol: String, _ name: String) -> some View {

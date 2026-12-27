@@ -100,7 +100,7 @@ final class TranscriptRows {
     private static func builder(_ store: ChatStore, now: Int) -> RowBuilder {
         RowBuilder(
             session: store.session, provider: store.provider, model: store.summary?.model, ask: store.ask.map { !$0.questions.isEmpty },
-            stopping: store.stopping, reveals: store.reveals, settled: store.settled?.row, canSendNow: store.capabilities.sendNow,
+            stopping: store.stopping, reveals: store.reveals, canSendNow: store.capabilities.sendNow,
             now: now, checkpoints: store.checkpoints, rewinds: store.rewinds, tree: store.summary?.cwd)
     }
 }

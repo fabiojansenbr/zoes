@@ -160,6 +160,9 @@ body::before { content: none; }
 	.d-handoff .z-bar { padding-inline: 6px; }
 }
 .d-stage { display: flex; margin-inline: auto; overflow: hidden; border-radius: 14px; background: var(--z-window-solid); box-shadow: inset 0 0 0 1px var(--site-line-strong); }
+/* The app's own diff colours are below 4.5:1 at this size. */
+.d-stage { --z-text-5: var(--z-text-4); }
+.d-stage .z-del { color: var(--z-failed-text); }
 .d-stage > :only-child { width: 100%; min-width: 0; }
 .d-stage .z-diff { flex: 1; border-left: 1px solid var(--z-separator); }
 @container example (max-width: 680px) {

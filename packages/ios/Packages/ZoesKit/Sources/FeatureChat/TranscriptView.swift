@@ -6,7 +6,6 @@ import SwiftUI
 
 /// Where a laid-out row sits in the chat's viewport; the list reports only rows it built.
 struct RowFrame: Equatable {
-    static let top = -1
     static let end = Int.max
     let ix: Int
     let minY: CGFloat
@@ -67,9 +66,30 @@ final class ScrollState {
     var settled = false
     /// The spinner above the rows is built: the lazy stack builds it a little before it scrolls into view.
     var olderBuilt = false
+
+    func laidOut(distance: CGFloat) {
+        self.distance = distance
+        followAtEnd()
+    }
+
+    /// The user took the list, or let it come to rest: it follows the tail again only once they bring it back to the end.
+    func userMoves(_ moving: Bool) {
+        dragging = moving
+        if moving {
+            gliding = false
+            following = false
+        } else {
+            // A flick's last frame is laid out before it rests, and none may follow.
+            followAtEnd()
+        }
+    }
+
+    private func followAtEnd() {
+        if !dragging && !parked && distance <= 2 { following = true }
+    }
 }
 
-/// The jump pill, read only by its overlay: a change to it redraws that, not the list.
+/// The jump button, read only by its overlay: a change to it redraws that, not the list.
 @MainActor
 @Observable
 final class Floating {
@@ -81,19 +101,16 @@ final class Floating {
 @MainActor
 struct TranscriptView: View {
     let store: ChatStore
-    /// A call to show, from a tray or the agent map.
-    @Binding var showing: String?
     let openLink: (MarkdownLink) -> Void
     let openAgent: (_ callId: String) -> Void
-    /// Opens what a turn changed, from the chip under its answer.
-    var openTurn: (TurnChange) -> Void = { _ in }
+    let showDetails: (TurnRef) -> Void
+    let showCall: (_ id: String) -> Void
     var startAt: String?
 
     @State private var scroll = ScrollState()
     @State private var floating = Floating()
     @State private var entrance = Entrance()
     @State private var room = Room()
-    @State private var flash: String?
     @State private var halted = false
     @State private var made = Made()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -143,7 +160,6 @@ struct TranscriptView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        marker(RowFrame.top)
                         if store.hasOlder && !ids.isEmpty {
                             if store.olderFailed {
                                 Button("Load earlier") { store.loadOlder() }
@@ -167,7 +183,7 @@ struct TranscriptView: View {
                         ForEach(ids, id: \.self) { id in
                             // The end rides with the last row: built whenever it is, so a scroll to the end always lands.
                             VStack(alignment: .leading, spacing: 0) {
-                                RowSlot(box: rows.box(id), provider: store.provider, flash: flash == id, actions: actions)
+                                RowSlot(box: rows.box(id), provider: store.provider, actions: actions)
                                     // Inside the frame reader, which would otherwise report the slide as the rows moving.
                                     .modifier(Entering(entrance: entrance, ix: rows.index(id)))
                                     .background(frameReader(rows.index(id)))
@@ -205,6 +221,12 @@ struct TranscriptView: View {
                     if let startAt {
                         scroll.start = startAt
                     } else {
+                        if store.opensOnPrompt {
+                            store.opensOnPrompt = false
+                            scroll.heldSteers = store.steers
+                            scroll.sentAt = Date.timeIntervalSinceReferenceDate
+                            hold(scroll.frames)
+                        }
                         proxy.scrollTo(endId, anchor: .bottom)
                     }
                 }
@@ -212,11 +234,6 @@ struct TranscriptView: View {
                 .onChange(of: outer.size.height) { _, height in
                     scroll.viewport = height
                     hold(scroll.frames)
-                }
-                .onChange(of: showing) { _, id in
-                    guard let id else { return }
-                    showing = nil
-                    show(call: id)
                 }
                 .onChange(of: ids.first) { old, _ in keepTop(old) }
                 .overlay(alignment: .bottom) { JumpOverlay(floating: floating) { toEnd() } }
@@ -226,16 +243,12 @@ struct TranscriptView: View {
 
     private var rowActions: RowActions {
         RowActions(
-            toggle: { [store] key, fallback in
-                Haptics.tap()
-                store.toggle(key, fallback)
-            },
             retry: { [store] id in store.retry(id) },
             sendNow: { [store] in store.sendNow() },
             retryTurn: { [store] turn in store.retryTurn(turn) },
             editFrom: { [store] seq in store.editFrom(seq) },
-            showTurn: openTurn,
-            showCall: { id in show(call: id) },
+            showDetails: showDetails,
+            showCall: showCall,
             openLink: openLink,
             openAgent: openAgent,
             reveal: { [store] in store.reveals[$0] })
@@ -257,7 +270,7 @@ struct TranscriptView: View {
 
     // MARK: Scrolling
 
-    /// Rows moved: the jump pill follows, and the list keeps to the tail if it was there.
+    /// Rows moved: the jump button follows, and the list keeps to the tail if it was there.
     private func laidOut(_ frames: [RowFrame]) {
         if let start = scroll.start, !frames.isEmpty {
             scroll.start = nil
@@ -272,10 +285,9 @@ struct TranscriptView: View {
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
-        scroll.distance = distance
         if distance <= 2 && !scroll.settled { settle() }
         if scroll.parked && !store.busy { scroll.parked = false }
-        if !scroll.dragging && !scroll.parked && distance <= 2 { scroll.following = true }
+        scroll.laidOut(distance: distance)
         // Rows grew under a list that keeps to its end: it's back there below, so the pill stays as it was.
         // The end above the viewport's bottom: the viewport grew as the keyboard went down.
         let snaps = scroll.following && abs(distance) > 2 && !scroll.dragging && !scroll.gliding
@@ -309,21 +321,11 @@ struct TranscriptView: View {
         Task { @MainActor in store.loadOlder() }
     }
 
-    /// The user took the list: it follows the tail again only once they bring it back to the end.
     private func userScrolls(_ moving: Bool) {
         guard moving != scroll.dragging else { return }
-        scroll.dragging = moving
-        if moving {
-            left()
-            // Drawn on the screen rather than from its row, the prompt would stay put as the list moves under it.
-            entrance.from = nil
-        }
-    }
-
-    /// The list moved off the end by the user's doing: it follows the tail again once they bring it back.
-    private func left() {
-        scroll.gliding = false
-        scroll.following = false
+        scroll.userMoves(moving)
+        // Drawn on the screen rather than from its row, the prompt would stay put as the list moves under it.
+        if moving { entrance.from = nil }
     }
 
     /// A prompt went out: the chat goes back to its end, and the prompt comes in once its row is held. Read off the store
@@ -404,6 +406,8 @@ struct TranscriptView: View {
             // The animation's own completion fires at once for a scroll, so the glide is timed.
             try? await Task.sleep(for: .seconds(Glide.duration + 0.05))
             scroll.gliding = false
+            // The glide's last layout came while the button held still for it, and none may follow.
+            floating.jump = jumpVisibility(wasShown: floating.jump, distance: scroll.distance)
             // Rows that grew meanwhile (the agent starting) moved the end past where the glide lands.
             guard scroll.following, abs(scroll.distance) > 2 else { return }
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
@@ -416,20 +420,6 @@ struct TranscriptView: View {
     private func keepTop(_ old: String?) {
         guard let old, store.session.ids.contains(old), !scroll.following else { return }
         scroll.proxy?.scrollTo(old, anchor: .top)
-    }
-
-    /// Opens what hides the call's phase, then glides to it and flashes it.
-    private func show(call id: String) {
-        let session = store.session
-        guard let (turn, block) = findCall(session.transcript, id), let row = rowOf(session.rows, turn: turn, block: block) else { return }
-        store.show(row)
-        let rowId = session.ids[row]
-        scroll.following = false
-        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
-            scroll.proxy?.scrollTo(rowId, anchor: .center)
-        }
-        flash = nil
-        Task { @MainActor in flash = rowId }
     }
 
     // MARK: Rows
@@ -458,11 +448,10 @@ private func frameReader(_ ix: Int) -> some View {
 private struct RowSlot: View {
     let box: RowBox
     let provider: String
-    let flash: Bool
     let actions: RowActions
 
     var body: some View {
-        RowView(item: box.item, provider: provider, flash: flash, actions: actions).equatable()
+        RowView(item: box.item, provider: provider, actions: actions).equatable()
     }
 }
 
@@ -529,11 +518,14 @@ private struct Entering: ViewModifier {
 private struct JumpOverlay: View {
     let floating: Floating
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ZStack {
-            if floating.jump { JumpPill(action: action).padding(.bottom, Space.m) }
+            if floating.jump { JumpButton(action: action).padding(.bottom, Space.m) }
         }
+        .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
+        .padding(.horizontal, Space.l)
         .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: floating.jump)
     }
 }

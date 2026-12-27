@@ -2,6 +2,7 @@
 public enum Route: Hashable, Codable, Sendable {
     case sessions(mac: String)
     case project(mac: String, path: String)
+    case trees(mac: String, project: String)
     case worktree(mac: String, path: String)
     case local(mac: String, id: String)
     case chat(mac: String, agentId: String)
@@ -9,12 +10,11 @@ public enum Route: Hashable, Codable, Sendable {
     case subAgent(mac: String, agentId: String, callId: String)
     /// `place` is a worktree's path or a Local's id, as `.worktree` and `.local` carry them; `prompt` fills the draft.
     case newSession(mac: String, project: String?, place: String? = nil, prompt: String? = nil)
+    /// A session on its way, until its chat takes this screen's place.
+    case starting(mac: String, requestId: String)
     /// `chat` is the agent whose chat opened Changes, which takes quotes from its diffs.
     case changes(mac: String, tree: String, chat: String? = nil)
     case diff(mac: String, tree: String, path: String, staged: Bool, chat: String? = nil)
-    /// What one chat turn changed: `range` is its checkpoints, `start..end`; `title` names it, as "Turn 3"; `chat` as
-    /// `.changes` carries it.
-    case turn(mac: String, tree: String, range: String, title: String, chat: String? = nil)
     case history(mac: String, tree: String)
     case commit(mac: String, tree: String, sha: String)
     case branches(mac: String, tree: String)
@@ -34,8 +34,8 @@ public enum Route: Hashable, Codable, Sendable {
     /// The Mac a route is on; pairing and settings belong to none.
     public var mac: String? {
         switch self {
-        case .sessions(let mac), .project(let mac, _), .worktree(let mac, _), .local(let mac, _), .chat(let mac, _), .subAgent(let mac, _, _), .newSession(let mac, _, _, _),
-            .changes(let mac, _, _), .diff(let mac, _, _, _, _), .turn(let mac, _, _, _, _), .history(let mac, _),
+        case .sessions(let mac), .project(let mac, _), .trees(let mac, _), .worktree(let mac, _), .local(let mac, _), .chat(let mac, _), .subAgent(let mac, _, _), .newSession(let mac, _, _, _), .starting(let mac, _),
+            .changes(let mac, _, _), .diff(let mac, _, _, _, _), .history(let mac, _),
             .commit(let mac, _, _), .branches(let mac, _), .pullRequest(let mac, _, _), .pullRequests(let mac, _), .files(let mac, _, _, _),
             .reviewThreads(let mac, _, _), .file(let mac, _, _, _, _), .automations(let mac):
             mac
@@ -44,14 +44,21 @@ public enum Route: Hashable, Codable, Sendable {
         }
     }
 
+    public var startsSession: Bool {
+        switch self {
+        case .newSession, .starting: true
+        default: false
+        }
+    }
+
     /// The worktree or Local a route is about: a tree screen's path or id, or the checkout a git or files screen reads.
     public var tree: String? {
         switch self {
-        case .worktree(_, let tree), .local(_, let tree), .changes(_, let tree, _), .diff(_, let tree, _, _, _), .turn(_, let tree, _, _, _), .history(_, let tree),
+        case .worktree(_, let tree), .local(_, let tree), .changes(_, let tree, _), .diff(_, let tree, _, _, _), .history(_, let tree),
             .commit(_, let tree, _), .branches(_, let tree), .pullRequest(_, let tree, _), .reviewThreads(_, let tree, _), .files(_, let tree, _, _),
             .file(_, let tree, _, _, _):
             tree
-        case .sessions, .project, .chat, .subAgent, .newSession, .pullRequests, .automations, .pairing, .settings:
+        case .sessions, .project, .trees, .chat, .subAgent, .newSession, .starting, .pullRequests, .automations, .pairing, .settings:
             nil
         }
     }

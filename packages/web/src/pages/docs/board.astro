@@ -29,19 +29,19 @@ const boardFig = figure({
 				<h2 id="start-a-ticket">Start a ticket</h2>
 				<p>Do one of these:</p>
 				<ul>
-					<li>Click <strong>Start</strong> on the ticket's card.</li>
-					<li>In the composer, press <kbd>⌘↩</kbd> to add the ticket and start it at once.</li>
-					<li>Drag the ticket to <strong>Working</strong>.</li>
+					<li>Click <strong>Start…</strong> on the ticket's card. It opens the new session page with the ticket, where you check the agent, model and access before you send.</li>
+					<li>In the composer, press <kbd>⌘↩</kbd> to add the ticket and open the new session page for it, or <kbd>⇧⌘↩</kbd> to start it at once.</li>
+					<li>Drag the ticket to <strong>Working</strong> to open the new session page for it, or to <strong>Queued</strong> to start it at once.</li>
 				</ul>
-				<p>A started ticket goes to <strong>Queued</strong> first. When a slot is free, pocketd creates the ticket's worktree from its base branch and starts its session there. From then on, the card sits in the column that its session's status says. Board sessions start with the agent's own permission settings.</p>
+				<p>A started ticket goes to <strong>Queued</strong> first. When a slot is free, pocketd creates the ticket's worktree from its base branch and starts its session there. From then on, the card sits in the column that its session's status says. A ticket started at once runs with the agent's own permission settings.</p>
 
 				<h3>Limit how many tickets run at once</h3>
-				<p>pocketd starts the next queued ticket while fewer tickets than the limit are starting, working, or need you. The limit is 4 by default and can be from 1 to 8.</p>
+				<p>pocketd starts the next queued ticket while fewer tickets than the limit are starting, working, or need you. The limit is 4 by default and can be from 1 to 12.</p>
 				<ol>
 					<li>Open the Board's <strong>Display</strong> menu.</li>
 					<li>Change <strong>Work on at once</strong> with the minus and plus buttons.</li>
 				</ol>
-				<p>The <strong>Working</strong> column's header shows how many slots are in use.</p>
+				<p>The <strong>Queued</strong> column's header shows how many slots are in use.</p>
 
 				<h2 id="follow-tickets-through-the-columns">Follow tickets through the columns</h2>
 				<div class="table-wrap">
@@ -51,7 +51,7 @@ const boardFig = figure({
 					</thead>
 					<tbody>
 						<tr><td><strong>To do</strong></td><td>Tickets not started.</td></tr>
-						<tr><td><strong>Queued</strong></td><td>Started tickets waiting for a slot.</td></tr>
+						<tr><td><strong>Queued</strong></td><td>Started tickets waiting for a slot. While it holds none, the column is listed under <strong>Hidden columns</strong>.</td></tr>
 						<tr><td><strong>Working</strong></td><td>Tickets whose session is starting or whose agent is running a turn.</td></tr>
 						<tr><td><strong>Needs you</strong></td><td>Tickets whose agent is waiting for an answer, failed, or was stopped.</td></tr>
 						<tr><td><strong>Done</strong></td><td>Tickets whose turn ended and that nobody has seen yet.</td></tr>

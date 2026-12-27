@@ -62,8 +62,8 @@ pub(crate) struct RailFrame {
     pub(crate) rule: bool,
     pub(crate) screen: Screen,
     update_ready: Option<String>,
-    /// Each page's name, icon and screen, and whether its button carries the amber dot (Bots: a bot needs you).
-    pub(crate) pages: Vec<(&'static str, &'static str, Screen, bool)>,
+    /// Each page's name, icon and screen.
+    pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
     /// Drawn as a bar under the sidebar's list, rather than as a column.
     pub(crate) bottom: bool,
     width: f32,
@@ -169,9 +169,8 @@ impl Rail {
         let pages = f
             .pages
             .iter()
-            .map(|&(name, icon, screen, needs_you)| {
+            .map(|&(name, icon, screen)| {
                 tipped(button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen, side), name)
-                    .when(needs_you, |d| d.relative().child(ui::dot(7., WAITING).absolute().top(px(4.)).right(px(4.))))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
             })
             .collect();
@@ -195,7 +194,7 @@ impl Rail {
         let (pages, settings) = self.buttons(f, side, cx);
         let update = f.update_ready.as_deref().map(|version| {
             let button = self.update_button(side, cx);
-            div().relative().ml_auto().child(button).when(self.update_open, |d| d.child(self.update_menu(version, true, cx)))
+            div().relative().child(button).when(self.update_open, |d| d.child(self.update_menu(version, true, cx)))
         });
         div()
             .relative()
@@ -268,7 +267,6 @@ impl Render for Rail {
 
 impl Desktop {
     pub(crate) fn sync_rail(&self, cx: &mut Context<Self>) {
-        let needs_you = self.bots_waiting() > 0;
         let frame = RailFrame {
             rule: rail_rule(HAS_LIGHTS, self.sidebar.read(cx).drawer.open),
             screen: self.screen,
@@ -278,7 +276,7 @@ impl Desktop {
             },
             bottom: !self.has_rail(),
             width: self.aside_width(),
-            pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen, p.screen == Screen::Bots && needs_you)).collect(),
+            pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
             toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
         self.sidebar.read(cx).rail.clone().update(cx, |r, cx| r.set(frame, cx));

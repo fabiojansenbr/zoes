@@ -24,38 +24,42 @@ struct WorktreeSheet: View {
     let action: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(project.map { "New Worktree in \($0)" } ?? "New Worktree", actionTitle: actionTitle, actionEnabled: actionEnabled, cancel: cancel, action: action)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let progress {
-                        progress
-                    } else {
-                        WorktreeFields(
-                            draft: $draft, branches: branches, branchError: branchError, retryBranches: retryBranches, canChooseSource: canChooseSource,
-                            taken: taken)
-                    }
-                    if let setup {
-                        Color.clear.frame(height: Space.xl)
-                        setupRow(setup)
-                        Text("The project’s setup runs in its own terminal, which stays open.")
-                            .font(Typography.meta).foregroundStyle(Palette.text2.color).padding(EdgeInsets(top: Space.s, leading: 4, bottom: 0, trailing: 4))
-                    }
-                    if let problem {
-                        Text(problem).font(Typography.meta).foregroundStyle(Palette.red.color).padding(EdgeInsets(top: Space.s, leading: 4, bottom: 0, trailing: 4))
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let progress {
+                    progress
+                } else {
+                    WorktreeFields(
+                        draft: $draft, branches: branches, branchError: branchError, retryBranches: retryBranches, canChooseSource: canChooseSource,
+                        taken: taken)
                 }
-                .padding(.horizontal, Space.l)
-                .padding(.top, Space.xs)
-                .padding(.bottom, Space.l)
+                if let setup {
+                    Color.clear.frame(height: Space.xl)
+                    setupRow(setup)
+                    Text("The project’s setup runs in its own terminal, which stays open.")
+                        .font(Typography.meta).foregroundStyle(Palette.text2.color).padding(EdgeInsets(top: Space.s, leading: 4, bottom: 0, trailing: 4))
+                }
+                if let problem {
+                    Text(problem).font(Typography.meta).foregroundStyle(Palette.red.color).padding(EdgeInsets(top: Space.s, leading: 4, bottom: 0, trailing: 4))
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .padding(.horizontal, Space.l)
+            .padding(.top, Space.xs)
+            .padding(.bottom, Space.l)
         }
+        .scrollBounceBehavior(.basedOnSize)
         .background(Palette.surface.color.ignoresSafeArea())
+        .navigationTitle(project.map { "New Worktree in \($0)" } ?? "New Worktree")
         #if os(iOS)
-            .hidesNavigationBar()
-            .presentationDragIndicator(.hidden)
+            .navigationBarTitleDisplayMode(.inline)
+            .presentationDragIndicator(.visible)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", systemImage: "xmark", action: cancel).labelStyle(.iconOnly)
+            }
+            ToolbarItem(placement: .confirmationAction) { Button(actionTitle, action: action).disabled(!actionEnabled) }
+        }
     }
 
     private func setupRow(_ isOn: Binding<Bool>) -> some View {

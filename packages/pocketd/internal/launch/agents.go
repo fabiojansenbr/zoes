@@ -30,16 +30,16 @@ func acpArgv(p *providers.Spec, l state.Launch, argv []string) []string {
 	case &providers.Copilot, &providers.Cline:
 		argv = append(argv, "--acp")
 	case &providers.Vibe:
-		// serverExe runs its server, which takes no subcommand.
+		// ServerExe runs its server, which takes no subcommand.
 	default:
 		argv = append(argv, "acp")
 	}
 	return argv
 }
 
-// serverExe is what runs provider's chat: the ACP server beside exe, its
+// ServerExe is what runs provider's chat: the ACP server beside exe, its
 // command, for one whose server is a program of its own.
-func serverExe(provider, exe string) string {
+func ServerExe(provider, exe string) string {
 	if p := providers.Get(provider); p != nil && p.ACPCommand != "" {
 		return filepath.Join(filepath.Dir(exe), p.ACPCommand)
 	}
@@ -117,7 +117,7 @@ func (c specCLI) argv(s proto.LaunchSpec, argv []string, _, _ string) ([]string,
 	if s.Plan && !c.chat(s) && c.p.Flags.Plan[0] == "" {
 		return nil, false, fail("access_not_allowed", c.p.Name+" can't plan first in a terminal session")
 	}
-	l := state.Launch{Access: Access(s), Plan: s.Plan, Model: s.Model, Effort: s.Effort, Options: s.Options, Bot: s.Bot}
+	l := state.Launch{Access: Access(s), Plan: s.Plan, Model: s.Model, Effort: s.Effort, Options: s.Options}
 	if c.chat(s) {
 		return c.chatArgv(l, argv), true, nil
 	}
@@ -162,7 +162,7 @@ func (c specCLI) resume(t state.Terminal, l state.Launch, argv []string) []strin
 func (specCLI) untrusted([]string, string) *Failure { return nil }
 
 func (c specCLI) login(exe string) []string {
-	if c.p.SignIn == nil && !c.p.SignInBare {
+	if c.p.SignIn == nil {
 		return nil
 	}
 	return append([]string{exe}, c.p.SignIn...)

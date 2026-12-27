@@ -12,18 +12,22 @@ pub enum SessionSort {
 }
 
 /// What a session row shows under and beside its title.
+///
+/// `model` and `branch` are saved under new names: files hold `true` for both from when the sidebar showed neither.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
 pub struct Details {
+    #[serde(rename = "show_model")]
     pub model: bool,
     pub time: bool,
+    #[serde(rename = "show_branch")]
     pub branch: bool,
     pub diff: bool,
 }
 
 impl Default for Details {
     fn default() -> Self {
-        Self { model: true, time: true, branch: true, diff: true }
+        Self { model: false, time: true, branch: false, diff: true }
     }
 }
 
@@ -37,13 +41,13 @@ pub enum InboxSort {
     Oldest,
 }
 
-/// Where the sidebar keeps the page buttons, and with them how it lists projects.
+/// Where the sidebar keeps the page buttons.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Pages {
-    /// A rail of their own at the window's left; projects list as the user sorts them.
+    /// A rail of their own at the window's left.
     Rail,
-    /// A bar under the list; projects and their threads list by recency, those at work first.
+    /// A bar under the list.
     #[default]
     Bottom,
 }
@@ -116,6 +120,14 @@ mod tests {
         let s: Sidebar = serde_json::from_str("{}").unwrap();
         assert_eq!(s, Sidebar::default());
         assert_eq!((s.sort, s.details, s.hint_delay_ms), (SessionSort::Newest, Details::default(), 280));
+    }
+
+    #[test]
+    fn details_saved_before_rows_showed_a_model_or_branch_load_with_both_off_and_new_ones_are_kept() {
+        let old: Sidebar = serde_json::from_str(r#"{"details":{"model":true,"time":false,"branch":true,"diff":true}}"#).unwrap();
+        assert_eq!(old.details, Details { model: false, time: false, branch: false, diff: true });
+        let all = Details { model: true, time: true, branch: true, diff: true };
+        assert_eq!(serde_json::from_str::<Details>(&serde_json::to_string(&all).unwrap()).unwrap(), all);
     }
 
     #[test]

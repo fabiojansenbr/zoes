@@ -3,6 +3,7 @@
 package lock
 
 import (
+	"fmt"
 	"os"
 	"syscall"
 
@@ -34,8 +35,27 @@ func (l *Lock) Keep() (int, error) {
 	return fd, dupErr
 }
 
-// Adopt is the lock an image before exec kept as fd.
-func Adopt(fd int, home string) *Lock {
+// Check fails unless fd, which an image before exec kept, is home's lock: another channel's build has a home of its own.
+// It compares files, as a home that moved leaves a symlink at its old path.
+func Check(fd int, home string) error {
+	var kept, own unix.Stat_t
+	if err := unix.Fstat(fd, &kept); err != nil {
+		return fmt.Errorf("lock: fd %d: %w", fd, err)
+	}
+	if err := unix.Stat(path(home), &own); err != nil {
+		return fmt.Errorf("lock: %s: %w", path(home), err)
+	}
+	if kept.Dev != own.Dev || kept.Ino != own.Ino {
+		return fmt.Errorf("lock: this pocketd serves %s, and the lock handed down is another home's", home)
+	}
+	return nil
+}
+
+// Adopt is the lock an image before exec kept as fd, once Check passes it.
+func Adopt(fd int, home string) (*Lock, error) {
+	if err := Check(fd, home); err != nil {
+		return nil, err
+	}
 	syscall.CloseOnExec(fd)
-	return &Lock{os.NewFile(uintptr(fd), path(home))}
+	return &Lock{os.NewFile(uintptr(fd), path(home))}, nil
 }

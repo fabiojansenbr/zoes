@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/statedb/dbtest"
@@ -125,19 +124,19 @@ func TestSavingRefusesWhatIsInvalidOrUnknown(t *testing.T) {
 func TestAPausedAutomationHasNoNextRunUntilItIsEnabledAgain(t *testing.T) {
 	s := openNew(t)
 	a := saved(t, s, at(9, 8, 0))
-	if err := s.Enable(a.ID, false, botstore.Owner, at(9, 8, 1)); err != nil {
+	if err := s.Enable(a.ID, false, at(9, 8, 1)); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Automation(a.ID); got.Enabled || got.NextRunAt != 0 {
 		t.Fatalf("%+v", got)
 	}
-	if err := s.Enable(a.ID, true, botstore.Owner, at(9, 10, 0)); err != nil {
+	if err := s.Enable(a.ID, true, at(9, 10, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Automation(a.ID); !got.Enabled || got.NextRunAt != at(12, 9, 0).UnixMilli() {
 		t.Fatalf("%+v", got)
 	}
-	if s.Enable("nope", true, botstore.Owner, at(9, 10, 0)) != ErrUnknown {
+	if s.Enable("nope", true, at(9, 10, 0)) != ErrUnknown {
 		t.Fatal("enabled an unknown automation")
 	}
 }
@@ -184,7 +183,7 @@ func TestAClaimSurvivesARestartSoTheSameDueTimeIsNotClaimedAgain(t *testing.T) {
 func TestAClaimOnAPausedOrDeletedAutomationLoses(t *testing.T) {
 	s := openNew(t)
 	a := saved(t, s, at(9, 8, 0))
-	s.Enable(a.ID, false, botstore.Owner, at(9, 8, 1))
+	s.Enable(a.ID, false, at(9, 8, 1))
 	if _, ok := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0)); ok {
 		t.Fatal("claimed a paused automation")
 	}
@@ -378,7 +377,7 @@ func TestEverySaveClosesTheChangedChannel(t *testing.T) {
 		t.Fatal("not closed by a save")
 	}
 	next := s.Changed()
-	s.Enable(a.ID, true, botstore.Owner, at(9, 8, 1))
+	s.Enable(a.ID, true, at(9, 8, 1))
 	select {
 	case <-next:
 		t.Fatal("closed by a change that changed nothing")
@@ -607,100 +606,21 @@ func TestRemovingAProjectDropsItsAutomationsAndRunsAndWakesWhoWatches(t *testing
 	}
 }
 
-// A bot's automation keeps its bot, its maker and who turned it on, and reads them back after a restart.
-func TestAnAutomationKeepsItsBotAndWhoTurnedItOnAcrossARestart(t *testing.T) {
+func TestAnAutomationKeepsWhenItWasTurnedOnAcrossARestart(t *testing.T) {
 	db := newDB(t)
 	s := open(t, db)
-	bot := morning
-	bot.Enabled, bot.BotID, bot.CreatedByBot = false, "bot_pm", "bot_lead"
-	a, err := s.Save(bot, at(9, 8, 0))
+	off := morning
+	off.Enabled = false
+	a, err := s.Save(off, at(9, 8, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Enable(a.ID, true, botstore.Owner, at(9, 8, 5)); err != nil {
+	if err := s.Enable(a.ID, true, at(9, 8, 5)); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := open(t, db).Automation(a.ID)
-	if !got.Enabled || got.BotID != "bot_pm" || got.CreatedByBot != "bot_lead" || got.EnabledBy != botstore.Owner || got.EnabledAt != at(9, 8, 5).UnixMilli() {
+	if !got.Enabled || got.EnabledAt != at(9, 8, 5).UnixMilli() {
 		t.Fatalf("%+v", got)
-	}
-}
-
-// Nobody turns a bot's automation on anonymously: not by saving it on, not by enabling it with no one named.
-func TestABotsAutomationIsNeverOnWithNobodyWhoTurnedItOn(t *testing.T) {
-	s := openNew(t)
-	bot := morning
-	bot.BotID = "bot_pm"
-	if _, err := s.Save(bot, at(9, 8, 0)); err != ErrInvalid {
-		t.Fatalf("saved on with nobody behind it: %v", err)
-	}
-	bot.Enabled = false
-	a, err := s.Save(bot, at(9, 8, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Enable(a.ID, true, "", at(9, 8, 1)); err != ErrInvalid {
-		t.Fatalf("enabled by nobody: %v", err)
-	}
-	if got, _ := s.Automation(a.ID); got.Enabled || got.EnabledBy != "" {
-		t.Fatalf("%+v", got)
-	}
-	plain := morning
-	plain.EnabledBy = ""
-	if _, err := s.Save(plain, at(9, 8, 0)); err != nil {
-		t.Fatalf("an automation that is no bot's needs nobody named: %v", err)
-	}
-}
-
-// Turning an automation into a bot's wake keeps when it runs next, and a wake can't be taken by a second bot.
-func TestAttachingABotKeepsTheNextRunAndRefusesASecondBot(t *testing.T) {
-	s := open(t, newDB(t))
-	hourly := morning
-	hourly.Schedule = proto.Schedule{Kind: "interval", EveryMin: 60}
-	a, err := s.Save(hourly, at(9, 8, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AttachBot(a.ID, "bot_1", "owner", at(9, 9, 59)); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := s.Automation(a.ID)
-	if got.BotID != "bot_1" || got.NextRunAt != a.NextRunAt || got.EnabledBy == "" {
-		t.Fatalf("attached = %+v, want bot_1 with next run %d", got, a.NextRunAt)
-	}
-	if err := s.AttachBot(a.ID, "bot_2", "owner", at(9, 9, 0)); !errors.Is(err, ErrTaken) {
-		t.Fatalf("a second bot = %v", err)
-	}
-	if err := s.AttachBot("auto_gone", "bot_2", "owner", at(9, 9, 0)); !errors.Is(err, ErrUnknown) {
-		t.Fatalf("a gone automation = %v", err)
-	}
-}
-
-// Turning an automation into a bot's wake carries over its last 14 runs and nothing older.
-func TestAttachingABotKeepsTheLastFourteenRunsAndDropsTheOlder(t *testing.T) {
-	s := openNew(t)
-	a := saved(t, s, at(9, 8, 0))
-	var all []proto.Run
-	for i := range carriedRuns + 3 {
-		run, err := s.Begin(a.ID, at(9, 8, 0).Add(time.Duration(i)*time.Second))
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.Update(run.ID, func(r *proto.Run) { r.Status = "succeeded" })
-		all = append(all, run)
-	}
-	if err := s.AttachBot(a.ID, "bot_1", "owner", at(9, 9, 0)); err != nil {
-		t.Fatal(err)
-	}
-	_, runs := s.Snapshot()
-	if len(runs) != carriedRuns {
-		t.Fatalf("%d runs kept, want %d", len(runs), carriedRuns)
-	}
-	if _, ok := s.Run(all[2].ID); ok {
-		t.Fatal("a run older than the last 14 is kept")
-	}
-	if _, ok := s.Run(all[3].ID); !ok {
-		t.Fatal("the 14th run from last is gone")
 	}
 }
 

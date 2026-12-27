@@ -452,6 +452,30 @@ func TestARestartResumesTheChatAgentForTheChat(t *testing.T) {
 	h.WaitScreen(term, "prompt: after the restart")
 }
 
+func TestARestoredChatKeepsFullAccessOnItsNextTurn(t *testing.T) {
+	h := Start(t, launchReady(""), func(h *Harness) { h.resume = true })
+	desk, id := chatOn(t, h, h.Owner(), map[string]any{"chat": true, "access": "full"})
+	desk.Prompt(id, "before")
+	desk.WaitStatus(id, "done")
+
+	h.Restart()
+
+	var chat proto.AgentSummary
+	h.eventually("the chat's restore outcome", func() bool {
+		chat, _ = h.listed(id)
+		return chat.Restore != ""
+	})
+	if chat.Access != "full" || chat.Restore != proto.RestoreResumed {
+		t.Fatalf("restored access %q, outcome %q", chat.Access, chat.Restore)
+	}
+	again := h.Owner()
+	again.Prompt(id, "after")
+	again.WaitFor("the next turn", workedThenDone(id))
+	if a, _ := h.listed(id); a.Access != "full" {
+		t.Fatalf("next turn access %q", a.Access)
+	}
+}
+
 func TestAChatClaudesTurnIsStoredAsItsTimelineShowsIt(t *testing.T) {
 	h, phone, _, id := chatClaude(t)
 	phone.Prompt(id, "run ls")

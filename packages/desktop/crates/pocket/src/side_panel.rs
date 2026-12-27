@@ -5,6 +5,8 @@ mod sessions;
 
 use crate::actions::ToggleSidePanel;
 use crate::desktop::Desktop;
+use crate::desktop::caption;
+use crate::desktop::chrome::drag_area;
 use crate::glide::Glide;
 use crate::open_in::OpenIn;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -19,7 +21,7 @@ use theme::*;
 
 /// The card's own width; the dock around it adds the gap before it.
 const CARD_W: f32 = 340.;
-const GAP: f32 = 8.;
+const GAP: f32 = crate::panels::CARD_INSET;
 const RESPONSE: f32 = 0.42;
 
 /// The panel beside the panes, Sessions and Ports, which pushes them aside as it opens; and the Open in menu, which hangs
@@ -165,7 +167,7 @@ impl Desktop {
     }
 
     /// The dock beside the panes, springing open and shut; nothing once it is shut.
-    pub(crate) fn side_panel_view(&mut self, fill: Option<Hsla>, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn side_panel_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let open = self.side_panel.shown.open;
         if self.side_panel.glide.tick(if open { 1. } else { 0. }, Instant::now(), cx.reduce_motion()) {
             window.request_animation_frame();
@@ -182,17 +184,17 @@ impl Desktop {
             .w(px(CARD_W))
             .h_full()
             .flex_none()
-            .ml(px(GAP))
             .flex()
             .flex_col()
             .overflow_hidden()
-            .when_some(fill.or_else(crate::panels::bare_card), |d, fill| d.bg(fill))
+            .when_some(crate::panels::bare_card(), |d, fill| d.bg(fill))
             .border_1()
             .border_color(SEPARATOR)
             .rounded(px(crate::desktop::chrome::CARD_RADIUS))
             .child(self.side_header(cx))
             .child(body);
-        Some(div().id("side-panel").w(px(w)).h_full().flex_none().flex().overflow_hidden().child(card).into_any_element())
+        let gap = caption::drag_space(drag_area(div().w(px(GAP)).h_full().flex_none()));
+        Some(div().id("side-panel").w(px(w)).h_full().flex_none().flex().overflow_hidden().child(gap).child(card).into_any_element())
     }
 }
 

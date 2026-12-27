@@ -4,16 +4,17 @@ import Stores
 import SwiftUI
 import Wire
 
-/// What a sheet over the session lists makes, or the steps of a session being started.
-enum Making: Identifiable, Hashable {
-    case session(project: StartProject, place: NewSessionDraft.Place?, prompt: String = "")
-    case worktree(project: String)
-    case progress(requestId: String)
-
-    var id: Self { self }
+private struct WorktreeProject: Identifiable {
+    let id: String
+    let host: HostModel
 }
 
-/// `only` fixes it to one project, without the title or strip; without `projects` the strip leaves projects out. Both serve a column beside a sidebar.
+enum Scope: Hashable {
+    case all
+    case threads
+    case project(String, machine: String? = nil)
+}
+
 @MainActor
 struct HomeView: View {
     let host: HostModel
@@ -21,145 +22,234 @@ struct HomeView: View {
     var only: String?
     /// Pushes a route from where a link can't, as a menu.
     var open: ((Route) -> Void)?
-    var projects = true
-    var swiped: Set<String> = []
+    let sidebar: Bool
+    let machines: [HostModel]?
     @State private var scope: Scope
-    @State private var query = ""
+    @State private var query: String
     @AppStorage("sessions.sort") private var sort = Sidebar.SessionSort.newest
     @AppStorage("sessions.projectSort") private var projectSort = HomeList.ProjectSort.manual
+    @AppStorage("sessions.grouping") private var grouping = HomeGrouping.status
     @State private var action: RowAction?
-    @State private var making: Making?
+    @State private var showsAll = false
+    @State private var newWorktree: WorktreeProject?
     @State private var toast: Toast?
+    /// The list shows, connected or not: it was live here, or the user asked for what was saved.
+    @State private var showsSaved: Bool
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.projectFace) private var face
 
-    init(host: HostModel, mac: String, only: String? = nil, open: ((Route) -> Void)? = nil, projects: Bool = true, scope: Scope = .all,
-         swiped: Set<String> = []) {
+    init(host: HostModel, mac: String, only: String? = nil, open: ((Route) -> Void)? = nil, sidebar: Bool = false, scope: Scope = .all,
+         query: String = "", showsSaved: Bool = false, machines: [HostModel]? = nil) {
         self.host = host
         self.mac = mac
         self.only = only
         self.open = open
-        self.projects = projects
-        self.swiped = swiped
+        self.sidebar = sidebar
+        self.machines = machines
         _scope = State(initialValue: scope)
+        _query = State(initialValue: query)
+        _showsSaved = State(initialValue: showsSaved)
     }
+
+    private var hosts: [HostModel] { machines ?? [host] }
+    private var allMachines: Bool { machines != nil }
+
+    var sources: [HomeSource] {
+        hosts.map { HomeSource(host: $0, mac: allMachines ? $0.mac : mac, built: $0.homeList(sort: sort, projectSort: projectSort)) }
+    }
+
+    private var target: HostModel {
+        if case .project(_, let id?) = shown, let owner = hosts.first(where: { $0.id == id }) { return owner }
+        return host
+    }
+
+    private var targetMac: String { allMachines ? target.mac : mac }
 
     var body: some View {
-        let built = host.homeList(query: query, sort: sort, projectSort: projectSort)
-        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                topBar
-                if only == nil { HomeHeader(host: host).padding(.horizontal, Space.l).padding(.top, Space.xs) }
-                // Elsewhere (a pushed project, the iPad's column) the shell draws it above the screen.
-                if only == nil && projects { ConnectionBanner(host: host).padding(.horizontal, Space.l).padding(.top, Space.m) }
-                SearchField("Search sessions, branches", text: $query).padding(.horizontal, Space.l).padding(.top, Space.m).padding(.bottom, Space.l)
-                if only == nil {
-                    ScopeStrip(projects: projects ? built.sections : [], scope: $scope) { ChoiceButtons(projectChoices($0, newSession: true)) }
-                        .padding(.bottom, Space.section)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    if searching {
-                        results(built)
-                    } else {
-                        content(built)
-                    }
-                }
-                .padding(.horizontal, Space.l)
-                .padding(.bottom, Space.xl)
+        let sources = sources
+        VStack(spacing: 0) {
+            if showsHomeBar { topBar }
+            if showsNoConnection {
+                FirstLoad(host: host, showSaved: hasSaved ? { showsSaved = true } : nil)
+            } else {
+                list(sources)
             }
-            // A link outside a List otherwise takes the bordered style.
-            .buttonStyle(.plain)
         }
-        .scrollDismissesKeyboard(.immediately)
         .ditherBackground(.home(dark: colorScheme == .dark), height: 420)
         .screenBackground()
-        .overlay { firstLoad }
-        #if os(iOS)
-            .toolbar(only == nil ? .hidden : .automatic, for: .navigationBar)
-        #endif
-        .navigationTitle(only.flatMap { host.workspace.project($0)?.name } ?? host.name)
-        .refreshable {
-            var failed: (any Error)?
-            async let sessions: Void = host.sessions.refresh()
-            async let projects: Void = host.workspace.refreshProjects()
-            do { try await sessions } catch { failed = error }
-            do { try await projects } catch { failed = failed ?? error }
-            if let note = Self.refreshNote(failed, mac: host.name, online: host.link == .online) { toast = Toast(note) }
+        .onChange(of: host.link, initial: true) { _, link in
+            if link == .online { showsSaved = true }
         }
-        .stale(host)
+        #if os(iOS)
+            .toolbar(showsHomeBar ? .hidden : .visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            if only != nil, let section = section(sources) {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu { projectMenu(section) } label: { Label("More", systemImage: Icon.more.systemName) }
+                }
+            }
+        }
+        .onChange(of: shown) { showsAll = false }
+        .onChange(of: grouping) { showsAll = false }
+        .onChange(of: hosts.map(\.id)) { _, ids in
+            if case .project(_, let owner) = scope, !ids.contains(where: { $0 == owner }) { scope = .all }
+        }
+        .navigationTitle(allMachines ? "All machines" : only.flatMap { host.workspace.project($0)?.name } ?? host.name)
         .toast($toast)
-        .sheet(item: $making) { making in MakingSheet(host: host, mac: mac, making: making) }
-        .rowActions(host, $action)
+        .sheet(item: $newWorktree) { project in NavigationStack { NewWorktreeView(host: project.host, project: project.id) } }
+        .rowActions(target, $action, machines: machines)
     }
+
+    private func list(_ sources: [HomeSource]) -> some View {
+        List {
+            if only == nil { title(sources).padding(.horizontal, Space.l).padding(.top, Space.s).bareRow() }
+            if showsHomeBar || allMachines {
+                ForEach(hosts) { machine in
+                    ConnectionBanner(host: machine).padding(.horizontal, Space.l).padding(.top, Space.m).bareRow()
+                }
+            }
+            content(sources)
+            Color.clear.frame(height: Space.xl).bareRow()
+        }
+        .flatList()
+        .scrollDismissesKeyboard(.immediately)
+        .refreshable {
+            for machine in hosts where machine.link == .online {
+                var failed: (any Error)?
+                async let sessions: Void = machine.sessions.refresh()
+                async let projects: Void = machine.workspace.refreshProjects()
+                do { try await sessions } catch { failed = error }
+                do { try await projects } catch { failed = failed ?? error }
+                if let note = Self.refreshNote(failed, mac: machine.name, online: machine.link == .online) { toast = Toast(note) }
+            }
+        }
+        .modifier(HomeDock(query: $query, offline: { !Self.canStart(target.reachability(at: .now)) }, marks: target.reachabilityMarks) {
+            open?(.newSession(mac: targetMac, project: scopeProject))
+        })
+    }
+
+    private var showsHomeBar: Bool { only == nil && !sidebar }
 
     private var topBar: some View {
-        HStack(spacing: Space.s) {
-            Spacer()
-            ChoiceMenu(icon: .more, label: "Options") {
-                Section("Sessions") { ChoiceButtons(sortChoices) }
-                ChoiceButtons(automationChoices)
+        HomeBar(host: host, settings: open.map { open in { open(.settings) } })
+    }
+
+    private func title(_ sources: [HomeSource]) -> some View {
+        let project = section(sources)
+        let picker = ScopePicker(name: scopeName(project), face: scopeFace(project), picked: scope, choices: { scopeChoices(sources) }, pick: { scope = $0 })
+        let options = ChoiceMenu(icon: .more, label: "Session options") {
+            Submenu("Group by", value: grouping == .project ? "Project" : "Status", icon: Icon.layers.image(size: 17)) {
+                MenuChoice("Project", picked: grouping == .project) { grouping = .project }
+                MenuChoice("Status", picked: grouping == .status) { grouping = .status }
             }
-            CircleButton(.plus, label: "New Session") { making = .session(project: scopeProject, place: nil) }
+            if let project { projectMenu(project) }
+            Menu("Sort worktree sessions") { ChoiceButtons(sortChoices) }
+            if !automationChoices.isEmpty { Section { ChoiceButtons(automationChoices) } }
         }
-        .padding(.horizontal, Space.l)
-        .frame(height: 52)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s) {
+                LargeTitle("Sessions")
+                Spacer(minLength: 0)
+                picker
+                options
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                HStack {
+                    LargeTitle("Sessions").lineLimit(1).minimumScaleFactor(0.5)
+                    Spacer()
+                    options
+                }
+                picker
+            }
+        }
     }
 
     @ViewBuilder
-    private func content(_ built: HomeList.Built) -> some View {
-        switch shown {
-        case .project(let path):
-            if let section = built.sections.first(where: { $0.id == path }) {
-                ProjectScope(host: host, mac: mac, section: section, menu: projectChoices(section, newSession: false), making: $making, action: $action,
-                             swiped: swiped)
+    private func content(_ sources: [HomeSource]) -> some View {
+        let mode = only == nil ? grouping : .status
+        let sections = HomeSection.build(sources, grouping: mode, scope: shown, query: query)
+        ForEach(sections) { section in
+            HomeSectionRows(section: section, inProject: scopeProject != nil || mode == .project, allMachines: allMachines,
+                            open: open, action: $action, showsAll: $showsAll)
+        }
+        if sections.isEmpty { empty(searching: !query.trimmingCharacters(in: .whitespaces).isEmpty).bareRow() }
+    }
+
+    @ViewBuilder
+    private func empty(searching: Bool) -> some View {
+        Group {
+            if searching {
+                EmptyState("No matching sessions", figure: { Icon.search.image(size: 26).font(.system(size: 24)).foregroundStyle(Palette.text3.color) },
+                           detail: "Try a title, project, branch or agent.")
+            } else if !sidebar && hosts.allSatisfy({ $0.workspace.loaded && $0.workspace.projects.isEmpty }) {
+                EmptyState("No projects yet", mood: .waiting, detail: "Add a project on your machine to start sessions here.")
             } else {
-                all(built)
-            }
-        case .threads:
-            ThreadsScope(host: host, mac: mac, ids: built.elsewhere, action: $action, swiped: swiped)
-        case .all:
-            all(built)
-        }
-    }
-
-    @ViewBuilder
-    private func all(_ built: HomeList.Built) -> some View {
-        UpNextSections(host: host, mac: mac, places: SessionPlaces(built), action: $action, swiped: swiped)
-        if projects && host.workspace.loaded && host.workspace.projects.isEmpty {
-            EmptyState("No projects yet", mood: .waiting, detail: "Add a project on your machine to start sessions here.")
-                .padding(.vertical, Space.xl)
-                .cardBackground()
-                .padding(.top, Space.xl)
-        }
-    }
-
-    @ViewBuilder
-    private func results(_ built: HomeList.Built) -> some View {
-        let ids = built.results(only: only)
-        if ids.isEmpty {
-            ContentUnavailableView.search(text: query).padding(.top, Space.xl)
-        } else {
-            let places = SessionPlaces(host.homeList(sort: sort))
-            VStack(alignment: .leading, spacing: 0) {
-                SectionHeader("Sessions", count: "\(ids.count)")
-                SessionCard(host: host, mac: mac, ids: ids, action: $action) { places.meta($0.id, pinned: $0.summary.pinned == true) }
+                EmptyState("No sessions yet", mood: .waiting, detail: "Start one with the button below.")
             }
         }
+        .padding(.vertical, Space.xxl)
     }
 
-    @ViewBuilder
-    private var firstLoad: some View {
-        if !host.workspace.loaded && host.workspace.projects.isEmpty { FirstLoad(host: host) }
+    /// The sessions on their way in `scope`, oldest first.
+    nonisolated static func starting(_ creations: [String: Creation], in scope: Scope) -> [Starting] {
+        creations.filter { _, creation in
+            guard let project = creation.project, !creation.done else { return false }
+            switch scope {
+            case .all: return true
+            case .threads: return false
+            case .project(let path, _): return path == project
+            }
+        }
+        .map { Starting(id: $0.key, creation: $0.value) }
+        .sorted { ($0.creation.started, $0.id) < ($1.creation.started, $1.id) }
+    }
+
+    /// Whether anything the Mac sent can still be read.
+    private var hasSaved: Bool { hosts.contains { $0.workspace.loaded || !$0.sessions.sessions.isEmpty } }
+
+    private var showsNoConnection: Bool {
+        only == nil && host.link != .online && !(hasSaved && showsSaved)
+    }
+
+    nonisolated static func canStart(_ reachability: Reachability) -> Bool {
+        reachability == .online || reachability == .connecting
     }
 
     /// A new route can change `only` under the same view.
     private var shown: Scope {
-        only.map(Scope.project) ?? scope
+        only.map { .project($0) } ?? scope
     }
 
-    private var scopeProject: StartProject {
-        if case .project(let path) = shown { return .path(path) }
-        return .first
+    private func scopeName(_ project: HomeList.Section?) -> String {
+        if scope == .threads { return "Threads" }
+        return project?.name ?? "All projects"
+    }
+
+    private func scopeFace(_ project: HomeList.Section?) -> ProjectFace {
+        if scope == .threads { return .icon(.sessions) }
+        return project.map { face($0.name) } ?? .icon(.layers)
+    }
+
+    func scopeChoices(_ sources: [HomeSource]) -> [ScopeChoice] {
+        var choices = [ScopeChoice(scope: .all, name: "All projects", face: .icon(.layers), groups: sources.map { $0.groups(in: .all) })]
+        if !sidebar || allMachines {
+            for source in sources {
+                for project in source.built.sections {
+                    let scope = Scope.project(project.id, machine: allMachines ? source.host.id : nil)
+                    let name = allMachines ? "\(project.name) · \(source.host.name)" : project.name
+                    choices.append(ScopeChoice(scope: scope, name: name, face: face(project.name), groups: [source.groups(in: scope)]))
+                }
+            }
+        }
+        choices.append(ScopeChoice(scope: .threads, name: "Threads", face: .icon(.sessions), groups: sources.map { $0.groups(in: .threads) }))
+        return choices
+    }
+
+    private var scopeProject: String? {
+        if case .project(let path, _) = shown { return path }
+        return nil
     }
 
     var sortChoices: [Choice] {
@@ -170,19 +260,40 @@ struct HomeView: View {
 
     var automationChoices: [Choice] {
         // A link inside a Menu doesn't push onto the stack.
-        guard only == nil, let open, host.workspace.automations != nil else { return [] }
-        return [Choice(title: "Automations", icon: .automation) { open(.automations(mac: mac)) }]
+        guard only == nil, let open else { return [] }
+        let available = scopeProject == nil ? hosts : [target]
+        return available.filter { $0.workspace.automations != nil }.map { machine in
+            Choice(title: allMachines ? "Automations · \(machine.name)" : "Automations", icon: .automation) { open(.automations(mac: machine.mac)) }
+        }
     }
 
-    func projectChoices(_ section: HomeList.Section, newSession: Bool) -> [Choice] {
+    private func section(_ sources: [HomeSource]) -> HomeList.Section? {
+        guard let path = scopeProject else { return nil }
+        return sources.first { $0.host === target }?.built.sections.first { $0.id == path }
+    }
+
+    @ViewBuilder
+    private func projectMenu(_ section: HomeList.Section) -> some View {
+        Section { ChoiceButtons(projectChoices(section)) }
+        Section { ChoiceButtons(treesChoices(section)) }
+    }
+
+    func treesChoices(_ section: HomeList.Section) -> [Choice] {
+        guard let open else { return [] }
+        let worktrees = section.trees.count { $0.kind == .worktree }
+        return [Choice(title: "Worktrees and Locals", detail: Workspaces.line(worktrees: worktrees, locals: section.trees.count - worktrees), icon: .folder) {
+            open(.trees(mac: targetMac, project: section.id))
+        }]
+    }
+
+    func projectChoices(_ section: HomeList.Section) -> [Choice] {
         var choices: [Choice] = []
-        if newSession { choices.append(Choice(title: "New Session", icon: .newSession) { making = .session(project: .path(section.id), place: nil) }) }
-        if host.workspace.canManage {
-            choices.append(Choice(title: "New Worktree", icon: .worktree) { making = .worktree(project: section.id) })
+        if target.workspace.canManage {
+            choices.append(Choice(title: "New Worktree", icon: .worktree) { newWorktree = WorktreeProject(id: section.id, host: target) })
             choices.append(Choice(title: "New Local", icon: .laptop) { action = .newLocal(project: section.id) })
         }
-        if let open, host.hello?.has(Caps.gh) == true {
-            choices.append(Choice(title: "Pull Requests", icon: .prOpen) { open(.pullRequests(mac: mac, project: section.id)) })
+        if let open, target.hello?.has(Caps.gh) == true {
+            choices.append(Choice(title: "Pull Requests", icon: .prOpen) { open(.pullRequests(mac: targetMac, project: section.id)) })
         }
         return choices
     }
@@ -208,28 +319,18 @@ enum TreeRow {
     }
 }
 
-/// A new session or worktree, or a session's steps, over the list it was asked from.
-@MainActor
-struct MakingSheet: View {
-    let host: HostModel
-    let mac: String
-    let making: Making
-
-    var body: some View {
-        NavigationStack {
-            switch making {
-            case .session(let project, let place, let prompt):
-                NewSessionView(host: host, mac: mac, project: project, place: place, prompt: prompt)
-            case .worktree(let project):
-                NewWorktreeView(host: host, project: project)
-            case .progress(let requestId):
-                LaunchProgress(host: host, mac: mac, requestId: requestId)
-            }
-        }
-    }
-}
-
 extension HostModel {
+    public func newSession(in route: Route?) -> Route {
+        let project: String?
+        switch route {
+        case .project(_, let path): project = path
+        case .worktree(_, let path): project = workspace.place(of: path)?.project
+        case .local(_, let id): project = workspace.locals.first { $0.id == id }?.project
+        default: project = nil
+        }
+        return .newSession(mac: mac, project: project, place: route?.tree)
+    }
+
     /// The chats of the worktree or Local `route` names, in its list's order; of a project, those of its main checkout.
     public func chats(in route: Route) -> [Route] {
         let trees = homeList().sections.flatMap { section in section.trees.map { (section, $0) } }
@@ -241,12 +342,12 @@ extension HostModel {
     }
 
     /// The home list from what the stores hold now, without the trees being deleted.
-    func homeList(query: String = "", sort: Sidebar.SessionSort = .newest, projectSort: HomeList.ProjectSort = .manual, open: String? = nil)
+    func homeList(sort: Sidebar.SessionSort = .newest, projectSort: HomeList.ProjectSort = .manual, open: String? = nil)
         -> HomeList.Built
     {
         let w = workspace
         let listed = sessions.recent.compactMap { sessions.session($0)?.listing }
         return HomeList.build(projects: w.projects, names: w.names, locals: w.locals, localOfTerminal: w.localOfTerminal, sessions: listed,
-                              terminalCwds: w.terminalCwds, open: open, query: query, sort: sort, projectSort: projectSort, hiding: w.hidden)
+                              terminalCwds: w.terminalCwds, open: open, sort: sort, projectSort: projectSort, hiding: w.hidden)
     }
 }

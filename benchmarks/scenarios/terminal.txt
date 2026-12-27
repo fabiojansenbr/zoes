@@ -1,0 +1,8 @@
+# A session's terminal
+fixture sessions
+session
+wait 2000
+expect #session-strip
+
+# as it stands
+bench

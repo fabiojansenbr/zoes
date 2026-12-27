@@ -193,7 +193,7 @@ public final class PushStore: HostStore {
     public nonisolated static func describe(_ error: any Error, mac: String) -> String? {
         switch error {
         case is DaemonError: ErrorText.describe(error, mac: mac)
-        case RelayClient.Failure.refused(let status, let reason): "The push relay refused this phone (\(reason ?? String(status)))."
+        case RelayClient.Failure.refused(let status, let reason): "The push relay refused this device (\(reason ?? String(status)))."
         case RelayClient.Failure.unreadable: "The push relay sent a reply this app can't read."
         default: "The push relay couldn't be reached."
         }

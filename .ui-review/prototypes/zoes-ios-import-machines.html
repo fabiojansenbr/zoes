@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zoes for iOS · Add machines from your Mac</title>
+<style>
+:root{color-scheme:light;--bg:#fffcf5;--card:#fff;--line:#e7e7e4;--fill:#efefec;--text:#1a1a18;--sub:#686863;--mute:#767671;--inv:#fff;--accent:#5546d9;--green:#1d7f45;--amber:#a85a08;--glass:#ffffffc4;--rim:#ffffffe0;--board:#f1f0ec;--dith:112,96,190;--ease:cubic-bezier(.23,1,.32,1);font:17px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+:root.dark{color-scheme:dark;--bg:#121212;--card:#1c1c1b;--line:#ffffff17;--fill:#ffffff17;--text:#f3f3f0;--sub:#a8a8a2;--mute:#8d8d87;--inv:#111110;--accent:#9a91fa;--green:#56c985;--amber:#f3ab55;--glass:#2e2e30c4;--rim:#ffffff2e;--board:#1b1b1a;--dith:122,108,210;--mac:#232322}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body,h1,h2,p{margin:0}body{background:var(--board);color:var(--text)}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+svg{display:block;flex:none}[hidden]{display:none!important}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;gap:12px;justify-content:center;padding:18px;flex-wrap:wrap}.seg{display:flex;padding:3px;border-radius:99px;background:var(--fill)}
+.seg button{height:34px;padding:0 15px;border-radius:99px;font-size:14px;font-weight:550;color:var(--sub)}.seg [aria-pressed=true]{background:var(--card);color:var(--text);box-shadow:0 1px 3px #0002}
+main{display:flex;gap:48px;justify-content:center;align-items:center;flex-wrap:wrap;padding:6px 16px 48px}
+figure{margin:0}figcaption{text-align:center;margin-top:18px;font-size:14px;color:var(--sub);max-width:393px}
+.device{width:393px;height:800px;border-radius:54px;overflow:hidden;position:relative;background:var(--bg);box-shadow:0 0 0 9px #0b0b0c,0 0 0 10.5px #55555a,0 30px 60px -30px #0006;letter-spacing:-.018em}
+canvas{position:absolute;inset:0 0 auto;width:393px;height:300px;image-rendering:pixelated;-webkit-mask:linear-gradient(#000 20%,transparent);mask:linear-gradient(#000 20%,transparent)}
+.status{position:absolute;inset:0 0 auto;height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 50px;font-weight:650;font-size:16px}
+.status i{width:24px;height:12px;border-radius:4px;background:linear-gradient(90deg,var(--text) 78%,transparent 0) 2px 2px/20px 8px no-repeat;box-shadow:inset 0 0 0 1.2px color-mix(in srgb,var(--text) 45%,transparent)}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:122px;height:35px;border-radius:30px;background:#000}
+.homebar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:9px;background:var(--text)}
+.page{position:absolute;inset:54px 0 0;padding:0 16px;display:flex;flex-direction:column}
+.hero{width:84px;height:84px;margin:54px auto 0;border-radius:24px;background:var(--card);display:grid;place-items:center;box-shadow:0 0 0 .7px var(--line),0 8px 24px -12px #0003;position:relative}
+.hero em{position:absolute;right:-7px;bottom:-7px;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;box-shadow:0 0 0 3px var(--bg)}
+h1{font-size:26px;letter-spacing:-.025em;font-weight:650;text-align:center;margin-top:22px;text-wrap:balance}
+.lede{text-align:center;color:var(--sub);font-size:16px;margin:8px auto 26px;max-width:310px;text-wrap:pretty}
+.card{background:var(--card);border-radius:20px;box-shadow:0 0 0 .7px var(--line);overflow:hidden}
+.m{display:flex;align-items:center;gap:12px;width:100%;min-height:66px;padding:0 14px;text-align:left;position:relative}
+.m+.m:before{content:"";position:absolute;top:0;left:64px;right:0;height:.7px;background:var(--line)}
+button.m:active{background:var(--fill)}.m b{display:block;font-weight:580}.m small{display:block;font-size:14px;color:var(--sub);margin-top:2px}
+.m>span:nth-child(2){flex:1;min-width:0}.tile{width:38px;height:38px;border-radius:11px;background:var(--fill);display:grid;place-items:center;color:var(--text)}
+.off b,.off .tile{opacity:.5}.off small{color:var(--amber)}
+.tick{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:transparent;box-shadow:inset 0 0 0 1.6px color-mix(in srgb,var(--mute) 45%,transparent);transition:background-color .16s,transform .16s var(--ease)}
+[aria-checked=true] .tick{background:var(--accent);color:var(--bg);box-shadow:none}button:active .tick{transform:scale(.88)}
+.ok{color:var(--green)}.link{color:var(--accent);font-weight:550;font-size:15px}
+.spin{width:20px;height:20px;border-radius:50%;border:2.2px solid color-mix(in srgb,var(--sub) 25%,transparent);border-top-color:var(--sub);animation:s .8s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
+.note{font-size:14px;color:var(--sub);padding:12px 6px 0;text-wrap:pretty}
+.foot{margin-top:auto;padding-bottom:38px;display:grid;gap:4px}
+.solid{height:52px;border-radius:99px;background:var(--text);color:var(--inv);font-weight:620;display:flex;align-items:center;justify-content:center;gap:9px;transition:transform .16s var(--ease),opacity .16s}.solid:active{transform:scale(.97)}.solid:disabled{opacity:.35}
+.plain{height:46px;color:var(--sub);font-weight:540}.plain:active{opacity:.5}
+.set h1{text-align:left;font-size:34px;font-weight:700;margin:52px 4px 18px}.set h2{font-size:15px;font-weight:560;color:var(--sub);margin:22px 6px 8px}
+@media(prefers-reduced-motion:no-preference){.page{animation:in .22s var(--ease)}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+@media(max-width:520px){.device{zoom:.9}}
+</style></head><body>
+<svg hidden><symbol id="lap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="10" rx="2"/><path d="M3 19h18"/></symbol><symbol id="srv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol><symbol id="ck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></symbol><symbol id="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol></svg>
+<div class="top"><div class="seg" id="step"></div><div class="seg" id="theme"><button data-v="" aria-pressed="true">Sáng</button><button data-v="dark" aria-pressed="false">Tối</button></div></div>
+<main><figure><div class="device"><canvas width="131" height="100"></canvas><div class="status"><span>9:41</span><i></i></div><div class="island"></div><div id="app"></div><div class="homebar"></div></div><figcaption id="cap"></figcaption></figure></main>
+<script>
+const $=s=>document.querySelector(s),i=(n,s=20)=>`<svg width="${s}" height="${s}" aria-hidden="true"><use href="#${n}"/></svg>`
+const M=[{n:'build-box',d:'Linux · 3 projects',on:1},{n:'gpu-server',d:'Linux · 1 project',on:1},{n:'old-nas',d:'Needs Tailscale',off:1}]
+const S=[['pick','1 Chọn máy'],['wait','2 Đang thêm'],['done','3 Xong'],['set','Settings']]
+const C={pick:'Hiện ngay sau khi pair với MacBook. Bấm từng máy để chọn.',wait:'Tự chạy, không hỏi gì trên Mac. Máy nào xong thì hiện dấu tick.',done:'iPhone đã pair thẳng với từng máy.',set:'Bấm “Not now” thì vẫn thêm lại được ở đây.'}
+let how=false,at='pick',added=false,got=0,timer
+const picked=()=>M.filter(m=>m.on&&!m.off),row=(m,end,tag='div',x='')=>`<${tag} class="m ${m.off?'off':''}" ${x}><span class="tile">${i(m.mac?'lap':'srv')}</span><span><b>${m.n}</b><small>${m.d}</small></span>${end}</${tag}>`
+const hero=ok=>`<div class="hero">${i('lap',44)}${ok?`<em>${i('ck',17)}</em>`:''}</div>`,names=()=>picked().map(m=>m.n).join(' and ')
+let last;function draw(){const p=picked(),n=p.length
+ $('#app').innerHTML=`<div class="page ${at==='set'?'set':''}">`+({
+ pick:()=>hero(1)+`<h1>MacBook Pro is paired</h1><p class="lede">It’s connected to ${M.length} more machines. Add them to start sessions there too.</p><div class="card">${M.map((m,k)=>m.off?row(m,'<button class="link" data-how>How</button>'):row(m,`<span class="tick">${i('ck',17)}</span>`,'button',`role="checkbox" aria-checked="${!!m.on}" data-k="${k}"`)).join('')}</div>${how?'<p class="note">Install Tailscale on old-nas and sign in to the same account as this iPhone. Then add it here.</p>':''}<div class="foot"><button class="solid" data-go="wait" ${n?'':'disabled'}>${n?`Add ${n} machine${n>1?'s':''}`:'Add machines'}</button><button class="plain" data-go="set">Not now</button></div>`,
+ wait:()=>hero()+`<h1>Adding ${n>1?`${n} machines`:p[0]?.n||''}</h1><p class="lede">This takes a few seconds.</p><div class="card">${p.map((m,k)=>row(m,k<got?`<span class="ok">${i('ck',21)}</span>`:'<span class="spin"></span>')).join('')}</div>`,
+ done:()=>hero(1)+`<h1>${n+1} machines ready</h1><p class="lede">Pick one when you start a session. They work even when your Mac is asleep.</p><div class="card">${[{n:'MacBook Pro',d:'Connected',mac:1},...p.map(m=>({...m,d:'Connected'}))].map(m=>row(m,`<span class="ok">${i('ck',21)}</span>`)).join('')}</div><div class="foot"><button class="solid" data-go="set">Done</button></div>`,
+ set:()=>{const rest=M.filter(m=>m.off||!added||!m.on);return `<h1>Settings</h1><h2 style="margin-top:0">Paired Machines</h2><div class="card">${[{n:'MacBook Pro',d:'Connected',mac:1},...(added?p.map(m=>({...m,d:'Connected'})):[])].map(m=>row(m,'')).join('')}<button class="m" style="color:var(--accent);min-height:54px"><span style="width:38px;display:grid;place-items:center">${i('plus')}</span><span>Pair another machine</span></button></div>${rest.length?`<h2>Also on MacBook Pro</h2><div class="card">${rest.map(m=>row(m,m.off?'<button class="link" data-how>How</button>':`<button class="link" data-one="${M.indexOf(m)}">Add</button>`)).join('')}</div>${how?'<p class="note">Install Tailscale on old-nas and sign in to the same account as this iPhone. Then add it here.</p>':''}`:''}`}
+ })[at]()+'</div>'
+ if(last===at)$('.page').style.animation='none';last=at;$('#cap').textContent=C[at]
+ $('#step').innerHTML=S.map(([k,t])=>`<button data-go="${k}" aria-pressed="${k===at}">${t}</button>`).join('')}
+function go(k){at=k;if(k==='done')added=true;clearInterval(timer);got=0;draw();if(k==='wait')timer=setInterval(()=>{if(got<picked().length){got++;draw()}else go('done')},900)}
+document.onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset
+ if(d.k){M[d.k].on=!M[d.k].on;draw()}else if(d.one){M.forEach((m,k)=>{if(!added||k==d.one)m.on=k==d.one});go('wait')}
+ else if('how'in d){how=!how;draw()}else if(d.go)go(d.go);
+ else if('v'in d){document.documentElement.className=d.v;for(const c of $('#theme').children)c.setAttribute('aria-pressed',c===b);dith()}}
+function dith(){const B=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5],c=getComputedStyle(document.documentElement).getPropertyValue('--dith'),g=$('canvas').getContext('2d');g.clearRect(0,0,131,100)
+ for(let y=0;y<100;y++)for(let x=0;x<131;x++){const v=.8-y/84+(x/131-.5)*.32+Math.sin(x/19+y/27)*.07,t=(B[(y&3)*4+(x&3)]+.5)/16;g.fillStyle=`rgba(${c},${v>t?.26:v>t*.55?.09:0})`;g.fillRect(x,y,1,1)}}
+const h=S.find(([k])=>location.hash.includes(k));if(h){at=h[0];added=at==='done'||at==='set'}
+draw();dith()
+if(location.hash.includes('dark'))$('#theme [data-v=dark]').click()
+</script></body></html>

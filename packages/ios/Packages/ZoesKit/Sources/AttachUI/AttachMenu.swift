@@ -45,44 +45,32 @@ public enum AttachSource: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The composer's +: an image from Photos, the camera, Files or the clipboard. `attach` takes its data, a file name,
-/// and a thumbnail; reading, encoding and the thumbnail happen off the main actor.
+extension EnvironmentValues {
+    @Entry fileprivate var attachSources: [AttachSource] = []
+}
+
+/// The ways to add an image, in a system menu inside `attachPickers`.
 @MainActor
-public struct AttachMenu: View {
-    public typealias Attach = (_ data: Data, _ name: String, _ thumbnail: Data?) -> Void
+public struct AttachButtons: View {
+    let pick: (AttachSource) -> Void
+    @Environment(\.attachSources) private var sources
 
-    let enabled: Bool
-    let attach: Attach
-    /// A picked image whose bytes couldn't be read, as a photo still in iCloud while offline.
-    let unreadable: () -> Void
-    @State private var source: AttachSource?
-
-    public init(enabled: Bool, attach: @escaping Attach, unreadable: @escaping () -> Void = {}) {
-        self.enabled = enabled
-        self.attach = attach
-        self.unreadable = unreadable
+    public init(pick: @escaping (AttachSource) -> Void) {
+        self.pick = pick
     }
 
     public var body: some View {
-        #if os(iOS)
-            Menu {
-                ForEach(AttachSource.available) { s in
-                    Button(s.title, systemImage: s.icon.systemName) { source = s }
-                }
-            } label: {
-                Image(systemName: "plus").font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text2.color).hitTarget()
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .fixedSize()
-            .disabled(!enabled)
-            .accessibilityLabel("Attach images")
-            .attachPickers($source, attach: attach, unreadable: unreadable)
-        #else
-            EmptyView()
-        #endif
+        ForEach(sources) { source in
+            Button { pick(source) } label: { Label { Text(source.title) } icon: { source.icon.image(size: 17) } }
+        }
     }
+}
+
+/// Adding an image from Photos, the camera, Files or the clipboard. `attach` takes its data, a file name, and a
+/// thumbnail; reading, encoding and the thumbnail happen off the main actor.
+@MainActor
+public enum AttachMenu {
+    public typealias Attach = (_ data: Data, _ name: String, _ thumbnail: Data?) -> Void
 
     static func add(ext: String, _ load: @escaping @Sendable () -> Data?, to attach: @escaping Attach, unreadable: @escaping () -> Void = {}) {
         let name = "\(UUID().uuidString.prefix(8)).\(ext)"
@@ -111,11 +99,16 @@ private struct AttachPickers: ViewModifier {
     let unreadable: () -> Void
     #if os(iOS)
         @State private var photos: [PhotosPickerItem] = []
+        @State private var sources = AttachSource.available
+        @Environment(\.scenePhase) private var scenePhase
     #endif
 
     func body(content: Content) -> some View {
         #if os(iOS)
             content
+                .environment(\.attachSources, sources)
+                .onChange(of: scenePhase) { _, _ in sources = AttachSource.available }
+                .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in sources = AttachSource.available }
                 .photosPicker(isPresented: shows(.photos), selection: $photos, maxSelectionCount: 4, matching: .images)
                 .onChange(of: photos) { _, items in
                     guard !items.isEmpty else { return }
@@ -147,7 +140,7 @@ private struct AttachPickers: ViewModifier {
                     AttachMenu.pasteClipboard(to: attach)
                 }
         #else
-            content
+            content.environment(\.attachSources, AttachSource.available)
         #endif
     }
 

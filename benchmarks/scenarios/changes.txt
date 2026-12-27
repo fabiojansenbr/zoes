@@ -1,0 +1,14 @@
+# The Changes list with 1200 changed files
+fixture sessions
+env FIXTURE_CHANGED=1200
+session
+changes-wide
+changes-preview
+wait 3000
+expect #file:changes:src/gen/*
+
+# beside the first file's diff
+bench
+
+# scrolling the list
+bench-scroll #file:changes:hooks/index.ts 0 -40

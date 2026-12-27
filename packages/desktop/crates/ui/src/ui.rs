@@ -1,11 +1,9 @@
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use i18n::t;
 use std::path::PathBuf;
 use theme::*;
 
-mod bot_face;
 mod change_size;
 pub mod ease;
 pub mod mascot;
@@ -13,21 +11,13 @@ mod morph;
 pub mod nested_scroll;
 mod own_view;
 mod scramble;
-mod segmented_control;
-mod source_chip;
 mod status_pill;
-mod step_mark;
 mod switch;
-pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
 pub use change_size::change_size;
-pub use mascot::{Acc, Body, Look, Mood, hopping, mascot};
 pub use morph::{MORPH, morph};
 pub use own_view::{OwnView, own_view};
 pub use scramble::{scramble, scramble_duration};
-pub use segmented_control::{segmented_control, segmented_control_with};
-pub use source_chip::source_chip;
 pub use status_pill::{StatusMark, status_pill};
-pub use step_mark::{StepMark, step_mark};
 pub use switch::switch;
 
 pub fn shadow(color: impl Into<Hsla>, y: f32, blur: f32) -> BoxShadow {
@@ -73,9 +63,9 @@ pub fn page<E: Styled>(e: E) -> E {
     e.bg(PAGE)
 }
 
-/// Translucent chrome for the rail and sidebar column.
+/// A sidebar column, in the colour that shows round the page's card.
 pub fn side<E: Styled>(e: E) -> E {
-    e.bg(SIDE)
+    e.bg(nav_fill())
 }
 
 /// How opaque a menu is over the user's background image.
@@ -87,33 +77,78 @@ pub fn frosted<E: Styled>(e: E, tint: Hsla) -> E {
     e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
 }
 
+/// The least a menu tints the see-through window it floats over.
+const MENU_TINT: f32 = 0.15;
+
+/// `MENU_TINT` for modals and sheets, which hold more text.
+const SHEET_TINT: f32 = 0.25;
+
+/// How opaque a window and the glass over it are together, at least, so a bright desktop never washes out the text.
+const GLASS_FLOOR: f32 = 0.6;
+
+/// The alpha of glass over a window `window` opaque: `least`, or more where the two would fall short of `GLASS_FLOOR`.
+fn glass_tint(window: f32, least: f32) -> f32 {
+    least.max(1. - (1. - GLASS_FLOOR) / (1. - window))
+}
+
+/// `POPOVER_GLASS` over the dark window, or a thin `POPOVER` where the desktop shows through, as the window darkens that already.
+fn dark_glass<E: Styled>(e: E, least: f32) -> E {
+    if !see_through() {
+        return frosted(e, POPOVER_GLASS.into());
+    }
+    let tint = Hsla { a: glass_tint(window_fill().a, least), ..POPOVER.into() };
+    e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
+}
+
+/// A popup's fill: `over_image` on the background image, dark glass tinted at least `least`, or solid.
+fn fill<E: Styled>(e: E, over_image: Hsla, least: f32) -> E {
+    // Only the Metal renderer blurs; elsewhere the glass tint would leave the popup see-through.
+    match (cfg!(target_os = "macos"), image_behind(), is_dark()) {
+        (true, true, _) => frosted(e, over_image),
+        (true, false, true) => dark_glass(e, least),
+        _ => e.bg(POPOVER),
+    }
+}
+
 /// Floating menus and popovers.
 pub fn pop<E: Styled>(e: E) -> E {
-    // Only the Metal renderer blurs; elsewhere the glass tint would leave the menu see-through.
-    let e = match (cfg!(target_os = "macos"), image_behind(), is_dark()) {
-        (true, true, _) => frosted(e, Hsla::from(POPOVER).opacity(POPOVER_OVER_IMAGE)),
-        (true, false, true) => frosted(e, POPOVER_GLASS.into()),
-        _ => e.bg(POPOVER),
-    };
-    float(e)
+    float(fill(e, Hsla::from(POPOVER).opacity(POPOVER_OVER_IMAGE), MENU_TINT))
 }
 
 /// How opaque a sheet stays where it blurs, so its text never fights what's behind.
 const SHEET_OPACITY: f32 = 0.92;
 
-/// Modals and sheets: `pop`'s shape and dark glass, with a stronger tint in light.
+/// Modals and sheets: `pop`'s shape and glass, with a stronger tint.
 pub fn sheet<E: Styled>(e: E) -> E {
-    let e = if cfg!(target_os = "macos") && (image_behind() || is_dark()) {
-        let tint = if is_dark() { POPOVER_GLASS.into() } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
-        frosted(e, tint)
-    } else {
-        e.bg(POPOVER)
-    };
-    float(e)
+    let over_image = if is_dark() { POPOVER_GLASS.into() } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
+    float(fill(e, over_image, SHEET_TINT))
 }
 
+/// `HIGHLIGHT` for a see-through surface, whose lighter fill needs a clearer edge.
+const GLASS_HIGHLIGHT: Token = Token::fixed(0xffffff1f);
+
 fn float<E: Styled>(e: E) -> E {
-    e.rounded(px(R_POPOVER)).shadow(vec![ring(SEPARATOR, 0.5), highlight(HIGHLIGHT), shadow(SHADOW, 18., 50.), shadow(rgba(0x0000000f), 2., 6.)])
+    // Inset over glass: an outer ring also fills the area under it, which the blur would spread as a milky wash.
+    let (edge, top) = if cfg!(target_os = "macos") && see_through() {
+        (ring(SEPARATOR_STRONG, 0.5).inset(), highlight(GLASS_HIGHLIGHT))
+    } else {
+        (ring(SEPARATOR, 0.5), highlight(HIGHLIGHT))
+    };
+    e.rounded(px(R_POPOVER)).shadow(vec![edge, top, shadow(SHADOW, 18., 50.), shadow(rgba(0x0000000f), 2., 6.)])
+}
+
+/// A round button that floats over what it scrolls.
+pub fn floating(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .rounded_full()
+        .border_1()
+        .border_color(SEPARATOR)
+        .bg(POPOVER)
+        .hover(|d| d.bg(Hsla::from(POPOVER).blend(ink(0.06))))
+        .active(|d| d.bg(Hsla::from(POPOVER).blend(ink(0.10))))
+        .shadow(vec![shadow(SHADOW, 4., 12.)])
+        .cursor_pointer()
 }
 
 pub fn menu_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, menu: E) -> AnimationElement<E> {
@@ -619,6 +654,7 @@ const ROW_GAP: f32 = 7.;
 const ROW_MARK_SIZE: f32 = 20.;
 pub const SIDEBAR_LABEL_X: f32 = ROW_PAD + ROW_MARK_SIZE + ROW_GAP;
 pub const SIDEBAR_ROW_H: f32 = 32.;
+pub const SIDEBAR_TWO_LINE_ROW_H: f32 = 44.;
 pub const SIDEBAR_ROW_TEXT: f32 = 13.;
 pub const SIDEBAR_META_TEXT: f32 = 12.;
 
@@ -1395,7 +1431,7 @@ pub fn menu_row(id: impl Into<ElementId>, icon_name: &str, label: &str, keys: Op
 
 /// A menu row that destroys something; menus keep it last, behind a divider.
 pub fn danger_row(id: impl Into<ElementId>, icon_name: &str, label: &str) -> Stateful<Div> {
-    menu_item(id, icon_name, label, FAILED, FAILED_BG).text_color(FAILED)
+    menu_item(id, icon_name, label, FAILED_TEXT, FAILED_BG).text_color(FAILED_TEXT)
 }
 
 /// A menu row choosing `label`, led by `lead`; the chosen one is checked.
@@ -1512,15 +1548,8 @@ pub fn nav_row(id: impl Into<ElementId>, icon_name: &str, label: &str, selected:
 
 /// A nav row whose label is any element, such as a rename field.
 pub fn nav_row_with(id: impl Into<ElementId>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
-    nav_row_led(id, None, icon_name, label, selected)
-}
-
-/// A nav row led by an element before its icon, in the slot a bot row's chevron takes: a fold's chevron, so the row
-/// folds from its left.
-pub fn nav_row_led(id: impl Into<ElementId>, lead: Option<AnyElement>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
     sidebar_row(id, selected)
         .text_color(if selected { TEXT } else { TEXT_2 })
-        .children(lead)
         .child(mark_slot(icon(icon_name, 15., if selected { TEXT } else { TEXT_3 })))
         .child(div().flex_1().min_w_0().truncate().child(label))
 }
@@ -1577,14 +1606,6 @@ pub fn failure(message: String, detail: String) -> Div {
         .when(!detail.is_empty(), |d| d.child(div().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(detail)))
 }
 
-/// How round a bot proposal card is.
-pub const CARD_RADIUS: f32 = 9.;
-
-/// A bot proposal card's surface, before what it shows.
-pub fn card(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).px(px(10.)).py(px(9.)).rounded(px(CARD_RADIUS)).bg(SURFACE).shadow(row_shadow())
-}
-
 /// A small outlined tag on a card: its PR, its diff.
 pub fn card_pill() -> Div {
     div()
@@ -1621,22 +1642,6 @@ pub fn empty_hint(hint: &'static str) -> Div {
         .line_height(px(18.))
         .text_color(TEXT_4)
         .child(hint)
-}
-
-/// The agent at work in Bot Home's Activity, where a person's avatar would go.
-pub fn agent_avatar(id: impl Into<ElementId>, provider: &str, name: String) -> Stateful<Div> {
-    let name = SharedString::from(name);
-    div()
-        .id(id)
-        .size(px(18.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(9.))
-        .bg(FILL_2)
-        .child(theme::provider_icon(provider, 11., TEXT_2))
-        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
 }
 
 /// A card's small action button.
@@ -1693,7 +1698,8 @@ pub fn value_row(id: impl Into<ElementId>, on: bool, lead: impl IntoElement, nam
 #[cfg(test)]
 mod tests {
     use super::{
-        Glyph, MARQUEE_REST, MARQUEE_SPEED, Mark, State, Tone, count_text, lit, marquee_cycle, marquee_offset, named_keys, painted, tone, toward, word,
+        GLASS_FLOOR, Glyph, MARQUEE_REST, MARQUEE_SPEED, MENU_TINT, Mark, SHEET_TINT, State, Tone, count_text, glass_tint, lit, marquee_cycle, marquee_offset,
+        named_keys, painted, tone, toward, word,
     };
     use theme::{ACCENT, SUCCESS, SUCCESS_TEXT, WORKING};
 
@@ -1703,6 +1709,16 @@ mod tests {
         assert_eq!(toward(base, peak, 1.).a, 1.);
         assert!((toward(base, peak, 0.5).a - 0.825).abs() < 1e-4);
         assert_eq!(toward(base, peak, 0.), base);
+    }
+
+    #[test]
+    fn a_menu_is_barely_darker_than_the_window_until_the_window_is_too_clear_to_read_over() {
+        assert_eq!([0.64, 0.85].map(|window| glass_tint(window, MENU_TINT)), [MENU_TINT; 2]);
+        assert_eq!([0.64, 0.85].map(|window| glass_tint(window, SHEET_TINT)), [SHEET_TINT; 2]);
+        for least in [MENU_TINT, SHEET_TINT] {
+            let together = 1. - (1. - 0.4) * (1. - glass_tint(0.4, least));
+            assert!((together - GLASS_FLOOR).abs() < 1e-4);
+        }
     }
 
     #[test]

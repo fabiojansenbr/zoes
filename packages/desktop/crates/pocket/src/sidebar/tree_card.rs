@@ -1,16 +1,9 @@
 use crate::git_ui::pull_requests::{badge, detail, glyph};
-use crate::sidebar::aside::CardFrame;
-use crate::sidebar::facts::{Fact, Glyph};
+use crate::sidebar::aside::{CardFrame, MachineMark};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
 use theme::*;
-
-/// What `Hover` calls the row of a project, or of a thread without one: apart from a tree's, as a project's own Local
-/// has its path.
-pub(crate) fn project_row(path: &str) -> String {
-    format!("project:{path}")
-}
 
 /// How long the pointer rests on a tree row before its card shows.
 pub(crate) const WAIT: Duration = Duration::from_millis(350);
@@ -139,31 +132,20 @@ fn eyebrow(label: &'static str) -> Div {
     div().mt(px(12.)).text_size(px(10.)).font_weight(FontWeight::MEDIUM).text_color(TEXT_4).child(label)
 }
 
-/// A line of a card: its icon, what it says, its note at the end, and what it says below.
-fn fact(f: &Fact) -> Div {
-    let glyph = match &f.glyph {
-        Glyph::Icon(name, tint) => icon(name, 13., tint.map_or(TEXT_3.into(), |c| Hsla::from(rgb(c)))).into_any_element(),
-        Glyph::Provider(provider) => provider_icon(provider, 13., TEXT_3),
-    };
-    let text = div().flex_1().min_w_0().truncate().text_color(TEXT_BODY).child(f.text.clone());
-    let line = div()
+fn machine_line(m: &MachineMark) -> Div {
+    div()
+        .mt(px(4.))
         .flex()
         .items_center()
         .gap(px(8.))
-        .child(if f.code { text.font_family(MONO).text_size(px(11.5)) } else { text })
-        .children(f.note.clone().map(|note| div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(note)));
-    let under = f.under.clone().map(|under| div().truncate().text_size(px(11.)).text_color(TEXT_3).child(under));
-    div()
-        .flex()
-        .gap(px(8.))
-        .child(div().flex_none().h(px(18.)).flex().items_center().child(glyph))
-        .child(div().flex_1().min_w_0().line_height(px(18.)).child(line).children(under))
+        .child(icon(m.glyph, 13., m.tint.map_or(TEXT_3.into(), |c| Hsla::from(rgb(c)))))
+        .child(div().min_w_0().truncate().text_color(TEXT_BODY).child(m.name.clone()))
+        .when(m.offline, |d| d.child(div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(i18n::t("Offline"))))
 }
 
-/// A tree row's card: its name, branch and PR, and how long since its sessions last moved.
+/// A tree row's card: its name, ticket, branch, machine and PR, and how long since its sessions last moved.
 fn card(title: String, branch: String, card: &CardFrame) -> Div {
-    let CardFrame { pr, when, ticket, facts } = card;
-    let plain = facts.is_empty();
+    let CardFrame { machine, pr, when, ticket } = card;
     let pr = pr.as_ref().map(|pr| {
         let (name, color) = glyph(pr);
         let (bg, fg) = badge(pr);
@@ -190,7 +172,7 @@ fn card(title: String, branch: String, card: &CardFrame) -> Div {
             )
     });
     ui::pop(div())
-        .w(px(if plain { 260. } else { 300. }))
+        .w(px(260.))
         .pt(px(12.))
         .px(px(14.))
         .pb(px(12.))
@@ -198,9 +180,11 @@ fn card(title: String, branch: String, card: &CardFrame) -> Div {
         .text_color(TEXT_2)
         .child(div().text_size(px(13.)).line_height(rems(1.35)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
         .when_some(ticket.clone(), |d, ticket| d.child(div().mt(px(2.)).text_color(TEXT_2).child(ticket)))
-        .when(plain, |d| d.child(eyebrow("BRANCH")).child(div().mt(px(4.)).font_family(MONO).text_size(px(12.)).text_color(TEXT_BODY).truncate().child(branch)))
-        .when(!plain, |d| d.child(div().mt(px(8.)).flex().flex_col().gap(px(6.)).children(facts.iter().map(fact))))
-        .when_some(pr, |d, pr| d.when(plain, |d| d.child(eyebrow("PULL REQUEST"))).child(pr.when(!plain, |d| d.mt(px(6.)))))
+        .child(eyebrow("BRANCH"))
+        .child(div().mt(px(4.)).font_family(MONO).text_size(px(12.)).text_color(TEXT_BODY).truncate().child(branch))
+        .child(eyebrow("MACHINE"))
+        .child(machine_line(machine))
+        .when_some(pr, |d, pr| d.child(eyebrow("PULL REQUEST")).child(pr))
         .when_some(when.clone(), |d, when| d.child(div().mt(px(10.)).text_color(TEXT_4).child(when)))
 }
 

@@ -13,7 +13,6 @@ pub(super) const AUTO: &str = "auto-";
 pub(super) const BOARD: &str = "board-";
 pub(super) const BOARD_PREPARE: &str = "board-prepare-";
 pub(super) const BOARD_MUTATION: &str = "board-mutation-";
-pub(super) const BOT: &str = "botreq-";
 pub(super) const PROMPT: &str = "prompt-";
 pub(super) const COMMANDS: &str = "commands-";
 pub(super) const BTW: &str = "btw-";
@@ -65,29 +64,12 @@ pub(super) fn boat_id() -> String {
     format!("{}{}", crate::boat::BOAT, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-pub(super) fn login_id() -> String {
-    format!("{}{}", crate::agent_login::LOGIN, NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
 pub(super) fn host_id() -> String {
     format!("{}{}", hosts::HOST, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 pub(super) fn queue_id() -> String {
     format!("{QUEUE}{}", NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
-pub(super) fn bot_request_id() -> String {
-    format!("{BOT}{}", NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
-pub(super) fn bot_file_id() -> String {
-    format!("f{}-{}", *PROMPT_PREFIX, NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
-/// pocketd saves one task comment per id, so ids stay unique across launches.
-pub(super) fn comment_id() -> String {
-    format!("c{}-{}", *PROMPT_PREFIX, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 pub(super) fn board_id() -> String {

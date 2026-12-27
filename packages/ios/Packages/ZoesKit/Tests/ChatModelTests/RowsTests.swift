@@ -121,20 +121,6 @@ func aReplyIsAtWorkWhileItsTurnIsOpenOrASubAgentItStartedRuns() {
     #expect(!atWorkOn(one([shell()]), 0..<1))
 }
 
-@Test("a phase is titled by its work")
-func aPhaseIsTitledByItsWork() {
-    let edit = { (p: String) in call(.edit(path: p, diff: nil), .ok) }
-    let read = call(.read(path: "a"), .ok)
-    #expect(phaseTitle([edit("src/a.rs"), edit("src/a.rs"), shell()], live: false) == "Edited a.rs · Ran a command")
-    #expect(phaseTitle([read, edit("a"), edit("b"), shell(), shell()], live: true) == "Editing 2 files · Exploring the project · Executing 2 commands")
-    #expect(phaseTitle([think()], live: false) == "Thought")
-    #expect(phaseTitle([call(.other(input: "", description: ""), .ok)], live: false) == "Working")
-    let sub = { (s: CallStatus) in call(.agent(SubAgent(description: "")), s) }
-    #expect(phaseTitle([sub(.running)], live: false) == "Using a subagent", "it runs on in the background")
-    #expect(phaseTitle([sub(.ok), shell()], live: true) == "Used a subagent · Executing a command")
-    #expect(phaseTitle([sub(.ok), sub(.failed)], live: false) == "Used 2 subagents")
-}
-
 private func parts(_ md: String) -> [String] {
     let u = Array(md.utf8)
     return markdownBlocks(md).map { String(decoding: u[$0], as: UTF8.self) }
@@ -201,17 +187,6 @@ func theLiveLineTrailsOnlyTheLastReplyWhileTheAgentWorksOnIt() {
     #expect(rows(t, pending: 1, sending: true).suffix(4) == [.phase(turn: 2, blocks: 0..<1), .pending(0), .working, .live(turn: 2)], "a send waits above the live line")
     #expect(liveTail(one([shell()])) == nil)
     #expect(liveTail(Transcript()) == nil)
-}
-
-@Test("a live tail settles once its fold stops carrying the live line")
-func aLiveTailSettlesOnceItsFoldStopsCarryingTheLiveLine() {
-    let working = Transcript(turns: [turn("u1", [agent()], done), turn("u2", [shell()], done), own("n1", [shell()], nil)])
-    var ended = Transcript(turns: [turn("u1", [agent()], done), turn("u2", [shell()], done), own("n1", [shell()], done)])
-    #expect(settledTail("n1", working) == nil)
-    #expect(settledTail("n1", ended) == nil, "u1's sub-agent still works in the background")
-    ended.turns[0].blocks = [call(.agent(SubAgent(description: "")), .ok)]
-    #expect(settledTail("n1", ended) == "n1")
-    #expect(settledTail(nil, ended) == nil)
 }
 
 @Test("a command left in the background counts but leaves the agent idle")

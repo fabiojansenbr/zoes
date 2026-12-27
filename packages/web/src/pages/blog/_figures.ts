@@ -5,8 +5,11 @@ const f = ui.fixture;
 
 export type Figure = { html: string; caption: string; cover?: Cover };
 
+const shot = ({ src, width, height, alt }: Cover) =>
+	`<img class="b-shot" src="${src}" srcset="${src.replace(".webp", "-720.webp")} 720w, ${src} ${width}w" sizes="(max-width: 960px) calc(100vw - 40px), 1120px" width="${width}" height="${height}" decoding="async" alt="${alt}">`;
+
 const illustrated = (cover: Cover, caption: string): Figure => ({
-	html: `<img class="b-shot" src="${cover.src}" width="${cover.width}" height="${cover.height}" decoding="async" alt="${cover.alt}">`,
+	html: shot(cover),
 	cover,
 	caption,
 });
@@ -159,7 +162,12 @@ const native: Figure = {
 };
 
 const handoff: Figure = {
-	html: `<img class="b-shot" src="/assets/handoff/provider-switch.webp" width="1734" height="907" decoding="async" alt="Zoes carries a chat by cable car between peaks flying the Claude and OpenAI flags at sunset.">`,
+	html: shot({
+		src: "/assets/handoff/provider-switch.webp",
+		width: 1734,
+		height: 907,
+		alt: "Zoes carries a chat by cable car between peaks flying the Claude and OpenAI flags at sunset.",
+	}),
 	caption: "The chat stays on Claude Code until you send your next message to Codex.",
 };
 

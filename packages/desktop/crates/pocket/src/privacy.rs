@@ -8,7 +8,7 @@ use telemetry::{Choice, Event, Keys, Telemetry};
 use theme::*;
 use ui::Variant;
 
-const BODY: &str = "Both are off unless you turn them on. If you do, they help us fix problems and improve Zoes faster. Zoes never sends what you type, your code, or anything from your terminals.";
+const BODY: &str = "Both start on, and nothing is sent until you press Done. They help us fix problems and improve Zoes faster. Zoes never sends what you type, your code, or anything from your terminals.";
 
 struct Row {
     title: &'static str,
@@ -73,7 +73,6 @@ pub(crate) enum ConsentEvent {
     Done(Choice),
 }
 
-#[derive(Default)]
 pub(crate) struct Consent {
     choice: Choice,
     open: [bool; 2],
@@ -82,6 +81,10 @@ pub(crate) struct Consent {
 impl EventEmitter<ConsentEvent> for Consent {}
 
 impl Consent {
+    fn new() -> Self {
+        Self { choice: Choice { crashes: true, usage: true }, open: [false; 2] }
+    }
+
     fn on(&mut self, i: usize) -> &mut bool {
         if i == 0 { &mut self.choice.crashes } else { &mut self.choice.usage }
     }
@@ -182,7 +185,7 @@ impl Desktop {
         if store.privacy.asked {
             return None;
         }
-        let consent = cx.new(|_| Consent::default());
+        let consent = cx.new(|_| Consent::new());
         let sub = cx.subscribe_in(&consent, window, |this, _, ev: &ConsentEvent, _, cx| match ev {
             ConsentEvent::Done(choice) => this.answer_privacy(*choice, cx),
         });
@@ -254,8 +257,8 @@ mod tests {
     }
 
     #[test]
-    fn the_question_starts_with_both_off() {
-        assert_eq!(Consent::default().choice, Choice::default());
+    fn the_question_starts_with_both_on() {
+        assert_eq!(Consent::new().choice, Choice { crashes: true, usage: true });
     }
 
     #[test]

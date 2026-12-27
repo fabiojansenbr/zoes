@@ -69,10 +69,13 @@ public struct ModelEffortPicker: View {
     public struct Model: Hashable, Identifiable, Sendable {
         public let id: String
         public let name: String
+        /// The submenu it goes in; nil for the first list.
+        public let group: String?
 
-        public init(id: String, name: String) {
+        public init(id: String, name: String, group: String? = nil) {
             self.id = id
             self.name = name
+            self.group = group
         }
     }
 
@@ -133,6 +136,7 @@ public struct ModelEffortPicker: View {
                             HStack(spacing: 10) {
                                 AgentTile(provider, size: 20)
                                 Text(choice.name).font(Typography.rowTitle).foregroundStyle(Palette.text.color)
+                                if let group = choice.group { Text(group).font(Typography.meta).foregroundStyle(Palette.text2.color) }
                                 Spacer(minLength: 0)
                                 if choice.id == model { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text.color) }
                             }

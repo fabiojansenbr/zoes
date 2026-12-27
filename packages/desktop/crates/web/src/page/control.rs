@@ -15,6 +15,8 @@ type Response = Result<Value, String>;
 
 pub(super) const TAKEN: &str = "The user took over the browser. Wait until they hand it back, then take a browser_snapshot.";
 const STEPPED_IN: &str = "The user stepped in and used the page, so this didn't run. Take a browser_snapshot and go on from what it shows.";
+/// An agent drives only a page its user can see.
+pub const HIDDEN: &str = "This chat's browser tab is off screen, so it waits until the user shows it. Retrying won't help: do what needs no browser, then ask the user to bring the tab back.";
 
 /// How far the page the agent last asked for has got. Until it commits, the one it replaces is still on screen, and
 /// stays there when the server has nothing to show (a 204 or a download).
@@ -162,6 +164,17 @@ impl Drop for Resync<'_> {
 /// the pause also gives the jump time to land.
 const OPEN_CHECK: Duration = Duration::from_millis(if cfg!(chromium) { 10 } else { 60 });
 const OPEN_LIMIT: Duration = Duration::from_secs(6);
+/// How long a page that has loaded gets to draw itself before the agent's first look, and how long it must hold still.
+const DRAW_LIMIT: Duration = Duration::from_secs(1);
+const DRAW_CHECK: Duration = Duration::from_millis(100);
+
+/// What two looks are compared by: the text and how many controls, as each look makes its refs anew. `None` while the
+/// page shows nothing.
+fn drawn(look: &Value) -> Option<(&str, usize)> {
+    let text = look["text"].as_str().unwrap_or_default();
+    let controls = look["controls"].as_str().unwrap_or_default().lines().count();
+    (!text.trim().is_empty() || controls > 0).then_some((text, controls))
+}
 
 impl Page {
     /// Waits for the engine to finish what a dropped command had already handed it, so nothing of it lands later: a
@@ -222,6 +235,53 @@ impl Page {
             }
         }
         Err("Page not ready. Check the tab or try browser_snapshot.".into())
+    }
+
+    /// The page the agent asked for, once it has opened, with what `browser_snapshot` would say of it.
+    pub async fn first_look(&self) -> Response {
+        let mut opened = self.wait_for_page().await?;
+        // The page opened even if it can't be read. A snapshot then says why.
+        if self.settle().await
+            && let (Ok(Value::Object(look)), Some(opened)) = (self.look().await, opened.as_object_mut())
+        {
+            opened.extend(look);
+            // A page can move on while it draws itself, as an app that sends its user to sign in does.
+            opened.insert("url".into(), self.url().into());
+        }
+        Ok(opened)
+    }
+
+    /// Waits for a page that draws itself after it loads, as one that fetches its data does: until two looks a moment
+    /// apart show the same. `false` if the page can't be read, which a second try would only wait on again.
+    async fn settle(&self) -> bool {
+        let from = Instant::now();
+        let mut last = None;
+        while from.elapsed() < DRAW_LIMIT {
+            let Ok(look) = self.control_step(&json!({}), false, false).await else { return false };
+            if drawn(&look).is_some() && last.as_ref().map(drawn) == Some(drawn(&look)) {
+                break;
+            }
+            last = Some(look);
+            async_io::Timer::after(DRAW_CHECK).await;
+        }
+        true
+    }
+
+    /// The page as the agent sees it. Looking marks the user's acts seen and tells a block once, so `settle` reads the
+    /// page without it.
+    async fn look(&self) -> Response {
+        self.wait_for_user().await?;
+        let steer = self.steer();
+        let (acts, stepped_in) = (steer.acts(), steer.unseen());
+        let mut value = self.control_step(&json!({}), false, false).await?;
+        steer.see(acts);
+        if stepped_in {
+            value["userActed"] = true.into();
+        }
+        if let Some(why) = steer.blocked() {
+            value["blocked"] = why.into();
+        }
+        Ok(value)
     }
 
     #[cfg(not(wkwebview))]
@@ -396,7 +456,7 @@ impl Page {
         }
         if tool == "browser_open" {
             if !self.control_visible() {
-                return Err("Show the agent's browser tab first".into());
+                return Err(HIDDEN.into());
             }
         } else {
             self.check_control()?;
@@ -412,7 +472,7 @@ impl Page {
                     return Err("Only HTTP(S) without credentials is supported".into());
                 }
                 self.navigate(url);
-                self.wait_for_page().await
+                self.first_look().await
             }
             #[cfg(wkwebview)]
             "browser_resize" => {
@@ -434,19 +494,7 @@ impl Page {
                 Ok(json!({"resized":true}))
             }
             "browser_console" => self.console_messages().await,
-            "browser_snapshot" => {
-                self.wait_for_user().await?;
-                let (acts, stepped_in) = (steer.acts(), steer.unseen());
-                let mut value = self.control_step(args, false, reduced).await?;
-                steer.see(acts);
-                if stepped_in {
-                    value["userActed"] = true.into();
-                }
-                if let Some(why) = steer.blocked() {
-                    value["blocked"] = why.into();
-                }
-                Ok(value)
-            }
+            "browser_snapshot" => self.look().await,
             "browser_act" => {
                 let (acts, moves) = (steer.acts(), steer.moves());
                 steer.stepped();
@@ -570,6 +618,16 @@ mod tests {
         }
         n.ask(false);
         block_on(n.settled(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_page_holds_still_once_two_looks_show_the_same_under_new_refs() {
+        let look = |text: &str, controls: &str| json!({"text":text,"controls":controls});
+        assert_eq!(drawn(&look("Inbox", "a-1 button Send")), drawn(&look("Inbox", "b-1 button Send")));
+        assert_ne!(drawn(&look("Inbox", "a-1 button Send")), drawn(&look("Inbox", "b-1 button Send\nb-2 a Sent")));
+        assert_ne!(drawn(&look("Loading", "")), drawn(&look("Inbox", "")));
+        assert_eq!(drawn(&look(" \n", "")), None);
+        assert!(drawn(&look("", "a-1 button")).is_some());
     }
 
     #[test]

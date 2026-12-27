@@ -26,6 +26,8 @@ mod steer;
 pub use chromium::Parent;
 #[cfg(chromium)]
 pub use chromium::{Gpu, Page, Texture, pump, set_draw_limit, set_gpu, set_profile, set_reach, set_waker, subprocess};
+#[cfg(any(chromium, webview))]
+pub use control::HIDDEN;
 #[cfg(all(target_os = "linux", not(feature = "cef")))]
 pub use linux::{Page, Parent};
 

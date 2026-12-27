@@ -14,40 +14,39 @@ struct PickBar: View {
     let copyText: String
     let ask: ((CodeQuote) -> Void)?
     let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var copied = false
 
     var body: some View {
-        let count = copyText.components(separatedBy: "\n").count
         FloatingBar {
-            Button("Done", action: close).buttonStyle(BarButtonStyle()).fixedSize()
-            Text("\(count) line\(count == 1 ? "" : "s")")
-                .font(Typography.body.monospacedDigit())
-                .foregroundStyle(Palette.text3.color)
-                .lineLimit(1)
-                .layoutPriority(-1)
-                .frame(maxWidth: .infinity)
-            Button {
-                copy()
-            } label: {
-                HStack(spacing: Space.s) {
-                    (copied ? Icon.check : Icon.copy).image(size: 10).font(.system(size: 10, weight: .semibold))
-                    Text(copied ? "Copied" : "Copy")
-                }
-            }
-            .buttonStyle(BarButtonStyle())
-            .fixedSize()
+            Button(action: close) { Icon.close.image(size: 18).font(.system(size: 15, weight: .semibold)) }
+                .buttonStyle(BarButtonStyle(round: true))
+                .accessibilityLabel("Clear selection")
+            Button(action: copy) { (copied ? Icon.check : Icon.copy).image(size: 18).font(.system(size: 15, weight: .medium)) }
+                .buttonStyle(BarButtonStyle(round: true))
+                .accessibilityLabel(copied ? "Copied" : "Copy")
             if let ask {
-                Button {
+                let button = Button {
                     ask(quote)
                     close()
                 } label: {
-                    HStack(spacing: Space.s) {
-                        Icon.sessions.image(size: 10).font(.system(size: 10, weight: .semibold))
-                        Text("Ask in Chat")
-                    }
+                    Label("Ask about \(quote.title.lowercased())", systemImage: "text.quote")
+                        .foregroundStyle(Palette.textInverse.color)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(BarButtonStyle(primary: true))
-                .fixedSize()
+                #if os(iOS) && compiler(>=6.2)
+                    if #available(iOS 26, *) {
+                        button.buttonStyle(.glassProminent).controlSize(.large).tint(Palette.text.color)
+                    } else {
+                        button.buttonStyle(BarButtonStyle(primary: true))
+                    }
+                #else
+                    button.buttonStyle(BarButtonStyle(primary: true))
+                #endif
+            } else {
+                Spacer(minLength: 0)
             }
         }
         .task(id: copied) {

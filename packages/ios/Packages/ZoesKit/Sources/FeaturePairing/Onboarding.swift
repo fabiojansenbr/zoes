@@ -17,10 +17,10 @@ enum OnboardingSlide: Int, CaseIterable, Identifiable, Sendable {
 
     var detail: String {
         switch self {
-        case .agents: "Watch and drive Claude Code, Codex and the rest from your iPhone."
+        case .agents: "Watch and drive Claude Code, Codex and your other coding agents."
         case .needsYou: "Permission asks, questions, failures and finished turns come to you, with a notification and a Live Activity."
         case .answer: "Approve, reply, send prompts, review changes and start new sessions."
-        case .privateLink: "Your iPhone reaches your machine over Tailscale."
+        case .privateLink: "Zoes connects to your machine over Tailscale."
         }
     }
 }

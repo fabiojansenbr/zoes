@@ -17,7 +17,6 @@ pub const SPRING: SpringConfig = SpringConfig::new(900., 60., 1.);
 
 pub mod contrast;
 mod themes;
-pub mod wash;
 
 pub use themes::{GRAPHITE_DARK, GRAPHITE_LIGHT, Theme, presets};
 
@@ -295,10 +294,6 @@ themed! {
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// The PR panel's merge card, a step above `CARD`.
     pub CARD_RAISED "card.raised" = Token::new(0xffffffff, 0xebebeb0d);
-    /// A bot's message bubble.
-    pub BOT_BUBBLE "bot.bubble" = Token::new(0xffffffff, 0x1c1c1cff);
-    /// The text in a bot's bubble.
-    pub BOT_TEXT "bot.text" = Token::new(0x3f3f46ff, 0xf5f5f5ff);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
     /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.
@@ -308,7 +303,6 @@ themed! {
     pub CANVAS "canvas" = Token::new(0xffffffff, 0x00000000);
     /// A recessed block inside a page: tables, code blocks.
     pub WELL "well" = Token::new(0xf4f4f5ff, 0xebebeb0d);
-    pub SIDE "side" = Token::new(0xfafafbb3, 0x00000000);
     /// The left sidebar, and the rail it folds to; read it through `nav_fill`.
     NAV "sidebar" = Token::new(0xfafafbb3, 0x0e0e0eff);
     /// Opaque, for floating surfaces with no blur behind them.
@@ -804,7 +798,6 @@ pub fn gradient_still(size: f32) -> Div {
 /// Every dot of a `dot_matrix`, one bit per dot from the top-left, row by row.
 pub const MATRIX_FULL: u16 = 0b111_111_111;
 pub const MATRIX_CROSS: u16 = 0b101_010_101;
-pub const MATRIX_NONE: u16 = 0;
 
 /// The gradient spinner's grid at rest: `lit` dots in `color`, the rest at `GRADIENT_DIM`.
 pub fn dot_matrix(size: f32, color: impl Into<Hsla>, lit: u16) -> Div {
@@ -848,7 +841,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "antigravity",
     "apple",
     "appearance",
-    "archive",
     "arrow-down-wide-narrow",
     "arrow-left",
     "arrow-right",
@@ -862,12 +854,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "bolt",
     "book",
     "bot",
-    "bot-eyes-dots",
-    "bot-eyes-round",
-    "bot-eyes-sleepy",
-    "bot-eyes-squint",
-    "bot-eyes-wide",
-    "bot-eyes-wink",
     "branch",
     "bulb",
     "check",
@@ -953,28 +939,8 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "machine-plus",
     "machine-server",
     "machine-wifi",
-    "mascot-acc-bow-detail",
-    "mascot-acc-bow",
-    "mascot-acc-cap-detail",
-    "mascot-acc-cap",
-    "mascot-acc-crown",
-    "mascot-acc-halo",
-    "mascot-acc-shades-detail",
-    "mascot-acc-shades",
-    "mascot-acc-star",
     "mascot-antenna",
     "mascot-shine",
-    "mascot-acc-band",
-    "mascot-acc-band-cross",
-    "mascot-acc-feather",
-    "mascot-acc-feather-lines",
-    "mascot-acc-glasses",
-    "mascot-acc-headphones",
-    "mascot-acc-headphones-cups",
-    "mascot-acc-headphones-rim",
-    "mascot-acc-monocle",
-    "mascot-acc-sprout",
-    "mascot-acc-sprout-leaf",
     "mascot-body",
     "mascot-eyes",
     "mascot-eyes-closed",
@@ -984,8 +950,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "mascot-light",
     "mascot-rim",
     "mascot-sheen",
-    "mascot-spark",
-    "memory-stick",
     "merge",
     "metric-battery",
     "metric-bolt",
@@ -1038,7 +1002,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "replace",
     "replace-all",
     "reply",
-    "reply-back",
     "smile",
     "run-cancelled",
     "run-skipped",
@@ -1088,12 +1051,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "status-todo",
     "stop",
     "tag",
-    "task-all",
-    "task-done",
-    "task-needs",
-    "task-stopped",
-    "task-todo",
-    "task-working",
     "terminal",
     "text-wrap",
     "tool",
@@ -1256,7 +1213,7 @@ mod tests {
     use super::{
         ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, COMPOSER_SURFACE, DANGER, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD,
         FAILED, FAILED_TEXT, FILL_1, FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY,
-        ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
+        ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
         SURFACE_SOLID, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN, SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING,
         WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING, accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material,
         material_icon, nav_rgba, pixel_icon, provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
@@ -1293,8 +1250,8 @@ mod tests {
             ("SURFACE", on_window(SURFACE)),
             ("SURFACE_SUNKEN", on_window(SURFACE_SUNKEN)),
             ("PAGE", on_window(PAGE)),
+            ("NAV", on_window(NAV)),
             ("POPOVER", on_window(POPOVER)),
-            ("SIDE", on_window(SIDE)),
         ]
     }
 

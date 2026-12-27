@@ -1,0 +1,21 @@
+{
+  "type": "machine.list",
+  "id": "m1",
+  "machines": [
+    {
+      "id": "build-box",
+      "name": "build-box",
+      "hostId": "3fa9c1d2e5f60718",
+      "online": true,
+      "tailnet": true,
+      "projects": 3
+    },
+    {
+      "id": "old-nas",
+      "name": "old-nas",
+      "online": false,
+      "tailnet": false,
+      "projects": 0
+    }
+  ]
+}

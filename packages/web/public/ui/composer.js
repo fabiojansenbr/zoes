@@ -47,7 +47,7 @@ const chip = (inner) => `<span class="z-chip">${inner}${chev()}</span>`;
  * @example newSession({ machine: { name: "This Mac" }, project: "app-android", branch: "main" })
  */
 export const newSession = ({ machine = { name: "This Mac" }, project = "app-android", checkout = "worktree", branch = "main", text = "", caret = false, provider = "claude", model } = {}) =>
-	`<div class="z-ui z-new-session"><h3>What should we build next?</h3>${composer({ text, caret, width: 600, provider, model, pr: true })}<div class="z-chips">${chip(
+	`<div class="z-ui z-new-session"><h3 role="presentation">What should we build next?</h3>${composer({ text, caret, width: 600, provider, model, pr: true })}<div class="z-chips">${chip(
 		`${machineGlyph(machine)}<b>${esc(machine.name)}</b>`,
 	)}<i>·</i>${chip(project ? `${repoTile(project, 16)}<b>${esc(project)}</b>` : `${icon("folder", 14, "text-3")}<b>No project</b>`)}<i>·</i>${chip(
 		checkout === "local" ? `${icon("laptop", 14, "text-3")}<b>Local</b>` : `${icon("worktree", 14, "text-3")}<b>Worktree</b>`,

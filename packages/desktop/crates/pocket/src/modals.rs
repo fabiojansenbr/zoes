@@ -1,18 +1,14 @@
 pub(crate) mod add_project;
 pub(crate) mod add_to_machine;
 pub(crate) mod boat;
-pub(crate) mod bot_fields;
-pub(crate) mod bot_settings;
 pub(crate) mod clone_project;
 pub(crate) mod confirm;
 pub(crate) mod form;
 pub(crate) mod host_finder;
 pub(crate) mod ignored_files;
 pub(crate) mod more;
-pub(crate) mod new_bot;
 pub(crate) mod new_session;
 pub(crate) mod pair_phone;
-pub(crate) mod wake_editor;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, Screen};
@@ -23,20 +19,6 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::NewBot
-        | Overlay::BotSettings(_)
-        | Overlay::DeleteBot(_)
-        | Overlay::WorkerLog(_)
-        | Overlay::BotActivity
-        | Overlay::BotNotes
-        | Overlay::BotSchedules
-        | Overlay::BotFeedback
-        | Overlay::MergeBotPr(_)
-        | Overlay::BotSearch
-        | Overlay::AllThreads
-        | Overlay::NewThread
-        | Overlay::BotWelcome
-        | Overlay::WakeEditor => agents.bots_v2_offered(),
         Overlay::Boat => agents.boat_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => true,
     }
@@ -49,20 +31,6 @@ pub(crate) fn dims(o: Overlay) -> bool {
         Overlay::AddRepo
         | Overlay::Clone
         | Overlay::Confirm
-        | Overlay::NewBot
-        | Overlay::BotSettings(_)
-        | Overlay::DeleteBot(_)
-        | Overlay::WorkerLog(_)
-        | Overlay::BotActivity
-        | Overlay::BotNotes
-        | Overlay::BotSchedules
-        | Overlay::BotFeedback
-        | Overlay::MergeBotPr(_)
-        | Overlay::BotSearch
-        | Overlay::AllThreads
-        | Overlay::NewThread
-        | Overlay::BotWelcome
-        | Overlay::WakeEditor
         | Overlay::PairPhone
         | Overlay::Handoff
         | Overlay::Boat
@@ -78,27 +46,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo
-        | Overlay::Clone
-        | Overlay::Confirm
-        | Overlay::NewBot
-        | Overlay::BotSettings(_)
-        | Overlay::DeleteBot(_)
-        | Overlay::WorkerLog(_)
-        | Overlay::BotActivity
-        | Overlay::BotNotes
-        | Overlay::BotSchedules
-        | Overlay::BotFeedback
-        | Overlay::MergeBotPr(_)
-        | Overlay::BotSearch
-        | Overlay::AllThreads
-        | Overlay::NewThread
-        | Overlay::BotWelcome
-        | Overlay::WakeEditor
-        | Overlay::PairPhone
-        | Overlay::Handoff
-        | Overlay::Boat
-        | Overlay::AddTo => (200, 8.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff | Overlay::Boat | Overlay::AddTo => (200, 8.),
         // It grows into place itself.
         Overlay::Preview => (200, 0.),
     };
@@ -117,25 +65,8 @@ impl Desktop {
             Overlay::AddRepo => self.reset_repo_form(None, window, cx),
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
-            Overlay::BotSearch | Overlay::AllThreads => self.start_bot_search(window, cx),
-            Overlay::NewThread => self.new_thread(window, cx),
-            Overlay::NewBot => self.reset_new_bot(window, cx),
             Overlay::Boat => self.focus_boat(window, cx),
-            Overlay::More
-            | Overlay::Confirm
-            | Overlay::Handoff
-            | Overlay::AddTo
-            | Overlay::Preview
-            | Overlay::BotSettings(_)
-            | Overlay::DeleteBot(_)
-            | Overlay::WorkerLog(_)
-            | Overlay::BotActivity
-            | Overlay::BotNotes
-            | Overlay::BotSchedules
-            | Overlay::BotFeedback
-            | Overlay::MergeBotPr(_)
-            | Overlay::BotWelcome
-            | Overlay::WakeEditor => {}
+            Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => {}
         }
         cx.notify();
     }
@@ -161,7 +92,7 @@ impl Desktop {
         cx.notify();
     }
 
-    pub fn overlay_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn overlay_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let o = self.overlay.clone()?;
         if o == Overlay::Palette && self.screen == Screen::Board {
             return None;
@@ -174,19 +105,6 @@ impl Desktop {
             Overlay::Confirm => self.confirm_view(cx),
             Overlay::PairPhone => self.pair_view(),
             Overlay::Handoff => self.handoff_view(cx),
-            Overlay::NewBot => self.new_bot_view(cx),
-            Overlay::BotSettings(_) => self.bot_settings_view(),
-            Overlay::DeleteBot(bot) => self.delete_bot_view(bot, cx),
-            Overlay::BotActivity => self.thread_activity(cx),
-            Overlay::BotNotes => self.notes_view(cx),
-            Overlay::BotSchedules => self.schedules_view(window, cx),
-            Overlay::BotFeedback => self.feedback_view(cx),
-            Overlay::MergeBotPr(task) => self.merge_bot_pr_view(task, cx),
-            Overlay::BotSearch | Overlay::AllThreads => self.bot_search_view(cx),
-            Overlay::NewThread => self.thread_form(cx),
-            Overlay::WorkerLog(task) => self.worker_log_sheet(task, cx),
-            Overlay::BotWelcome => self.bot_welcome_view(cx),
-            Overlay::WakeEditor => self.wake_editor_view(),
             Overlay::Boat => self.boat_view(cx),
             Overlay::AddTo => self.add_to_view(cx),
             Overlay::Preview => self.page_preview_view(cx),
@@ -248,19 +166,6 @@ mod tests {
         }
         assert!(!dims(Overlay::Palette));
         assert!(!dims(Overlay::More));
-    }
-
-    #[test]
-    fn the_new_bot_dialog_opens_only_where_pocketd_offers_bots_v2() {
-        let without = connected(&["owner"], &[]);
-        let mut with = connected(&["owner"], &["bots.v2"]);
-        assert!(!may_open(Overlay::NewBot, &with));
-        with.bots_enabled = true;
-        assert!(!may_open(Overlay::NewBot, &without));
-        assert!(may_open(Overlay::NewBot, &with));
-        assert!(super::dims(Overlay::NewBot));
-        assert!(!may_open(Overlay::DeleteBot("bot_a".into()), &without));
-        assert!(super::dims(Overlay::DeleteBot("bot_a".into())));
     }
 
     #[test]

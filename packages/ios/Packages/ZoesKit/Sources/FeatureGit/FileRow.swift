@@ -10,8 +10,6 @@ struct FileRow: View, Equatable {
     let added: Int?
     let removed: Int?
     var binary = false
-    var depth = 0
-    var nameOnly = false
 
     var body: some View {
         let _ = BodyCount.hit("FileRow")
@@ -25,7 +23,7 @@ struct FileRow: View, Equatable {
                     .strikethrough(status == .deleted)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if !nameOnly, !dir.isEmpty {
+                if !dir.isEmpty {
                     Text(dir)
                         .font(Typography.meta)
                         .foregroundStyle(Palette.text3.color)
@@ -37,7 +35,6 @@ struct FileRow: View, Equatable {
             Spacer(minLength: Space.s)
             LineCounts(status: status, added: added, removed: removed, binary: binary)
         }
-        .padding(.leading, CGFloat(depth) * GitMetrics.indent)
         .padding(.horizontal, Space.m)
         .frame(minHeight: GitMetrics.fileRow)
         .accessibilityElement(children: .combine)
@@ -50,18 +47,19 @@ struct LineCounts: View, Equatable {
     let added: Int?
     let removed: Int?
     var binary = false
+    var font = Typography.diffStat
 
     var body: some View {
-        HStack(spacing: Space.xs) {
+        HStack(spacing: 5) {
             if binary {
                 Text("binary").foregroundStyle(Palette.text3.color)
             } else {
                 let shown = Self.shown(status)
-                if let added, shown.added { Text("+\(added)").foregroundStyle(Palette.green.color) }
-                if let removed, shown.removed { Text("−\(removed)").foregroundStyle(Palette.red.color) }
+                if let added, added > 0, shown.added { Text("+\(added)").foregroundStyle(Palette.green.color) }
+                if let removed, removed > 0, shown.removed { Text("−\(removed)").foregroundStyle(Palette.red.color) }
             }
         }
-        .font(Typography.diffStat)
+        .font(font)
     }
 
     nonisolated static func shown(_ status: FileStatus?) -> (added: Bool, removed: Bool) {
@@ -71,6 +69,10 @@ struct LineCounts: View, Equatable {
 
 enum GitMetrics {
     static let fileRow: CGFloat = 48
+    static let flatRow: CGFloat = 68
+    static let treeRow: CGFloat = 52
+    /// The room a row's stage circle takes at its right.
+    static let tick: CGFloat = 62
     /// How far each folder of the tree sets its rows in: past a folder row's chevron.
     static let indent: CGFloat = 18
 }

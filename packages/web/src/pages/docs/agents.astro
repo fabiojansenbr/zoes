@@ -32,7 +32,7 @@ import Docs from "../../layouts/Docs.astro";
 				</div>
 				<p>Cursor's CLI is now part of Grok Build. Grok Build 2.0's installer adds a <code>cursor-agent</code> command when nothing else has that name, and Zoes runs it as Cursor CLI (Grok Build), signed in with <code>grok login</code>. Grok Build's own <code>grok</code> command is a separate agent in the list.</p>
 				<p>If Zoes doesn't find an agent, Settings › <strong>Agents</strong> says <code>&lt;Agent&gt; not found</code>, followed by its install command. If the agent is already installed, restart Zoes.</p>
-				<p><a href="/docs/accounts">Settings › Accounts</a> can hold more than one account each for Claude Code and Codex, and shows their usage.</p>
+				<p><a href="/docs/accounts">Settings › Accounts</a> can hold more than one account each for Claude Code, Codex and Antigravity, and shows their usage.</p>
 
 				<h2 id="chat-terminal-and-status">Chat, terminal, and status</h2>
 				<p>Every agent runs as a chat or in a terminal. In a chat, pocketd drives the agent through the protocol in the last column. Whether the agent reports its status from a terminal decides whether it is <a href="/docs/sessions#attached-agents">attached</a> there.</p>
@@ -60,20 +60,20 @@ import Docs from "../../layouts/Docs.astro";
 				</table>
 				</div>
 				<p>Where an agent reports its status, it shows all five: <span class="status needs-you">Needs you</span>, <span class="status failed">Failed</span>, <span class="status done">Done</span>, <span class="status working">Working</span>, and <span class="status">Idle</span>. In a terminal, an agent that doesn't report its status shows only terminal activity. The <code>&lt;agent&gt;</code> id is the value for <code>--provider</code> in <a href="/docs/cli">the zoes command</a>.</p>
-				<p>The new session page starts Claude Code and Codex as a chat when Settings › <strong>Agents</strong> › <strong>Start as a chat</strong> is on, and in a terminal when it is off. It always starts the other agents as a chat. Every agent can run in a terminal from a tab's <strong>+</strong> menu.</p>
+				<p>The new session page starts Claude Code and Codex as a chat when Settings › <strong>Agents</strong> › <strong>Start as a chat</strong> is on, and in a terminal when it is off. It always starts the other agents as a chat. Every agent can also run in a terminal: run its command in a terminal tab.</p>
 
 				<h2 id="access-and-delegation">Access and delegation</h2>
 				<ul>
 					<li>Pi and omp never ask before they use a tool, so their sessions always run with <strong>Full</strong> access.</li>
 					<li>Codex doesn't start in plan mode. The other agents can.</li>
-					<li>Claude Code and Codex chats can <a href="/docs/delegation">delegate work to other sessions</a>. Cursor CLI, Grok Build, OpenCode, fx, Hermes Agent, and Antigravity chats can when the agent supports MCP servers over HTTP. Pi and omp can't.</li>
+					<li>Claude Code and Codex chats can <a href="/docs/delegation">delegate work to other sessions</a>. Other agents' chats can too, when the agent supports MCP servers over HTTP. Pi and omp can't.</li>
 				</ul>
 
 				<h2 id="agent-settings">Agent settings</h2>
 				<p>Settings › <strong>Agents</strong> lists each agent under <strong>Providers</strong>. Click an agent to open its page:</p>
 				<ul>
 					<li><strong>Enabled</strong>: whether the agent shows in the default agent choice, the new session page, automations, and AI commit messages.</li>
-					<li><strong>Set as default</strong>: makes it the agent new sessions start with.</li>
+					<li><strong>Make default</strong>: makes it the agent new sessions start with.</li>
 					<li><strong>Defaults</strong>: the label, model, and effort a new session starts with.</li>
 					<li><strong>Launch</strong>: the command Zoes runs and the arguments it adds to send a prompt, resume, and fork.</li>
 				</ul>

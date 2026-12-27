@@ -69,7 +69,6 @@ const (
 // Session is one agent's ACP session: it sends the prompts, maps what the
 // agent says to timeline events, and answers what it asks.
 type Session struct {
-	Bot *Bot
 	// MCP gives Zoes's MCP server entries for the agent; nil gives none.
 	MCP func() []any
 	// Shown is whether the agent already shows the session's history, as one
@@ -285,10 +284,6 @@ func (r opened) models() []string {
 func (s *Session) Open(w jsonrpc.Wire, cwd, saved string, l state.Launch, left Left) (unsent []string, err error) {
 	c := Connect(w, s)
 	s.mu.Lock()
-	// Ordinary fx chats use auto even at Ask. A bot has no pre-tool guard.
-	if s.Bot != nil && s.provider == providers.Fx.ID {
-		s.f.modes = map[string]string{"ask": "ask"}
-	}
 	s.c, s.launch, s.cwd = c, l, cwd
 	s.launch.Options = maps.Clone(l.Options)
 	s.mu.Unlock()
@@ -349,13 +344,9 @@ func (s *Session) open(c *Client, cwd, saved string, l state.Launch, left Left) 
 	s.mu.Lock()
 	s.steers = steers(init)
 	s.mu.Unlock()
-	params, err := s.sessionParams(init, cwd)
-	if err != nil {
-		return opened{}, err
-	}
+	params := s.sessionParams(init, cwd)
 	s.mu.Lock()
-	s.openedWith = maps.Clone(params)
-	s.cwd = params["cwd"].(string)
+	s.openedWith, s.cwd = maps.Clone(params), cwd
 	s.mu.Unlock()
 	if s.f.auth != nil {
 		if params := s.f.auth(init); params != nil {
@@ -711,6 +702,20 @@ func (s *Session) usable() error {
 }
 
 func (s *Session) failed() error { return fmt.Errorf("%s didn't start: %w", s.name, s.err) }
+
+func (s *Session) sessionParams(init json.RawMessage, cwd string) map[string]any {
+	var r struct {
+		AgentCapabilities struct {
+			MCP struct{ HTTP bool } `json:"mcpCapabilities"`
+		}
+	}
+	json.Unmarshal(init, &r)
+	servers := []any{}
+	if s.MCP != nil && r.AgentCapabilities.MCP.HTTP {
+		servers = s.MCP()
+	}
+	return map[string]any{"cwd": cwd, "mcpServers": servers}
+}
 
 // Settings switches the model, the effort or both for the session's next turns.
 func (s *Session) Settings(model, effort string) error {

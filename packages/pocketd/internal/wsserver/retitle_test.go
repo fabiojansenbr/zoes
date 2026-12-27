@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/agent"
+	"pocketd/internal/hub"
 	"pocketd/internal/peer"
 	"pocketd/internal/terminal"
 )
@@ -65,5 +67,22 @@ func TestALocalRenameRetitlesTheClaudesInItsTerminals(t *testing.T) {
 	r := next(t, got)
 	if r.title != "Review" || !r.match(terminal.Info{Cwd: "/p", Local: "l1"}) || r.match(terminal.Info{Cwd: "/p"}) || r.match(terminal.Info{Cwd: "/p", Local: "l2"}) {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestAPlaceKnownOnlyByItsLostTerminalTakesTheSessionsTitle(t *testing.T) {
+	s := &Server{Names: openNames(t), Terminals: terminal.NewManager()}
+	for path, title := range map[string]string{"/p": "The project's folder", "/w": "Fix login"} {
+		if err := s.Names.Rename(path, title); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for tree, want := range map[string]string{"/p": "Its title", "/w": "Fix login"} {
+		a := agent.NewRegistry(hub.New()).Add("a1", tree, "claude", nil)
+		a.Rename("Its title")
+		a.SetLocation("/p", "", tree, "", "", tree == "/p")
+		if got := s.PlaceName(a); got != want {
+			t.Errorf("%s: %q, want %q", tree, got, want)
+		}
 	}
 }

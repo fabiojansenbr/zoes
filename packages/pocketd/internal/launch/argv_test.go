@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"pocketd/internal/bots"
-	"pocketd/internal/botstore"
 	"pocketd/internal/config"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -14,7 +12,7 @@ import (
 )
 
 func argvOf(s proto.LaunchSpec, name string) ([]string, *Failure) {
-	return Argv(s, name, config.DefaultArgs(s.Provider), Bots{})
+	return Argv(s, name, config.DefaultArgs(s.Provider))
 }
 
 func spec(provider, access string, plan bool) proto.LaunchSpec {
@@ -185,12 +183,12 @@ func TestPromptOnlyArgsComeBeforeThePrompt(t *testing.T) {
 	s := spec("codex", "settings", false)
 	s.Fork, s.Prompt = "c-1", "fix it"
 	args := config.AgentArgs{Prompt: []string{"--prompt"}, Fork: []string{"fork", config.SessionID}}
-	argv, _ := Argv(s, "", args, Bots{})
+	argv, _ := Argv(s, "", args)
 	if !slices.Equal(argv, []string{"codex", "fork", "c-1", "--prompt", "fix it"}) {
 		t.Fatalf("got %q", argv)
 	}
 	s.Prompt = ""
-	if argv, _ := Argv(s, "", args, Bots{}); slices.Contains(argv, "--prompt") {
+	if argv, _ := Argv(s, "", args); slices.Contains(argv, "--prompt") {
 		t.Fatalf("no prompt, got %q", argv)
 	}
 }
@@ -224,7 +222,7 @@ func TestACodexForkIsATerminalSessionAndAClaudeForkAChat(t *testing.T) {
 func TestAForkNeedsForkArgsAndAPlainId(t *testing.T) {
 	s := spec("claude", "ask", false)
 	s.Fork = "c-1"
-	if _, f := Argv(s, "", config.AgentArgs{}, Bots{}); f == nil || f.Code != "fork_unsupported" {
+	if _, f := Argv(s, "", config.AgentArgs{}); f == nil || f.Code != "fork_unsupported" {
 		t.Fatalf("no fork args: %v", f)
 	}
 	s.Fork = "c 1;rm"
@@ -238,19 +236,5 @@ func TestEveryProviderHasACLI(t *testing.T) {
 		if clis[p.ID] == nil {
 			t.Errorf("%s has no cli", p.ID)
 		}
-	}
-}
-
-var teamBots = Bots{Plugin: "/s/bots/zoes-1", State: "/s", Store: new(botstore.Store)}
-
-func TestABotOnlyRunsOnClaudeAndOnlyWithThePlugin(t *testing.T) {
-	s := spec("codex", "auto", false)
-	s.Bot = &bots.Bot{Role: "dev"}
-	if _, f := Argv(s, "", config.DefaultArgs("codex"), teamBots); f == nil || f.Code != "invalid_spec" {
-		t.Fatalf("codex ran a bot: %v", f)
-	}
-	s.Provider = "claude"
-	if _, f := Argv(s, "", config.DefaultArgs("claude"), Bots{}); f == nil || f.Code != "bots_unavailable" {
-		t.Fatalf("a bot ran without the plugin: %v", f)
 	}
 }

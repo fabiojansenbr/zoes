@@ -26,6 +26,7 @@ Preconditions:
 
 - **Open and type (before).** Press Cmd+N, click the composer, type the prompt. Run `$S/drive.sh sessions $OUT/before .ui-review/scenarios/new-session-typed.txt`. `impl-new-session-typed.png` shows "What should we build next?", the prompt in the composer, and the send button turned dark. `pocketd-frames.jsonl` has no `agent.create`.
 - **Send (after).** Same journey, then Enter. Run `$S/drive.sh sessions $OUT/after .ui-review/scenarios/new-session-sent.txt`. `impl-new-session-sent.png` shows a tab titled with the prompt (Claude Code), the prompt bubble on the right, "Claude worked for 1s" and the reply. The sidebar has a new selected row under `app-android` (`Local 1` for a local checkout).
+- **Starting page.** Run `$S/drive.sh sessions $OUT/starting .ui-review/scenarios/new-session-starting.txt`, which holds pocketd's answers back. `impl-new-session-starting.png` shows "Starting session" over the new Local's name, and `impl-new-session-started.png` its chat. With `FIXTURE_REFUSE_CREATE=1` the page reads "Couldn't start the session" with Dismiss, Edit and Try again.
 - **Side effect.** Run `rg '"agent.create"' $OUT/after/pocketd-frames.jsonl`. Exactly one frame, with `"provider":"claude"`, `"prompt":"Fix the parser test"`, `"chat":true`, `project` ending in `/home/code/app-android`, and a `checkout` (`{"local":…}` or `{"new":{"name":…}}`).
 - **Proof.** Cite `$OUT/before/impl-new-session-typed.png`, `$OUT/after/impl-new-session-sent.png` and the `agent.create` line.
 

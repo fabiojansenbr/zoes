@@ -25,7 +25,7 @@ func pipeCmd(sock string, argv []string) (int, error) {
 	if id == "" {
 		return 0, errors.New("pipe runs only in a Pocket terminal")
 	}
-	argv, l, _ := state.Cut(argv)
+	argv, _, _ = state.Cut(argv)
 	if len(argv) == 0 {
 		return 0, errors.New("pipe needs a command to run")
 	}
@@ -33,12 +33,6 @@ func pipeCmd(sock string, argv []string) (int, error) {
 		argv = launch.InShell(shellenv.LoginShell(), argv)
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
-	if dir := os.Getenv(launch.ACPBotDir); l.Bot != nil && dir != "" {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return 0, err
-		}
-		cmd.Dir = dir
-	}
 	cmd.Env = agentEnv(cmd.Environ())
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()

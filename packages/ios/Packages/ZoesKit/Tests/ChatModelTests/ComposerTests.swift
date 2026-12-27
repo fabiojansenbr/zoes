@@ -136,7 +136,7 @@ func aPhoneThatCantAnswerIsToldWhere() {
         == "Answer it on Studio")
     #expect(Composer.hint(.question(answerable: false), working: true, stopping: false, empty: true, canQueue: true, keyboard: false, mac: "Studio")
         == "Answer it on Studio")
-    #expect(Composer.viewOnly(mac: "Studio") == "This iPhone can only watch on Studio. Pair it again to send prompts.")
+    #expect(Composer.viewOnly(mac: "Studio") == "This device can only watch on Studio. Pair it again to send prompts.")
 }
 
 @Test("a closed session gets no composer, whatever it asked")

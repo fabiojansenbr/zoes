@@ -80,7 +80,7 @@ impl Settings {
             item("settings-back", "back", i18n::t("Back"), false).tab_index(0).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close)));
         // The list scrolls under Back and the search, fading at each edge so a cut-off item reads as more to scroll to.
         let fade = |top: bool| {
-            let (from, to) = (Hsla::from(SIDE), Hsla::from(SIDE).opacity(0.));
+            let (from, to) = (nav_fill(), nav_fill().opacity(0.));
             div().absolute().left_0().right_0().h(px(if top { 10. } else { 18. })).when(top, |d| d.top_0()).when(!top, |d| d.bottom_0()).bg(linear_gradient(
                 if top { 180. } else { 0. },
                 linear_color_stop(from, 0.),

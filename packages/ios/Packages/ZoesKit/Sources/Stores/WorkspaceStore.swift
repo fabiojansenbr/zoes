@@ -30,6 +30,9 @@ public struct Creation: Hashable, Sendable {
     public var madeTree: String?
     /// What a session launch runs, so trying again runs the rest of it with the same request id.
     public var plan: LaunchPlan?
+    /// What was picked and attached for it, for setting it up again after it failed.
+    public var draft: NewSessionDraft?
+    public var images: LaunchImages?
     /// What its row says: the prompt, or the agent.
     public var title = ""
     /// The worktree path or Local id it starts in, when it isn't a new one.
@@ -38,7 +41,7 @@ public struct Creation: Hashable, Sendable {
     public var waiting = false
     /// The agent it started.
     public var agentId: String?
-    /// A progress sheet shows it, and opens its chat when it starts.
+    /// Its own screen shows it, and becomes its chat when it starts.
     public var watched = false
     public var started = Date()
     /// When it failed, which stops its clock.
@@ -138,6 +141,8 @@ public final class WorkspaceStore: HostStore {
     public private(set) var branchErrors: [String: String] = [:]
     /// Accounts by provider, as last listed.
     public private(set) var accounts: [String: [Account]] = [:]
+    /// What each provider's CLI offers, as last asked.
+    public private(set) var models: [String: [AgentModel]] = [:]
     public private(set) var providers: AgentProviders?
     /// Creations by request id, until they are seen started or dismissed.
     public private(set) var creations: [String: Creation] = [:]
@@ -258,6 +263,12 @@ public final class WorkspaceStore: HostStore {
         return list.accounts
     }
 
+    public func loadModels(provider: String) async throws {
+        guard hello?.has(Caps.models) == true else { return }
+        guard case .agentModels(let list) = try await request(.agentModels(.init(provider: provider)), timeout: .seconds(60)) else { throw DaemonError.closed }
+        models[provider] = list.models
+    }
+
     /// Makes a worktree; its steps land in `creations[requestId]` as pocketd reports them.
     public func createWorktree(_ create: ClientMessage.WorktreeCreate) async throws -> WorktreeCreated {
         creations[create.requestId] = Creation(kind: .worktree)
@@ -349,8 +360,10 @@ public final class WorkspaceStore: HostStore {
 
     /// Lists a launch at once, as a row under its project; `run` carries it out. `place` is the worktree path or Local id
     /// it starts in, when it isn't a new one.
-    public func add(_ plan: LaunchPlan, requestId: String, title: String, place: String?) {
-        creations[requestId] = Creation(kind: .session, plan: plan, title: title, place: place)
+    public func add(
+        _ plan: LaunchPlan, requestId: String, title: String, place: String?, draft: NewSessionDraft? = nil, images: LaunchImages? = nil
+    ) {
+        creations[requestId] = Creation(kind: .session, plan: plan, draft: draft, images: images, title: title, place: place)
     }
 
     /// Runs what is left of a launch: its Local, then its worktree, then the agent in it, each step's progress landing in
@@ -431,20 +444,20 @@ public final class WorkspaceStore: HostStore {
         if let c = creations[id] { onStart?(c) }
     }
 
-    /// Whether a progress sheet shows the creation, and so opens its chat once it starts.
+    /// Whether its own screen shows the creation, and so opens its chat once it starts.
     public func watch(_ requestId: String, _ on: Bool) {
         guard creations[requestId] != nil, creations[requestId]?.watched != on else { return }
         creations[requestId]?.watched = on
     }
 
-    /// Launches that started while no sheet watched them, handed out once so one list says so.
+    /// Launches that started while no screen watched them, handed out once so one list says so.
     public func takeStarted() -> [Creation] {
         let started = creations.filter { $0.value.done && !$0.value.watched && $0.value.agentId != nil }
         for id in started.keys { creations[id] = nil }
         return started.values.sorted { $0.title < $1.title }
     }
 
-    /// Dismisses a creation, or lets go of one a sheet saw through.
+    /// Dismisses a creation, or lets go of one its screen saw through.
     public func forget(creation requestId: String) {
         creations[requestId] = nil
     }

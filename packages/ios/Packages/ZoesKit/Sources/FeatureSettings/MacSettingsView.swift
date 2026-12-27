@@ -15,55 +15,55 @@ struct MacSettingsView: View {
 
     let app: AppModel
     let host: HostModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var forgetting = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            TopBar()
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.xl) {
-                    header
-                    connection
-                    grants
-                    if !app.isCloud(host.id) { forget }
-                }
-                .padding(.horizontal, Space.l)
-                .padding(.bottom, Space.xl)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                header
+                connection
+                grants
+                if !app.isCloud(host.id) { forget }
             }
+            .padding(.horizontal, Space.l)
+            .padding(.bottom, Space.xl)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
         .screenBackground()
-        .hidesNavigationBar()
+        .inlineTitle(host.name)
         .confirmationDialog("Forget \(host.name)?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Forget", role: .destructive) {
                 dismiss()
                 app.forget(host.id)
             }
         } message: {
-            Text("This iPhone stops connecting to \(host.name). To remove it on the machine too, revoke it in Zoes → Settings → Phone.")
+            Text("This device stops connecting to \(host.name). To remove it on the machine too, revoke it in Zoes → Settings → Phone.")
         }
     }
 
     private var header: some View {
-        VStack(spacing: Space.m) {
-            LaptopOutline(size: 34).foregroundStyle(Palette.text.color)
-                .frame(width: 72, height: 72)
-                .cardBackground(radius: 20)
-            Text(host.name).textStyle(.title).foregroundStyle(Palette.text.color).lineLimit(1).accessibilityAddTraits(.isHeader)
-        }
-        .frame(maxWidth: .infinity)
+        LaptopOutline(size: 34).foregroundStyle(Palette.text.color)
+            .frame(width: 72, height: 72)
+            .cardBackground(radius: 20)
+            .frame(maxWidth: .infinity)
     }
 
     private var connection: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader("Connection")
             GroupCard(facts, separatorInset: Space.m) { fact in
-                GroupRow(fact.id, leading: { EmptyView() }, trailing: {
-                    Text(fact.value)
-                        .font(fact.mono ? .system(size: 14, design: .monospaced) : Typography.body)
-                        .foregroundStyle((fact.failed ? Palette.red : Palette.text2).color)
-                        .textSelection(.enabled)
-                })
+                let value = Text(fact.value)
+                    .font(fact.mono ? .subheadline.monospaced() : Typography.body)
+                    .foregroundStyle((fact.failed ? Palette.red : Palette.text2).color)
+                    .textSelection(.enabled)
+                if typeSize.isAccessibilitySize {
+                    GroupRow(fact.id, leading: { EmptyView() }, meta: { value }, trailing: { EmptyView() })
+                } else {
+                    GroupRow(fact.id, leading: { EmptyView() }, trailing: { value })
+                }
             }
             if host.reachability(at: .now) != .online {
                 Button {
@@ -94,7 +94,7 @@ struct MacSettingsView: View {
 
     private var grants: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("This iPhone can")
+            SectionHeader("This device can")
             GroupCard(MacFacts.grants(host.hello?.scopes), separatorInset: Space.m) { grant in
                 GroupRow(grant.title, leading: { EmptyView() }, trailing: {
                     if grant.allowed {

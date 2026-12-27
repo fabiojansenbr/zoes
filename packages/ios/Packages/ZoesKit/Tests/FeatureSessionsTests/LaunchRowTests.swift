@@ -31,14 +31,29 @@ struct LaunchRowTests {
         #expect(first?.mark == .failed && first?.note == "Mac unreachable")
     }
 
-    @Test("the bar fills with the steps done and half the running one, from empty until the Mac reports a step")
-    func progress() {
-        #expect(LaunchRow.progress(nil) == 0)
-        #expect(LaunchRow.progress(creation([])) == 0)
-        #expect(LaunchRow.progress(creation(["prepare"])) == 0.5 / 7)
-        #expect(LaunchRow.progress(creation(["prepare", "verify", "fetch"])) == 2.5 / 7)
-        #expect(LaunchRow.progress(creation(["prepare", "verify", "fetch", "worktree", "copy", "setup", "agent"], done: true)) == 1)
-        #expect(LaunchRow.progress(creation(["prepare", "verify"], failed: true)) == 2.0 / 7, "a failed step counts as reached")
+    @Test("Home lists the sessions on their way in the project it shows, oldest first, until they start")
+    func starting() {
+        func start(_ project: String, at: Double, done: Bool = false) -> Creation {
+            let plan = LaunchPlan(spec: LaunchSpec(project: project, checkout: .worktree(project), provider: .claude, access: .edits, plan: false))
+            return Creation(kind: .session, done: done, plan: plan, started: Date(timeIntervalSince1970: at))
+        }
+        let creations = [
+            "a": start("/p", at: 3), "b": start("/q", at: 2), "c": start("/p", at: 1), "d": start("/p", at: 0, done: true), "tree": Creation(kind: .worktree),
+        ]
+        #expect(HomeView.starting(creations, in: .all).map(\.id) == ["c", "b", "a"])
+        #expect(HomeView.starting(creations, in: .project("/p")).map(\.id) == ["c", "a"])
+        #expect(HomeView.starting(creations, in: .threads).isEmpty)
+    }
+
+    @Test("a start's bar names the branch of the checkout it runs in, or the worktree it makes")
+    func launchPlace() {
+        let project = Project(path: "/p", name: "Ferry", worktrees: [Worktree(name: "p", path: "/p", branch: "main", isMain: true)])
+        func place(_ checkout: Checkout) -> String {
+            SessionText.launchPlace(LaunchPlan(spec: LaunchSpec(project: "/p", checkout: checkout, provider: .claude, access: .edits, plan: false)), project: project)
+        }
+        #expect(place(.worktree("/p")) == "main")
+        #expect(place(.new(.init(name: "otter", base: "main"))) == "otter")
+        #expect(place(.local("l1")) == "Ferry · Local")
     }
 
     @Test("a launch into an existing place lists only Preparing and Starting agent, and a new worktree drops copy or setup when off")

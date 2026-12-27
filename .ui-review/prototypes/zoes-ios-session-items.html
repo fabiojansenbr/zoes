@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zoes for iOS · Session items</title>
+<style>
+:root{color-scheme:light;--bg:#fffcf5;--card:#fff;--line:#e7e7e4;--fill:#efefec;--press:#f1f1ed;--text:#1a1a18;--sub:#686863;--mute:#767671;--inv:#fff;
+--accent:#5546d9;--green:#1d7f45;--red:#c33a32;--redbar:#d8453d;--amber:#a85a08;--dot:#2da44e;--glass:#ffffffb8;--rim:#ffffffe0;--lift:0 0 0 .5px #1a1a1812,0 1px 2px #1a1a180a,0 6px 18px -8px #1a1a1822;
+--board:#f1f0ec;--dith:112,96,190;--claude:#d6724f;--ease:cubic-bezier(.23,1,.32,1);--drawer:cubic-bezier(.32,.72,0,1);
+font:17px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+:root.dark{color-scheme:dark;--bg:#121212;--card:#1f1f1e;--line:#ffffff14;--fill:#ffffff17;--press:#2a2a29;--text:#f3f3f0;--sub:#a8a8a2;--mute:#8d8d87;--inv:#111110;
+--accent:#9a91fa;--green:#56c985;--red:#f2766e;--redbar:#e5484d;--amber:#f3ab55;--dot:#3fb461;--glass:#2e2e30b8;--rim:#ffffff2e;--lift:0 0 0 .5px #ffffff17;--board:#1b1b1a;--dith:122,108,210;--claude:#ec926c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body,h1,h2,p{margin:0}
+body{background:var(--board);color:var(--text);min-height:100vh}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+svg{display:block;flex:none}[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;gap:12px;align-items:center;justify-content:center;padding:18px;flex-wrap:wrap}
+.seg{display:flex;padding:3px;border-radius:99px;background:var(--fill)}
+.seg button{height:34px;padding:0 16px;border-radius:99px;font-size:14px;font-weight:550;color:var(--sub)}
+.seg [aria-pressed=true]{background:var(--card);color:var(--text);box-shadow:0 1px 3px #0002}
+main{display:flex;gap:44px;justify-content:center;flex-wrap:wrap;padding:6px 16px 48px}
+figure{margin:0}figcaption{text-align:center;margin-top:16px;font-size:14px;color:var(--sub)}
+.device{width:393px;height:800px;border-radius:54px;overflow:hidden;position:relative;background:var(--bg);box-shadow:0 0 0 9px #0b0b0c,0 0 0 10.5px #55555a,0 30px 60px -30px #0006;letter-spacing:-.018em}
+.device>canvas{position:absolute;inset:0 0 auto;width:393px;height:400px;pointer-events:none;image-rendering:pixelated}
+.status{position:absolute;inset:0 0 auto;height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 50px;font-weight:650;font-size:16px;z-index:3}
+.status i{width:25px;height:12px;border-radius:4px;background:var(--text)}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:122px;height:35px;border-radius:30px;background:#000;z-index:4}
+.scroll{position:absolute;inset:0;overflow:auto;padding:60px 0 120px;scrollbar-width:none;overscroll-behavior:contain}
+.scroll::-webkit-scrollbar{display:none}
+.row{display:flex;align-items:center;gap:8px}.grow{flex:1;min-width:0}.trim{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);border-radius:99px;box-shadow:inset 0 0 0 .7px var(--rim),0 0 0 .5px #0000000f,0 4px 16px -4px #0002;height:44px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;font-weight:600;font-size:16px;transition:transform .16s var(--ease)}
+button.glass:active{transform:scale(.95)}.circle{width:44px;padding:0;flex:none}
+.pad{padding:0 16px}
+h1{font-size:34px;line-height:1.15;letter-spacing:-.025em;font-weight:700}
+.head{display:flex;align-items:center;gap:7px;padding:0 20px;margin:26px 0 9px;min-height:24px}
+h2{font-size:20px;letter-spacing:-.02em;font-weight:680}
+.head span{color:var(--mute);font-size:15px;font-variant-numeric:tabular-nums}
+/* items */
+.items{display:flex;flex-direction:column;gap:10px;padding:0 16px}
+.slot{position:relative;transition:opacity .2s var(--ease)}
+.actions{position:absolute;inset:0 6px 0 auto;display:flex;align-items:center;gap:8px;visibility:hidden}
+.slot.moved .actions{visibility:visible}
+.actions button{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;color:#fff;background:#8a8a85;transform:scale(calc(.6 + .4*var(--p,0)));opacity:var(--p,0)}
+.actions .close{background:var(--redbar)}
+.item{position:relative;background:var(--card);border-radius:24px;box-shadow:var(--lift);touch-action:pan-y;cursor:pointer;transition:transform .42s var(--drawer),background-color .15s ease}
+.item.drag{transition:background-color .15s ease}
+.item.down{background:var(--press)}
+.body{display:flex;align-items:center;gap:13px;padding:14px 16px 14px 14px;min-height:74px;width:100%;text-align:left}
+.tile{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;flex:none;background:var(--fill);position:relative}
+.tile.claude{color:var(--claude);background:color-mix(in srgb,var(--claude) 13%,var(--card))}
+.tile.cursor{color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,var(--card))}
+.tile svg{fill:currentColor}
+.name{font-weight:600;font-size:17px;letter-spacing:-.022em;line-height:1.25}
+.meta{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:15px;color:var(--sub);line-height:1.25;min-width:0}
+.meta>*{flex:none}.meta .trim{flex:0 1 auto}
+.pix{width:16px;height:16px;border-radius:4px;display:grid;place-items:center;font-size:12px;line-height:1}
+.state{font-weight:560}.amber{color:var(--amber)}.red{color:var(--red)}.green{color:var(--green)}
+.side{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;align-self:stretch;padding:2px 0 3px;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+.unread{width:9px;height:9px;border-radius:50%;background:var(--accent)}
+.spin{width:18px;height:18px;border-radius:50%;border:2.2px solid color-mix(in srgb,var(--sub) 25%,transparent);border-top-color:var(--sub);animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+.ask{padding:0 14px 14px}
+.cmd{font:14px/1.4 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:-.03em;background:var(--fill);border-radius:12px;padding:9px 12px;color:var(--text)}
+.pair{display:flex;gap:8px;margin-top:10px}
+.pair button{flex:1;height:44px;border-radius:99px;font-weight:600;font-size:16px;background:var(--fill);transition:transform .16s var(--ease)}
+.pair button:last-child{background:var(--text);color:var(--inv)}.pair button:active{transform:scale(.97)}
+.menu{position:absolute;top:166px;right:16px;width:262px;padding:8px;border-radius:28px;background:var(--glass);-webkit-backdrop-filter:blur(26px) saturate(170%);backdrop-filter:blur(26px) saturate(170%);box-shadow:inset 0 0 0 .7px var(--rim),0 12px 40px -8px #0004;z-index:5;transform-origin:calc(100% - 22px) -10px;opacity:0;transform:scale(.92);visibility:hidden;transition:transform .16s var(--ease),opacity .16s var(--ease),visibility .16s}
+.menu.on{opacity:1;transform:none;visibility:visible;transition-duration:.22s}
+.menu button{display:flex;align-items:center;gap:13px;width:100%;height:46px;padding:0 13px;border-radius:20px;text-align:left}.menu button:active{background:var(--fill)}
+.menu small{font-size:15px;color:var(--mute)}.menu hr{border:0;height:.7px;background:var(--line);margin:6px 13px}
+/* flat */
+.flat .items{gap:0;padding:0}
+.flat .item{border-radius:0;box-shadow:none;background:transparent}
+.flat .slot.moved .item,.flat .item.down{background:var(--bg)}.flat .item.down{background:var(--press)}
+.flat .body{padding:12px 20px}.flat .ask{padding:0 20px 14px 77px}
+.flat .slot+.slot .item:before{content:"";position:absolute;top:0;left:77px;right:0;height:.6px;background:var(--line)}
+.dock{position:absolute;inset:auto 0 0;padding:26px 20px 28px;display:flex;gap:10px;background:linear-gradient(transparent,var(--bg) 70%);z-index:3}
+.dock .glass{height:50px}.dock .circle{width:50px;background:var(--text);color:var(--inv);box-shadow:none}
+.dock .find{flex:1;justify-content:start;color:var(--mute);font-weight:450;font-size:17px}
+.home{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:9px;background:var(--text);z-index:4}
+@media(prefers-reduced-motion:reduce){.item,.slot,button{transition-duration:.01s!important}.spin{animation-duration:2.5s}}
+@media(max-width:460px){main{padding:6px 0 40px}.device{zoom:.9}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="pull" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M5 7.5v9M19 16.5V9a4 4 0 0 0-4-4h-3m3-3-3 3 3 3"/></symbol><symbol id="claude" viewBox="0 0 24 24"><path d="m4.71 15.95 4.71-2.64.07-.23-.07-.12h-.23l-.78-.04-2.69-.07-2.33-.09-2.26-.12-.57-.12-.53-.70.05-.35.47-.32.68.06 1.51.10 2.27.15 1.65.09 2.44.25h.38l.05-.15-.13-.09-.10-.09L6.97 9.83l-2.55-1.68-1.33-.97-.72-.49-.36-.46-.15-1.00.65-.72.88.06.22.06.89.68 1.90 1.47 2.48 1.83.36.30.14-.10.01-.07-.16-.27-1.35-2.44-1.44-2.48-.64-1.03-.17-.61c-.06-.25-.10-.46-.10-.72L6.28.13 6.69 0l.99.13.41.36.61 1.41 1.00 2.22 1.55 3.02.45.89.24.83.09.25h.15v-.14l.12-1.70.23-2.09.23-2.69.07-.75.37-.91.74-.49.58.27.47.68-.06.44-.28 1.85-.55 2.90-.36 1.94h.21l.24-.24.98-1.30 1.65-2.06.72-.81.85-.90.54-.43h1.03l.75 1.12-.34 1.16-1.06 1.34-.88 1.14-1.26 1.7-.78 1.36.07.10.18-.01 2.85-.60 1.54-.27 1.83-.31.83.38.09.39-.32.80-1.96.48-2.30.46-3.43.81-.04.03.04.06 1.54.14.66.03h1.62l3.01.22.78.52.47.63-.07.48-1.21.61-1.63-.38-3.82-.91-1.31-.32h-.18v.10l1.09 1.06 2.00 1.80 2.50 2.33.12.57-.32.45-.34-.04-2.20-1.65-.85-.74-1.92-1.62h-.12v.17l.44.64 2.34 3.52.12 1.08-.17.35-.60.21-.66-.12-1.37-1.92L14.38 17.95l-1.14-1.94-.13.07-.67 7.25-.31.37-.72.27-.60-.46-.32-.74.32-1.47.38-1.92.31-1.53.28-1.90.17-.63-.01-.04-.13.01-1.43 1.96-2.17 2.94-1.72 1.84-.41.16-.71-.37.06-.66.40-.58 2.38-3.03 1.43-1.88.92-1.08-.00-.15h-.05l-6.33 4.11-1.12.14-.48-.45.06-.74.23-.24 1.90-1.31Z"/></symbol><symbol id="openai" viewBox="0 0 24 24"><path d="M22.28 9.82a5.98 5.98 0 0 0-.51-4.91 6.04 6.04 0 0 0-6.50-2.9A6.06 6.06 0 0 0 4.98 4.18a5.98 5.98 0 0 0-3.99 2.9 6.04 6.04 0 0 0 .74 7.09 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.90A5.98 5.98 0 0 0 13.25 24a6.05 6.05 0 0 0 5.77-4.20 5.98 5.98 0 0 0 3.99-2.90 6.05 6.05 0 0 0-.74-7.07zm-9.02 12.60a4.47 4.47 0 0 1-2.87-1.04l.14-.08 4.77-2.75a.79.79 0 0 0 .39-.68v-6.73l2.02 1.16a.07.07 0 0 1 .03.05v5.58a4.50 4.50 0 0 1-4.49 4.49zm-9.66-4.12a4.47 4.47 0 0 1-.53-3.01l.14.08 4.78 2.75a.77.77 0 0 0 .78 0l5.84-3.36v2.33a.08.08 0 0 1-.03.06L9.74 19.95a4.49 4.49 0 0 1-6.14-1.64zM2.34 7.89a4.48 4.48 0 0 1 2.36-1.97V11.6a.76.76 0 0 0 .38.67l5.81 3.35-2.02 1.16a.07.07 0 0 1-.07 0l-4.83-2.78A4.50 4.50 0 0 1 2.34 7.87zm16.59 3.85L13.10 8.36 15.11 7.2a.07.07 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.67 8.10v-5.67a.79.79 0 0 0-.40-.66zm2.01-3.02l-.14-.08-4.77-2.78a.77.77 0 0 0-.78 0L9.40 9.22V6.89a.06.06 0 0 1 .02-.06l4.83-2.78a4.49 4.49 0 0 1 6.68 4.66zM8.30 12.86l-2.02-1.16a.08.08 0 0 1-.03-.05V6.07a4.49 4.49 0 0 1 7.37-3.45l-.14.08L8.70 5.45a.79.79 0 0 0-.39.68zm1.09-2.36l2.60-1.49 2.60 1.49v2.99l-2.59 1.49-2.60-1.49Z"/></symbol><symbol id="cursor" viewBox="-4 -4 37 37"><path fill-rule="evenodd" d="M26.50 6.86L15.09 0.16C14.91 0.05 14.70 0 14.50 0C14.29 0 14.08 0.05 13.90 0.16L2.49 6.86C2.34 6.95 2.22 7.07 2.13 7.23C2.04 7.38 2.00 7.56 2 7.73V21.25C2 21.61 2.19 21.95 2.49 22.13L13.90 28.83C14.08 28.94 14.29 29 14.49 29C14.70 29 14.91 28.94 15.09 28.83L26.50 22.13C26.65 22.04 26.77 21.91 26.86 21.76C26.95 21.61 26.99 21.43 27 21.25V7.74C26.99 7.56 26.95 7.38 26.86 7.23C26.77 7.08 26.65 6.95 26.50 6.86L26.50 6.86ZM25.78 8.28L14.77 27.69C14.69 27.82 14.49 27.77 14.49 27.62V14.91C14.49 14.78 14.46 14.66 14.40 14.55C14.34 14.44 14.25 14.35 14.14 14.29L3.33 7.93C3.20 7.86 3.25 7.66 3.40 7.66H25.43C25.74 7.66 25.94 8.00 25.78 8.28Z"/></symbol><symbol id="laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V6C4 4.89 4.89 4 6 4H18C19.10 4 20 4.89 20 6V16M2.5 16H21.5C21.77 16 22 16.22 22 16.5V18C22 19.10 21.10 20 20 20H4C2.89 20 2 19.10 2 18V16.5C2 16.22 2.22 16 2.5 16Z"/></symbol><symbol id="settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 3.31L9.64 5.26C9.58 5.73 9.32 6.14 8.92 6.37L8.77 6.46C8.37 6.7 7.89 6.73 7.46 6.55L5.69 5.78C5.01 5.49 4.22 5.76 3.85 6.41L3.19 7.59C2.82 8.24 2.99 9.07 3.58 9.53L5.11 10.71C5.47 11 5.69 11.44 5.69 11.91V12.09C5.69 12.56 5.47 13 5.11 13.29L3.58 14.47C2.99 14.93 2.82 15.76 3.19 16.41L3.85 17.59C4.22 18.24 5.01 18.51 5.69 18.22L7.46 17.45C7.89 17.27 8.37 17.3 8.77 17.54L8.92 17.63C9.32 17.86 9.58 18.27 9.64 18.74L9.88 20.69C9.97 21.44 10.59 22 11.33 22H12.66C13.40 22 14.02 21.44 14.11 20.69L14.35 18.74C14.41 18.27 14.67 17.86 15.07 17.63L15.22 17.54C15.62 17.3 16.10 17.27 16.53 17.45L18.30 18.22C18.98 18.51 19.77 18.24 20.14 17.59L20.80 16.41C21.17 15.76 21.00 14.93 20.41 14.47L18.88 13.29C18.52 13 18.30 12.56 18.30 12.09V11.91C18.30 11.44 18.52 11 18.88 10.71L20.41 9.53C21.00 9.07 21.17 8.24 20.80 7.59L20.14 6.41C19.77 5.76 18.98 5.49 18.30 5.78L16.53 6.55C16.10 6.73 15.62 6.7 15.22 6.46L15.07 6.37C14.67 6.14 14.41 5.73 14.35 5.26L14.11 3.31C14.02 2.56 13.40 2 12.66 2H11.33C10.59 2 9.97 2.56 9.88 3.31ZM12 9.5C13.38 9.5 14.5 10.61 14.5 12C14.5 13.38 13.38 14.5 12 14.5C10.61 14.5 9.5 13.38 9.5 12C9.5 10.61 10.61 9.5 12 9.5Z"/></symbol><symbol id="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10C17 13.86 13.86 17 10 17C6.13 17 3 13.86 3 10C3 6.13 6.13 3 10 3C13.86 3 17 6.13 17 10ZM15 15L21 21"/></symbol><symbol id="compose" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H6C4.34 3 3 4.34 3 6V18C3 19.65 4.34 21 6 21H18C19.65 21 21 19.65 21 18V12M10.5 13.5L14.62 11.85L20.48 5.98C21.17 5.30 21.17 4.19 20.48 3.51C19.80 2.82 18.69 2.82 18.01 3.51L12.14 9.37Z"/></symbol><symbol id="layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 7 9.5-5 9.5 5-9.5 5-9.5-5ZM2.5 12l9.5 5 9.5-5M2.5 17l9.5 5 9.5-5"/></symbol><symbol id="chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9L12 15L18 9"/></symbol><symbol id="more" viewBox="0 0 24 24"><path d="M7 12C7 13.10 6.10 14 5 14C3.89 14 3 13.10 3 12C3 10.89 3.89 10 5 10C6.10 10 7 10.89 7 12ZM14 12C14 13.10 13.10 14 12 14C10.89 14 10 13.10 10 12C10 10.89 10.89 10 12 10C13.10 10 14 10.89 14 12ZM21 12C21 13.10 20.10 14 19 14C17.89 14 17 13.10 17 12C17 10.89 17.89 10 19 10C20.10 10 21 10.89 21 12Z" fill="currentColor"/></symbol><symbol id="folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7C3 5.34 4.34 4 6 4L8.67 4C9.20 4 9.71 4.21 10.08 4.58L11.41 5.91C11.78 6.28 12.29 6.5 12.82 6.5L18 6.5C19.65 6.5 21 7.84 21 9.5L21 17C21 18.65 19.65 20 18 20L6 20C4.34 20 3 18.65 3 17Z"/></symbol><symbol id="worktree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V15C6 13.34 7.34 12 9 12H15C16.65 12 18 10.65 18 9M6 3C7.65 3 9 4.34 9 6C9 7.65 7.65 9 6 9C4.34 9 3 7.65 3 6C3 4.34 4.34 3 6 3ZM18 3C19.65 3 21 4.34 21 6C21 7.65 19.65 9 18 9C16.34 9 15 7.65 15 6C15 4.34 16.34 3 18 3ZM6 15C7.65 15 9 16.34 9 18C9 19.65 7.65 21 6 21C4.34 21 3 19.65 3 18C3 16.34 4.34 15 6 15Z"/></symbol><symbol id="branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V9C6.16 12 8.2 18 15 18M6 9C7.65 9 9 7.65 9 6C9 4.34 7.65 3 6 3C4.34 3 3 4.34 3 6C3 7.65 4.34 9 6 9ZM18 21C19.65 21 21 19.65 21 18C21 16.34 19.65 15 18 15C16.34 15 15 16.34 15 18C15 19.65 16.34 21 18 21Z"/></symbol><symbol id="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol><symbol id="look-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" d="M12 2.2v1.6M12 20.2v1.6M2.2 12h1.6M20.2 12h1.6M5.1 5.1l1.1 1.1M17.8 17.8l1.1 1.1M5.1 18.9l1.1-1.1M17.8 6.2l1.1-1.1"/></symbol><symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7L17 17M17 7L7 17"/></symbol><symbol id="pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-.6 6.2 3.1 3.3V15h-11v-2.500l3.100-3.300L9 3ZM12 15v6"/></symbol></svg>
+<div class="top">
+ <div class="seg" id="look"><button data-v="cards" aria-pressed="true">A · Thẻ rời</button><button data-v="flat" aria-pressed="false">B · Danh sách phẳng</button></div>
+ <div class="seg" id="theme"><button data-v="light" aria-pressed="true">Sáng</button><button data-v="dark" aria-pressed="false">Tối</button></div>
+ <div class="seg"><button id="reset">Làm lại</button></div>
+</div>
+<main></main>
+<script>
+const i=(n,s=20)=>`<svg width="${s}" height="${s}" aria-hidden="true"><use href="#${n}"/></svg>`
+const tile=a=>`<span class="tile ${a}">${i(a,24)}</span>`
+const pix=e=>`<span class="pix">${e}</span>`
+const place=(e,p,b)=>`${pix(e)}<span>${p}</span>${b?`<span>·</span><span class="trim">${b}</span>`:''}`
+const S=(agent,title,meta,side,ask='')=>({agent,title,meta,side,ask})
+const work='<span class="spin" role="img" aria-label="Working"></span>',dot='<span class="unread" role="img" aria-label="Unread"></span>'
+const ask=`<div class="ask"><div class="cmd trim">pnpm add -D @wallet/mock-provider</div><div class="pair"><button data-a="deny">Deny</button><button data-a="ok">Approve</button></div></div>`
+const screens=[
+ {cap:'Tất cả project',pick:`${i('layers',18)} All projects`,groups:[
+  ['Up next',[S('claude','Wallet connect retry loop','<span class="state amber">Wants to run a command</span>','1m',ask),
+   S('openai','Flight map arc rendering','<span class="state green">Done</span><span>·</span>'+place('🗺️','Atlas'),'12m'+dot),
+   S('cursor','Calendar drag to reschedule','<span class="state red">Stopped with an error</span>','8m'+dot)]],
+  ['Working',[S('cursor','Apple Pay sheet','<span class="trim">Editing PaymentSheet.swift</span>','5m'+work)]],
+  ['Recent',[S('claude','Golden hour notification',place('⛴️','Ferry'),'2m'),S('openai','Tests for backoff',place('⛴️','Ferry','wallet-retry'),'4m'),S('claude','Why does tailscale serve return 502?',i('folder',15)+'<span>Thread</span>','2h')]]]},
+ {cap:'Lọc theo một project · bấm ⋯ để mở menu',pick:`${pix('☕')} dealoi`,groups:[
+  ['Up next',[S('claude','Generate HTML from README','<span class="state green">Done</span><span>·</span>'+i('branch',15)+'<span class="trim">html-from-readme</span>','2m'+dot)]],
+  ['Working',[S('openai','Check the generated page','<span class="trim">Reading index.html</span>','1m'+work)]],
+  ['Recent',[S('claude','Fix the broken links',i('branch',15)+'<span class="trim">fix-links</span>','19h'),S('cursor','Tidy the README',i('laptop',15)+'<span>Local</span>','2d')]]],
+  menu:[['worktree','New Worktree'],['laptop','New Local'],['pull','Pull Requests'],0,['folder','Worktrees and Locals','3']]}]
+const slot=(inner,acts)=>`<div class="slot"><div class="actions">${acts}</div><div class="item">${inner}</div></div>`
+const acts=`<button data-a="pin" aria-label="Pin">${i('pin',22)}</button><button data-a="more" aria-label="More">${i('more',22)}</button><button class="close" data-a="close" aria-label="Close">${i('x',22)}</button>`
+const session=s=>slot(`<div class="body" role="button" tabindex="0">${tile(s.agent)}<div class="grow"><div class="name trim">${s.title}</div><div class="meta">${s.meta}</div></div><div class="side">${s.side.replace(/^(\w+)/,'<span>$1</span>')}</div></div>${s.ask}`,acts)
+const head=(t,n,x='')=>`<div class="head"><h2>${t}</h2><span>${n}</span>${x}</div>`
+function draw(){
+ document.querySelector('main').innerHTML=screens.map(s=>`<figure><div class="device"><canvas width="131" height="134"></canvas><div class="status"><span>9:41</span><i></i></div><div class="island"></div>
+ <div class="scroll"><div class="row pad"><button class="glass">${i('laptop',20)} MacBook Pro ${i('chevron-down',15)}</button><span class="grow"></span><button class="glass circle" aria-label="Settings">${i('settings',21)}</button></div>
+ <div class="row pad" style="margin-top:16px"><h1 class="grow" style="padding-left:4px">Sessions</h1><button class="glass">${s.pick} ${i('chevron-down',15)}</button><button class="glass circle" aria-label="Options" data-menu>${i('more',19)}</button></div>
+ ${s.groups.map(([t,l])=>head(t,l.length)+`<div class="items">${l.map(session).join('')}</div>`).join('')}</div>
+ ${s.menu?`<div class="menu">${s.menu.map(m=>m?`<button>${i(m[0],20)}<span class="grow">${m[1]}</span>${m[2]?`<small>${m[2]}</small>`:""}</button>`:"<hr>").join("")}</div>`:""}<div class="dock"><button class="glass find">${i('search',20)} Search sessions</button><button class="glass circle" aria-label="New session">${i('compose',21)}</button></div><div class="home"></div></div><figcaption>${s.cap}</figcaption></figure>`).join('')
+ dither();document.querySelectorAll('.slot').forEach(swipe)
+}
+function dither(){const B=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5],rgb=getComputedStyle(document.documentElement).getPropertyValue('--dith')
+ document.querySelectorAll('canvas').forEach(c=>{const g=c.getContext('2d');g.clearRect(0,0,131,134)
+ for(let y=0;y<134;y++)for(let x=0;x<131;x++){const v=.86-y/118+(x/131-.5)*.32+Math.sin(x/19+y/27)*.07,t=(B[(y&3)*4+(x&3)]+.5)/16
+  g.fillStyle=`rgba(${rgb},${v>t?.3:v>t*.55?.1:0})`;g.fillRect(x,y,1,1)}})}
+let opened=null
+function swipe(el){const item=el.querySelector('.item'),n=el.querySelectorAll('.actions button').length,W=n*58+6;let x=0,sx,sy,base,t0,on=false,id=null
+ const set=v=>{x=v;item.style.transform=v?`translateX(${v}px)`:'';el.style.setProperty('--p',Math.max(0,Math.min(1,-v/W)))}
+ el.shut=()=>{set(0);if(opened===el)opened=null;clearTimeout(el.h);el.h=setTimeout(()=>x||el.classList.remove('moved'),420)}
+ item.onpointerdown=e=>{if(id!==null||e.button||e.target.closest('.pair'))return;id=e.pointerId;sx=e.clientX;sy=e.clientY;base=x;t0=e.timeStamp;on=false;if(!x)item.classList.add('down');if(opened&&opened!==el)opened.shut()}
+ item.onpointermove=e=>{if(e.pointerId!==id)return;const dx=e.clientX-sx,dy=e.clientY-sy
+  if(!on){if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){id=null;return item.classList.remove('down')}if(Math.abs(dx)<7)return;on=true;item.setPointerCapture(id);item.classList.remove('down');item.classList.add('drag');el.classList.add('moved')}
+  let v=base+dx;if(v>0)v*=.18;if(v<-W)v=-W+(v+W)*.25;set(v)}
+ item.onpointerup=item.onpointercancel=e=>{if(e.pointerId!==id)return;id=null;item.classList.remove('down','drag');if(!on){if(x)el.shut();return}
+  const speed=(e.clientX-sx)/Math.max(1,e.timeStamp-t0),go=Math.abs(speed)>.3?speed<0:x<-W/2
+  if(go){set(-W);opened=el}else el.shut()}
+ el.onclick=e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return
+  if(a==='close'){el.style.overflow='hidden';const h=el.offsetHeight,gap=document.body.classList.contains('flat')?0:10
+   el.animate([{height:h+'px',opacity:1,marginBottom:0},{height:0,opacity:0,marginBottom:-gap+'px'}],{duration:240,easing:'cubic-bezier(.23,1,.32,1)',fill:'forwards'}).onfinish=()=>el.remove()}
+  else if(a==='ok'||a==='deny'){el.querySelector('.ask').remove();el.querySelector('.meta').innerHTML=a==='ok'?'<span class="trim">Running pnpm add</span>':place('⛴️','Ferry','wallet-retry');el.querySelector('.side').innerHTML='<span>now</span>'+(a==='ok'?work:'')}
+  else el.shut()}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-menu]'),m=b?.closest('.device').querySelector('.menu');document.querySelectorAll('.menu.on').forEach(o=>o!==m&&o.classList.remove('on'));m?.classList.toggle('on')})
+const seg=(id,f)=>document.getElementById(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const c of b.parentNode.children)c.setAttribute('aria-pressed',c===b);f(b.dataset.v)}
+seg('look',v=>document.body.classList.toggle('flat',v==='flat'));seg('theme',v=>{document.documentElement.classList.toggle('dark',v==='dark');dither()})
+document.getElementById('reset').onclick=draw;draw()
+if(location.hash.includes('flat'))document.querySelector('[data-v=flat]').click();if(location.hash.includes('dark'))document.querySelector('[data-v=dark]').click()
+if(location.hash.includes('menu'))document.querySelectorAll('[data-menu]')[1].click()
+if(location.hash.includes('swipe')){const el=document.querySelectorAll('.slot')[1];el.classList.add('moved');el.querySelector('.item').style.transform='translateX(-180px)';el.style.setProperty('--p',1)}
+</script></body></html>

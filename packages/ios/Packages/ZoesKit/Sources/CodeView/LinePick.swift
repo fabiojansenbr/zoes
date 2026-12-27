@@ -29,6 +29,14 @@ public struct LinePick: Hashable, Sendable {
         (anchor, end) = edge == .top ? (lines.upperBound, lines.lowerBound) : (lines.lowerBound, lines.upperBound)
     }
 
+    /// What a tap on `line` leaves picked: that line, the pick stretched to it, or nothing when it was picked already.
+    static func tapped(_ line: Int, _ pick: LinePick?, in lines: [UnifiedLine]) -> LinePick? {
+        guard var pick else { return LinePick(line) }
+        if pick.lines.contains(line) { return nil }
+        pick.grab(line < pick.lines.lowerBound ? .top : .bottom)
+        return pick.drag(to: line, allowed: { sameHunk(lines, $0, $1) }) ? pick : LinePick(line)
+    }
+
     /// Whether no hunk header sits between rows `a` and `b` of a diff, both included.
     public static func sameHunk(_ lines: [UnifiedLine], _ a: Int, _ b: Int) -> Bool {
         lines.indices.contains(a) && lines.indices.contains(b) && !lines[min(a, b)...max(a, b)].contains { $0.kind == .hunk }

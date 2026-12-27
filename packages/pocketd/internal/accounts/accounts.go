@@ -1,6 +1,6 @@
-// Package accounts keeps the Claude Code and Codex sign-ins pocketd can run an
-// agent on: each provider's built-in login, plus accounts in their own folders.
-// It also lists Antigravity's built-in login, the only one agy has.
+// Package accounts keeps the Claude Code, Codex and Antigravity sign-ins pocketd
+// can run an agent on: each provider's built-in login, plus accounts in their
+// own folders.
 package accounts
 
 import (
@@ -23,7 +23,7 @@ import (
 	"pocketd/internal/providers"
 )
 
-// BuiltIn is the id of a provider's own login in ~/.claude or ~/.codex.
+// BuiltIn is the id of a provider's own login, as in ~/.claude or ~/.codex.
 const BuiltIn = "builtin"
 
 // login is what pocketd knows of one provider's sign-in.
@@ -37,10 +37,10 @@ type login interface {
 	usage(ctx context.Context, s *Store, id string) (Usage, error)
 	// shared are the entries of its own folder that a managed account reads through.
 	shared() []string
-	// history is the shared entry that holds what an account has already run.
-	// A real folder in its place is merged into the user's first, so a session
-	// started before sharing can still resume.
-	history() string
+	// history are the shared entries that hold what an account has already run.
+	// A real folder in the place of one is merged into the user's first, so a
+	// session started before sharing can still resume.
+	history() []string
 	shareMore(s *Store, id string) error
 }
 
@@ -58,7 +58,7 @@ func (noLogin) usage(context.Context, *Store, string) (Usage, error) {
 	return Usage{}, ErrUnknown
 }
 func (noLogin) shared() []string               { return nil }
-func (noLogin) history() string                { return "" }
+func (noLogin) history() []string              { return nil }
 func (noLogin) shareMore(*Store, string) error { return nil }
 
 func loginOf(provider string) login {
@@ -97,6 +97,7 @@ var (
 	ErrRunning   = errors.New("Sessions are running on this account. Stop them first, then remove it.")
 	ErrSignedOut = errors.New("Sign in to this account before making it the default")
 	ErrBuiltIn   = errors.New("The built-in login stays. Sign out instead.")
+	ErrAgyOld    = errors.New("Update agy to " + agyLoginMinimum + " or later to add accounts, sign in to them or sign out")
 )
 
 type Account struct {
@@ -148,7 +149,8 @@ type Store struct {
 	Agy func() (exe string, env []string, ok bool)
 	// runAgy runs it; nil runs the real process. Tests set it, so they never need agy.
 	runAgy func(ctx context.Context, exe string, env []string, dir string, args ...string) (agyRun, error)
-	agy    agyProbe
+	agy    agyProbe // the built-in login's
+	agys   sync.Map // each account's *agyProbe, by id
 
 	mu      sync.Mutex
 	share   sync.Mutex // one Share at a time: launches and moves can overlap
@@ -162,10 +164,13 @@ type pending struct{ provider, err string }
 
 // Dir is where provider's account id keeps its login.
 func (s *Store) Dir(provider, id string) string {
-	if id == BuiltIn {
-		return filepath.Join(s.Home, "."+provider)
+	switch {
+	case id != BuiltIn:
+		return filepath.Join(s.Root, provider, id)
+	case provider == providers.Antigravity.ID:
+		return filepath.Join(s.Home, ".gemini")
 	}
-	return filepath.Join(s.Root, provider, id)
+	return filepath.Join(s.Home, "."+provider)
 }
 
 // Env is what points provider's CLI at account id; the built-in one needs nothing.
@@ -174,7 +179,11 @@ func (s *Store) Env(provider, id string) []string {
 	if id == BuiltIn || key == "" {
 		return nil
 	}
-	return []string{key + "=" + s.Dir(provider, id)}
+	env := []string{key + "=" + s.Dir(provider, id)}
+	if provider == providers.Antigravity.ID {
+		env = append(env, agyFileToken)
+	}
+	return env
 }
 
 func envKey(provider string) string {
@@ -213,7 +222,7 @@ func (s *Store) Resolve(provider, id string) (string, error) {
 }
 
 // List is every account, built-in first, and Antigravity's only once its
-// probe found agy. running counts the sessions on one.
+// probe found agy or one was added. running counts the sessions on one.
 func (s *Store) List(running func(provider, id string) int) []Account {
 	return s.list(running, s.agy.installed())
 }
@@ -224,7 +233,7 @@ func (s *Store) list(running func(provider, id string) int, agy bool) []Account 
 	x := s.load()
 	var out []Account
 	for _, p := range Providers {
-		if p == providers.Antigravity.ID && !agy {
+		if p == providers.Antigravity.ID && !agy && !s.added(x, p) {
 			continue
 		}
 		def := x.Defaults[p]
@@ -248,7 +257,7 @@ func (s *Store) list(running func(provider, id string) int, agy bool) []Account 
 				a.Usage = &u
 			}
 			if p == providers.Antigravity.ID {
-				a.Error = s.agy.note()
+				a.Error = s.agyOf(e.ID).note()
 			}
 			out = append(out, a)
 		}
@@ -261,10 +270,25 @@ func (s *Store) list(running func(provider, id string) int, agy bool) []Account 
 	return out
 }
 
+// added is whether provider has an account beside its built-in login, or one signing in.
+func (s *Store) added(x index, provider string) bool {
+	for _, w := range s.pending {
+		if w.provider == provider {
+			return true
+		}
+	}
+	return slices.ContainsFunc(x.Accounts, func(e entry) bool { return e.Provider == provider })
+}
+
 // Add makes a folder for a new account of provider, which signs in there.
 func (s *Store) Add(provider string) (string, error) {
 	if !Managed(provider) {
 		return "", ErrUnknown
+	}
+	if provider == providers.Antigravity.ID {
+		if err := s.AgyLogsIn(); err != nil {
+			return "", err
+		}
 	}
 	b := make([]byte, 6)
 	rand.Read(b)
@@ -291,9 +315,11 @@ func (s *Store) Add(provider string) (string, error) {
 // A listed account takes the identity it signed in again as.
 func (s *Store) Finish(provider, id string, signOut func()) {
 	if provider == providers.Antigravity.ID {
-		s.agy.forget()
+		s.agyOf(id).forget()
 	}
 	email, plan := s.identity(provider, id)
+	// agy may keep no email with its token.
+	unnamed := email == "" && provider == providers.Antigravity.ID && s.SignedIn(provider, id)
 	s.mu.Lock()
 	x := s.load()
 	if _, ok := s.pending[id]; !ok {
@@ -304,7 +330,7 @@ func (s *Store) Finish(provider, id string, signOut func()) {
 		s.mu.Unlock()
 		return
 	}
-	if email != "" && !slices.Contains(s.emails(x, provider), email) {
+	if unnamed || email != "" && !slices.Contains(s.emails(x, provider), email) {
 		delete(s.pending, id)
 		x.Accounts = append(x.Accounts, entry{ID: id, Provider: provider, Email: email, Plan: plan})
 		s.save(x)
@@ -442,6 +468,13 @@ func title(s string) string {
 		return ""
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// SignedOut notes that provider's own logout ran on account id.
+func (s *Store) SignedOut(provider, id string) {
+	if provider == providers.Antigravity.ID {
+		s.agyOf(id).markSignedOut()
+	}
 }
 
 // SignedIn is whether account id of provider holds a login.

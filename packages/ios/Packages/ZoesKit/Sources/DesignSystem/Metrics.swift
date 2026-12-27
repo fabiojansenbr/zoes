@@ -27,8 +27,8 @@ public enum Radius {
     public static let tile: CGFloat = 14
     /// Popovers anchored to a control: the model picker.
     public static let popover: CGFloat = 16
-    /// The composer and chat bubbles.
-    public static let composer: CGFloat = 20
+    /// The composer: half its one-line height, so it starts as a capsule.
+    public static let composer: CGFloat = 26
     public static let sheet: CGFloat = 24
 
     public static func agentTile(_ size: CGFloat) -> CGFloat { (size * 0.29 * 10).rounded() / 10 }
@@ -42,6 +42,7 @@ public enum Border {
 public enum RowHeight {
     public static let single: CGFloat = 44
     public static let double: CGFloat = 62
+    public static let topBar: CGFloat = 52
     /// Where a row's separator starts: past a 28pt tile and its 12pt padding and gap.
     public static let separatorInset: CGFloat = 52
 }

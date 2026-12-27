@@ -25,11 +25,12 @@ import Blog from "../../layouts/Blog.astro";
 			"@type": "FAQPage",
 			"mainEntity": [
 				{ "@type": "Question", "name": "Can I move a Claude Code session to another folder on the same machine?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Run /cd <path> inside the session to move it to a new working directory while keeping the conversation. Or run claude --resume <session-id> from the new directory; for a transcript at a known path, claude --resume <transcript-path> opens it." } },
-				{ "@type": "Question", "name": "Does claude --resume work after copying the transcript?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. From the checkout on the new machine, run claude --resume with the copied .jsonl file's absolute path, such as /home/me/.claude-transfer/<session-id>.jsonl. The file doesn't have to sit in a Claude Code project folder, and you don't edit it. The old machine's paths stay in the history, so check the checkout and paths before the agent edits more files." } },
-				{ "@type": "Question", "name": "Do I need to commit before moving a session?", "acceptedAnswer": { "@type": "Answer", "text": "Not with Zoes. It packs uncommitted and untracked files into a temporary commit, and lays them back on the host as uncommitted changes. Files your .gitignore excludes stay behind. By hand, you need some way to carry them: a WIP commit on the branch, or a copy of the files." } },
-				{ "@type": "Question", "name": "Does it work for Codex?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Codex keeps each conversation as a rollout JSONL file under ~/.codex/sessions. Zoes carries Claude Code and Codex conversations. For other agents it moves the code and starts a fresh session from a summary." } },
-				{ "@type": "Question", "name": "Is the session on my Mac deleted?", "acceptedAnswer": { "@type": "Answer", "text": "No. Zoes never closes the Mac session. Once the handoff is done, the host has its own copy of the conversation, and the Mac session reads as before. If a step fails, the Mac session is still there." } },
-				{ "@type": "Question", "name": "What OS can the host run?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes hosts can run macOS, Linux or Windows, on arm64 or amd64. The handoff runs git and sh on the host and builds Unix paths, so use a macOS or Linux host for it." } }
+				{ "@type": "Question", "name": "Does claude --resume work after copying the transcript?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. From the checkout on the new machine, run claude --resume with the copied .jsonl file's absolute path, such as /home/me/.claude-transfer/fix-auth.jsonl. The file doesn't have to sit in a Claude Code project folder, and you don't edit it. The old machine's paths stay in the history, so check the checkout and paths before the agent edits more files." } },
+				{ "@type": "Question", "name": "Do I need to commit before moving a session?", "acceptedAnswer": { "@type": "Answer", "text": "Not with Zoes. Uncommitted and untracked files travel with the branch. Ignored files stay behind unless you select them under Copy ignored files; .env files and the files the project's .worktreeinclude lists start selected. By hand, you need some way to carry them: a WIP commit on the branch, or a copy of the files." } },
+				{ "@type": "Question", "name": "Does it work for Codex?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Codex keeps each conversation as a rollout JSONL file under ~/.codex/sessions. Zoes moves Claude Code and Codex sessions, conversation included." } },
+				{ "@type": "Question", "name": "What stays on the original machine?", "acceptedAnswer": { "@type": "Answer", "text": "The original project folder stays on the source machine, and Open old folder, when available, lets you check it before removing anything. The chat continues on the destination, and changes you make in one copy after the move don't automatically appear in the other." } },
+				{ "@type": "Question", "name": "What OS can the host run?", "acceptedAnswer": { "@type": "Answer", "text": "Zoes connects to machines running macOS, Linux or Windows, on arm64 or amd64. The machines a session can move to are the ones you can select under Move to when you click the machine name in the chat composer." } },
+				{ "@type": "Question", "name": "Do Claude Code sessions sync between my computers?", "acceptedAnswer": { "@type": "Answer", "text": "Not on their own. You can sign in with the same Claude account on both computers, but Claude Code saves each session on the machine where it ran, under ~/.claude/projects/, and claude --resume on the second computer lists the sessions saved there. To use one conversation from two computers, either leave it running where it started and open it from the other device with Remote Control (Pro, Max, Ultra, Team and Enterprise plans; API keys aren't supported, and the first computer and its claude process stay on), or move the session to the other computer, by hand or with Zoes (click the machine name in the chat composer, then Move to). A file-sync tool can copy ~/.claude/projects; one guide to running Claude Code on two computers lists the risks: path mismatches, conflict copies and duplicate session IDs. Anthropic's sessions docs add that resuming the same session in two terminals at once can leave messages missing. Zoes doesn't sync sessions between machines: add the other computer as a host so its projects show in your sidebar, and move a session when you want it there." } }
 			]
 		},
 		{
@@ -43,7 +44,7 @@ import Blog from "../../layouts/Blog.astro";
 	]
 }
 	</script>
-	<p class="lede">To continue a Claude Code session on another computer, move the code separately (the branch and its uncommitted changes), copy the session's <code>.jsonl</code> transcript to a folder on that computer, and sign in to Claude Code there. Then, from the checkout on that computer, run <code>claude --resume</code> with the transcript's absolute path (<a href="https://code.claude.com/docs/en/sessions#resume-a-session">sessions docs</a>). Claude Code keeps transcripts under <code>~/.claude/projects/&lt;path-slug&gt;/</code>, but a copy you resume by path can sit anywhere. Zoes does the move from a menu, <strong>Hand off to a host…</strong>, for the Claude Code and Codex sessions it started, once the other computer is a host (<a href="/docs/hosts">Run agents on another machine over SSH</a>).</p>
+	<p class="lede">To continue a Claude Code session on another computer, move the code separately (the branch and its uncommitted changes), copy the session's <code>.jsonl</code> transcript to a folder on that computer, and sign in to Claude Code there. Then, from the checkout on that computer, run <code>claude --resume</code> with the transcript's absolute path (<a href="https://code.claude.com/docs/en/sessions#resume-a-session">sessions docs</a>). Claude Code keeps transcripts under <code>~/.claude/projects/&lt;path-slug&gt;/</code>, but a copy you resume by path can sit anywhere. In Zoes, click the machine name in the chat composer and pick the destination under <strong>Move to</strong>; the branch, uncommitted changes and Claude Code or Codex conversation go with it (<a href="/docs/move">Move a session to another machine</a>).</p>
 	<p>This guide covers both ways, what each one needs on the server, and when you are better off starting on the server in the first place.</p>
 
 	<h2 id="another-folder">Another folder, another screen, or another computer?</h2>
@@ -117,77 +118,50 @@ claude --resume "$HOME/.claude-transfer/$SID.jsonl"</code></pre>
 	<p>Codex needs its own recipe. It keeps each conversation as a <code>rollout-…-&lt;id&gt;.jsonl</code> file under <code>~/.codex/sessions/</code>, in dated folders. Copy it to the same relative path under the server's <code>~/.codex/sessions</code>, rewrite the paths, sign in with <code>codex login</code>, and run <code>codex resume &lt;id&gt;</code> (see the <a href="https://developers.openai.com/codex/cli/features">Codex CLI features page</a>).</p>
 	<p>People have scripted this. <a href="https://github.com/SeiduTakizawa/Claude-hop">claude-hop</a> is one open-source tool for syncing Claude Code sessions between machines; read its README for what it covers and how. And if you only need the gist, not the full history, <code>/export</code> the conversation and paste the parts that matter into a fresh session on the server.</p>
 
-	<h2 id="in-anywhere">How does Zoes hand off a session?</h2>
-	<p>Zoes runs agents on other machines through pocketd, its daemon. Since 0.1.58 it can move a session from your Mac to one of those machines.</p>
+	<h2 id="in-anywhere">How does Zoes move a session?</h2>
+	<p>Zoes moves a Claude Code or Codex session to another connected machine, with its branch, uncommitted changes and conversation. The full steps are in <a href="/docs/move">Move a session to another machine</a>.</p>
 	<ol>
-		<li>Add the machine as a host in Settings › <strong>Hosts</strong>. Zoes installs pocketd on it over SSH. See <a href="/docs/hosts">Run agents on another machine over SSH</a>.</li>
-		<li>Open the session's menu in the sidebar, or its tab's menu, and click <strong>Hand off to a host…</strong>. From the command palette, the row reads <strong>Hand off “&lt;title&gt;” to a host…</strong>.</li>
-		<li>Pick a host. Zoes checks each connected host and marks it <strong>Ready</strong>, <strong>Not ready</strong> or <strong>Summary only</strong>. Under <strong>What moves</strong>, the sheet lists the branch and its commits, the changed files, and the conversation.</li>
-		<li>Click <strong>Hand off</strong>.</li>
+		<li>Click the machine name in the chat composer. Under <strong>Move to</strong>, select the destination.</li>
+		<li>If the agent is working, choose <strong>Move when it finishes</strong> or <strong>Stop it and move now</strong>.</li>
+		<li>Check the destination. If the project is already there, review the new worktree. Otherwise, choose the folder for the project.</li>
+		<li>Under <strong>Copy ignored files</strong>, review which ignored files go along.</li>
+		<li>Confirm with <strong>Move to</strong> and the machine's name.</li>
 	</ol>
-	<p>The progress sheet, <strong>Handing off to &lt;host&gt;</strong>, runs these steps:</p>
-	<ol>
-		<li><strong>Stop this turn</strong>, only if the agent is working.</li>
-		<li><strong>Pack the code</strong>: one git bundle with the branch, plus a commit of every uncommitted and untracked file. Your worktree and its index are left as they are, and the bundle leaves out commits origin already has.</li>
-		<li><strong>Send to &lt;host&gt;</strong>, with the bundle's size.</li>
-		<li><strong>Make the worktree</strong>: a new worktree on the host, in <code>~/.zoes/worktrees/&lt;repo&gt;/</code>, on the same branch, with the uncommitted files laid back as uncommitted changes, not commits.</li>
-		<li><strong>Bring the conversation</strong>: the transcript, with this Mac's paths rewritten to the host's, written where the agent on the host looks for it. A path that only starts the same, like <code>app2</code>, stays as it is.</li>
-		<li><strong>Start &lt;agent&gt;</strong>, with the same model and effort, continuing the moved conversation.</li>
-		<li><strong>Check the history</strong>: waits until the host's session is open on that conversation.</li>
-	</ol>
-	<p>While the conversation uploads, the step shows how many megabytes have arrived, with a bar. From 0.1.59, a host whose pocketd is as new sends it as zstd frames; the pull request that added them measured about 4× fewer bytes on the wire. An older host gets plain pieces at the old speed until you update its pocketd.</p>
-	<p>The sheet says to keep the Mac awake until it's done. You can hide it; the handoff keeps going. Until the host's agent starts, <strong>Cancel handoff</strong> stops it and removes the worktree it made on the host.</p>
-	<h3>When something goes wrong</h3>
-	<ul>
-		<li>If the host goes offline, the sheet says <strong>&lt;host&gt; went offline</strong> and that it retries when the host is back. It does that on its own, or you click <strong>Retry now</strong>.</li>
-		<li>If making the worktree fails, Zoes removes the worktree and the branch it added on the host. If you close a stopped handoff instead of retrying, it removes them too, unless the agent may already have started there.</li>
-		<li>The Mac session is not closed. A stopped handoff says <strong>Nothing changed on this Mac.</strong>, or that the session is still here and only its turn stopped.</li>
-	</ul>
-	<p>When it's done, the sheet says the agent made it to the host: <strong>It picks up where you left off. You can close this Mac.</strong> <strong>Open on &lt;host&gt;</strong> takes you to the session on the host. The Mac session stays, with its own copy of the conversation.</p>
+	<p>Then verify the move. Wait for the machine name in the composer to change, open <strong>Changes</strong> and check the branch and modified files, and make sure the destination has the local configuration and dependencies the project needs before you resume. If a move fails, read the failed step, fix what it reports on the destination (the connection, project folder or agent sign-in) and click <strong>Try again</strong>. You can cancel a waiting or failed move.</p>
+	<p>The original folder stays on the source machine. Use <strong>Open old folder</strong>, when available, to check it before removing anything. Changes you make in one copy after the move don't automatically appear in the other.</p>
 
-	<h2 id="host-needs">What does the host need first?</h2>
-	<p>Zoes checks the host before it sends anything. Each problem comes with the command to run there, a <strong>Copy</strong> button and <strong>Open terminal</strong>, which opens a shell on the host. Then click <strong>Check again</strong>.</p>
-	<div class="table-wrap">
-	<table>
-		<thead>
-			<tr><th>What the check finds</th><th>Command it gives</th></tr>
-		</thead>
-		<tbody>
-			<tr><td>The project isn't on the host</td><td><code>git clone &lt;origin&gt; ~/code/&lt;repo&gt;</code></td></tr>
-			<tr><td>The agent isn't signed in on the host</td><td><code>claude auth login</code> or <code>codex login</code></td></tr>
-			<tr><td>The branch is already on the host with commits this Mac doesn't have, or checked out there</td><td><code>git branch -m &lt;branch&gt; &lt;branch&gt;-old</code></td></tr>
-			<tr><td>The host isn't answering</td><td>None; pocketd must be online</td></tr>
-		</tbody>
-	</table>
-	</div>
-	<p>Zoes doesn't fix the host itself. It finds the host's clone by origin URL, so the folder can be anywhere among the host's projects or at <code>~/code/&lt;repo&gt;</code>. The session must be on a branch, not a detached HEAD. Files your <code>.gitignore</code> excludes, such as <code>.env</code> or <code>node_modules</code>, don't travel, and the project's setup script doesn't run on the host, so install dependencies there yourself.</p>
+	<h2 id="host-needs">What does the destination need first?</h2>
+	<ul>
+		<li>Connect the machine and sign in to the same agent there (<a href="/docs/hosts">Run agents on another machine over SSH</a>). Check for <strong>Connected</strong> in its row in Settings › <strong>Machines</strong>; only a connected machine can be picked under <strong>Move to</strong>.</li>
+		<li>For a Git project, the worktree must be on a branch. A detached HEAD can't move.</li>
+		<li>Review uncommitted and untracked files. They travel with the branch.</li>
+		<li>Ignored files stay behind unless you select them under <strong>Copy ignored files</strong>. <code>.env</code> files and the files the project's <code>.worktreeinclude</code> lists start selected. Folders git ignores whole, such as <code>node_modules</code> and <code>target</code>, stay behind, so install dependencies on the destination.</li>
+	</ul>
 
 	<h2 id="other-agents">What about other agents?</h2>
-	<p>The conversation moves only for Claude Code and Codex, and only for sessions Zoes started, since it needs the agent's own session id to find the transcript. For other agents, and for sessions Zoes didn't start, the host reads <strong>Summary only</strong>. The code still moves the same way, but the conversation itself doesn't.</p>
-	<p>Instead, a fresh session starts on the host from a summary. Zoes drafts it from the session's title, branch and changed files, your last request and the agent's last reply, and you edit it before <strong>Move code &amp; start</strong>. It becomes the new session's first prompt. When it's done, the sheet says a fresh agent is up on the host and that the Mac session stays open.</p>
+	<p>Zoes moves Claude Code and Codex sessions. For another agent, carry the code as in step 1 of <a href="#by-hand">moving it by hand</a> and start a fresh session on the other machine from a summary you've read over. To keep the work on this machine and change agents instead, <a href="/docs/sessions#switch-providers">switch providers</a>.</p>
 
 	<h2 id="compared">By hand, tmux or Zoes: how do they compare?</h2>
 	<div class="table-wrap wide">
 	<table>
 		<thead>
-			<tr><th></th><th>By hand (Claude Code)</th><th>ssh + tmux from the start</th><th>Zoes hand off</th></tr>
+			<tr><th></th><th>By hand (Claude Code)</th><th>ssh + tmux from the start</th><th>Zoes move</th></tr>
 		</thead>
 		<tbody>
-			<tr><td>Moves code, uncommitted files included</td><td>Yes, with a WIP commit or a copy</td><td>Nothing to move</td><td>Yes, untracked files included, ignored files left out</td></tr>
-			<tr><td>Moves the conversation</td><td>Yes, you copy the JSONL</td><td>Nothing to move</td><td>Claude Code and Codex sessions it started</td></tr>
-			<tr><td>Rewrites paths</td><td>No; old paths stay in the history, so check the checkout and paths before editing</td><td>Not needed</td><td>Yes, whole paths only</td></tr>
-			<tr><td>Agents covered</td><td>Claude Code; Codex needs its own steps</td><td>Any CLI agent</td><td>Claude Code and Codex with the conversation; others start from a summary</td></tr>
-			<tr><td>Needs on the other machine</td><td>Clone, agent signed in, SSH</td><td>Clone, agent signed in, SSH, tmux</td><td>Clone, agent signed in, pocketd (installed over SSH)</td></tr>
-			<tr><td>GUI</td><td>No</td><td>No</td><td>Yes, Mac app</td></tr>
-			<tr><td>Breaks when the transcript format changes</td><td>Not by editing it: the file is copied unchanged and resumed by path</td><td>No</td><td>Can, like any tool that edits it</td></tr>
+			<tr><td>Moves code, uncommitted files included</td><td>Yes, with a WIP commit or a copy</td><td>Nothing to move</td><td>Yes, untracked files included; ignored files only if selected under <strong>Copy ignored files</strong></td></tr>
+			<tr><td>Moves the conversation</td><td>Yes, you copy the JSONL</td><td>Nothing to move</td><td>Yes, for Claude Code and Codex</td></tr>
+			<tr><td>Rewrites paths</td><td>No; old paths stay in the history, so check the checkout and paths before editing</td><td>Not needed</td><td>You don't edit anything; check the branch and files in <strong>Changes</strong> after the move</td></tr>
+			<tr><td>Agents covered</td><td>Claude Code; Codex needs its own steps</td><td>Any CLI agent</td><td>Claude Code and Codex</td></tr>
+			<tr><td>Needs on the other machine</td><td>Clone, agent signed in, SSH</td><td>Clone, agent signed in, SSH, tmux</td><td>Connected over SSH (Zoes installs pocketd), agent signed in; the project, or a folder for it</td></tr>
+			<tr><td>GUI</td><td>No</td><td>No</td><td>Yes (desktop app)</td></tr>
 		</tbody>
 	</table>
 	</div>
-	<p>The handoff goes one way: from a session on this Mac to a connected host.</p>
+	<p>A Zoes move goes to another available machine listed under <strong>Move to</strong>. Like the manual way, it doesn't keep two copies in sync afterward.</p>
 
 	<h2 id="when-tmux">When is plain ssh + tmux better?</h2>
 	<p>If you always work on the server, start there. A session that never moves has no paths to rewrite and no internal format to depend on. <code>ssh</code>, <code>tmux</code>, and the agent CLI are enough, and they work from any terminal.</p>
-	<p>Zoes can work that way too. Press <kbd>⌘K</kbd>, choose <strong>Open folder on a host…</strong>, and the host's project shows in your sidebar; its sessions run on the host from the start (<a href="/docs/hosts#open-a-project-on-the-host">docs</a>). Sessions there keep running when you close the window, as <a href="/blog/coding-agents-keep-running-after-closing-window">Keep coding agents running after you close the window</a> explains. The handoff is for the session you started on your Mac before you knew it would need the server.</p>
+	<p>Zoes can work that way too. Press <kbd>⌘K</kbd>, choose <strong>Open folder on a host…</strong>, and the host's project shows in your sidebar; its sessions run on the host from the start (<a href="/docs/hosts#open-a-project-on-the-host">docs</a>). Sessions there keep running when you close the window, as <a href="/blog/coding-agents-keep-running-after-closing-window">Keep coding agents running after you close the window</a> explains. For a session that started on another machine, see <a href="#in-anywhere">How does Zoes move a session?</a></p>
 
 	<div class="cta">
 		<p>Zoes runs the Claude Code and Codex you already have.</p>
@@ -200,14 +174,16 @@ claude --resume "$HOME/.claude-transfer/$SID.jsonl"</code></pre>
 		<h3>Can I move a Claude Code session to another folder on the same machine?</h3>
 		<p>Yes. Run <code>/cd &lt;path&gt;</code> inside the session to move it to a new working directory while keeping the conversation. Or run <code>claude --resume &lt;session-id&gt;</code> from the new directory; for a transcript at a known path, <code>claude --resume &lt;transcript-path&gt;</code> opens it.</p>
 		<h3>Does claude --resume work after copying the transcript?</h3>
-		<p>Yes. From the checkout on the new machine, run claude --resume with the copied .jsonl file's absolute path, such as /home/me/.claude-transfer/&lt;session-id&gt;.jsonl. The file doesn't have to sit in a Claude Code project folder, and you don't edit it. The old machine's paths stay in the history, so check the checkout and paths before the agent edits more files.</p>
+		<p>Yes. From the checkout on the new machine, run claude --resume with the copied .jsonl file's absolute path, such as /home/me/.claude-transfer/fix-auth.jsonl. The file doesn't have to sit in a Claude Code project folder, and you don't edit it. The old machine's paths stay in the history, so check the checkout and paths before the agent edits more files.</p>
 		<h3>Do I need to commit before moving a session?</h3>
-		<p>Not with Zoes. It packs uncommitted and untracked files into a temporary commit, and lays them back on the host as uncommitted changes. Files your .gitignore excludes stay behind. By hand, you need some way to carry them: a WIP commit on the branch, or a copy of the files.</p>
+		<p>Not with Zoes. Uncommitted and untracked files travel with the branch. Ignored files stay behind unless you select them under <strong>Copy ignored files</strong>; <code>.env</code> files and the files the project's <code>.worktreeinclude</code> lists start selected. By hand, you need some way to carry them: a WIP commit on the branch, or a copy of the files.</p>
 		<h3>Does it work for Codex?</h3>
-		<p>Yes. Codex keeps each conversation as a rollout JSONL file under ~/.codex/sessions. Zoes carries Claude Code and Codex conversations. For other agents it moves the code and starts a fresh session from a summary.</p>
-		<h3>Is the session on my Mac deleted?</h3>
-		<p>No. Zoes never closes the Mac session. Once the handoff is done, the host has its own copy of the conversation, and the Mac session reads as before. If a step fails, the Mac session is still there.</p>
+		<p>Yes. Codex keeps each conversation as a rollout JSONL file under ~/.codex/sessions. Zoes moves Claude Code and Codex sessions, conversation included.</p>
+		<h3>What stays on the original machine?</h3>
+		<p>The original project folder stays on the source machine, and <strong>Open old folder</strong>, when available, lets you check it before removing anything. The chat continues on the destination, and changes you make in one copy after the move don't automatically appear in the other.</p>
 		<h3>What OS can the host run?</h3>
-		<p>Zoes hosts can run macOS, Linux or Windows, on arm64 or amd64. The handoff runs git and sh on the host and builds Unix paths, so use a macOS or Linux host for it.</p>
+		<p>Zoes <a href="/docs/hosts#before-you-start">connects to machines running macOS, Linux or Windows</a>, on arm64 or amd64. The machines a session can move to are the ones you can select under <strong>Move to</strong> when you click the machine name in the chat composer.</p>
+		<h3>Do Claude Code sessions sync between my computers?</h3>
+		<p>Not on their own. You can sign in with the same Claude account on both computers, but Claude Code saves each session on the machine where it ran, under <code>~/.claude/projects/</code>, and <code>claude --resume</code> on the second computer lists the sessions saved there. To use one conversation from two computers, either leave it running where it started and open it from the other device with <a href="https://code.claude.com/docs/en/remote-control">Remote Control</a> (Pro, Max, Ultra, Team and Enterprise plans; API keys aren't supported, and the first computer and its <code>claude</code> process stay on), or move the session to the other computer, by hand or with Zoes (click the machine name in the chat composer, then <strong>Move to</strong>). A file-sync tool can copy <code>~/.claude/projects</code>; <a href="https://codonic.dev/guides/use-claude-code-on-two-computers">one guide to running Claude Code on two computers</a> lists the risks: path mismatches, conflict copies and duplicate session IDs. Anthropic's sessions docs add that resuming the same session in two terminals at once can leave messages missing. Zoes doesn't sync sessions between machines: add the other computer as a <a href="/docs/hosts#add-a-host">host</a> so its projects show in your sidebar, and <a href="/docs/move">move a session</a> when you want it there.</p>
 	</section>
 </Blog>

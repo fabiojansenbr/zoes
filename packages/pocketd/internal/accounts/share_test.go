@@ -197,3 +197,15 @@ func TestHistoryThatClashesStaysInTheAccountAndIsNotLinkedOver(t *testing.T) {
 		t.Fatalf("overwrote the user's file: %q", got)
 	}
 }
+
+func TestASessionIsOnEveryAccountWhenTheBuiltInLoginNeverRan(t *testing.T) {
+	for provider, history := range map[string]string{"claude": "projects", "codex": "sessions", "antigravity": "antigravity-cli/conversations"} {
+		s := store(t)
+		s.Share(provider, "a")
+		write(t, filepath.Join(s.Dir(provider, "a"), history, "s.jsonl"), "x")
+		s.Share(provider, "b")
+		if _, err := os.Stat(filepath.Join(s.Dir(provider, "b"), history, "s.jsonl")); err != nil {
+			t.Errorf("%s: %v", provider, err)
+		}
+	}
+}

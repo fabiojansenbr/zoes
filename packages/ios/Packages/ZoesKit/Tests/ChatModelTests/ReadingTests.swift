@@ -28,11 +28,6 @@ func aLiveFoldSaysWhoWorks() {
     #expect(liveLabel("Claude", "Opus 5.5", .answer) == "Needs your answer")
 }
 
-@Test("a settled fold says how long the agent worked")
-func aSettledFoldSaysHowLong() {
-    #expect(settledLabel("Claude", 64_900) == "Claude worked for 1m 4s")
-}
-
 @Test("live thinking keeps its tail and settled thinking its head")
 func liveThinkingKeepsItsTail() {
     let text = (1...30).map { "step \($0)\n" }.joined()
@@ -88,21 +83,15 @@ func aTurnTheUserStopped() {
     #expect(!interrupted("API Error: 529 overloaded"))
 }
 
-@Test("a question waits until answered then shows its header")
-func aQuestionWaits() {
-    let ask = { (status: CallStatus, header: String) in
-        Call(id: "t", name: "AskUserQuestion", kind: .question([Question(header: header, question: "Which  parser?")]), status: status)
+@Test("a question shows its answers once it has them, and says so when it was skipped")
+func aQuestionShowsItsAnswers() {
+    let asked = { (status: CallStatus, output: String?) in
+        AskedQuestion(Call(id: "t", name: "AskUserQuestion", kind: .question([Question(header: "Parser", question: "Which  parser?")]), status: status, output: output))
     }
-    #expect(questionValue(ask(.running, "Parser")) == "Awaiting your answer…")
-    #expect(questionValue(ask(.ok, "Parser")) == "Parser")
-    #expect(questionValue(ask(.ok, " ")) == "Which parser?")
-}
-
-@Test("a permission card names its tool and path")
-func aPermissionCardNames() {
-    #expect(permissionSubject(.edit(path: "src/lib.rs", diff: nil), "Edit") == (.pencil, "Edit", "src/lib.rs"))
-    #expect(permissionSubject(.shell(command: "rm -rf build"), "Bash") == (.terminal, "Run", "rm -rf build"))
-    #expect(permissionSubject(.other(input: "{}", description: ""), "mcp__db__query") == (.blocks, "Use", "mcp__db__query"))
+    #expect(asked(.running, nil) == nil)
+    #expect(asked(.ok, #"User has answered your questions: "Which  parser?"="Pest". You can now continue."#) == .answered([Answer(question: "Which  parser?", text: "Pest")]))
+    #expect(asked(.failed, "The user doesn't want to proceed with this tool use.") == .unread("Question skipped"))
+    #expect(asked(.ok, "Pest") == .unread("Question · Parser"))
 }
 
 @Test("each tool reads as a verb and what it acted on")
@@ -295,13 +284,6 @@ func aLiveFoldReadsStopping() {
 func aSettledFoldCounts() {
     #expect(took(turn([shell(3000)], .done(durationMs: 64_000, usage: nil)), 0..<1) == 64_000)
     #expect(took(turn([shell(3000), shell(9000)], .failed(error: "interrupted", durationMs: 0)), 0..<1) == 8000)
-}
-
-@Test("a phase is live until its turn writes or works on past it")
-func aPhaseIsLive() {
-    #expect(phaseLive(turn([shell(1), .todos(id: "d", todos: [])], nil), 0, 0..<1))
-    #expect(!phaseLive(turn([shell(1), .text(msg("Done.", 2))], nil), 0, 0..<1))
-    #expect(!phaseLive(turn([shell(1)], done), 0, 0..<1))
 }
 
 @Test("a live fold counts the sub agents working on in the background")

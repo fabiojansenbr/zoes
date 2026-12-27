@@ -71,11 +71,12 @@ public final class GitStore: HostStore {
     public var watchSet: Set<String> { Set(shown.filter { $0.value > 0 }.keys) }
 
     /// A screen showing `tree` appeared; its status loads and the Mac starts watching it. `reread` reads it even when
-    /// cached: an unwatched tree gets no git.changed, so its cached status may be old.
+    /// cached: an unwatched tree gets no git.changed, so its cached status may be old. One already on screen is current.
     public func show(_ tree: String, reread: Bool = false) {
         shown[tree, default: 0] += 1
         syncWatch()
         let t = changes(tree)
+        guard shown[tree] == 1 || t.error != nil else { return }
         if t.head == nil || t.stale || reread { Task { await refresh(tree) } }
     }
 
@@ -463,7 +464,8 @@ public final class TreeChanges {
         nextCursor = pages.last?.nextCursor
     }
 
-    func flip(_ paths: [String], staged: Bool) {
+    /// Moves files between the sections at once, ahead of the write that stages them.
+    public func flip(_ paths: [String], staged: Bool) {
         generation += 1
         let before = (staged: files.count(where: \.staged), unstaged: files.count(where: \.unstaged))
         ChangeTree.flipStaged(&files, paths: paths, staged: staged)
@@ -579,11 +581,11 @@ public final class TreeCompare {
             totals = page.totals
             files = page.files
             missing = false
-            error = nil
         } else {
             guard cursor == files.count else { return }
             files.append(contentsOf: page.files)
         }
+        error = nil
         nextCursor = page.nextCursor
     }
 }

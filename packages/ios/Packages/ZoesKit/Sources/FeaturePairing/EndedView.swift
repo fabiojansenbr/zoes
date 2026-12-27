@@ -80,12 +80,12 @@ public struct EndedView: View {
         var message: String
     }
 
-    static let forgetMessage = "This iPhone stops connecting to it. Pair again to bring it back."
+    static let forgetMessage = "This device stops connecting to it. Pair again to bring it back."
 
     nonisolated static func copy(_ reachability: Reachability, mac: String) -> Copy {
         switch reachability {
         case .revoked:
-            Copy(title: "Removed from \(mac)", message: "This iPhone was removed in Zoes on the machine. Pair again with a new code to come back.")
+            Copy(title: "Removed from \(mac)", message: "This device was removed in Zoes on the machine. Pair again with a new code to come back.")
         case .updateMac:
             Copy(title: "Update Zoes on \(mac)", message: "The machine’s Zoes is older than this app. Update it on the machine, then try again.")
         case .updatePhone:

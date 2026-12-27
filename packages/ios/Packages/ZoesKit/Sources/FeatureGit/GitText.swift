@@ -41,10 +41,6 @@ enum GitText {
         head.detached ? "Detached HEAD" : head.branch ?? "No branch"
     }
 
-    nonisolated static func distance(_ head: GitHead) -> String? {
-        head.ahead + head.behind > 0 ? "\(head.ahead) ahead · \(head.behind) behind" : nil
-    }
-
     /// What Push says: how many commits it sends, or that it publishes the branch.
     nonisolated static func push(_ head: GitHead) -> String? {
         guard !head.detached, head.branch != nil else { return nil }
@@ -66,16 +62,10 @@ enum GitText {
         return unpulled > 0 ? "Pull \(unpulled)" : nil
     }
 
-    nonisolated static func plain(_ title: String) -> String {
-        guard let space = title.lastIndex(of: " "), title[title.index(after: space)...].allSatisfy(\.isNumber) else { return title }
-        return String(title[..<space])
-    }
-
-    /// "Stage All", or "Staging 1,200…" while that runs.
     nonisolated static func stageAll(_ section: ChangeSection, bulk: BulkStage?) -> String {
         let staged = section == .staged
         if let bulk, bulk.section == section { return "\(staged ? "Unstaging" : "Staging") \(bulk.count.formatted())…" }
-        return staged ? "Unstage All" : "Stage All"
+        return staged ? "Unstage all" : "Stage all"
     }
 
     /// The desktop's discard facts: edits are lost, and untracked files among `paths` are deleted.
@@ -92,31 +82,23 @@ enum GitText {
         return count == 1 ? "1 change" : "\(count) changes"
     }
 
-    nonisolated static func place(_ index: Int?, of count: Int, at: DiffAt) -> String {
-        if let index { return "\(index + 1) of \(count) files" }
-        switch at {
-        case .working: return "Unstaged"
-        case .staged: return "Staged"
-        case .commit(let rev): return short(rev)
-        case .base(let rev): return rev ?? "base"
-        }
-    }
-
     /// The file's name and the folder it sits in, apart.
     nonisolated static func split(_ path: String) -> (name: String, dir: String) {
         guard let slash = path.lastIndex(of: "/") else { return (path, "") }
         return (String(path[path.index(after: slash)...]), String(path[..<slash]))
     }
 
-    /// GitHub's diffstat: five blocks, green for added lines and red for removed in proportion, grey for the rest; a
-    /// change under five lines shows a block a line, and either side that has any keeps a block.
-    nonisolated static func diffstat(added: Int, removed: Int) -> (added: Int, removed: Int, neutral: Int) {
-        let total = added + removed
-        guard total > 5 else { return (added, removed, 5 - total) }
-        var green = Int((Double(added) / Double(total) * 5).rounded())
-        if added > 0 { green = max(green, 1) }
-        if removed > 0 { green = min(green, 4) }
-        return (green, 5 - green, 0)
+    /// A row's second line: what happened to the file unless it was only edited, and its folder unless a tree shows it.
+    nonisolated static func detail(_ path: String, status: FileStatus, inTree: Bool) -> String {
+        let kind: String? =
+            switch status {
+            case .added, .untracked: "New"
+            case .deleted: "Deleted"
+            case .renamed: "Renamed"
+            default: nil
+            }
+        let dir = split(path).dir
+        return [kind, inTree ? nil : dir.isEmpty ? "Project root" : dir].compactMap(\.self).joined(separator: " · ")
     }
 
     nonisolated static func short(_ sha: String) -> String { String(sha.prefix(7)) }

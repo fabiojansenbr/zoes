@@ -7,17 +7,22 @@
         const controls = [];
         const version = crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
         const query = 'button,a[href],input,select,textarea,[role=button],[role=link],[role=checkbox],[contenteditable=true],[tabindex]';
+        // A control is one line, so a name that holds a line break can't pass for a second control.
+        const words = text => text.replace(/\s+/g, ' ').trim();
         for (const el of document.querySelectorAll(query)) {
             if (!visible(el)) continue;
             const ref = version + '-' + (controls.length + 1);
             refs.set(ref, el);
             const name = el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.innerText || el.placeholder || el.title || el.name || '';
-            controls.push({ref, role: el.getAttribute('role') || el.type || el.localName, name: name.trim().slice(0,100), disabled: !!el.disabled});
+            // The page writes the role and the name. So the mark comes before both, no role holds a bracket to pass for
+            // it, and no role is empty for the name to take its place.
+            const role = [el.getAttribute('role'), el.type, el.localName].map(r => typeof r === 'string' ? words(r).split(' ')[0].replace(/[()]/g, '') : '').find(Boolean) || 'control';
+            controls.push([ref, el.matches(':disabled,[aria-disabled=true]') ? '(disabled)' : '', role, words(name).slice(0,100)].filter(Boolean).join(' '));
             if (controls.length === 100) break;
         }
         window.__zoesBrowserRefs = refs;
         return {title: document.title.slice(0,200), ready: document.readyState, width: innerWidth, height: innerHeight,
-            text: (document.body?.innerText || '').slice(0,8000), controls};
+            text: (document.body?.innerText || '').slice(0,8000), controls: controls.join('\n')};
     }
     if (args.action === 'scroll') {
         window.scrollBy({top: args.delta, behavior: 'instant'});

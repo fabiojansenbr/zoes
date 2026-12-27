@@ -20,6 +20,7 @@ final class UpdateOverlay: NSObject {
     private var rendering = false
     private var faded = false
     private var drawn = false
+    private var placement = Placement()
 
     static func main() {
         let args = Array(CommandLine.arguments.dropFirst())
@@ -29,18 +30,21 @@ final class UpdateOverlay: NSObject {
         let overlay = UpdateOverlay(frame: CGRect(x: x, y: y, width: w, height: h), reduced: args[1] == "true")
         overlay.listen(version: args[0])
         overlay.armDeadline()
+        overlay.followZoes()
         overlay.apply(overlay.handoff.rendered())
         NSApp.run()
     }
 
     private init(frame: CGRect, reduced: Bool) {
-        panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        // Titled like Zoes' own window, so macOS rounds its corners the same.
+        panel = CoverPanel(contentRect: frame, styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovable = false
         self.reduced = reduced
         let metal = CAMetalLayer()
         metal.isOpaque = false
         metal.contentsScale = panel.backingScaleFactor
-        metal.cornerRadius = 12
-        metal.masksToBounds = true
         let view = NSView(frame: CGRect(origin: .zero, size: frame.size))
         view.layer = metal
         view.wantsLayer = true
@@ -63,20 +67,24 @@ final class UpdateOverlay: NSObject {
     }
 
     private func addStatus(to view: NSView) {
+        let box = NSView(frame: CGRect(x: view.bounds.midX - 83, y: view.bounds.height * 0.67 - 21, width: 166, height: 42))
+        box.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        box.wantsLayer = true
+        view.addSubview(box)
         let badge = CAGradientLayer()
-        badge.frame = CGRect(x: view.bounds.midX - 83, y: view.bounds.height * 0.67 - 21, width: 166, height: 42)
+        badge.frame = box.bounds
         badge.colors = [NSColor(red: 0.125, green: 0.122, blue: 0.165, alpha: 1).cgColor, NSColor(red: 0.21, green: 0.2, blue: 0.27, alpha: 1).cgColor]
         badge.cornerRadius = 21
         badge.borderWidth = 1
         badge.borderColor = NSColor.white.withAlphaComponent(0.1).cgColor
         badge.shadowOpacity = 0.3
         badge.shadowRadius = 10
-        view.layer?.addSublayer(badge)
+        box.layer?.addSublayer(badge)
         status.font = .systemFont(ofSize: 14, weight: .medium)
         status.textColor = .white
         status.alignment = .center
-        status.frame = CGRect(x: badge.frame.minX + 39, y: badge.frame.midY - 9, width: 113, height: 18)
-        view.addSubview(status)
+        status.frame = CGRect(x: 39, y: 12, width: 113, height: 18)
+        box.addSubview(status)
         indicator.frame = CGRect(x: 22, y: 13, width: 16, height: 16)
         indicator.type = .conic
         indicator.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -158,6 +166,21 @@ final class UpdateOverlay: NSObject {
         }.start()
     }
 
+    /// Keeps the cover over the new version's window, which can open or be moved somewhere else than the old one's.
+    private func followZoes() {
+        Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.follow() }
+        }
+    }
+
+    private func follow() {
+        guard handoff.phase == .relaunching || handoff.phase == .finishing, let screen = NSScreen.screens.first else { return }
+        let pids = NSWorkspace.shared.runningApplications.filter(isZoes).map(\.processIdentifier).filter { $0 != getpid() }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
+        guard let frame = placement.observe(Placement.largestWindow(of: pids, in: windows, screenHeight: screen.frame.height)), frame != panel.frame else { return }
+        panel.setFrame(frame, display: true)
+    }
+
     private func armDeadline() {
         let phase = handoff.phase
         guard phase != armed, let limit = Handoff.timeout(phase) else { return }
@@ -237,4 +260,9 @@ final class UpdateOverlay: NSObject {
         if app.processIdentifier == getpid() { return true }
         return app.bundleIdentifier.map { "\($0).update" == Bundle.main.bundleIdentifier } ?? false
     }
+}
+
+/// AppKit moves a titled window clear of the menu bar, which a full-screen Zoes covers.
+private final class CoverPanel: NSPanel {
+    override func constrainFrameRect(_ frame: NSRect, to _: NSScreen?) -> NSRect { frame }
 }

@@ -228,7 +228,7 @@ impl Render for NewForm {
         );
         let composer = self.suggest_keys(composer, cx);
         let composer = rich_keys(&self.prompt, composer, cx).children(list);
-        let error = f.reply.error.clone().map(|(message, detail)| ui::failure(message, detail).w_full().max_w(px(600.)).mt(px(10.)));
+        let error = f.error.clone().map(|(message, detail)| ui::failure(message, detail).w_full().max_w(px(600.)).mt(px(10.)));
         let composer = if here {
             composer
         } else {

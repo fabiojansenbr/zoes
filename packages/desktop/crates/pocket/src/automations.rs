@@ -14,13 +14,12 @@ mod trigger;
 
 use crate::composer::{Chips, ComposerEvent};
 use crate::desktop::chrome::{Confirm, Screen, popup_closing};
-use crate::desktop::pages;
 use crate::desktop::{Desktop, caption};
 use crate::modals::new_session::default_first;
 use agents::automations::{Automations as Snapshot, Run};
 use agents::{Decision, Permission};
 use gpui_kit::*;
-use logic::{after_escape, keep_open, reachable, without_wakes};
+use logic::{after_escape, keep_open, reachable};
 pub(crate) use side::{Project, Side};
 use std::sync::Arc;
 
@@ -43,7 +42,6 @@ pub(crate) enum AutomationsEvent {
     Toggle { id: String, enabled: bool },
     Run(String),
     AskDelete(String),
-    TurnIntoBot(String),
     OpenSession(String),
     Resolve { request: String, decision: Decision },
 }
@@ -58,8 +56,6 @@ pub struct Automations {
     data: Arc<Snapshot>,
     side: Side,
     chips: Option<Chips>,
-    /// pocketd keeps bots, so an automation can be turned into one.
-    bots: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -68,7 +64,7 @@ impl EventEmitter<AutomationsEvent> for Automations {}
 impl Automations {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (form, _subs) = editor::Form::new(window, cx);
-        Self { open: None, category: None, form, menu: None, data: Arc::default(), side: Side::default(), chips: None, bots: false, _subs }
+        Self { open: None, category: None, form, menu: None, data: Arc::default(), side: Side::default(), chips: None, _subs }
     }
 
     pub(crate) fn reset(&mut self) {
@@ -85,9 +81,7 @@ impl Automations {
     }
 
     /// Keeps the open page true to the latest snapshot.
-    pub(crate) fn changed(&mut self, data: Arc<Snapshot>, bots: bool) {
-        self.bots = bots;
-        let data = without_wakes(data);
+    pub(crate) fn changed(&mut self, data: Arc<Snapshot>) {
         self.open = keep_open(self.open.take(), &data.items);
         // A card's ⋯ menu is held by its place in the list, so it shuts once another automation takes that place.
         if let Some(Menu::More(i)) = self.menu
@@ -208,23 +202,18 @@ impl Desktop {
             self.close_overlay(window, cx);
         }
         self.screen = Screen::Automations;
-        let (data, bots) = (Arc::clone(&self.agents.automations), self.bots_page_offered());
+        let data = Arc::clone(&self.agents.automations);
         self.automations.update(cx, |a, _| {
             a.open = None;
-            a.changed(data, bots);
+            a.changed(data);
         });
         window.focus(&self.root, cx);
         cx.notify();
     }
 
-    /// An automation turns into a bot only where the Bots page is on offer.
-    fn bots_page_offered(&self) -> bool {
-        pages::offered(&self.agents).any(|p| p.screen == Screen::Bots)
-    }
-
     pub(crate) fn automations_changed(&mut self, cx: &mut App) {
-        let (data, bots) = (Arc::clone(&self.agents.automations), self.bots_page_offered());
-        self.automations.update(cx, |a, _| a.changed(data, bots));
+        let data = Arc::clone(&self.agents.automations);
+        self.automations.update(cx, |a, _| a.changed(data));
     }
 
     pub(crate) fn automations_side(&self, cx: &App) -> Side {
@@ -282,7 +271,6 @@ impl Desktop {
             AutomationsEvent::Toggle { id, enabled } => self.outbox.local.automation_enable(id, *enabled),
             AutomationsEvent::Run(id) => self.outbox.local.automation_run(id),
             AutomationsEvent::AskDelete(id) => self.ask_delete_automation(id.clone(), cx),
-            AutomationsEvent::TurnIntoBot(id) => self.open_turn_into_bot(id, window, cx),
             AutomationsEvent::OpenSession(agent) => self.focus_agent(agent, window, cx),
             AutomationsEvent::Resolve { request, decision } => self.outbox.resolve(request, *decision),
         }

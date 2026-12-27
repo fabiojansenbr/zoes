@@ -65,53 +65,6 @@ func TestAHostCanCancelOnlyItsOwnRelayedTask(t *testing.T) {
 	}
 }
 
-func TestAHostsOpenAsksOutliveTheListThatFollowsThem(t *testing.T) {
-	heard := 0
-	m := &Manager{BotsWork: func() { heard++ }}
-	r := newRemote(m, "devbox", nil)
-	m.remotes = map[string]*remote{"devbox": r}
-	r.hear("permission.request", []byte(`{"request":{"requestId":"r1","agentId":"home"}}`))
-	r.hear("agent.list", []byte(`{"agents":[{"id":"home","status":"needsYou","bot":{"botId":"bot_a"}},{"id":"mine","status":"working"}]}`))
-	sessions, asks := m.BotWork("devbox", "bot_a")
-	if len(sessions) != 1 || sessions[0].ID != "home" || len(asks) != 1 || heard != 2 {
-		t.Fatalf("sessions %+v, asks %+v, heard %d times", sessions, asks, heard)
-	}
-	for _, id := range []string{"r2", "r3", "r4"} {
-		r.hear("permission.request", []byte(`{"request":{"requestId":"`+id+`","agentId":"home"}}`))
-	}
-	if _, asks := m.BotWork("devbox", "bot_a"); len(asks) != 4 || asks[0].RequestID != "r1" || asks[3].RequestID != "r4" {
-		t.Fatalf("asks = %+v, want the oldest first", asks)
-	}
-	for _, id := range []string{"r2", "r3", "r4"} {
-		r.hear("permission.resolved", []byte(`{"requestId":"`+id+`"}`))
-	}
-	heard = 2
-	r.hear("agent.update", []byte(`{"agent":{"id":"home","status":"needsYou","bot":{"botId":"bot_a"}}}`))
-	if heard != 2 {
-		t.Fatal("an update that changes no status was passed on")
-	}
-	r.hear("permission.resolved", []byte(`{"requestId":"r1"}`))
-	r.hear("agent.update", []byte(`{"agent":{"id":"home","status":"closed","bot":{"botId":"bot_a"}}}`))
-	if sessions, asks := m.BotWork("devbox", "bot_a"); len(sessions)+len(asks) != 0 || heard != 4 {
-		t.Fatalf("sessions %+v, asks %+v, heard %d times", sessions, asks, heard)
-	}
-}
-
-func TestAMembersAskShownInAnotherBotsChatIsTheMembers(t *testing.T) {
-	m := &Manager{}
-	r := newRemote(m, "devbox", nil)
-	m.remotes = map[string]*remote{"devbox": r}
-	r.hear("agent.list", []byte(`{"agents":[{"id":"home","bot":{"botId":"bot_a"}},{"id":"member","bot":{"botId":"bot_b"}},{"id":"plain"}]}`))
-	r.hear("permission.request", []byte(`{"request":{"requestId":"r1","agentId":"home"}}`))
-	r.hear("permission.request", []byte(`{"request":{"requestId":"r2","agentId":"home","fromAgentId":"member"}}`))
-	r.hear("permission.request", []byte(`{"request":{"requestId":"r3","agentId":"plain"}}`))
-	for id, want := range map[string]string{"devbox/r1": "bot_a", "devbox/r2": "bot_b", "devbox/r3": "", "devbox/r9": "", "gone/r1": ""} {
-		if got := m.AskingBot(id); got != want {
-			t.Errorf("%s: %q, want %q", id, got, want)
-		}
-	}
-}
-
 type asks struct {
 	Mirror
 	asked, answered []string
@@ -278,34 +231,6 @@ func TestATurnThatEndsAsTheOneBeforeItLandsStillHasItsReplyMirrored(t *testing.T
 		if time.Now().After(deadline) {
 			t.Fatalf("mirrored %d items, want both turns' results", m.items.Load())
 		}
-	}
-}
-
-// A bot's ask is recorded in its chat after the turn it blocks last changed status, and nothing else reads it then.
-func TestABotsAskIsMirroredWhenTheHostWritesItAndTheTurnStillWaits(t *testing.T) {
-	ask := proto.Item{ID: "k", Seq: 1, Kind: "ask", Ask: &proto.Ask{RequestID: "r1", ToolName: "Bash", Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}}
-	socket := fakePocketd(t, func(read func() map[string]any, send func(any)) {
-		for m := read(); m != nil; m = read() {
-			var page []proto.Item
-			if since, _ := m["sinceSeq"].(float64); since < 1 {
-				page = []proto.Item{ask}
-			}
-			send(proto.NewAgentTimeline(m["id"].(string), "a1", 1, page, false, 1))
-		}
-	})
-	c, err := Dial(t.Context(), socket, "", func(string, []byte) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	m := &seqs{}
-	r := newRemote(&Manager{Mirror: m, summaries: map[string]proto.AgentSummary{}}, "devbox", nil)
-	r.client = c
-	r.tracked["a1"] = true
-	raw, _ := json.Marshal(proto.NewAgentStream("a1", 1, ask))
-	r.frame("agent.stream", raw)
-	if !slices.Equal(m.got, []int64{1}) {
-		t.Fatalf("mirrored %v", m.got)
 	}
 }
 

@@ -23,7 +23,9 @@ struct FileTreeScreen: View {
 
     var body: some View {
         content
-            .topBar { bar }.screenBackground()
+            .screenBackground()
+            .inlineTitle("Files", subtitle: subtitle)
+            .toolbar { ToolbarItem(placement: .primaryAction) { options } }
             .sheet(isPresented: $searching) {
                 GoToFileSheet(search: files.makeSearch(tree: model.tree)) { path in
                     searching = false
@@ -47,18 +49,9 @@ struct FileTreeScreen: View {
             .watching(model.tree, context)
     }
 
-    private var bar: some View {
-        TopBar {
-            TopBarTitle("Files") {
-                if let place = context.place {
-                    MetaLine([.project(place.project)] + (place.branch.isEmpty ? [] : [.branch(place.branch)]))
-                } else {
-                    Text(FileText.home(model.tree)).font(Typography.branch).truncationMode(.head)
-                }
-            }
-        } trailing: {
-            options
-        }
+    private var subtitle: String {
+        guard let place = context.place else { return FileText.home(model.tree) }
+        return [place.project, place.branch].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -81,22 +74,20 @@ struct FileTreeScreen: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 0) {
-                    goTo
-                    LazyVStack(spacing: 0) {
-                        ForEach(model.rows) { row in
-                            rowButton(row)
-                                .id(row.path)
-                                .overlay(alignment: .top) { if row.id != model.rows.first?.id { RowSeparator(inset: Space.m) } }
-                        }
+                LazyVStack(spacing: 0) {
+                    ForEach(model.rows) { row in
+                        rowButton(row)
+                            .id(row.path)
+                            .overlay(alignment: .top) { if row.id != model.rows.first?.id { RowSeparator(inset: Space.m) } }
                     }
-                    .padding(.vertical, Space.xs)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-                    .cardBackground()
-                    .padding(.horizontal, Space.l)
-                    .padding(.bottom, Space.l)
                 }
+                .padding(.vertical, Space.xs)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .cardBackground()
+                .padding(.horizontal, Space.l)
+                .padding(.bottom, Space.l)
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { goTo }
             .refreshable { files.open(model) }
             .task(id: dirListed) { if dirListed { proxy.scrollTo(dir, anchor: .top) } }
         }
@@ -104,20 +95,23 @@ struct FileTreeScreen: View {
 
     private var goTo: some View {
         Button { searching = true } label: {
-            SearchBox {
-                Text("Go to file").font(.system(size: 15)).foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, alignment: .leading)
+            SearchBox(floating: true) {
+                Text("Go to file").font(.subheadline).foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, alignment: .leading)
                 Text("⌘P")
-                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .font(.caption.monospaced().weight(.medium))
                     .foregroundStyle(Palette.text2.color)
                     .padding(.horizontal, 9)
-                    .frame(height: 22)
+                    .frame(minHeight: 22)
                     .background(Palette.fill.color, in: Capsule())
                     .padding(.trailing, Space.s)
             }
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .keyboardShortcut("p", modifiers: .command)
-        .padding(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.m, trailing: Space.l))
+        .frame(maxWidth: 560)
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, Space.s)
     }
 
     private func rowButton(_ row: FileRow) -> some View {
@@ -160,11 +154,8 @@ struct FileTreeScreen: View {
             Button { copy(model.tree) } label: { Label("Copy Folder Path", systemImage: "doc.on.doc") }
             Button { files.open(model) } label: { Label("Refresh", systemImage: "arrow.clockwise") }
         } label: {
-            CircleMenuLabel(icon: .filter)
+            Label("Options", systemImage: "line.3.horizontal.decrease")
         }
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .accessibilityLabel("Options")
     }
 
     private func open(_ row: FileRow) {

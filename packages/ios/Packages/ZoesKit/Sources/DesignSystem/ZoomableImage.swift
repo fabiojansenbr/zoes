@@ -42,7 +42,8 @@ public struct ZoomableImage: View {
                         .accessibilityLabel(name)
                         .scaleEffect(scale)
                         .offset(x: offset.width + dragged.width, y: offset.height + dragged.height)
-                        .gesture(magnify.simultaneously(with: pan))
+                        // At rest a drag gesture would take the swipe that closes a full screen cover or scrolls the page.
+                        .gesture(magnify.simultaneously(with: settled > 1 ? pan : nil))
                         .onTapGesture(count: 2) { toggleZoom() }
                 } else if failed {
                     EmptyState("This image can't be shown.", figure: { Icon.photo.image(size: 28).foregroundStyle(Palette.text3.color) })
@@ -97,6 +98,7 @@ public struct ZoomableImage: View {
             scale = 1
             settled = 1
             offset = .zero
+            dragged = .zero
         }
     }
 

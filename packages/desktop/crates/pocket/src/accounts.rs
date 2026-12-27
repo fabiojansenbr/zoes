@@ -1,4 +1,4 @@
-//! Claude Code and Codex sign-ins on each machine: what its pocketd lists, their usage, and the terminals that sign in.
+//! Claude Code, Codex and Antigravity sign-ins on each machine: what its pocketd lists, their usage, and the terminals that sign in.
 
 use crate::desktop::Desktop;
 use crate::util::now_ms;
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-/// Each provider's own login: `~/.claude` or `~/.codex`.
+/// Each provider's own login, as in `~/.claude` or `~/.codex`.
 pub(crate) const BUILT_IN: &str = "builtin";
 /// Seconds between usage checks.
 pub(crate) const CHECK_EVERY: u64 = 300;
@@ -211,11 +211,6 @@ pub(crate) fn device_code(lines: &[String]) -> Option<String> {
 /// A provider's accounts on a machine that a session can start on: past the sign-ins still running and a built-in login nobody uses.
 pub(crate) fn listed<'a>(list: &'a [Account], provider: &str) -> impl Iterator<Item = &'a Account> {
     list.iter().filter(move |a| a.provider == provider && !a.pending && !never_signed_in(a))
-}
-
-/// Whether `provider` has accounts on the machine yet none is signed in. An empty list may just not be loaded yet.
-pub(crate) fn signed_out(list: &[Account], provider: &str) -> bool {
-    listed(list, provider).next().is_some() && !listed(list, provider).any(|a| a.signed_in)
 }
 
 /// The listed accounts to choose from: past the ones signing in as a person listed before them, unless `keep` names them.
@@ -651,7 +646,7 @@ impl Desktop {
 mod tests {
     use super::{
         Accounts, BUILT_IN, FLASH_FOR, Flash, Key, Tone, alias, back_at, checked, choices, default_of, device_code, flash_target, in_use, meter, name, on_page,
-        peak, project_picks, screen_lines, session_label, shared, sign_in_link, signed_out, subline, tags, tone, until,
+        peak, project_picks, screen_lines, session_label, shared, sign_in_link, subline, tags, tone, until,
     };
     use chrono::Utc;
     use daemon::Account;
@@ -664,15 +659,6 @@ mod tests {
 
     fn account(provider: &str, id: &str) -> Account {
         Account { id: id.into(), provider: provider.into(), email: format!("{id}@x.com"), signed_in: true, ..Default::default() }
-    }
-
-    #[test]
-    fn a_harness_is_signed_out_only_when_its_accounts_are_listed_and_none_is_signed_in() {
-        let out = Account { signed_in: false, ..account("claude", "a") };
-        assert!(signed_out(std::slice::from_ref(&out), "claude"));
-        assert!(!signed_out(&[out.clone(), account("claude", "b")], "claude"));
-        assert!(!signed_out(&[], "claude"), "nothing listed yet says nothing");
-        assert!(!signed_out(&[out], "codex"));
     }
 
     fn window(percent: f64, resets_at: i64) -> Option<Window> {
@@ -902,6 +888,15 @@ mod tests {
         let lines = screen("Opening browser\r\nvisit: https://claude.com/oauth?code=true&state=abc\r\nPaste code here >");
         assert_eq!(lines[1], "visit: https://claude.com/oauth?code=true&state=abc");
         assert_eq!(sign_in_link(&lines).as_deref(), Some("https://claude.com/oauth?code=true&state=abc"));
+        assert_eq!(device_code(&lines), None);
+    }
+
+    #[test]
+    fn antigravity_s_sign_in_gives_its_link_and_no_device_code() {
+        let lines = screen(
+            "Open this URL in a browser to sign in with Google:\r\n\r\n  https://accounts.google.com/o/oauth2/auth?client_id=1&state=abc\r\n\r\nPaste the authorization code",
+        );
+        assert_eq!(sign_in_link(&lines).as_deref(), Some("https://accounts.google.com/o/oauth2/auth?client_id=1&state=abc"));
         assert_eq!(device_code(&lines), None);
     }
 

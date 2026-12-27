@@ -23,8 +23,8 @@ struct FolderRow: View, Equatable {
                 .truncationMode(.head)
             Spacer(minLength: 0)
         }
-        .padding(.leading, CGFloat(depth) * GitMetrics.indent)
-        .padding(.horizontal, Space.m)
+        .padding(.leading, FlatRow.margin + CGFloat(depth) * GitMetrics.indent)
+        .padding(.trailing, FlatRow.margin)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(open ? "Open" : "Folded")

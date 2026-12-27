@@ -106,33 +106,26 @@ fn asked_text(p: &Permission, what: String) -> String {
 impl Inbox {
     pub(super) fn card_view(&self, c: &Card, now: i64, cx: &mut Context<Self>) -> Stateful<Div> {
         let agent = c.agent.clone();
-        let meta =
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .min_w_0()
-                .text_size(px(12.))
-                .text_color(TEXT_2)
-                .child(match c.bot {
-                    Some(face) => ui::bot_face(face, 16., ui::Light::Off, false).into_any_element(),
-                    None => ui::repo_tile(&c.mark, 20., false).into_any_element(),
-                })
-                .child(div().truncate().text_size(px(13.)).text_color(TEXT).child(c.project.clone()))
-                .children(c.via.clone().map(|bot| {
-                    div().flex().flex_none().items_center().gap(px(8.)).child(div().text_color(TEXT_6).child("·")).child(i18n::tf("via {}", &[&bot]))
-                }))
-                .child(div().text_color(TEXT_6).child("·"))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .child(provider_icon(&c.provider, 12., TEXT_2))
-                        .child(div().truncate().child(c.agent_name.clone())),
-                )
-                .child(div().ml_auto().flex_none().text_color(TEXT_4).child(ago(c.at, now)));
+        let meta = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .min_w_0()
+            .text_size(px(12.))
+            .text_color(TEXT_2)
+            .child(ui::repo_tile(&c.mark, 20., false))
+            .child(div().truncate().text_size(px(13.)).text_color(TEXT).child(c.project.clone()))
+            .child(div().text_color(TEXT_6).child("·"))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(provider_icon(&c.provider, 12., TEXT_2))
+                    .child(div().truncate().child(c.agent_name.clone())),
+            )
+            .child(div().ml_auto().flex_none().text_color(TEXT_4).child(ago(c.at, now)));
         let open = ui::icon_button_sized(id(format!("inbox-open:{agent}")), "external", 24., TEXT_2)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(InboxEvent::Open(agent.clone()))));
         let title = div()

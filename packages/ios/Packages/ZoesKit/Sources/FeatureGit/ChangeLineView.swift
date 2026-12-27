@@ -19,8 +19,7 @@ struct ChangeLineView: View, Equatable {
     let mac: String
     let tree: String
     let chat: String?
-    /// The tree shows each file's name alone under its folder's row.
-    let nameOnly: Bool
+    let inTree: Bool
     let folded: Bool
     /// Nil while a filter hides rows it would still stage.
     let stageAll: String?
@@ -33,11 +32,12 @@ struct ChangeLineView: View, Equatable {
     let selection: ChangeSelection
     let swiped: SwipeOpen
     let actions: ChangeActions
-    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = GitMetrics.fileRow
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = GitMetrics.flatRow
+    @ScaledMetric(relativeTo: .body) private var treeHeight: CGFloat = GitMetrics.treeRow
     @ScaledMetric(relativeTo: .body) private var folderHeight: CGFloat = RowHeight.single
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.line == b.line && a.nameOnly == b.nameOnly && a.folded == b.folded && a.mac == b.mac && a.tree == b.tree && a.chat == b.chat && a.stageAll == b.stageAll
+        a.line == b.line && a.inTree == b.inTree && a.folded == b.folded && a.mac == b.mac && a.tree == b.tree && a.chat == b.chat && a.stageAll == b.stageAll
             && a.count == b.count && a.writable == b.writable && a.busy == b.busy && a.selecting == b.selecting
     }
 
@@ -48,7 +48,6 @@ struct ChangeLineView: View, Equatable {
                 section: section, count: count, folded: folded, stageAll: stageAll, busy: busy, fold: { actions.fold(section.rawValue) },
                 stage: { actions.stageAll(section) }
             )
-            .padding(.top, Space.xl - Space.xs)
         case .folder(_, let key, let label, let depth, let open):
             Button {
                 actions.fold(key)
@@ -57,10 +56,10 @@ struct ChangeLineView: View, Equatable {
             }
             .buttonStyle(RowPress())
             .frame(height: folderHeight)
-            .cell(line)
+            .overlay(alignment: .top) { separator }
         case .file(let section, let f, let depth):
             file(section, f, depth: depth)
-            .frame(height: rowHeight)
+            .frame(height: inTree ? treeHeight : rowHeight)
             .swipe(line.id, open: swiped, leading: stageAction(section, f), trailing: discardAction(section, f))
             .contextMenu {
                 let staged = section == .staged
@@ -72,15 +71,20 @@ struct ChangeLineView: View, Equatable {
                 }
                 Button("Copy Path", systemImage: "doc.on.doc") { Pasteboard.copy(f.path) }
             }
-            .cell(line)
+            .overlay(alignment: .top) { separator }
         }
     }
 
     @ViewBuilder
+    private var separator: some View {
+        if !line.first { RowSeparator(inset: inTree ? FlatRow.margin : FlatRow.textInset) }
+    }
+
+    @ViewBuilder
     private func file(_ section: ChangeSection, _ f: GitFile, depth: Int) -> some View {
-        let row = FileRow(
-            path: f.path, oldPath: f.oldPath, status: f.status, added: f.added, removed: f.removed, binary: f.binary == true, depth: depth,
-            nameOnly: nameOnly)
+        let row = FlatFileRow(
+            path: f.path, status: f.status, added: f.added, removed: f.removed, binary: f.binary == true, depth: depth,
+            inTree: inTree)
         if selecting {
             let picked = selection.ids.contains(line.id)
             Button {
@@ -90,8 +94,8 @@ struct ChangeLineView: View, Equatable {
                     Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 20))
                         .foregroundStyle((picked ? Palette.accent : Palette.line2).color)
-                        .padding(.leading, Space.m)
-                    row
+                        .padding(.leading, FlatRow.margin)
+                    row.padding(.trailing, FlatRow.margin)
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -99,10 +103,15 @@ struct ChangeLineView: View, Equatable {
             .buttonStyle(RowPress())
             .accessibilityAddTraits(picked ? .isSelected : [])
         } else {
-            NavigationLink(value: Route.diff(mac: mac, tree: tree, path: f.path, staged: section == .staged, chat: chat)) {
-                row.frame(maxHeight: .infinity).contentShape(Rectangle())
+            let staged = section == .staged
+            HStack(spacing: 0) {
+                NavigationLink(value: Route.diff(mac: mac, tree: tree, path: f.path, staged: staged, chat: chat)) {
+                    row.frame(maxHeight: .infinity).contentShape(Rectangle())
+                }
+                .buttonStyle(RowPress(reach: GitMetrics.tick))
+                StageTick(name: GitText.split(f.path).name, staged: staged) { actions.stage([f.path], !staged) }
+                    .disabled(!writable)
             }
-            .buttonStyle(RowPress())
         }
     }
 
@@ -120,9 +129,14 @@ struct ChangeLineView: View, Equatable {
     }
 }
 
-private struct RowPress: ButtonStyle {
+struct RowPress: ButtonStyle {
+    /// How far past the label the press shows, under a control beside it.
+    var reach: CGFloat = 0
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Palette.press.color : .clear)
+        configuration.label.background {
+            Palette.press.color.opacity(configuration.isPressed ? 1 : 0).padding(.trailing, -reach)
+        }
     }
 }
 

@@ -2,32 +2,44 @@ import DesignSystem
 import Domain
 import FeatureChat
 import FeaturePairing
+import FeatureSessions
 import FeatureSettings
 import FileIcons
 import Stores
 import SwiftUI
+import Wire
+#if os(iOS)
+    import UIKit
+#endif
 
-/// The app's root: pairing until a Mac is paired, then tabs on iPhone and a split view on iPad. It opens deep links,
+/// The app's root: pairing until a Mac is paired, then a stack or a split view. It opens deep links,
 /// restores where the user was, keeps only the chats on a stack, and tells each Mac when the app goes to the background.
 @MainActor
 public struct RootView: View {
     public enum Layout: Sendable {
         case phone
         case pad
+
+        static func fitting(width: CGFloat, regular: Bool) -> Self {
+            regular && width >= 700 ? .pad : .phone
+        }
     }
 
     let app: AppModel
     let layout: Layout?
     @State private var navigator: Navigator
+    @State private var launch = SessionLaunch()
     @State private var restored = false
+    @State private var importing: Importing?
     @SceneStorage("navigation") private var savedNavigation: Data?
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
-        @Environment(\.horizontalSizeClass) private var sizeClass
+        @Environment(\.horizontalSizeClass) private var horizontal
+        @Environment(\.verticalSizeClass) private var vertical
     #endif
 
-    /// `layout` forces one layout, as the gallery does; nil follows the size class.
+    /// `layout` forces one layout, as the gallery does; nil fits the window.
     public init(app: AppModel, layout: Layout? = nil, navigator: Navigator = Navigator()) {
         self.app = app
         self.layout = layout
@@ -35,15 +47,23 @@ public struct RootView: View {
     }
 
     public var body: some View {
-        Group {
-            if app.needsPairing {
-                firstPairing
-            } else if resolvedLayout == .pad {
-                PadRoot(app: app, navigator: navigator)
-            } else {
-                PhoneRoot(app: app, navigator: navigator)
+        GeometryReader { window in
+            let fit = resolvedLayout(width: window.size.width)
+            Group {
+                if app.needsPairing {
+                    firstPairing
+                } else if fit == .pad {
+                    PadRoot(app: app, navigator: navigator)
+                } else {
+                    PhoneRoot(app: app, navigator: navigator)
+                }
             }
+            .padding(.top, fit == .phone ? windowInset(window) : 0)
+            .screenBackground()
         }
+        .environment(\.sessionLaunch, launch)
+        .onChange(of: navigator.activeLaunch) { _, route in launch.keep(route) }
+        .environment(\.launchHosts, app.hosts)
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
         .task { await Task.detached(priority: .utility) { MaterialIcons.preload() }.value }
@@ -57,12 +77,12 @@ public struct RootView: View {
         .sheet(item: pairingSheet) { request in
             PairingView(app: app, link: request.link, knownHost: request.knownHost, onPaired: { navigator.pairing = nil })
         }
-        .sheet(isPresented: Binding(get: { navigator.sheet != nil }, set: { if !$0 { navigator.sheet = nil } })) {
-            // New Session brings its own stack.
-            if let route = navigator.sheet {
-                Destination(route: route, app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push, leave: navigator.leave)
-            }
-        }
+        .task(id: justPaired) { await offerMachines() }
+        #if os(iOS)
+            .fullScreenCover(item: $importing) { importView($0) }
+        #else
+            .sheet(item: $importing) { importView($0) }
+        #endif
         .onOpenURL { url in
             guard let link = DeepLink.parse(url) else { return }
             navigator.open(link, macs: macs)
@@ -70,13 +90,12 @@ public struct RootView: View {
         .onChange(of: macs, initial: true) { _, macs in settle(macs) }
         .onChange(of: app.awaitsCloud) { _, _ in settle(macs) }
         .onChange(of: selected?.agentsListed) { _, _ in dropClosedChats() }
-        .onChange(of: navigator.chats) { _, chats in
-            for host in app.hosts { host.keepChats(host.id == navigator.macId ? chats : []) }
-        }
         .onChange(of: app.lastPaired) { _, id in
             if let id { navigator.select(mac: id) }
         }
         .onChange(of: navigator.saved) { _, _ in
+            let chats = navigator.chats
+            for host in app.hosts { host.keepChats(host.id == navigator.macId ? chats : []) }
             if restored { savedNavigation = navigator.encoded() }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -84,11 +103,14 @@ public struct RootView: View {
             if phase == .active, let cloud = app.cloud { Task { await cloud.refresh() } }
         }
         // Links a feature opens, such as a new session's chat, push over the current screen; links from outside replace it.
-        .environment(\.openURL, OpenURLAction { url in
-            guard let link = DeepLink.parse(url) else { return .systemAction }
-            navigator.show(link, macs: macs)
-            return .handled
-        })
+        .inAppBrowser { url in
+            guard let link = DeepLink.parse(url) else { return false }
+            var transaction = Transaction()
+            // A started session's screen already looks like the chat that takes its place.
+            transaction.disablesAnimations = navigator.path(navigator.tab).last?.startsSession == true
+            withTransaction(transaction) { navigator.show(link, macs: macs) }
+            return true
+        }
     }
 
     private var firstPairing: some View {
@@ -97,6 +119,32 @@ public struct RootView: View {
             app: app, link: navigator.pairing?.link, intro: true, onPaired: { navigator.pairing = nil }, cloud: app.cloud
         )
         .id(navigator.pairing?.id)
+    }
+
+    private struct Importing: Identifiable {
+        let host: HostModel
+        let machines: [Machine]
+        var id: String { host.id }
+    }
+
+    /// The Mac pairing saved last, once it has said hello.
+    private var justPaired: String? {
+        app.hosts.first { $0.id == app.lastPaired && $0.hello != nil }?.id
+    }
+
+    private func offerMachines() async {
+        guard let host = app.hosts.first(where: { $0.id == justPaired }) else { return }
+        // The pairing sheet is still going down, and nothing can be shown over it until it's gone.
+        async let gone: Void? = try? Task.sleep(for: .milliseconds(700))
+        await host.loadMachines()
+        _ = await gone
+        let machines = app.unpaired(on: host)
+        guard !Task.isCancelled, machines.contains(where: { MachineStatus($0).addable }) else { return }
+        importing = Importing(host: host, machines: machines)
+    }
+
+    private func importView(_ request: Importing) -> some View {
+        ImportMachinesView(app: app, host: request.host, machines: request.machines) { importing = nil }
     }
 
     /// A saved cloud Mac is in `macs` only once the account first lists it, so restoring waits for that.
@@ -120,10 +168,19 @@ public struct RootView: View {
         navigator.dropClosedChats(listed: Set(selected.sessions.sessions.keys))
     }
 
-    private var resolvedLayout: Layout {
+    private func windowInset(_ window: GeometryProxy) -> CGFloat {
+        #if os(iOS) && compiler(>=6.2)
+            if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .pad {
+                return max(0, window.containerCornerInsets.topLeading.height - window.safeAreaInsets.top)
+            }
+        #endif
+        return 0
+    }
+
+    private func resolvedLayout(width: CGFloat) -> Layout {
         if let layout { return layout }
         #if os(iOS)
-            return sizeClass == .regular ? .pad : .phone
+            return .fitting(width: width, regular: horizontal == .regular && vertical != .compact)
         #else
             return .pad
         #endif

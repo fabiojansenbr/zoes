@@ -47,14 +47,6 @@ struct ComponentTests {
         #expect(EffortSlider.lighter(0xFFFFFF) == 0xFFFFFF)
     }
 
-    @Test("the model pill drops the effort first, then the model, down to the mark alone")
-    func modelPillShortens() {
-        #expect(ModelPill.widths(model: "Opus 4.5", effort: "High").map(\.title) == ["Opus 4.5", "Opus 4.5", nil])
-        #expect(ModelPill.widths(model: "Opus 4.5", effort: "High").map(\.detail) == ["High", nil, nil])
-        #expect(ModelPill.widths(model: nil, effort: "Medium").map(\.title) == ["Medium", nil])
-        #expect(ModelPill.widths(model: nil, effort: nil).count == 1)
-    }
-
     @Test("the pair button takes taps only while ready or after a failure, and turns secondary once done")
     func pairButtonStates() {
         #expect(ProgressButton.taps(.ready("Pair")))
@@ -63,18 +55,6 @@ struct ComponentTests {
         #expect(!ProgressButton.taps(.done("Paired")))
         #expect(ProgressButton.kind(.done("Paired")) == .secondary)
         #expect(ProgressButton.kind(.ready("Pair")) == .primary)
-    }
-
-    @Test("an icon in a meta line leads the next part without a dot")
-    func iconJoinsBare() {
-        #expect(MetaLine.joinsBare(.icon(.pin)))
-        #expect(!MetaLine.joinsBare(.project("Ferry")))
-    }
-
-    @Test("a stacked meta line puts each part on its own line, keeping an icon with the part it leads")
-    func stackedLines() {
-        let lines = MetaLine.lines([.icon(.pin), .project("Ferry"), .branch("main"), .icon(.sessions)])
-        #expect(lines == [[.icon(.pin), .project("Ferry")], [.branch("main")], [.icon(.sessions)]])
     }
 
     @Test("each access level has its own icon, and Full's is the one that warns")

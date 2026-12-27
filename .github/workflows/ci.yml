@@ -39,7 +39,7 @@ jobs:
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
           echo "ios=$(touched '^(packages/ios/Packages|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           # Desktop tests read pocketd's golden frames and the chat fixture.
-          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture)/')" >> "$GITHUB_OUTPUT"
+          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture|\.github/actions/setup-mbx)/')" >> "$GITHUB_OUTPUT"
           echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
   go:
@@ -252,10 +252,6 @@ jobs:
         working-directory: packages/desktop
         run: cargo fmt --all --check
 
-      - name: Rust version
-        id: rust
-        run: echo "rustc=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-
       # Same key as cache-mac.yml.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ghostty
@@ -263,23 +259,7 @@ jobs:
           path: third_party/ghostty
           key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            packages/desktop/target
-          key: cargo-ci-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
-          restore-keys: cargo-ci-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-
-
-      # Checkout stamps every file with now, which cargo reads as every path crate having changed since the cache
-      # was built. Files still as target/sources lists them go back to before it.
-      - name: Source mtimes
-        run: |
-          sources=packages/desktop/target/sources
-          [ -f "$sources" ] || exit 0
-          git ls-files -s | grep -Fxf "$sources" | cut -f2 | tr '\n' '\0' | xargs -0 touch -h -t 200001010000
+      - uses: ./.github/actions/setup-mbx
 
       - uses: ./.github/actions/setup-zig
         if: steps.ghostty.outputs.cache-hit != 'true'
@@ -289,15 +269,15 @@ jobs:
 
       - name: Build
         working-directory: packages/desktop
-        run: cargo build --workspace
+        run: mbx build --workspace
 
       - name: Clippy
         working-directory: packages/desktop
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: mbx clippy --workspace --all-targets -- -D warnings
 
       - name: Test
         working-directory: packages/desktop
-        run: cargo test --workspace
+        run: mbx test --workspace
 
       - name: Link the update helper
         working-directory: packages/desktop
@@ -310,12 +290,8 @@ jobs:
         working-directory: packages/desktop
         run: |
           command -v ninja >/dev/null || brew install ninja
-          cargo clippy -p web -p pocket --features pocket/cef --all-targets -- -D warnings
-          cargo test -p web --features cef
-
-      # A cache this run saves must list the sources it was built from, not those of the cache it restored.
-      - name: Sources
-        run: git ls-files -s > packages/desktop/target/sources
+          mbx clippy -p web -p pocket --features pocket/cef --all-targets -- -D warnings
+          mbx test -p web --features cef
 
   desktop-linux:
     needs: changes
@@ -337,31 +313,12 @@ jobs:
           # draws_emoji_in_colour_rather_than_as_placeholder_boxes needs a colour emoji font.
           sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji
 
-      - name: Rust version
-        id: rust
-        run: echo "rustc=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/ghostty
           key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
 
-      # Saved by cache-mac.yml's ci-linux. Restore-only: the repo's caches are at GitHub's 10 GB limit.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            packages/desktop/target
-          key: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
-          restore-keys: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-
-
-      - name: Source mtimes
-        run: |
-          sources=packages/desktop/target/sources
-          [ -f "$sources" ] || exit 0
-          git ls-files -s | grep -Fxf "$sources" | cut -f2 | tr '\n' '\0' | xargs -0 touch -h -t 200001010000
+      - uses: ./.github/actions/setup-mbx
 
       - uses: ./.github/actions/setup-zig
         if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
@@ -371,20 +328,20 @@ jobs:
 
       - name: Build
         working-directory: packages/desktop
-        run: cargo build --workspace
+        run: mbx build --workspace
 
       - name: Clippy
         working-directory: packages/desktop
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: mbx clippy --workspace --all-targets -- -D warnings
 
       - name: Test
         working-directory: packages/desktop
-        run: cargo test --workspace
+        run: mbx test --workspace
 
       # The in-app browser's Chromium backend, which only the Linux release builds (the `cef` feature). CEF's build
       # downloads its runtime; cmake and ninja build its C++ wrapper.
       - name: Chromium
         working-directory: packages/desktop
         run: |
-          cargo clippy -p web --features cef --all-targets -- -D warnings
-          cargo test -p web --features cef
+          mbx clippy -p web --features cef --all-targets -- -D warnings
+          mbx test -p web --features cef

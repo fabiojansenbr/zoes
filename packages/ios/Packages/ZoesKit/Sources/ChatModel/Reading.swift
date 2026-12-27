@@ -36,11 +36,6 @@ public func liveLabel(_ who: String, _ model: String, _ live: Live) -> String {
     }
 }
 
-/// "Claude worked for 1m 4s".
-public func settledLabel(_ who: String, _ ms: Int) -> String {
-    "\(who) worked for \(TimeText.elapsed(seconds: ms / 1000))"
-}
-
 /// "claude-opus-5-5" reads as "Opus 5.5"; a missing model falls back to the provider.
 public func modelLabel(model: String?, provider: String) -> String {
     guard let model, !model.isEmpty else { return AgentName.label(provider) }
@@ -161,24 +156,23 @@ public func compactedLabel(auto: Bool) -> String {
 
 private func oneLine(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
-/// What a question marker reads: the first question's header once answered, else that it waits.
-public func questionValue(_ call: Call) -> String {
-    if call.status == .running { return "Awaiting your answer…" }
-    guard case .question(let qs) = call.kind, let q = qs.first else { return "" }
-    return q.header.allSatisfy(\.isWhitespace) ? oneLine(q.question) : oneLine(q.header)
-}
+/// What a question the agent asked shows in the chat once it no longer waits.
+public enum AskedQuestion: Hashable, Sendable {
+    case answered([Answer])
+    /// Skipped, or answered in words that can't be told apart.
+    case unread(String)
 
-/// The tool's icon, its verb and what it acts on, as a permission card names them.
-public func permissionSubject(_ tool: ToolKind, _ toolName: String) -> (glyph: Glyph, verb: String, what: String) {
-    switch tool {
-    case .shell(let command): (.terminal, "Run", command)
-    case .read(let path): (.file, "Read", path)
-    case .edit(let path, _): (.pencil, "Edit", path)
-    case .write(let path, _): (.filePlus, "Write", path)
-    case .search(let query): (.search, "Search", query)
-    case .fetch(let url): (.globe, "Fetch", url)
-    case .agent(let a): (.bot, "Start agent", a.description)
-    case .question, .other, .page: (.blocks, "Use", toolName)
+    /// Nil while the question waits, as its card and the working row say so.
+    public init?(_ call: Call) {
+        guard case .question(let questions) = call.kind, call.status != .running else { return nil }
+        let answers = ChatModel.answers(questions, call.output ?? "")
+        if !answers.isEmpty {
+            self = .answered(answers)
+        } else if call.status == .failed {
+            self = .unread("Question skipped")
+        } else {
+            self = .unread("Question · \(oneLine(questions.first.map { $0.header.trimmingWhitespace().isEmpty ? $0.question : $0.header } ?? ""))")
+        }
     }
 }
 
@@ -340,9 +334,6 @@ public enum Agent {
 
 /// Phases: runs of work hung off a fold's rail.
 public enum Phase {
-    /// Steps a live phase keeps in view; older ones scroll away above them.
-    public static let liveSteps = 9
-
     /// The icon heading a phase: what its work mostly is.
     public static func glyph(_ blocks: ArraySlice<Block>) -> Glyph {
         switch blocks.first(where: isWork) {
@@ -359,9 +350,9 @@ public enum Phase {
         }
     }
 
-    /// The phase's steps: its thinking and tool calls, without the todos updated among them.
+    /// The phase's steps: its thinking and tool calls, without the todos updated among them. A page written counts, though the chat shows it apart.
     public static func steps(_ blocks: ArraySlice<Block>) -> [(index: Int, block: Block)] {
-        zip(blocks.indices, blocks).filter { isWork($0.1) }.map { ($0.0, $0.1) }
+        zip(blocks.indices, blocks).filter { isWork($0.1) || edits($0.1) }.map { ($0.0, $0.1) }
     }
 
     /// How long a thought took: until the next thing the agent did. Nil under a second.
@@ -403,11 +394,6 @@ public func took(_ t: Transcript, _ turns: Range<Int>) -> Int {
     let last = t.turns[turns].flatMap(\.blocks).compactMap(blockAt).max()
     guard let a = start(t.turns[turns.lowerBound]), let b = last else { return 0 }
     return max(b - a, 0)
-}
-
-/// Whether a phase is its turn's newest work: the turn goes on and nothing but todos came after it.
-public func phaseLive(_ t: Transcript, _ turn: Int, _ blocks: Range<Int>) -> Bool {
-    live(t, turn) && t.turns[turn].blocks[blocks.upperBound...].allSatisfy { if case .todos = $0 { true } else { false } }
 }
 
 /// When what follows a phase began: its next timed block, else the next turn's start.

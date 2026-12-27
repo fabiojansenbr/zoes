@@ -8,7 +8,7 @@ import { Delegation, QueueEntry } from "./orchestrator.js";
 import { AgentDelivery } from "./delivery.js";
 import { Automation, AutomationDraft, Run } from "./automation.js";
 import { BoardClient, Ticket, TicketComment } from "./board.js";
-import { LaunchSpec, PhoneAccess, ProviderInfo } from "./launch.js";
+import { AgentModel, LaunchSpec, PhoneAccess, ProviderInfo } from "./launch.js";
 import { Local, LocalId } from "./locals.js";
 import { PortsClient, PortsServer } from "./ports.js";
 import { SimClient, SimServer } from "./sim.js";
@@ -18,12 +18,10 @@ import { GitClient, GitServer } from "./git.js";
 import { GhClient, GhServer } from "./gh.js";
 import { FsClient, FsServer } from "./fs.js";
 import { PushClient } from "./push.js";
-import { HostsClient, HostsServer } from "./hosts.js";
+import { HostsClient, HostsServer, Machine } from "./hosts.js";
 import { BoatClient, BoatServer } from "./boat.js";
 import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
-import { BotClient, BotServer } from "./bots.js";
-import { BotTasksClient, BotTasksServer } from "./bottasks.js";
 import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
@@ -81,6 +79,9 @@ export const ClientMessage = Schema.Union(
   }),
   Schema.Struct({ type: Schema.Literal("agent.list"), id: Schema.String }),
   Schema.Struct({ type: Schema.Literal("pair.begin"), id: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("machine.list"), id: Schema.String }),
+  /** Answered with `pair.offer`, a code to pair with that machine. */
+  Schema.Struct({ type: Schema.Literal("machine.offer"), id: Schema.String, machineId: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("agent.prompt"),
     id: Schema.String,
@@ -88,9 +89,6 @@ export const ClientMessage = Schema.Union(
     text: Schema.String,
     /** Wait for the turn to end instead of steering into it. */
     queue: Schema.optional(Schema.Boolean),
-    /** To a bot's Home chat only: the message it answers (pocketd writes its own `snippet`), and the files put with bot.attachment.put. */
-    replyTo: Schema.optional(Schema.Struct({ agentId: Schema.String, itemId: Schema.String, snippet: Schema.optional(Schema.String) })),
-    files: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
     type: Schema.Literal("agent.handoff.preview"),
@@ -181,6 +179,7 @@ export const ClientMessage = Schema.Union(
   }),
   ProjectListRequest,
   Schema.Struct({ type: Schema.Literal("agent.create"), id: Schema.String, requestId: Schema.String, spec: LaunchSpec }),
+  Schema.Struct({ type: Schema.Literal("agent.models"), id: Schema.String, provider: Schema.String }),
   Schema.Struct({ type: Schema.Literal("agent.providers"), id: Schema.String, fresh: Schema.optional(Schema.Boolean) }),
   Schema.Struct({
     type: Schema.Literal("config.set"),
@@ -225,8 +224,6 @@ export const ClientMessage = Schema.Union(
   ...FsClient,
   ...PushClient,
   ...HostsClient,
-  ...BotClient,
-  ...BotTasksClient,
   ...BoatClient,
   ...CloudClient,
   ...CheckpointClient,
@@ -316,6 +313,8 @@ export const ServerMessage = Schema.Union(
     servers: Schema.Array(McpServer),
     authUrl: Schema.optional(Schema.String),
   }),
+  Schema.Struct({ type: Schema.Literal("machine.list"), id: Schema.String, machines: Schema.Array(Machine) }),
+  Schema.Struct({ type: Schema.Literal("agent.models"), id: Schema.String, provider: Schema.String, models: Schema.Array(AgentModel) }),
   Schema.Struct({ type: Schema.Literal("agent.btw"), id: Schema.String, agentId: Schema.String, answer: Schema.String }),
   Schema.Struct({ type: Schema.Literal("agent.suggestion"), id: Schema.String, agentId: Schema.String, text: Schema.String }),
   Schema.Struct({ type: Schema.Literal("agent.remote_control"), id: Schema.String, agentId: Schema.String, url: Schema.optional(Schema.String) }),
@@ -390,8 +389,6 @@ export const ServerMessage = Schema.Union(
   ...GhServer,
   ...FsServer,
   ...HostsServer,
-  ...BotServer,
-  ...BotTasksServer,
   ...BoatServer,
   ...CloudServer,
   ...CheckpointServer,

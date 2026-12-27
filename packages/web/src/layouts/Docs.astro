@@ -144,7 +144,7 @@ const schema = {
 			</div>
 			{path === "/docs/" && (
 				<div class="d-zoe" aria-hidden="true">
-					{[["body", "work-1"], ["sheen", "shimmer"], ["eyes-happy", "on-text"], ["halo", "work-1"], ["light", "shimmer"]].map(([part, color]) => <Fragment set:html={icon("mascot-" + part, 100, color, part)} />)}
+					{[["body", "work-1"], ["sheen", "shimmer"], ["eyes", "on-text"], ["halo", "work-1"], ["light", "shimmer"]].map(([part, color]) => <Fragment set:html={icon("mascot-" + part, 100, color, part)} />)}
 				</div>
 			)}
 			<Fragment set:html={body} />

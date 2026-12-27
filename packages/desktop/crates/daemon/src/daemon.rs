@@ -82,11 +82,11 @@ pub struct Device {
     pub legacy: bool,
 }
 
-/// A Claude Code or Codex sign-in, as pocketd's `accounts` op lists it.
+/// A Claude Code, Codex or Antigravity sign-in, as pocketd's `accounts` op lists it.
 #[derive(Deserialize, Default, Debug, Clone, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Account {
-    /// `builtin` for the login in `~/.claude` or `~/.codex`.
+    /// `builtin` for the provider's own login, as in `~/.claude` or `~/.codex`.
     pub id: String,
     pub provider: String,
     /// Empty shows `email`.

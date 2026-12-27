@@ -55,7 +55,8 @@ build() {
 
 # The Chromium runtime the in-app browser loads (crates/web, the `cef` feature), into Zoes/cef/, where the binary's rpath
 # looks. CEF's build copies it into the target folder (build/ inside it since Cargo 1.100). Stripped, libcef.so is a fifth
-# of its size. The app loads it when the first page opens; linked, every launch would cost ~45 MB.
+# of its size, and the Vulkan libraries lose the debug info they come with. The app loads libcef.so when the first page
+# opens; linked, every launch would cost ~45 MB.
 chromium() {
   if readelf -d "$OUT/Zoes/pocket-desktop" | grep -q 'NEEDED.*libcef'; then
     fail "pocket-desktop links libcef.so; it should load it on demand (crates/web/src/page/chromium/library.rs)"
@@ -69,12 +70,12 @@ chromium() {
     if [ -e "$src/$f" ]; then cp "$src/$f" "$OUT/Zoes/cef/"; fi
   done
   cp -R "$src/locales" "$OUT/Zoes/cef/"
-  strip --strip-unneeded "$OUT/Zoes/cef/libcef.so"
+  for f in "$OUT/Zoes/cef/"*.so*; do strip --strip-unneeded "$f"; done
 }
 
 pack() {
   case "$PLATFORM" in
-    linux-*) ARCHIVE="$OUT/Zoes-$PLATFORM.tar.gz"; tar -C "$OUT" -czf "$ARCHIVE" Zoes ;;
+    linux-*) ARCHIVE="$OUT/Zoes-$PLATFORM.tar.gz"; tar -C "$OUT" -I 'gzip -9' -cf "$ARCHIVE" Zoes ;;
     # Git Bash on the Windows runner has 7-Zip but no zip.
     windows-*)
       ARCHIVE="$OUT/Zoes-$PLATFORM.zip"

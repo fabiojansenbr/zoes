@@ -11,11 +11,17 @@ public enum CodeStyle {
     public static let textSizes = -4...8
 
     static let match = Token.fixed(0xE8912D47)
-    static let addWord = Token(0x2DA44E40, 0x3FB46166)
-    static let delWord = Token(0xE5534B40, 0xE5534B66)
+    static let addFill = Token(0xEDF8F0FF, 0x14291BFF)
+    static let delFill = Token(0xFDF0EEFF, 0x321A19FF)
+    static let addGutter = Token(0xD8F0DFFF, 0x1A3A25FF)
+    static let delGutter = Token(0xFADBD8FF, 0x472322FF)
+    static let addWord = Token(0xB5E6C4FF, 0x28683FFF)
+    static let delWord = Token(0xF9C6C1FF, 0x7D3530FF)
+    static let pickFill = Token(0x5546D926, 0x9A91FA26)
     static let size: CGFloat = 12
-    static let diffSize: CGFloat = 12
-    static let hunkSize: CGFloat = 11
+    static let diffSize: CGFloat = 13
+    static let diffRowHeight: CGFloat = 23
+    static let numberSize: CGFloat = 11
     static let currentMatch = Token.fixed(0xE8912DFF)
 
     /// Kinds the design has no colour for read as plain text or borrow the nearest.
@@ -55,24 +61,29 @@ public enum CodeStyle {
         return runs
     }
 
-    /// Which numbers a diff row's gutter shows: both in a unified diff, one side's in a side-by-side half, or `one`
-    /// (the new line's, or the old one's for a deletion) when a narrow screen wraps.
+    /// Which number a diff row's gutter shows: one side's in a side-by-side half, or in a unified diff `one`, the new
+    /// line's, or the old one's for a deletion.
     public enum Gutter: Hashable, Sendable {
-        case both, old, new, one
+        case old, new, one
     }
 
-    /// Where a diff row's code starts in its string, after its numbers and sign.
-    nonisolated static func diffCodeStart(_ gutter: Gutter, digits: Int) -> Int {
-        (gutter == .both ? 2 : 1) * (digits + 1) + 2
+    /// The number column's width, with `size` the number's font size.
+    static func gutterWidth(digits: Int, size: CGFloat) -> CGFloat {
+        Space.m * 2 + CGFloat(digits) * DrawnText.advance(size)
     }
 
-    /// A diff row: its numbers, its sign, its coloured code with changed words tinted, and an ellipsis when the Mac
-    /// cut the line. With `part`, that piece of a wrapped line; pieces after the first leave the gutter blank.
-    public nonisolated static func diffRow(
-        _ line: UnifiedLine, gutter: Gutter, digits: Int, spans: [HighlightSpan], dark: Bool, part: Range<Int>? = nil
-    ) -> LineRuns {
+    /// Where a diff row's code starts across the row.
+    static func codeX(digits: Int, size: CGFloat) -> CGFloat { gutterWidth(digits: digits, size: size) + 10 }
+
+    /// How many characters of code fit a wrapped diff's row.
+    static func diffColumns(width: CGFloat, digits: Int, size: CGFloat, numberSize: CGFloat) -> Int {
+        max(Int((width - codeX(digits: digits, size: numberSize) - Space.m) / DrawnText.advance(size)), 8)
+    }
+
+    /// A diff row's coloured code with changed words tinted, and an ellipsis when the Mac cut the line. With `part`, that
+    /// piece of a wrapped line.
+    public nonisolated static func diffRow(_ line: UnifiedLine, spans: [HighlightSpan], dark: Bool, part: Range<Int>? = nil) -> LineRuns {
         var runs = LineRuns()
-        diffGutter(line, gutter: gutter, digits: digits, dark: dark, first: (part?.lowerBound ?? 0) == 0, into: &runs)
         let word: Token? =
             switch line.kind {
             case .added: addWord
@@ -84,21 +95,18 @@ public enum CodeStyle {
         return runs
     }
 
-    /// A diff row's numbers and sign, the `diffCodeStart` columns before its code; blank but for spacing when the row
-    /// isn't a line's `first`.
-    nonisolated static func diffGutter(
-        _ line: UnifiedLine, gutter: Gutter, digits: Int, dark: Bool, first: Bool = true, into runs: inout LineRuns
-    ) {
-        func num(_ n: Int?) { number(first ? n : nil, digits: digits, dark: dark, into: &runs) }
-        switch gutter {
-        case .both:
-            num(line.old)
-            num(line.new)
-        case .old: num(line.old)
-        case .new: num(line.new)
-        case .one: num(line.new ?? line.old)
-        }
-        runs.append((first ? sign(line.kind) : " ") + " ", rgba: signColor(line.kind).rgba(dark: dark))
+    /// A diff row's number, right-aligned in `digits` columns, and its sign for readers who can't go by colour.
+    nonisolated static func diffNumber(_ line: UnifiedLine, gutter: Gutter, digits: Int, signs: Bool, dark: Bool) -> LineRuns {
+        let n =
+            switch gutter {
+            case .old: line.old
+            case .new: line.new
+            case .one: line.new ?? line.old
+            }
+        let s = n.map(String.init) ?? ""
+        var runs = LineRuns()
+        runs.append(String(repeating: " ", count: max(digits - s.count, 0)) + s + (signs ? sign(line.kind) : ""), rgba: signColor(line.kind).rgba(dark: dark))
+        return runs
     }
 
     nonisolated static func sign(_ kind: UnifiedLine.Kind) -> String {

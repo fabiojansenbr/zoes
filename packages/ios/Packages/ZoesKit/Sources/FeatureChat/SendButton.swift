@@ -10,36 +10,38 @@ struct SendButton: View {
     /// The Mac is online.
     let enabled: Bool
     var armed = false
-    var choosing = false
-    var choose: (() -> Void)?
+    /// Set while a send could also wait for the turn to end, which adds the choice beside the button.
+    var queue: (() -> Void)?
     let press: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             Button(action: tapped) { label.hitPad() }
-            if let choose, !armed {
-                Button {
-                    Haptics.tap()
-                    choose()
+            if let queue, !armed {
+                Menu {
+                    Button(action: press) {
+                        Text("Steer")
+                        Text("Send into this turn")
+                        Icon.arrowUp.image(size: 17)
+                    }
+                    Button(action: queue) {
+                        Text("Queue")
+                        Text("Queue for after this turn")
+                        Icon.queue.image(size: 17)
+                    }
                 } label: {
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.textInverse.color)
                         .frame(width: 18, height: 32)
                         .contentShape(Rectangle())
                 }
+                .opensMenu()
                 .accessibilityLabel("Steer or queue")
             }
         }
-        .padding(.trailing, choose != nil && !armed ? 6 : 0)
+        .padding(.trailing, queue != nil && !armed ? 6 : 0)
         .background {
-            if choose != nil && !armed {
-                let ring = Capsule(style: .circular)
-                ring.fill(Palette.text.color)
-                    .overlay {
-                        if choosing {
-                            ring.strokeBorder(Palette.bg.color, lineWidth: 1.5).padding(1.5)
-                            ring.strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-1.5)
-                        }
-                    }
+            if queue != nil && !armed {
+                Capsule(style: .circular).fill(Palette.text.color)
             }
         }
         .buttonStyle(.plain)
@@ -68,7 +70,7 @@ struct SendButton: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle((empty ? Palette.text3 : Palette.textInverse).color)
                 .frame(width: 32, height: 32)
-                .background(empty ? Palette.fill.color : choose == nil ? Palette.text.color : .clear, in: Circle())
+                .background(empty ? Palette.fill.color : queue == nil ? Palette.text.color : .clear, in: Circle())
         case .queue:
             Text("Queue").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.textInverse.color)
                 .padding(.horizontal, 12).frame(height: 32).background(Palette.text.color, in: Capsule())

@@ -14,6 +14,6 @@ struct ScreenBar<Middle: View, Trailing: View>: View {
             trailing
         }
         .padding(.horizontal, Space.l)
-        .frame(height: 52)
+        .frame(minHeight: RowHeight.topBar)
     }
 }

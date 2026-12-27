@@ -137,13 +137,9 @@ public struct ProviderInfo: Codable, Hashable, Sendable, Identifiable {
     public var chat: ChatCaps?
     /// It runs every tool without asking, so its access is always Full. Sent only when true.
     public var neverAsks: Bool?
-    /// How a bot runs on it: "hook" (pocketd's guard runs before each tool call) or "ask" (no guard, so a bot on it
-    /// runs at Ask at most). Nil: it runs no bots yet.
-    public var bots: String?
 
     public init(
-        id: String, available: Bool, efforts: [String], plan: Bool, chat: ChatCaps? = nil, neverAsks: Bool? = nil,
-        bots: String? = nil
+        id: String, available: Bool, efforts: [String], plan: Bool, chat: ChatCaps? = nil, neverAsks: Bool? = nil
     ) {
         self.id = id
         self.available = available
@@ -151,7 +147,6 @@ public struct ProviderInfo: Codable, Hashable, Sendable, Identifiable {
         self.plan = plan
         self.chat = chat
         self.neverAsks = neverAsks
-        self.bots = bots
     }
 }
 
@@ -170,6 +165,79 @@ public struct AgentProviders: Codable, Hashable, Sendable {
     }
 
     public func info(_ id: String) -> ProviderInfo? { providers.first { $0.id == id } }
+}
+
+/// A model a provider's CLI offers.
+public struct AgentModel: Codable, Hashable, Sendable {
+    /// Starts the provider on it, as "opus".
+    public var value: String
+    public var name: String?
+    /// The id an agent on it reports, when that isn't `value`.
+    public var resolved: String?
+    /// The CLI keeps it out of its first list.
+    public var older: Bool?
+    /// Who serves it, as "openai".
+    public var upstream: String?
+    /// The ones it takes: nil when its provider's hold, empty when it takes none.
+    public var efforts: [String]?
+    public var defaultEffort: String?
+    /// Its own, set by `options`.
+    public var settings: [ModelSetting]?
+
+    public init(
+        value: String, name: String? = nil, resolved: String? = nil, older: Bool? = nil, upstream: String? = nil, efforts: [String]? = nil,
+        defaultEffort: String? = nil, settings: [ModelSetting]? = nil
+    ) {
+        self.value = value
+        self.name = name
+        self.resolved = resolved
+        self.older = older
+        self.upstream = upstream
+        self.efforts = efforts
+        self.defaultEffort = defaultEffort
+        self.settings = settings
+    }
+}
+
+/// A choice a model has besides its effort, as Cursor's "Fast".
+public struct ModelSetting: Codable, Hashable, Sendable, Identifiable {
+    public struct Choice: Codable, Hashable, Sendable {
+        public var value: String
+        public var name: String
+
+        public init(value: String, name: String) {
+            self.value = value
+            self.name = name
+        }
+    }
+
+    public var id: String
+    public var name: String
+    public var `default`: String?
+    public var choices: [Choice]
+
+    public init(id: String, name: String, default: String? = nil, choices: [Choice]) {
+        self.id = id
+        self.name = name
+        self.default = `default`
+        self.choices = choices
+    }
+
+    /// The choice `options` picked, else the model's own.
+    public func picked(in options: [String: String]?) -> Choice? {
+        let value = options?[id] ?? self.default
+        return choices.first { $0.value == value }
+    }
+}
+
+public struct AgentModels: Codable, Hashable, Sendable {
+    public var provider: String
+    public var models: [AgentModel]
+
+    public init(provider: String, models: [AgentModel]) {
+        self.provider = provider
+        self.models = models
+    }
 }
 
 /// The terminal an `agent.create` opened, before its agent starts.

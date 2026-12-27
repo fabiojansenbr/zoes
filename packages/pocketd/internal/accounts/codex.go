@@ -57,7 +57,7 @@ func (codex) shared() []string {
 	return []string{"config.toml", "AGENTS.md", "skills", "prompts", "hooks.json", "sessions"}
 }
 
-func (codex) history() string { return "sessions" }
+func (codex) history() []string { return []string{"sessions"} }
 
 func (codex) shareMore(*Store, string) error { return nil }
 

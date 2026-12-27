@@ -1,0 +1,15 @@
+# An image previewed from the Pull request side parks the page beside it, which would draw over the preview.
+fixture sessions
+session
+web-tab
+pr-loop
+pr-images
+pr-side
+browser-assert-placed
+click #pr-im:*:0
+wait 400
+browser-assert-parked
+shot pr-image-over-browser
+key escape
+wait 600
+browser-assert-placed

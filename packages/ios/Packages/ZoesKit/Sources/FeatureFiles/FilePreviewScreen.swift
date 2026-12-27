@@ -62,7 +62,20 @@ struct FilePreviewScreen: View {
             content(shown, read)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .topBar { bar(read, shown) }.screenBackground()
+        .screenBackground()
+        #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                TopBarTitle(FileText.baseName(preview.path)) {
+                    if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) {
+                        Text(subtitle).truncationMode(.head)
+                    }
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) { actions(read, shown) }
+        }
         .task(id: preview.path) { if reads { files.load(preview) } }
         .navigationDestination(item: $linked) { pick in
             FilePreviewScreen(files: files, preview: files.preview(tree: preview.tree, path: pick.path), line: pick.line, context: context)
@@ -160,33 +173,22 @@ struct FilePreviewScreen: View {
         finding = true
     }
 
-    private func bar(_ read: FsRead?, _ shown: PreviewBody) -> some View {
-        TopBar {
-            TopBarTitle(FileText.baseName(preview.path)) {
-                if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) {
-                    if case .code = shown {
-                        Text(subtitle).font(.system(size: 12, design: .monospaced)).truncationMode(.head)
-                    } else {
-                        Text(subtitle).truncationMode(.head)
-                    }
+    @ViewBuilder
+    private func actions(_ read: FsRead?, _ shown: PreviewBody) -> some View {
+        switch shown {
+        case .image, .svg:
+            if let read { share(read) }
+        default:
+            if PreviewBody.hasSource(read, path: preview.path), !PreviewBody.isSVG(read) {
+                Button(showsSource ? "Show Rendered" : "Show Source", systemImage: "chevron.left.forwardslash.chevron.right") {
+                    setSource(!showsSource)
                 }
             }
-        } trailing: {
-            switch shown {
-            case .image, .svg:
-                if let read { share(read, iconOnly: true) }
-            default:
-                if PreviewBody.hasSource(read, path: preview.path), !PreviewBody.isSVG(read) {
-                    Button { setSource(!showsSource) } label: { CircleMenuLabel(systemName: "chevron.left.forwardslash.chevron.right") }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(showsSource ? "Show Rendered" : "Show Source")
-                }
-                if read?.kind == .text, !PreviewBody.hasSource(read, path: preview.path) || showsSource {
-                    CircleButton(.search, label: "Find") { find(shown) }
-                        .keyboardShortcut("f", modifiers: .command)
-                }
-                more(read, shown)
+            if read?.kind == .text, !PreviewBody.hasSource(read, path: preview.path) || showsSource {
+                Button("Find", systemImage: "magnifyingglass") { find(shown) }
+                    .keyboardShortcut("f", modifiers: .command)
             }
+            more(read, shown)
         }
     }
 
@@ -196,9 +198,11 @@ struct FilePreviewScreen: View {
     }
 
     private var sourcePicker: some View {
-        SegmentedControl([Segment("preview", title: "Preview"), Segment("source", title: "Source")], selected: showsSource ? "source" : "preview") {
-            setSource($0 == "source")
+        Picker("View", selection: Binding(get: { showsSource }, set: setSource)) {
+            Text("Preview").tag(false)
+            Text("Source").tag(true)
         }
+        .pickerStyle(.segmented)
     }
 
     private func more(_ read: FsRead?, _ shown: PreviewBody) -> some View {
@@ -214,14 +218,11 @@ struct FilePreviewScreen: View {
             #endif
             Button { goingTo = true } label: { Label("Go to File", systemImage: "doc.text.magnifyingglass") }
             if case .code = shown { settings }
-            if let read { share(read, iconOnly: false) }
+            if let read { share(read) }
             Button { files.load(preview) } label: { Label("Reload", systemImage: "arrow.clockwise") }
         } label: {
-            CircleMenuLabel(icon: .more)
+            Label("More", systemImage: "ellipsis")
         }
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .accessibilityLabel("More")
     }
 
     /// The desktop's Files settings for code: wrap, line numbers, text size.
@@ -251,19 +252,14 @@ struct FilePreviewScreen: View {
     }
 
     @ViewBuilder
-    private func share(_ read: FsRead, iconOnly: Bool) -> some View {
+    private func share(_ read: FsRead) -> some View {
         let name = FileText.baseName(preview.path)
-        let label = { shareLabel(iconOnly: iconOnly) }
+        let label = { Label("Share", systemImage: "square.and.arrow.up") }
         if let text = read.text {
             ShareLink(item: text, subject: Text(name), preview: SharePreview(name), label: label)
         } else if let data = read.data {
             ShareLink(item: SharedImage(data: data, name: name), preview: SharePreview(name), label: label)
         }
-    }
-
-    @ViewBuilder
-    private func shareLabel(iconOnly: Bool) -> some View {
-        if iconOnly { CircleMenuLabel(icon: .external) } else { Label("Share", systemImage: "square.and.arrow.up") }
     }
 }
 

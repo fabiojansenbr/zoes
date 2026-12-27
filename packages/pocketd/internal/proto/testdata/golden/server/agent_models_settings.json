@@ -1,0 +1,38 @@
+{
+  "type": "agent.models",
+  "id": "m3",
+  "provider": "cursor",
+  "models": [
+    {
+      "value": "luna",
+      "efforts": [
+        "low",
+        "high"
+      ],
+      "defaultEffort": "low"
+    },
+    {
+      "value": "gpt-5.4",
+      "name": "GPT-5.4",
+      "upstream": "openai",
+      "efforts": [],
+      "settings": [
+        {
+          "id": "fast",
+          "name": "Fast",
+          "default": "false",
+          "choices": [
+            {
+              "value": "false",
+              "name": "Off"
+            },
+            {
+              "value": "true",
+              "name": "On"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

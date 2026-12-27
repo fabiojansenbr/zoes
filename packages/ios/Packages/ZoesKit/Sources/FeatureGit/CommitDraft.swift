@@ -3,14 +3,13 @@ import DiffModel
 import Observation
 import Stores
 
-/// Shared by the composer and the menu, each its own view, so typing redraws only the composer.
+/// Its own model, so typing redraws only the composer.
 @MainActor
 @Observable
 final class CommitDraft {
     var message = ""
     var amend = false
     var note: String?
-    var menuOpen = false
 
     func commit(_ kind: CommitKind, store: GitStore, changes: TreeChanges, askMessage: () -> Void, dismissKeyboard: () -> Void) {
         let totals = changes.head?.totals ?? .init(files: 0, added: 0, removed: 0, staged: 0)

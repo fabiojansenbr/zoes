@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"pocketd/internal/atomicfile"
-	"pocketd/internal/bots"
 )
 
 const Version = 1
@@ -26,12 +25,7 @@ type Launch struct {
 	Effort string `json:"effort,omitempty"`
 	// Options are the model's own settings, by the agent's id for each, as Cursor's "fast".
 	Options map[string]string `json:"options,omitempty"`
-	// Bot is who a claude runs as: its run, read back from the preamble file in its argv.
-	Bot *bots.Bot `json:"bot,omitempty"`
 }
-
-// RunBot is who a run is, from pocketd's store; serve sets it. nil reads a run back with its id alone.
-var RunBot func(run string) *bots.Bot
 
 // PreviousChat remembers one native session per provider. Only a cursor
 // and native identifiers are saved here. Content lives in the timeline.
@@ -65,14 +59,15 @@ type Terminal struct {
 	Pinned         bool    `json:"pinned,omitempty"`
 	Origin         string  `json:"origin,omitempty"`
 	Local          string  `json:"local,omitempty"`
+	// UpdatedAt is when the agent last moved, so a restart doesn't make every session look just touched.
+	UpdatedAt int64 `json:"updatedAt,omitempty"`
 	// Account is the managed account the agent ran on; empty is the built-in login.
 	Account string `json:"account,omitempty"`
 	// Typed is whether the user started the agent in a shell, rather than Pocket.
 	Typed bool `json:"typed,omitempty"`
 	// Chat is whether the agent ran behind `pocketd pipe`, driven only by the chat.
 	Chat bool `json:"chat,omitempty"`
-	// KeepAccess resumes Full as Full: the agent moves to another account
-	// while it runs, rather than coming back from a restart.
+	// KeepAccess preserves Full when restoring a chat or replacing a running agent.
 	KeepAccess bool `json:"-"`
 	// ResumeAt is the message a restart resumes the conversation at, dropping every turn after it, as a rewind
 	// does. It is never saved: a later restart resumes the conversation as it is.

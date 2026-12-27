@@ -22,7 +22,7 @@ extension Glyph {
 
 enum ChatFont {
     static let body = Font.system(size: 17)
-    static let bubble = Font.system(size: 17)
+    static let bubble = Typography.body
     static let fold = Font.system(size: 14, weight: .medium)
     static let tool = Font.system(size: 15)
     static let small = Font.system(size: 14)
@@ -67,7 +67,6 @@ private struct Flash: ViewModifier {
 @MainActor
 struct CopyButton: View {
     let text: String
-    var label: String?
     @State private var copied = false
 
     var body: some View {
@@ -80,16 +79,12 @@ struct CopyButton: View {
                 copied = false
             }
         } label: {
-            HStack(spacing: Space.xs) {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                if let label { Text(label) }
-            }
-            .font(ChatFont.caption)
-            .foregroundStyle(Palette.text2.color)
-            .frame(minWidth: 28, minHeight: 28)
-            .contentShape(Rectangle())
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(ChatFont.caption)
+                .foregroundStyle(Palette.text2.color)
+                .hitTarget()
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label ?? "Copy")
+        .accessibilityLabel("Copy")
     }
 }

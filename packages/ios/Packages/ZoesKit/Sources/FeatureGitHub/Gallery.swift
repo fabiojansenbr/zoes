@@ -21,6 +21,7 @@ public enum GitHubGallery {
             ("pr-watch-only", { pr(.init(tree: tree, pr: Sample.pullRequest), fix: FixContext(mac: Sample.mac)) }),
             ("pr-stale", { pr(.init(tree: tree, pr: Sample.pullRequest, stale: true)) }),
             ("pr-offline", { pr(.init(tree: tree, pr: Sample.readyPullRequest), mac: PrMac(id: Sample.mac, name: "Mingo's MacBook", offline: true)) }),
+            ("pr-loading", { pr(nil, newPr: newPr) }),
             ("pr-no-remote", { pr(.init(tree: tree, problem: .noRemote)) }),
             ("pr-unreachable", { pr(.init(tree: tree, problem: .failed)) }),
             ("pr-gh-missing", { pr(.init(tree: tree, problem: .missing)) }),
@@ -41,11 +42,8 @@ public enum GitHubGallery {
             }),
             ("pr-list-signed-out", { list(GhPrs(items: Sample.pullRequests, problem: .signedOut)) }),
         ]
-        let open = ("pr-long-description-open", { @MainActor in pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: wcleanup, fix: wfix, descriptionOpen: true) })
         return screens.flatMap { name, view in
             [GalleryScene("github-\(name)", view: view), GalleryScene("github-\(name)-dark", dark: true, view: view)]
-        } + [false, true].map { dark in
-            GalleryScene("github-\(open.0)\(dark ? "-dark" : "")", size: CGSize(width: 393, height: 1500), dark: dark, view: open.1)
         } + designScenes
     }
 
@@ -71,12 +69,17 @@ public enum GitHubGallery {
             ("11.5", { createSheet(wallet: NewPr(branch: "feat/apple-pay", base: "main", ahead: 1, commits: [CommitRef(sha: "b17d0aa", subject: "Apple Pay sheet")])) }),
             ("11.6", { pr(.init(tree: tree), newPr: wallet) }),
             ("11.7", { pr(.init(tree: tree, pr: mergedPr), newPr: wallet, cleanup: cleanup, fix: wfix) }),
-            ("11.8", { pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, fix: wfix, methodMenuOpen: true) }),
+            ("11.8", {
+                AnyView(pr(.init(tree: tree, pr: walletPr), newPr: wallet, cleanup: cleanup, fix: wfix).overlay(alignment: .bottomTrailing) {
+                    MenuCard([MenuSection(leadingChecks: true, items: MergeMethod.allCases.map { MenuItem($0.label, checked: $0 == .squash) {} })], width: 250)
+                        .padding(.trailing, Space.l).padding(.bottom, 170)
+                })
+            }),
             ("11.9", { pr(.init(tree: tree), newPr: NewPr(branch: "chore/notes", base: "main", ahead: 0)) }),
             ("11.10", { list(GhPrs(items: []), name: "Ferry") }),
         ]
         return frames.map { id, view in GalleryScene("d\(id)", view: view) }
-            + [GalleryScene("d11.19", size: CGSize(width: 393, height: 1500), view: { pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: cleanup, fix: wfix, descriptionOpen: true) })]
+            + [GalleryScene("d11.19", size: CGSize(width: 393, height: 1500), view: { pr(.init(tree: tree, pr: longPr), newPr: wallet, cleanup: cleanup, fix: wfix) })]
     }
 
     private static func thread(_ id: String, _ path: String, _ line: Int, _ hunk: String, _ body: String, resolved: Bool = false) -> ReviewThread {
@@ -198,17 +201,18 @@ public enum GitHubGallery {
         #endif
     }
 
+    /// `answer` is nil while the Mac hasn't said anything yet.
     @MainActor private static func pr(
-        _ answer: GhPr, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil, fix: FixContext = fix,
-        methodMenuOpen: Bool = false, checksOpen: Bool = false, descriptionOpen: Bool = false, merging: Bool = false, mergeError: String? = nil
+        _ answer: GhPr?, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil, fix: FixContext = fix,
+        checksOpen: Bool = false, merging: Bool = false, mergeError: String? = nil
     ) -> AnyView {
         let store = GitHubStore()
-        store.show(answer.tree, answer, merging: merging, mergeError: mergeError)
+        if let answer { store.show(answer.tree, answer, merging: merging, mergeError: mergeError) }
         let delete: (@MainActor () -> Void)? = cleanup == nil ? nil : { @MainActor in }
         return framed(NavigationStack {
             PullRequestScreen(
-                store: store, tree: answer.tree, mac: mac, newPr: newPr, cleanup: cleanup, deleteTree: delete, fix: fix, every: nil,
-                methodMenuOpen: methodMenuOpen, checksOpen: checksOpen, descriptionOpen: descriptionOpen, now: Sample.now / 1000)
+                store: store, tree: answer?.tree ?? Sample.tree, mac: mac, newPr: newPr, cleanup: cleanup, deleteTree: delete, fix: fix, every: nil,
+                checksOpen: checksOpen, now: Sample.now / 1000)
         })
     }
 

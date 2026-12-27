@@ -19,9 +19,13 @@ enum SceneRun {
 
 struct SceneView: View {
     let scene: GalleryScene
+    /// Made once, out of `body`: a scene reads what it seeds, so one made in `body` is made again without end.
+    @State private var view: AnyView?
 
     var body: some View {
-        scene.view()
+        Color.clear
+            .overlay { view }
+            .onAppear { if view == nil { view = scene.view() } }
             .environment(\.colorScheme, scene.dark ? .dark : .light)
             .preferredColorScheme(scene.dark ? .dark : .light)
     }

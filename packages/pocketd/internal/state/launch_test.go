@@ -1,11 +1,9 @@
 package state
 
 import (
-	"path/filepath"
 	"reflect"
 	"testing"
 
-	"pocketd/internal/bots"
 	"pocketd/internal/providers"
 )
 
@@ -48,18 +46,6 @@ func TestParseReadsBackWhatEveryLaunchArgvAsksFor(t *testing.T) {
 	} {
 		if got := Parse(c.provider, c.argv); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("Parse(%q) = %+v, want %+v", c.argv, got, c.want)
-		}
-	}
-}
-
-// A bot is read back only from its preamble file: an --agent, a 0.1.81 one included, is no bot.
-func TestParseReadsNoBotFromAnAgentFlag(t *testing.T) {
-	for _, argv := range [][]string{
-		{"claude", "--plugin-dir", "/p", "--agent", "software-house:pm", "--add-dir", "/s/state/teams/team-a1"},
-		{"claude", "--agent=zoes:dev"},
-	} {
-		if got := Parse("claude", argv).Bot; got != nil {
-			t.Errorf("Parse(%q).Bot = %+v, want none", argv, got)
 		}
 	}
 }
@@ -155,24 +141,5 @@ func TestAnAgentThatNeverAsksIsFullWhateverItsArgvSays(t *testing.T) {
 		if got := Parse(provider, []string{provider}); got.Access != "full" {
 			t.Errorf("%s TUI: %+v", provider, got)
 		}
-	}
-}
-
-// A bot run is read back from its preamble file in claude's argv; the store fills who it is once serve sets RunBot.
-func TestParseReadsABotRunBackFromItsPreambleFile(t *testing.T) {
-	argv := []string{"claude", "--resume", "c1", "--plugin-dir", "/p", "--append-system-prompt-file", filepath.Join("/s", "state", "bot-runs", "run_abc", "preamble.md")}
-	if got := Parse("claude", argv).Bot; !reflect.DeepEqual(got, &bots.Bot{Run: "run_abc"}) {
-		t.Fatalf("without a store: %+v", got)
-	}
-	RunBot = func(run string) *bots.Bot {
-		return &bots.Bot{Role: "pm", Name: "PM", ID: "bot_x", Run: run}
-	}
-	t.Cleanup(func() { RunBot = nil })
-	if got := Parse("claude", argv).Bot; got == nil || got.Name != "PM" || got.Run != "run_abc" {
-		t.Fatalf("with a store: %+v", got)
-	}
-	other := []string{"claude", "--append-system-prompt-file", "/home/me/prompt.md"}
-	if got := Parse("claude", other).Bot; got != nil {
-		t.Fatalf("a plain prompt file read as a bot: %+v", got)
 	}
 }

@@ -7,7 +7,7 @@ public enum Composer {
     public static let unreadableImage = "Couldn't read that image"
     static let stoppingPlaceholder = "Queue a follow-up…"
     public static let lineHeight: Double = 22
-    /// Past these the input scrolls, and offers the full-size editor.
+    /// Past these the input scrolls.
     public static let maxRows = 5
     /// How long after a send the button ignores Stop: the send turns it into Stop under the finger.
     public static let stopGuardMs = 1000
@@ -57,7 +57,7 @@ public enum Composer {
 
     /// What stands in place of the box on a phone that may only watch.
     public static func viewOnly(mac: String) -> String {
-        "This iPhone can only watch on \(mac). Pair it again to send prompts."
+        "This device can only watch on \(mac). Pair it again to send prompts."
     }
 
     /// The input's rows in a chat `height` pt tall: those that fit 28% of it, up to the limit.

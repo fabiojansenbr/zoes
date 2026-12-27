@@ -1,0 +1,28 @@
+# Settings › Sidebar & Inbox: each Details chip shows or hides its part of the sidebar's rows.
+fixture sessions
+env FIXTURE_RETITLE=1
+right-click #aside-tree:*restore-handoff
+click #aside-menu-rename
+key cmd-a
+type Fix the stale terminal after a restore hands off
+key enter
+wait 500
+shot details-default
+key cmd-,
+click #settings-section-15
+click #Model
+click #Branch
+shot details-chips-on
+click #settings-back
+move 900 200
+shot details-all
+click #nav-settings
+click #settings-section-15
+click #Model
+click #Time
+click #Branch
+click #Diff*stats
+shot details-chips-off
+click #settings-back
+move 900 200
+shot details-none

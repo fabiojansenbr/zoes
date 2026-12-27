@@ -9,9 +9,11 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -730,5 +732,82 @@ func TestADatabaseFromBeforeTheUserColumnGainsItAndEveryLaterColumn(t *testing.T
 	var user, login string
 	if err := db.QueryRow(`SELECT COALESCE(MIN(user_id), ''), COALESCE(MIN(account_login), '') FROM cloud`).Scan(&user, &login); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// upTo is the migrations numbered n or less: the schema of an older pocketd.
+func upTo(t *testing.T, n int) fs.FS {
+	t.Helper()
+	out := fstest.MapFS{}
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		v, err := strconv.Atoi(strings.SplitN(path.Base(name), "_", 2)[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v <= n {
+			b, _ := fs.ReadFile(migrations, name)
+			out[name] = &fstest.MapFile{Data: b}
+		}
+	}
+	return out
+}
+
+// upgraded opens the pocketd.db an older pocketd, at schema n, left holding rows.
+func upgraded(t *testing.T, n int, rows ...string) *sql.DB {
+	t.Helper()
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "state"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old, err := sql.Open("sqlite", Path(home)+"?_pragma=foreign_keys(on)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	old.SetMaxOpenConns(1)
+	if err := sqlmigrate.Run(old, upTo(t, n)); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range append([]string{`INSERT INTO meta (key, value) VALUES ('imported_at', '1')`}, rows...) {
+		if _, err := old.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	old.Close()
+
+	db, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func TestUpgradingOwesEachSessionABotRanARestartThatAsks(t *testing.T) {
+	db := upgraded(t, 51, `INSERT INTO bot_runs (id, bot_id, kind, chain_root, identity, effective_mode, approver, session_id, agent, created_at) VALUES
+		('r1', 'b', 'chat', 'r1', 'owner', 'auto', 'o', 'c1', 'a-home', 1), ('r2', 'b', 'automation', 'r2', 'owner', 'auto', 'o', 'c2', 'a-home', 2),
+		('r3', 'b', 'worker', 'r1', 'owner', 'auto', 'o', 'c3', 'a-worker', 3), ('r4', 'b', 'chat', 'r4', 'owner', 'auto', 'o', 'c4', '', 4)`)
+	var owed string
+	if err := db.QueryRow(`SELECT group_concat(agent) FROM (SELECT agent FROM ask_first ORDER BY agent)`).Scan(&owed); err != nil || owed != "a-home,a-worker" {
+		t.Fatalf("owed %q, %v", owed, err)
+	}
+}
+
+func TestUpgradingPausesTheAutomationsBotsRanAndSkipsTheirHeldRuns(t *testing.T) {
+	db := upgraded(t, 50,
+		`INSERT INTO projects (id, path, position) VALUES ('p1', '/p', 0)`,
+		`INSERT INTO automations (id, project_id, name, prompt, provider, schedule, enabled, bot_id, position) VALUES ('bots', 'p1', 'Bot', 'x', 'claude', '{}', 1, 'bot_1', 0), ('own', 'p1', 'Own', 'x', 'claude', '{}', 1, '', 1)`,
+		`INSERT INTO runs (id, automation_id, status, trigger, position) VALUES ('r1', 'bots', 'held', 'schedule', 0)`)
+	var bots, own bool
+	var held string
+	if err := db.QueryRow(`SELECT (SELECT enabled FROM automations WHERE id = 'bots'), (SELECT enabled FROM automations WHERE id = 'own'), (SELECT status FROM runs WHERE id = 'r1')`).Scan(&bots, &own, &held); err != nil {
+		t.Fatal(err)
+	}
+	if bots || !own || held != "skipped" {
+		t.Fatalf("bot's enabled %v, own enabled %v, held run %q", bots, own, held)
 	}
 }

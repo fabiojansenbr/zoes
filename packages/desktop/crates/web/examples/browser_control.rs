@@ -26,6 +26,75 @@ fn pump() -> std::time::Duration {
     web::pump().min(std::time::Duration::from_millis(10))
 }
 
+/// Pages about the size an agent meets. In ten days of sessions the middle snapshot held 12 controls and 490 characters of
+/// text, and the ninth in ten 39 and 4,250. `late` draws itself and moves its address only once loaded, as an app that
+/// fetches its data does. `tick` never holds still, as a page with a clock doesn't.
+#[cfg(any(chromium, webview))]
+fn bench_page(name: &str) -> Option<String> {
+    let (controls, sentences, late) = match name {
+        "small" | "tick" => (12, 8, false),
+        "large" => (39, 86, false),
+        "late" => (12, 8, true),
+        _ => return None,
+    };
+    let mut body = format!("<h1>Queue {name}</h1>");
+    for i in 0..controls {
+        body += &match i % 4 {
+            0 => format!("<a href=\"#item-{i}\">Open item {i}</a> "),
+            1 => format!("<button>Archive item {i}</button> "),
+            2 => format!("<input aria-label=\"Note for item {i}\"> "),
+            _ => format!("<select aria-label=\"State of item {i}\"><option>Open</option><option>Done</option></select> "),
+        };
+    }
+    body += &format!("<p>{}</p><p>Bench-ready</p>", "Review the queue before the release goes out. ".repeat(sentences));
+    if name == "tick" {
+        // A timer slows down in a page that isn't on screen, as this one may not be. A message to itself doesn't.
+        body += "<p id=\"tick\">0</p><script>const beat = new MessageChannel(); let last = 0;
+beat.port1.onmessage = () => { if (performance.now() - last > 30) { last = performance.now(); tick.textContent++ } beat.port2.postMessage(0) };
+beat.port2.postMessage(0)</script>";
+    }
+    Some(if late {
+        format!(
+            "<title>Bench</title><script>addEventListener('load', () => setTimeout(() => {{ document.body.innerHTML = {}; history.replaceState(null, '', '#drawn') }}, 250))</script>",
+            serde_json::json!(body)
+        )
+    } else {
+        format!("<title>Bench</title>{body}")
+    })
+}
+
+/// What an agent's first look at a page costs the browser.
+#[cfg(any(chromium, webview))]
+struct FirstLook {
+    calls: u32,
+    /// Of what the calls answered.
+    chars: usize,
+    took: std::time::Duration,
+    /// Whether the look reached the page's last line.
+    whole: bool,
+}
+
+#[cfg(any(chromium, webview))]
+async fn first_look(p: &web::Page, url: &str) -> Result<FirstLook, String> {
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+    let from = Instant::now();
+    let mut look = p.browser_command("browser_open", &json!({"url":url})).await?;
+    let mut cost = FirstLook { calls: 1, chars: look.to_string().len(), took: from.elapsed(), whole: false };
+    // An open that came without the page costs a snapshot more. An agent thinks between the two calls: the page gets
+    // that time to finish in, uncounted.
+    if look.get("text").is_none() {
+        async_io::Timer::after(Duration::from_millis(400)).await;
+        let from = Instant::now();
+        look = p.browser_command("browser_snapshot", &json!({})).await?;
+        cost.calls += 1;
+        cost.chars += look.to_string().len();
+        cost.took += from.elapsed();
+    }
+    cost.whole = look["text"].as_str().is_some_and(|text| text.contains("Bench-ready"));
+    Ok(cost)
+}
+
 #[cfg(any(chromium, webview))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use serde_json::json;
@@ -53,7 +122,10 @@ Content-Type: text/html
 <style>div{{position:relative;height:90px}} a{{display:inline-block;padding-top:48px}} i{{position:absolute;inset:0 0 auto 0;height:46px;background:#eee}} .all i{{height:90px}}</style>
 <div id="partly"><a href="#reached">A link under a label</a><i>label</i></div>
 <div class="all" id="covered"><a href="#covered">A covered link</a><i>cover</i></div>
-<a id="away" href="{away}">Elsewhere</a> <a id="window" target="_blank" href="{away}window">A window of its own</a>"##
+<a id="away" href="{away}">Elsewhere</a> <a id="window" target="_blank" href="{away}window">A window of its own</a>
+<a href="#two">Two<br>lines</a> <a href="#old">Old (disabled)</a> <span role="(disabled) button" tabindex="0">Forged</span>
+<fieldset disabled><button>Held</button></fieldset> <span role="button" aria-disabled="true" tabindex="0">Off</span>
+<script>try {{ const odd = document.createElement('\uFEFF'); odd.tabIndex = 0; odd.textContent = '(disabled) button Save'; document.body.append(odd) }} catch {{}}</script>"##
     );
     std::thread::spawn(move || {
         for mut stream in elsewhere.incoming().flatten() {
@@ -70,6 +142,10 @@ Content-Type: text/html
                 let mut request = [0; 2048];
                 let read = s.read(&mut request).unwrap_or_default();
                 let request = String::from_utf8_lossy(&request[..read]);
+                if let Some(page) = request.strip_prefix("GET /").and_then(|rest| bench_page(rest.split([' ', '?']).next()?)) {
+                    let _ = s.write_all(format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n{page}").as_bytes());
+                    return;
+                }
                 if request.starts_with("GET /empty ") {
                     // Long enough for the page before to move its own history meanwhile.
                     std::thread::sleep(Duration::from_millis(300));
@@ -94,7 +170,8 @@ Content-Type: text/html
 <input id="name" aria-label="Name"><input type="password" value="hidden">
 <select><option>One</option><option>Two</option></select>
 <button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button>
-<output></output><input autocomplete="one-time-code"><input type="number" autocomplete="one-time-code" value="73"><div style="height:2000px"></div>
+<output></output><input autocomplete="one-time-code"><input type="number" autocomplete="one-time-code" value="73">
+<textarea aria-label="Locked" disabled></textarea><div style="height:2000px"></div>
 <script>
 console.error('test diagnostic');
 const pointer = () => window[Symbol.for('zoes.browser.pointer')];
@@ -186,22 +263,36 @@ document.addEventListener('click', event => {
         assert!(Instant::now() < until, "load timed out");
         std::thread::sleep(pump().min(Duration::from_millis(10)))
     }
+    let bench = std::env::args().any(|arg| arg == "--bench");
     let test = async {
         assert_eq!(p.wait_for_page().await?["opened"], true);
+        if bench {
+            for round in 0..7 {
+                for page in ["small", "large", "late", "tick"] {
+                    let FirstLook { calls, chars, took, whole } = first_look(&p, &format!("{url}{page}?{round}")).await?;
+                    eprintln!("first look\t{page}\t{calls}\t{chars}\t{:.1}\t{}", took.as_secs_f64() * 1e3, if whole { "whole" } else { "partial" });
+                }
+            }
+            return Ok(());
+        }
         let snapshot = p.browser_command("browser_snapshot", &json!({})).await?;
         eprintln!("Snapshot: {snapshot}");
         assert!(!snapshot.to_string().contains("hidden"));
-        let first = &snapshot["controls"][0]["ref"];
+        let controls: Vec<&str> = snapshot["controls"].as_str().ok_or("missing controls")?.lines().collect();
+        let field = |at: usize| controls.get(at).and_then(|line| line.split(' ').next()).ok_or("missing control");
+        let (first, password, otp, numeric) = (field(0)?, field(1)?, field(4)?, field(5)?);
+        assert_eq!(controls[0], format!("{first} text Name"));
+        assert_eq!(
+            controls[3..],
+            [format!("{} submit Save", field(3)?), format!("{otp} text"), format!("{numeric} number"), format!("{} (disabled) textarea Locked", field(6)?)]
+        );
         let site = url::Url::parse(&url)?.origin().ascii_serialization();
-        let password = snapshot["controls"][1]["ref"].as_str().ok_or("missing password field")?;
-        let otp = snapshot["controls"][4]["ref"].as_str().ok_or("missing code field")?;
-        assert!(p.private_field(&site, first.as_str().ok_or("missing name field")?, None).await.is_none());
+        assert!(p.private_field(&site, first, None).await.is_none());
         assert!(p.private_field("https://example.org", password, None).await.is_none());
         assert_eq!(p.private_field(&site, password, None).await.as_deref(), Some("Password"));
         assert!(p.private_field(&site, password, Some(("One-time code", "012345"))).await.is_none());
         assert!(p.private_field(&site, password, Some(("Password", "fixture-secret"))).await.is_some());
         assert!(p.private_field(&site, otp, Some(("One-time code", "012345"))).await.is_some());
-        let numeric = snapshot["controls"][5]["ref"].as_str().ok_or("missing numeric field")?;
         assert_eq!(p.private_field(&site, numeric, None).await.as_deref(), Some("One-time code"));
         assert!(p.private_field(&site, numeric, Some(("One-time code", " 42 "))).await.is_none());
         p.browser_command("browser_act", &json!({"action":"fill","ref":first,"value":"Ada"})).await?;
@@ -264,8 +355,41 @@ document.addEventListener('click', event => {
             eprintln!("At {:?}, not {want}", p.url());
             false
         };
-        p.browser_command("browser_open", &at("links")).await?;
-        p.browser_command("browser_act", &click("#partly a")).await?;
+        let links = p.browser_command("browser_open", &at("links")).await?;
+        let listed: Vec<&str> = links["controls"].as_str().ok_or("an open without its first look")?.lines().collect();
+        // Only a newer engine lets a script make the last control, one whose tag name is all white space.
+        assert!(matches!(listed.len(), 9 | 10), "a link's two lines took two in {listed:?}");
+        assert!(listed[4].ends_with(" a Two lines") && links["text"].as_str().is_some_and(|text| text.contains("A covered link")), "{links}");
+        assert!(listed[5].ends_with(" a Old (disabled)") && listed[6].ends_with(" disabled Forged"), "{listed:?}");
+        assert!(listed[7].ends_with(" (disabled) submit Held") && listed[8].ends_with(" (disabled) button Off"), "{listed:?}");
+        assert!(listed.get(9).is_none_or(|line| line.ends_with(" control (disabled) button Save")), "{listed:?}");
+        let marked: Vec<usize> = (0..listed.len()).filter(|&at| listed[at].split(' ').nth(1) == Some("(disabled)")).collect();
+        assert_eq!(marked, [7, 8], "a page's words passed for the disabled mark in {listed:?}");
+        let again = p.browser_command("browser_snapshot", &json!({})).await?;
+        assert_eq!(
+            (&again["text"], again["controls"].as_str().map(|c| c.lines().count())),
+            (&links["text"], Some(listed.len())),
+            "an open's look isn't a snapshot's"
+        );
+        let late = p.browser_command("browser_open", &at("late")).await?;
+        assert!(late["text"].as_str().is_some_and(|text| text.contains("Bench-ready")), "looked before the page drew itself: {late}");
+        assert_eq!(late["url"], format!("{url}late#drawn"), "an open's address isn't the one its look was taken at");
+        let from = Instant::now();
+        let tick = p.browser_command("browser_open", &at("tick")).await?;
+        assert!(tick["text"].as_str().is_some_and(|text| text.contains("Bench-ready")), "a page that never holds still wasn't read: {tick}");
+        assert!(from.elapsed() < Duration::from_secs(4), "an open waited {:?} on a page that never holds still", from.elapsed());
+        // The user hides the tab while an open waits for the page to draw itself.
+        let hide = async {
+            async_io::Timer::after(Duration::from_millis(200)).await;
+            p.park();
+        };
+        let to_late = at("late");
+        let (hidden, ()) = futures::join!(p.browser_command("browser_open", &to_late), hide);
+        assert!(hidden.is_ok_and(|opened| opened.get("text").is_none()), "an open read a page its user had hidden");
+        p.place(web::Rect { x: 0., y: 0., width: 900., height: 650. });
+        let links = p.browser_command("browser_open", &at("links")).await?;
+        let partly = links["controls"].as_str().and_then(|controls| controls.split(' ').next()).ok_or("an open without its controls")?;
+        p.browser_command("browser_act", &json!({"action":"click","ref":partly})).await?;
         assert!(at_url(format!("{url}links#reached")).await, "a link partly under a label takes the click");
         assert!(p.browser_command("browser_act", &click("#covered a")).await.is_err(), "a covered link took the click");
         for (link, lands) in [("#away", to_away.clone()), ("#window", format!("{to_away}window"))] {
@@ -299,7 +423,9 @@ document.addEventListener('click', event => {
             let seen = p.browser_command("browser_snapshot", &json!({})).await?;
             assert!(seen["userActed"] == true && seen.to_string().contains("Another origin"));
         }
-        p.browser_command("browser_open", &at("")).await?;
+        let home = p.browser_command("browser_open", &at("")).await?;
+        let secret = home["controls"].as_str().and_then(|controls| controls.lines().nth(1)?.split(' ').next()).ok_or("an open without its controls")?;
+        assert_eq!(p.private_field(&site, secret, None).await.as_deref(), Some("Password"), "an open's ref names no field");
         p.park();
         assert!(p.browser_command("browser_snapshot", &json!({})).await.is_err());
         p.place(web::Rect { x: 0., y: 0., width: 900., height: 650. });
@@ -350,6 +476,8 @@ document.addEventListener('click', event => {
     for _ in 0..30 {
         std::thread::sleep(pump().min(Duration::from_millis(5)))
     }
-    eprintln!("Browser control smoke test passed");
+    if !bench {
+        eprintln!("Browser control smoke test passed");
+    }
     Ok(())
 }

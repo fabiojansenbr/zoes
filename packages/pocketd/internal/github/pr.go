@@ -4,6 +4,7 @@ package github
 
 import (
 	"encoding/json"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,20 @@ func problemOf(err error) Problem {
 		return SignedOut
 	}
 	return ""
+}
+
+// Ref is the repository and number of the pull request at link; zero when it isn't one's link.
+func Ref(link string, number int) proto.PRRef {
+	u, err := url.Parse(link)
+	if err != nil {
+		return proto.PRRef{}
+	}
+	owner, rest, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	name, _, _ := strings.Cut(rest, "/")
+	if owner == "" || name == "" {
+		return proto.PRRef{}
+	}
+	return proto.PRRef{Repo: owner + "/" + name, Number: number}
 }
 
 type rollupEntry struct {
@@ -294,20 +309,6 @@ func (pr *PR) Gate() string {
 		return "blocked"
 	}
 	return "ready"
-}
-
-// ThreadState is how far a review thread has got: open, replied, sent or resolved.
-// sent is when it was handed to an agent since the last push.
-func ThreadState(t proto.Thread, sent bool) string {
-	switch {
-	case t.Resolved:
-		return "resolved"
-	case sent:
-		return "sent"
-	case len(t.Comments) > 0 && t.Comments[len(t.Comments)-1].Author != t.Comments[0].Author:
-		return "replied"
-	}
-	return "open"
 }
 
 // Wire is pr as gh.pr sends it.

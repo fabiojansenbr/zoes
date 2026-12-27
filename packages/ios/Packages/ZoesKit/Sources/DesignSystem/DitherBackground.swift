@@ -26,7 +26,7 @@ extension View {
     /// Anchored to the screen's top edge.
     public func ditherBackground(_ dither: Dither, height: CGFloat) -> some View {
         background(alignment: .top) {
-            DitherBackground(dither).frame(height: height).ignoresSafeArea(edges: .top)
+            DitherBackground(dither).frame(height: height).ignoresSafeArea(edges: [.top, .horizontal])
         }
     }
 }

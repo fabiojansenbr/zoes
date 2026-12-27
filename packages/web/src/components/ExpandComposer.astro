@@ -1,0 +1,139 @@
+---
+import { icon } from "../lib/ui.js";
+
+const draft = `Add a dark theme to Settings:
+- follow the system by default
+- keep the current colors for light
+- add a test for the switch`;
+---
+<div class="expand-composer z-ui" role="group" aria-label="Try the iPhone composer">
+	<div class="phone">
+		<div class="top">
+			<span class="round back" set:html={icon("chevron-right", 16)} />
+			<div><b class="z-truncate">Settings page</b><span class="z-mono z-truncate">feat/settings</span></div>
+			<span class="round" set:html={icon("more", 16)} />
+		</div>
+		<div class="who"><span set:html={icon("claude", 14)} />Claude</div>
+		<p>The Settings page is ready. It has <b>General</b> and <b>Notifications</b>, and your choices are saved as you make them.</p>
+		<p>What should I add next?</p>
+		<div class="composer stacked">
+			<textarea aria-label="Prompt" placeholder="Ask, build, / for commands, @ for files" rows="4" spellcheck="false" set:text={draft} />
+			<div class="ghost" aria-hidden="true"></div>
+			<button type="button" aria-label="Expand composer">
+				<Fragment set:html={icon("expand", 15)} /><Fragment set:html={icon("shrink", 15)} />
+			</button>
+			<span class="plus" set:html={icon("plus", 20)} />
+			<span class="send" set:html={icon("arrow-up", 16)} />
+		</div>
+	</div>
+</div>
+
+<script>
+	const LINE = 22;
+	const MAX_ROWS = 5;
+	const EXPANDABLE_ROWS = 4;
+	const HEADER = 66;
+	const composer = document.querySelector<HTMLElement>(".expand-composer .composer")!;
+	const phone = composer.parentElement!;
+	const editor = composer.querySelector("textarea")!;
+	const ghost = composer.querySelector<HTMLElement>(".ghost")!;
+	const button = composer.querySelector("button")!;
+	let expanded = false;
+
+	const rows = (sideRoom: number) => {
+		ghost.style.width = `${composer.clientWidth - sideRoom}px`;
+		// A trailing newline counts as a line only with something after it.
+		ghost.textContent = `${editor.value} `;
+		return Math.max(1, Math.round(ghost.offsetHeight / LINE));
+	};
+	const layout = () => {
+		if (!editor.value) expanded = false;
+		const stacked = expanded || rows(96) > 1;
+		const lines = rows(stacked ? 58 : 96);
+		const chrome = composer.offsetHeight - composer.clientHeight + 57;
+		const full = phone.clientHeight - HEADER - parseFloat(getComputedStyle(composer).bottom) - chrome;
+		editor.style.height = `${expanded ? full : Math.min(lines, MAX_ROWS) * LINE}px`;
+		composer.classList.toggle("stacked", stacked);
+		composer.classList.toggle("expanded", expanded);
+		button.hidden = !expanded && !(stacked && lines >= EXPANDABLE_ROWS);
+		button.setAttribute("aria-label", expanded ? "Collapse composer" : "Expand composer");
+	};
+	button.addEventListener("click", () => {
+		expanded = !expanded;
+		layout();
+	});
+	editor.addEventListener("input", layout);
+	new ResizeObserver(layout).observe(phone);
+</script>
+
+<style>
+	.expand-composer {
+		margin-top: 24px;
+		border-radius: var(--site-radius);
+		overflow: hidden;
+		display: flex;
+		justify-content: center;
+		background: var(--site-grain), url("/orbit/moon.webp") center bottom / 100% auto no-repeat,
+			radial-gradient(ellipse at 10% 90%, #ffce98, transparent 58%), linear-gradient(210deg, #7f9bef, #c9b5ff 50%, #ffb1bc);
+	}
+	.phone {
+		position: relative;
+		width: min(350px, 100% - 32px);
+		height: 430px;
+		margin-top: 30px;
+		padding: 18px 16px;
+		border: 7px solid #030303;
+		border-bottom: 0;
+		border-radius: 44px 44px 0 0;
+		overflow: hidden;
+		background: var(--zi-bg);
+		color: var(--zi-text);
+		box-shadow: 0 0 0 1.5px #626369, 0 24px 60px #230e4299;
+	}
+	.top, .who { display: flex; align-items: center; gap: 8px; }
+	.top { justify-content: space-between; text-align: center; margin-bottom: 20px; }
+	.top div { min-width: 0; }
+	.top b, .top div span { display: block; font-size: 15px; line-height: 21px; }
+	.top div span { font-size: 12px; line-height: 16px; color: var(--zi-text-2); }
+	.round { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--zi-surface); box-shadow: inset 0 0 0 1px var(--zi-line); }
+	.back :global(svg) { transform: rotate(180deg); }
+	.who { margin-bottom: 8px; font-size: 15px; font-weight: 600; }
+	.who span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: #d97757; background: #412d26; }
+	.phone p { margin: 0 0 10px; font-size: 15px; line-height: 21px; letter-spacing: 0; }
+	.composer {
+		position: absolute;
+		inset: auto 10px 14px;
+		border-radius: 24px;
+		background: #2a2a29;
+		box-shadow: inset 0 0 0 1px var(--zi-line), 0 12px 24px #14141273;
+	}
+	.composer:focus-within { box-shadow: inset 0 0 0 1px #ffffff38, 0 12px 24px #14141273; }
+	textarea, .ghost { font: 16px/22px var(--z-sans); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+	textarea {
+		display: block;
+		width: calc(100% - 96px);
+		height: 22px;
+		margin: 13px 48px;
+		padding: 0;
+		border: 0;
+		outline: 0;
+		resize: none;
+		background: none;
+		color: inherit;
+		scrollbar-width: none;
+		transition: height .25s var(--z-ease);
+	}
+	textarea::placeholder { color: var(--zi-text-3); }
+	.stacked textarea { width: calc(100% - 58px); height: 88px; margin: 11px 44px 46px 14px; }
+	.ghost { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
+	button, .plus, .send { position: absolute; display: grid; place-items: center; }
+	button { top: 0; right: 2px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--zi-text-2); cursor: pointer; }
+	button[hidden] { display: none; }
+	button:hover { color: var(--zi-text); }
+	button:focus-visible { outline: 2px solid var(--zi-accent); outline-offset: -4px; }
+	button :global(.z-icon) { grid-area: 1 / 1; }
+	.composer:not(.expanded) button :global(.z-icon:last-child), .expanded button :global(.z-icon:first-child) { visibility: hidden; }
+	.plus { left: 4px; bottom: 2px; width: 44px; height: 44px; color: var(--zi-text-2); }
+	.send { right: 8px; bottom: 8px; width: 32px; height: 32px; border-radius: 50%; background: var(--zi-text); color: var(--zi-text-inverse); }
+	@media (prefers-reduced-motion: reduce) { textarea { transition: none; } }
+</style>

@@ -9,7 +9,7 @@ import Docs from "../../layouts/Docs.astro";
 
 				<h2 id="create-an-automation">Create an automation</h2>
 				<ol>
-					<li>Click the <strong>+</strong> in the list header, or <strong>New automation</strong> on the empty page.</li>
+					<li>Click <strong>New automation</strong>. With no automations yet, the button reads <strong>Start from scratch</strong>.</li>
 					<li>Type a name. If you leave it empty, the name is the start of the prompt.</li>
 					<li>Under <strong>Trigger</strong>, click <strong>Add trigger</strong> and choose <strong>Schedule</strong>. Then pick one:
 						<ul>
@@ -22,7 +22,7 @@ import Docs from "../../layouts/Docs.astro";
 					<li>Pick the project. Choose <strong>Worktree</strong> to start each run on a new branch off the branch you pick, or <strong>Local</strong> to run in the project's checkout.</li>
 					<li>Click <strong>Create</strong>.</li>
 				</ol>
-				<p>The automation's page shows its trigger, folder, agent, and <strong>Next run</strong>. To try it now, click <strong>Run now</strong>.</p>
+				<p>The automation's page shows its trigger, folder, agent, and its next run under <strong>Next</strong>. To try it now, click <strong>Run now</strong>.</p>
 				<p>New automations use <strong>Edits</strong> access by default. To change the default, go to Settings › <strong>Automations</strong> › <strong>Permission mode</strong>. With <strong>Ask</strong>, a run pauses until you approve its actions from the Mac or the phone.</p>
 
 				<h2 id="webhooks">Trigger a run with a local webhook</h2>
@@ -50,14 +50,13 @@ Leave the files unchanged.</code></pre>
 				<h2 id="answer-a-run-that-needs-you">Answer a run that needs you</h2>
 				<p>A run whose agent asks for a permission or an answer has the status <span class="status needs-you">Needs you</span>, like any other session. It waits until you answer.</p>
 				<ul>
-					<li>The Automations list shows a banner with the automation's name and <strong>Answer</strong>.</li>
-					<li>The automation's page says that the automation is paused until you answer.</li>
-					<li>The run's page shows the request, with <strong>Allow once</strong>, <strong>Deny</strong>, and <strong>Reply in session</strong>.</li>
+					<li>The Automations page shows a card that says the automation is paused until you answer, with <strong>Open</strong>.</li>
+					<li>For a permission request, the card also has <strong>Deny</strong> and <strong>Allow once</strong>.</li>
 				</ul>
-				<p>Click <strong>Answer</strong> to open the run's session and reply there. An automation has one active run at a time, so the next scheduled run is skipped while this one waits.</p>
+				<p>Click <strong>Open</strong> to open the run's session and reply there. An automation has one active run at a time, so the next scheduled run is skipped while this one waits.</p>
 
 				<h2 id="read-past-runs">Read past runs</h2>
-				<p>The automation's page lists its <strong>Recent runs</strong>. Click <strong>All runs</strong> for the rest. Each run shows one of these statuses:</p>
+				<p>The automation's page lists its <strong>Recent runs</strong>, the newest 25. Each run shows one of these statuses:</p>
 				<div class="table-wrap">
 				<table>
 					<thead>

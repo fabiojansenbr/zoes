@@ -1,5 +1,6 @@
 use super::tool_detail::TEXT_SIZE;
 use chat::{Todo, TodoStatus};
+use gpui_kit::base::SelectableText;
 use gpui_kit::*;
 use theme::*;
 use ui::nested_scroll::{Wheeled, inner_wheel};
@@ -32,13 +33,14 @@ fn item(id: &str, i: usize, t: &Todo) -> Div {
         TodoStatus::Active => mark.child(spinner(SharedString::from(format!("{id}-todo-{i}")), 14., MENTION)).into_any_element(),
         TodoStatus::Pending => mark.border_1().border_color(TEXT_5).into_any_element(),
     };
-    let text = div().flex_1().min_w_0().text_size(px(13.)).line_height(px(18.));
+    let text = div().flex_1().min_w_0().cursor_text().text_size(px(13.)).line_height(px(18.));
     let text = match t.status {
         TodoStatus::Done => text.text_color(TEXT_4).line_through(),
         TodoStatus::Active => text.text_color(TEXT),
         TodoStatus::Pending => text.text_color(TEXT_2),
     };
-    div().flex().items_start().gap(px(10.)).px(px(12.)).py(px(6.)).child(mark).child(text.child(t.text.clone()))
+    let words = SelectableText::new(SharedString::from(format!("{id}-todo-text-{i}")), t.text.clone()).in_paint_order().selection_color(SELECTION.into());
+    div().flex().items_start().gap(px(10.)).px(px(12.)).py(px(6.)).child(mark).child(text.child(words))
 }
 
 /// The turn's todo list as a card: what's done, what's on, what's next.

@@ -24,7 +24,7 @@ extension PairingFailure {
         case .unreachable:
             Copy(
                 title: "Can't reach \(mac)",
-                message: "Your iPhone reaches your machine over Tailscale. Check that Tailscale is connected on both, and that the machine is awake.",
+                message: "Check that your machine is awake and Tailscale is connected on both devices.",
                 suggestsTailscale: true)
         case .updateMac:
             Copy(title: "Update Zoes on \(mac)", message: "It's older than this app. Update it on the machine, then pair again.", suggestsTailscale: false)

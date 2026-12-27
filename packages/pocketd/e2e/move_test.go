@@ -265,6 +265,43 @@ func TestMovingBackLeavesTheOldFolderAndContinuesOnThisMachine(t *testing.T) {
 	})
 }
 
+func waitNamed(h *Harness, path, name string) {
+	h.t.Helper()
+	h.Owner(proto.CapNames).WaitFor(path+" named "+name, func(m Message) bool { return m.Type == "worktree.names" && m.Names[path] == name })
+}
+
+func TestAMovedSessionKeepsItsWorktreesNameThereAndBack(t *testing.T) {
+	mac, host := movePair(t)
+	phone, session := phoneChat(t, mac)
+	phone.Prompt(session, "hello")
+	phone.WaitFor("reply", func(m Message) bool {
+		return m.Type == "agent.stream" && m.AgentID == session && m.Item.Kind == "result"
+	})
+	owner := mac.Owner(proto.CapSessionMove, proto.CapNames)
+	owner.Send(map[string]any{"type": "worktree.rename", "id": "name", "path": mac.Repo, "title": "Dray server vs sandbox"})
+	owner.WaitFor("renamed", func(m Message) bool { return m.Type == "ack" && m.ID == "name" })
+	owner.Send(map[string]any{"type": "session.move", "id": "there", "requestId": "there", "agentId": session, "machineId": "devbox", "now": false})
+	there := savedMove(owner, "there", "moved")
+	waitNamed(host, there.NewPath, "Dray server vs sandbox")
+
+	onHost := host.Owner(proto.CapNames)
+	onHost.Send(map[string]any{"type": "worktree.rename", "id": "name", "path": there.NewPath, "title": "Renamed there"})
+	onHost.WaitFor("renamed on the host", func(m Message) bool { return m.Type == "ack" && m.ID == "name" })
+	owner.Send(map[string]any{"type": "session.move", "id": "back", "requestId": "back", "agentId": there.NewAgentID, "machineId": "", "now": false})
+	back := savedMove(owner, "back", "moved")
+	waitNamed(mac, back.NewPath, "Renamed there")
+}
+
+func TestASessionMovedOutOfALocalKeepsTheLocalsName(t *testing.T) {
+	mac, host := movePair(t)
+	owner := mac.Owner(proto.CapLaunch, proto.CapLocals, proto.CapSessionMove)
+	owner.Send(map[string]any{"type": "local.create", "id": "local", "localId": "local-1", "project": mac.Repo, "name": "Fix login"})
+	owner.WaitFor("the Local", func(m Message) bool { return m.Type == "ack" && m.ID == "local" })
+	_, session := chatOn(t, mac, owner, map[string]any{"chat": true, "checkout": map[string]any{"local": "local-1"}})
+	owner.Send(map[string]any{"type": "session.move", "id": "there", "requestId": "there", "agentId": session, "machineId": "devbox", "now": false})
+	waitNamed(host, savedMove(owner, "there", "moved").NewPath, "Fix login")
+}
+
 func TestMovingAnAgentsWorktreeKeepsItOutOfAutomaticCleanup(t *testing.T) {
 	mac, _ := movePair(t)
 	owner := mac.Owner(proto.CapSessionMove, proto.CapLaunch, proto.CapOpen)

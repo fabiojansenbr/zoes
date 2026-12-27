@@ -208,3 +208,30 @@ func TestTheIsolatedSessionsAreTheWorktreeDelegationsChildrenHereKeptOrInLineage
 		t.Fatalf("got %v", ids)
 	}
 }
+
+func TestTheSessionAnAgentHadIsTheNewestOfItsTerminalWithAConversation(t *testing.T) {
+	s := openTest(t)
+	started := time.UnixMilli(100_000)
+	execAll(t, s,
+		`INSERT INTO sessions (id, terminal, agent, conversation, created_at, closed_at, status) VALUES
+			('before', 'lost', 'claude', 'c0', 10000, 90000, 'closed'),
+			('own', 'lost', 'claude', 'c1', 110000, 200000, 'closed'),
+			('empty-1', 'lost', 'claude', '', 201000, 300000, 'closed'),
+			('empty-2', 'lost', 'claude', '', 301000, 0, 'idle'),
+			('host/own', 'lost', 'claude', 'c9', 400000, 0, 'idle'),
+			('older', 'open', 'claude', 'c2', 110000, 150000, 'closed'),
+			('newer', 'open', 'claude', 'c3', 160000, 0, 'working'),
+			('ended', 'reused', 'claude', 'c4', 10000, 99000, 'closed'),
+			('seen late', 'relaunched', 'claude', 'c6', 10000, 100300, 'closed'),
+			('codex', 'other', 'codex', 'c5', 110000, 0, 'idle')`,
+	)
+	for terminal, want := range map[string]string{"lost": "own", "open": "newer", "reused": "", "relaunched": "", "other": "", "none": ""} {
+		got, err := s.LastIn(terminal, "claude", started)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil && want != "" || got != nil && got.ID != want {
+			t.Errorf("%s: got %+v, want %q", terminal, got, want)
+		}
+	}
+}

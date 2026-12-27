@@ -64,7 +64,7 @@ extension View {
         confirmationDialog("Sign out of Zoes Cloud?", isPresented: isPresented, titleVisibility: .visible) {
             Button("Sign out of Zoes Cloud", role: .destructive) { Task { await account.signOut() } }
         } message: {
-            Text("This iPhone stops reaching the account's machines. Machines paired by QR code stay.")
+            Text("This device stops reaching the account's machines. Machines paired by QR code stay.")
         }
     }
 }

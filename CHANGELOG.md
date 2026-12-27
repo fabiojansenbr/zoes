@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.1.107
+
+- Crash reports and usage statistics start switched on for new users (#1034): (364c5d34a)
+- The sidebar drops the line above its bottom bar and the machine picker's chevron (#1033): (30e133ae1)
+- docs(web): correct iPhone availability in the parallel-agent roundup (#1032): (2fc7901b4)
+- The iPhone composer puts long drafts over its buttons and expands in place (#1031): (cc8a892a8)
+- A sidebar row says how long ago its sessions last moved (#1002): (c192e6f9c)
+- Drag the padding round the main card to move the window, and make it thinner (#1030): (6a22d03a2)
+- Every page sits in the same rounded card as Sessions (#1027): (d1846bba7)
+- Sidebar hover popups match in both styles and name the machine (#1029): (c42f566de)
+- Menus and modals match the see-through window (#1028): (b43172ffc)
+- Every public zoes.dev page scores 100 in Lighthouse (#1026): (300f1392d)
+- Zoes for iPhone has a pairing guide and an App Store download (#1025): (9fe7d7663)
+
+## 0.1.106
+
+- A session moved to another machine keeps its name (#1021): (fdf2e11af)
+- A Dev upgrade leaves the installed Zoes alone, and a lost chat keeps its session (#1019): (f0ff0e268)
+- docs(web): answer whether Claude Code sessions sync between computers (#1014): (fbaf31515)
+- A chat reads from the top down, and a send in a chat that fits doesn't move it (#1006): (e83189a10)
+- Links and HTML previews open in a browser inside the iOS app (#1016): (8439cb59e)
+- The update cover fits the window, and Claude Code stays signed in after an update (#1015): (6603003fb)
+- The iOS app is redesigned around answers, with each turn's work a tap away (#1005): (272eb2cc2)
+
+## 0.1.105
+
+- Four pocketd and desktop tests no longer fail at random in CI (#1011): (15cb829e3)
+- The docs describe the app as it is now, and the docs site builds again (#1009): (62b4cf5d1)
+- The mascot smiles again after an update, and the website builds (#1010): (2d48bbb3b)
+- The Linux download is 3.5 MB smaller (#1008): (7b91c2e6f)
+- A pull request's image preview is no longer hidden by a browser page (#1007): (eeca5eaa4)
+- Zoes no longer has bots (#1003): (3233bf737)
+- Antigravity takes several accounts, as Claude Code and Codex do (#1004): (1f883969e)
+- An agent reads a page with the call that opens it, in fewer tokens (#998): (5cd35992a)
+- An agent on an SSH host can use the browser beside its chat (#980): (fd4fec56b)
+- docs(web): name Claude Code agent teams in the roundup (#1000): (1c335001f)
+- An agent drives a simulator in half the turns and a quarter of the bytes (#999): (ab51308f1)
+- Zoes adopts the Sustainable Use License (#997): (da3d75165)
+- The sidebar can keep its page buttons in a bottom bar and list projects by activity (#986): (f17a6c9ff)
+- Zoes shows release highlights and demos on its changelog page (#995): (0c9ab07fe)
+
 ## 0.1.104
 
 - A message from another session reaches an agent while it works (#993): (4b31ec2b4)

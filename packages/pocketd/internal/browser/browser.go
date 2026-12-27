@@ -43,6 +43,9 @@ const gone = "The browser desktop disconnected before confirming this, so it may
 // the tab or card belongs on another. The desktops send these words.
 const NotShown = "Show the calling chat on this desktop first"
 
+// What an agent hears when no desktop shows its chat. NotShown's words would have it try again.
+const offScreen = "This chat is off screen, and its browser opens only beside a chat the user sees. Retrying won't help: do what needs no browser, then ask the user to open this chat."
+
 type pending struct {
 	desktop *Desktop
 	agent   string
@@ -142,6 +145,9 @@ func (b *Bridge) Call(ctx context.Context, agent, tool string, args json.RawMess
 		if value, err = b.ask(ctx, d, agent, tool, args); err == nil || err.Error() != NotShown || tool == "use_secret" {
 			break
 		}
+	}
+	if tool == "browser_open" && err != nil && err.Error() == NotShown {
+		err = errors.New(offScreen)
 	}
 	return value, err
 }

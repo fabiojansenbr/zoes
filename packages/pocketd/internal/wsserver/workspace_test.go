@@ -85,7 +85,13 @@ func withWorkspace(t *testing.T, b *bench) func(*Server) {
 		t.Fatal(err)
 	}
 	b.terms = terminal.NewManager()
-	t.Cleanup(func() { b.terms.CloseAll(0) })
+	t.Cleanup(func() {
+		b.terms.CloseAll(0)
+		// CloseAll releases waiting reaps, which run git in temp dirs removed right after this cleanup.
+		if b.s != nil {
+			b.s.deferredReaps.Wait()
+		}
+	})
 	d := &daemon.Daemon{Terminals: b.terms}
 	l := launch.New(d, reg, configtest.Settings(t), nil)
 	projects := workspace.NewProjects(reg)

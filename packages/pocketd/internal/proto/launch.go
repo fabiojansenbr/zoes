@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 
-	"pocketd/internal/bots"
 	"pocketd/internal/providers"
 )
 
@@ -46,8 +45,6 @@ type LaunchSpec struct {
 	Account string `json:"account,omitempty"`
 	// Chat runs the agent for the chat where its provider can; without it, in its TUI.
 	Chat bool `json:"chat,omitempty"`
-	// Bot runs the session as a bot. pocketd sets it: decodeSpec refuses it from a client.
-	Bot *bots.Bot `json:"bot,omitempty"`
 }
 
 // Checkout is exactly one of Worktree, New and Local.
@@ -145,16 +142,7 @@ type ProviderInfo struct {
 	Plan      bool           `json:"plan"`
 	NeverAsks bool           `json:"neverAsks,omitempty"` // it runs every tool without asking, so its only access is full
 	Chat      providers.Chat `json:"chat"`
-	// Bots is how a bot runs on it: GuardHook, GuardAsk, or "" when it runs no bots yet.
-	Bots string `json:"bots,omitempty"`
 }
-
-// How pocketd's guard reaches a harness's bot runs: through its pre-tool hook, or not at all, and a bot on it then
-// runs at ask at most, so the owner approves every call.
-const (
-	GuardHook = "hook"
-	GuardAsk  = "ask"
-)
 
 type AgentProviders struct {
 	Type           string         `json:"type"`
@@ -168,6 +156,53 @@ type AgentProviders struct {
 
 func NewAgentProviders(id string, p []ProviderInfo, maxAccess, phoneMaxAccess, defaultAccess string) AgentProviders {
 	return AgentProviders{"agent.providers", id, p, maxAccess, phoneMaxAccess, defaultAccess}
+}
+
+// AgentModel is a model a provider's CLI offers.
+type AgentModel struct {
+	// Value starts the provider on it, as "opus".
+	Value string `json:"value"`
+	// Name is what the CLI calls it; absent when it gives none.
+	Name string `json:"name,omitempty"`
+	// Resolved is the id an agent on it reports, when that isn't Value.
+	Resolved string `json:"resolved,omitempty"`
+	// Older is one the CLI keeps out of its first list.
+	Older bool `json:"older,omitempty"`
+	// Upstream is who serves it, as "openai", for a provider that runs others' models.
+	Upstream string `json:"upstream,omitempty"`
+	// Efforts are the ones it takes: absent when its provider's hold, [] when it takes none.
+	Efforts       []string `json:"efforts,omitzero"`
+	DefaultEffort string   `json:"defaultEffort,omitempty"`
+	// Settings are its own, set by LaunchSpec.Options and agent.settings' options.
+	Settings []ModelSetting `json:"settings,omitempty"`
+}
+
+// ModelSetting is a choice a model has besides its effort, as Cursor's "Fast".
+type ModelSetting struct {
+	ID      string          `json:"id"`
+	Name    string          `json:"name"`
+	Default string          `json:"default,omitempty"`
+	Choices []SettingChoice `json:"choices"`
+}
+
+type SettingChoice struct {
+	Value string `json:"value"`
+	Name  string `json:"name"`
+}
+
+// AgentModels is what provider's CLI offers, none when it lists none.
+type AgentModels struct {
+	Type     string       `json:"type"`
+	ID       string       `json:"id"`
+	Provider string       `json:"provider"`
+	Models   []AgentModel `json:"models"`
+}
+
+func NewAgentModels(id, provider string, models []AgentModel) AgentModels {
+	if models == nil {
+		models = []AgentModel{}
+	}
+	return AgentModels{"agent.models", id, provider, models}
 }
 
 // strictObject reads a JSON object whose keys are all in allowed, matched

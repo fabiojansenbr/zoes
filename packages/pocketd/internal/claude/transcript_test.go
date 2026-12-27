@@ -269,6 +269,28 @@ func TestAPromptStartingWithACommandClaudeDoesNotKnowShowsAsSent(t *testing.T) {
 	}
 }
 
+func TestASlashWithASpaceAfterItIsAPromptNotACommand(t *testing.T) {
+	for _, c := range []struct{ raw, text string }{
+		{`/ hello`, "/ hello"},
+		{`/\u2007grill\u2011me test`, "/\u2007grill\u2011me test"},
+	} {
+		var turns Turns
+		var got []timeline.Event
+		for _, l := range []string{
+			`{"type":"user","entrypoint":"sdk-cli","promptId":"p1","message":{"role":"user","content":"` + c.raw + `"}}`,
+			`{"type":"assistant","entrypoint":"sdk-cli","message":{"content":[{"type":"text","text":"On it."}]}}`,
+		} {
+			got = append(got, turns.Map([]byte(l))...)
+		}
+		if want := []string{"user", "assistant_text"}; !reflect.DeepEqual(kinds(got), want) {
+			t.Fatalf("%q: got %v want %v", c.text, kinds(got), want)
+		}
+		if got[0].Text != c.text {
+			t.Fatalf("%q: prompt %q", c.text, got[0].Text)
+		}
+	}
+}
+
 func TestACommandClaudeCantRunWithoutItsTerminalSaysSo(t *testing.T) {
 	var turns Turns
 	var got []timeline.Event
@@ -346,22 +368,6 @@ func TestACLIPromptShowsItsPastedImagesAndText(t *testing.T) {
 	items, _ := tl.Page(0, 10)
 	want := "Why is Save misaligned? [Image #1] [Image #2]\n\nwarn: overflow\n\nThe log is above.\n\n# Attached images\n\n- /tmp/s/images/1.png\n- /tmp/s/images/2.png"
 	if len(items) != 1 || items[0].Kind != "user" || items[0].Text != want {
-		t.Fatalf("got %+v", items)
-	}
-}
-
-// What pocketd tells a bot ahead of a turn is no one's message: the chat shows only the prompt, with the origin
-// pocketd marked for it.
-func TestATurnsNoteShowsOnlyThePromptWithItsOrigin(t *testing.T) {
-	tl := timeline.New()
-	tl.Expect("Review PR 7", "automation")
-	text := TurnNote("## First-run setup\n\nLoad the `zoes:bot-setup` skill.", "Review PR 7")
-	line, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}})
-	for _, e := range Map(line) {
-		tl.Apply(e, 1)
-	}
-	items, _ := tl.Page(0, 10)
-	if len(items) != 1 || items[0].Kind != "user" || items[0].Text != "Review PR 7" || items[0].Origin != "automation" {
 		t.Fatalf("got %+v", items)
 	}
 }

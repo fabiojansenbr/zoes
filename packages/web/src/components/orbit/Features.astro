@@ -19,7 +19,7 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 				))}
 			</svg>
 			{["research", "build", "write", "plan"].map(name => (
-				<img loading="lazy" width="100" height="100" alt="" src={`/orbit/${name}.webp`}>
+				<img loading="lazy" width="100" height="100" alt="" src={`/orbit/${name}-200.webp`} srcset={`/orbit/${name}-200.webp 2x, /orbit/${name}.webp 4x`}>
 			))}
 			<div class="window" set:html={delegated} />
 		</div>
@@ -74,8 +74,8 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 	<div class="copy">
 		<h2>Zoes Mobile</h2>
 		<p>Get a push notification when an agent needs you. Read the diff, approve a command, or reply from your iPhone.</p>
-		<a class="testflight" href="/download/ios"><Fragment set:html={icon("apple", 19)} />Join the iPhone beta</a>
-		<a href="/docs/iphone">Pair with your Mac <Fragment set:html={icon("arrow-right")} /></a>
+		<a class="app-store" href="/download/ios"><Fragment set:html={icon("apple", 19)} />Get on the App Store</a>
+		<a href="/phone">Explore the app <Fragment set:html={icon("arrow-right")} /></a>
 	</div>
 	<div class="mobile-art" aria-hidden="true">
 		<div class="phone" set:html={mobile} />
@@ -150,7 +150,7 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 	#mobile { background: var(--lilac); color: var(--ink); overflow: clip; }
 	#mobile p { color: #30233f; }
 	#mobile a { color: inherit; }
-	#mobile .testflight { padding: 12px 20px; color: white; background: var(--ink); border-radius: 36px; margin-right: 18px; }
+	#mobile .app-store { padding: 12px 20px; color: white; background: var(--ink); border-radius: 36px; margin-right: 18px; }
 	#mobile .copy { padding-block: 70px; }
 	#mobile a:focus-visible { outline-color: var(--ink); }
 	.mobile-art { position: relative; height: 512px; }
@@ -174,9 +174,9 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 	}
 	@keyframes signal { to { stroke-dashoffset: -282; } }
 	@media (hover: hover) and (pointer: fine) {
-		a:not(.testflight):hover :global(.z-icon) { translate: 4px; }
+		a:not(.app-store):hover :global(.z-icon) { translate: 4px; }
 		h3 a:hover { color: var(--accent); }
-		.testflight:hover { background: #291939; }
+		.app-store:hover { background: #291939; }
 	}
 	@media (max-width: 960px) {
 		.orchestrator, #mobile { grid-template-columns: 1fr; gap: 0; }
@@ -201,7 +201,7 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 		.flow img:nth-of-type(3) { left: 67%; }
 		.flow img:nth-of-type(4) { top: 26vw; left: 36%; width: 28%; }
 		.flow .window { position: relative; top: auto; width: 100%; translate: none; }
-		#mobile .testflight { display: flex; width: fit-content; margin: 0 auto 18px; }
+		#mobile .app-store { display: flex; width: fit-content; margin: 0 auto 18px; }
 		.phone { transform: scale(.69) rotate(6deg); }
 		.mobile-art { height: 400px; }
 	}

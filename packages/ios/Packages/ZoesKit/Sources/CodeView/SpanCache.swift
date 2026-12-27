@@ -84,7 +84,7 @@ final class DiffSpans {
         return cache.coloured(line)
     }
 
-    /// Each row's text, by row, gutter and appearance.
+    /// Each row's text, by row, part and appearance.
     let texts = RowTexts<DiffRowKey>()
 
     func need(_ row: Int) {
@@ -105,7 +105,9 @@ struct RowKey: Hashable {
 struct DiffRowKey: Hashable {
     let row: Int
     var part: Range<Int>? = nil
-    let gutter: CodeStyle.Gutter
+    /// The side whose number this is, rather than the line's code.
+    var number: CodeStyle.Gutter? = nil
+    var signs = false
     let dark: Bool
     let size: CGFloat
 }

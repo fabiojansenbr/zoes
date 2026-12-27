@@ -64,6 +64,10 @@ pub(crate) fn app_icon(side: f32) -> Div {
         .child(mascot(STILL, side * 52. / 64.))
 }
 
+fn eyes_icon(happy: bool) -> &'static str {
+    if happy { "eyes-happy" } else { "eyes" }
+}
+
 /// The mascot in `look`, `side` px square.
 pub(crate) fn mascot(look: Look, side: f32) -> Div {
     let k = side / 200.;
@@ -101,12 +105,13 @@ pub(crate) fn mascot(look: Look, side: f32) -> Div {
         .child(layer("body", rgb(BODY).into()))
         .child(layer("sheen", shade(0xffffff, 0.08)))
         .child(layer("light", rgb(if look.lit { LIGHT_ON } else { LIGHT_OFF }).into()))
-        .child(layer(if look.happy { "eyes-happy" } else { "eyes" }, rgb(EYES).into()).with_transformation(eyes))
+        .child(layer(eyes_icon(look.happy), rgb(EYES).into()).with_transformation(eyes))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{STILL, waiting};
+    use super::{STILL, eyes_icon, waiting};
+    use gpui_kit::AssetSource as _;
 
     #[test]
     fn rings_rise_off_the_antenna_then_the_mascot_rests_and_blinks_before_the_next_beat() {
@@ -114,5 +119,13 @@ mod tests {
         assert_eq!(waiting(0.4), STILL);
         assert!((waiting(0.9725).lid - 0.1).abs() < 1e-3, "eyes shut mid-blink");
         assert_eq!(waiting(0.999).lid, 1.);
+    }
+
+    #[test]
+    fn the_eyes_of_either_mood_are_bundled() {
+        for happy in [false, true] {
+            let path = format!("icons/mascot-{}.svg", eyes_icon(happy));
+            assert!(theme::Assets.load(&path).ok().flatten().is_some(), "{path} is not bundled");
+        }
     }
 }

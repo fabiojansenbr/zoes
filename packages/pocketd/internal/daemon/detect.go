@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/proc"
 	"pocketd/internal/providers"
 )
@@ -44,6 +45,9 @@ func Provider(argv []string) string {
 	p := providers.ByCmd(named(argv))
 	if p == nil {
 		return ""
+	}
+	if p == &providers.Antigravity && len(argv) > 3 && argv[1] == accounts.AgyDirFlag {
+		argv = argv[2:]
 	}
 	if len(argv) > 1 && (slices.Contains(p.NotAgent, argv[1]) || kindOf[p.ID].tool(argv[1])) {
 		return ""

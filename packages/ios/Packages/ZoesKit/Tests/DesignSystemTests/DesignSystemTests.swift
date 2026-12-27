@@ -163,6 +163,13 @@ struct DesignSystemTests {
         #expect(StaleStrip.text(mac: "Studio", asOf: nil) == "Studio is offline · reconnecting…")
     }
 
+    @Test("the offline banner says when what's on screen was saved, or who can't be reached when nothing was")
+    func offlineBanner() {
+        let utc = TimeZone(identifier: "UTC")!
+        #expect(ConnectionBanner.offline("Studio", savedAt: 1_762_512_120_000, timeZone: utc) == "Offline · Saved at 10:42")
+        #expect(ConnectionBanner.offline("Studio", savedAt: nil, timeZone: utc) == "Can’t reach Studio")
+    }
+
     @Test("a toast stays 2.4 seconds unless it waits on work in flight")
     func toastLasts() {
         #expect(Toast("Copied path").lasts == .milliseconds(2400))

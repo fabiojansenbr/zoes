@@ -1,0 +1,11 @@
+# A session starting in a new Local: its page from Enter until its agent attaches, then its chat.
+fixture sessions
+env FIXTURE_REGISTRY=1 FIXTURE_CREATE_MS=600 FIXTURE_AGENT_MS=1500 FIXTURE_ECHO_MS=1500
+key cmd-n
+click #new-session-body #input-state
+type Fix the parser test
+key enter
+wait 400
+shot new-session-starting
+wait 3000
+shot new-session-started

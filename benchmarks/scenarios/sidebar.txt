@@ -1,0 +1,14 @@
+# 66 sessions and 1200 changed files
+fixture sessions
+env FIXTURE_SESSIONS=60 FIXTURE_CHANGED=1200
+wait 3000
+expect #new-session-body #aside-tree:*
+
+# the new session form
+bench
+
+# scrolling the sidebar
+bench-scroll #aside-repos 0 -2
+
+# left alone
+cpu 10000

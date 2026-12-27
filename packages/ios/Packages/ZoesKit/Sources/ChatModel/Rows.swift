@@ -232,12 +232,6 @@ public func liveTail(_ t: Transcript) -> Int? {
     return atWorkOn(t, 0..<t.turns.count) ? fold : nil
 }
 
-/// The turn whose fold held the live line before, `before`, once `t`'s no longer does: its reply just settled.
-public func settledTail(_ before: String?, _ t: Transcript) -> String? {
-    guard let before else { return nil }
-    return liveTail(t).map { t.turns[$0].id } != before ? before : nil
-}
-
 /// Sub-agents and commands still running in `turns` after their own turn ended, the ones working in the background, with
 /// their turn and block.
 public func inBackground(_ turns: ArraySlice<Turn>) -> [(turn: Int, block: Int, call: Call)] {
@@ -351,47 +345,6 @@ public func topGap(_ prev: Row?, _ row: Row) -> Double {
     case (_, .question), (_, .page), (_, .compacted), (_, .notice), (_, .note): return 8
     default: return 6
     }
-}
-
-/// A phase's headline: what the work did, as "Edited a.rs · Ran 2 commands", in the present tense while `live`;
-/// sub-agents go by their own state, as "Using a subagent".
-public func phaseTitle(_ blocks: ArraySlice<Block>, live: Bool) -> String {
-    let calls = blocks.compactMap(\.call)
-    var edited: [String] = []
-    for c in calls {
-        switch c.kind {
-        case .edit(let path, _), .write(let path, _): if !edited.contains(path) { edited.append(path) }
-        default: break
-        }
-    }
-    let explored = calls.contains {
-        switch $0.kind {
-        case .read, .search, .fetch: true
-        default: false
-        }
-    }
-    let ran = calls.filter { if case .shell = $0.kind { true } else { false } }.count
-    var parts: [String] = []
-    let agents = calls.filter { $0.agent != nil }
-    let using = agents.contains { $0.status == .running } ? "Using" : "Used"
-    switch agents.count {
-    case 0: break
-    case 1: parts.append("\(using) a subagent")
-    case let n: parts.append("\(using) \(n) subagents")
-    }
-    switch edited.count {
-    case 0: break
-    case 1: parts.append("\(live ? "Editing" : "Edited") \(edited[0].split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? edited[0])")
-    case let n: parts.append("\(live ? "Editing" : "Edited") \(n) files")
-    }
-    if explored { parts.append(live ? "Exploring the project" : "Explored the project") }
-    switch ran {
-    case 0: break
-    case 1: parts.append(live ? "Executing a command" : "Ran a command")
-    case let n: parts.append("\(live ? "Executing" : "Ran") \(n) commands")
-    }
-    if parts.isEmpty && blocks.allSatisfy({ if case .thinking = $0 { true } else { false } }) { return live ? "Thinking" : "Thought" }
-    return parts.isEmpty ? "Working" : parts.joined(separator: " · ")
 }
 
 /// The range of `old` to replace and how many new rows replace it, sharing the longest equal prefix.

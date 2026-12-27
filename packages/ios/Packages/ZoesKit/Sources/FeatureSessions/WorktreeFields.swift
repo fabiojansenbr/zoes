@@ -18,9 +18,13 @@ struct WorktreeFields: View {
         VStack(alignment: .leading, spacing: 0) {
             if canChooseSource {
                 label("From")
-                SegmentedControl(
-                    [Segment("new", title: "New Branch"), Segment("branch", title: "Branch"), Segment("pr", title: "Pull Request")],
-                    selected: kind, select: pick)
+                Picker("From", selection: Binding(get: { kind }, set: pick)) {
+                    Text("New Branch").tag("new")
+                    Text("Branch").tag("branch")
+                    Text("Pull Request").tag("pr")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
                 Color.clear.frame(height: Space.xl)
             }
             switch draft.source {

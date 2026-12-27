@@ -41,7 +41,6 @@ type Server struct {
 	mu        sync.Mutex
 	sandboxes map[string]*Sandbox
 	order     []string
-	Calls     []string
 	pending   bool
 
 	// Grant is the scope the consent screen gives, whatever was asked; empty gives what was asked.
@@ -91,16 +90,6 @@ func (s *Server) Revoked() bool {
 	return len(s.oauth.refresh) == 0
 }
 
-// Scope is the scope of the live refresh token, or "" with none.
-func (s *Server) Scope() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, scope := range s.oauth.refresh {
-		return scope
-	}
-	return ""
-}
-
 // Browse follows an authorize url as a browser would, through the consent screen to the redirect, and says what the
 // redirect's server answered.
 func (s *Server) Browse(authorizeURL string) (status int, body string, err error) {
@@ -113,19 +102,8 @@ func (s *Server) Browse(authorizeURL string) (status int, body string, err error
 	return resp.StatusCode, string(raw), nil
 }
 
-// Hold leaves the next created or resumed sandboxes starting until Settle.
+// Hold leaves every sandbox created or resumed after it starting.
 func (s *Server) Hold() { s.mu.Lock(); s.pending = true; s.mu.Unlock() }
-
-func (s *Server) Settle() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pending = false
-	for _, b := range s.sandboxes {
-		if b.State == "provisioning" {
-			b.State = "ready"
-		}
-	}
-}
 
 func (s *Server) Get(id string) (Sandbox, bool) {
 	s.mu.Lock()
@@ -141,12 +119,6 @@ func (s *Server) SetState(id, state string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sandboxes[id].State = state
-}
-
-func (s *Server) CallList() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.Calls...)
 }
 
 func fail(w http.ResponseWriter, status int, code string) {
@@ -200,7 +172,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	s.Calls = append(s.Calls, r.Method+" "+r.URL.Path)
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) < 3 || parts[0] != "api" || parts[1] != "v1" {
 		fail(w, http.StatusNotFound, "not_found")

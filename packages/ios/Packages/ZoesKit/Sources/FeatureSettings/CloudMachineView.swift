@@ -21,27 +21,23 @@ struct CloudMachineView: View {
             }
         }
         .screenBackground()
-        .hidesNavigationBar()
     }
 
     private func content(_ machine: CloudMachine) -> some View {
-        VStack(spacing: 0) {
-            TopBar()
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.xl) {
-                    LargeTitle(machine.name).lineLimit(2)
-                    card(machine)
-                    signOut
-                }
-                .padding(.horizontal, Space.l)
-                .padding(.bottom, Space.xl)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                card(machine)
+                signOut
             }
+            .padding(.horizontal, Space.l)
+            .padding(.bottom, Space.xl)
         }
+        .inlineTitle(machine.name)
     }
 
     private func card(_ machine: CloudMachine) -> some View {
         let detail = app.detail(of: machine)
-        return GroupRow(machine.name, leading: { MacTile() }, meta: { StatusLine(status: detail) }, trailing: { EmptyView() })
+        return GroupRow("Connection", leading: { MacTile() }, meta: { StatusLine(status: detail) }, trailing: { EmptyView() })
             .cardBackground()
             .accessibilityElement(children: .combine)
     }

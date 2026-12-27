@@ -116,6 +116,30 @@ struct ChatRewindTests {
         #expect(asked(server) == [.checkpointList(.init(agentId: "a1")), .checkpointList(.init(agentId: "a1"))])
     }
 
+    @Test("turns that don't load say so, and load on a retry")
+    func retriesTurns() async throws {
+        let server = try await TestServer { peer, frame in
+            switch frame.message {
+            case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+            case .agentTimeline: peer.send(ServerFrame(id: frame.id, page()))
+            case .checkpointList: peer.send(ServerFrame(id: frame.id, .error(.init(message: "no", code: "internal"))))
+            default: break
+            }
+        }
+        defer { server.stop() }
+        let (c, connection) = try await chat(on: server)
+        defer { Task { await connection.stop() } }
+        #expect(c.checkpointLoad == .loading)
+        c.appear()
+        try await until { c.checkpointLoad == .failed }
+        #expect(c.checkpointLoad == .failed)
+        c.loadCheckpoints()
+        #expect(c.checkpointLoad == .loading)
+        try await until { asked(server).count == 2 }
+        _ = c.apply(.checkpointList(.init(agentId: "a1", turns: [turn(4)])))
+        #expect(c.checkpointLoad == .done)
+    }
+
     @Test("Edit from here asks what a rewind would do, and the confirmed rewind brings the prompt back to the composer")
     func editFromHere() async throws {
         let server = try await TestServer { peer, frame in

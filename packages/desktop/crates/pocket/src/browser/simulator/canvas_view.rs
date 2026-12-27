@@ -696,7 +696,7 @@ fn menu_row(id: impl Into<ElementId>, glyph: &'static str, label: String, detail
         .hover(|s| s.bg(FILL_2))
         .child(icon(glyph, 15., TEXT_2))
         .child(div().flex_1().child(label))
-        .when_some(detail, |d, t| d.child(div().text_size(px(11.5)).text_color(TEXT_3).child(t)))
+        .when_some(detail, |d, t| d.child(div().truncate().text_size(px(11.5)).text_color(TEXT_3).child(t)))
 }
 
 impl SimCanvas {

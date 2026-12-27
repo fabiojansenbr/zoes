@@ -12,7 +12,6 @@ struct MergeBar: View {
     let cleanup: WorktreeCleanup?
     @Binding var deleteAfter: Bool
     @Binding var method: MergeMethod
-    @Binding var choosing: Bool
     /// What the agent says while it resolves a conflict sent to it.
     let resolving: String?
     let merged: () -> Void
@@ -79,13 +78,16 @@ struct MergeBar: View {
                     .contentShape(Rectangle())
                 }
                 .disabled(!ready)
-                Button { choosing.toggle() } label: {
+                Menu {
+                    ForEach(MergeMethod.allCases, id: \.self) { choice in MenuChoice(choice.label, picked: choice == method) { method = choice } }
+                } label: {
                     Icon.chevronDown.image(size: 14)
                         .frame(width: 48, height: 44)
                         .background(Palette.textInverse.color.opacity(0.12))
                         .overlay(alignment: .leading) { Palette.textInverse.color.opacity(0.2).frame(width: Border.width) }
                         .contentShape(Rectangle())
                 }
+                .opensMenu()
                 .accessibilityLabel("Merge method")
                 .accessibilityValue(method.label)
             }
@@ -104,35 +106,15 @@ struct MergeBar: View {
     }
 
     private var deleteToggle: some View {
-        HStack(spacing: Space.s) {
-            Toggle("Delete the worktree after merging", isOn: $deleteAfter)
-                .labelsHidden()
-                .toggleStyle(SmallSwitch())
+        Toggle(isOn: $deleteAfter) {
             Text("Delete the worktree after merging").textStyle(.meta).foregroundStyle(Palette.text2.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hitTarget()
+                .onTapGesture { deleteAfter.toggle() }
         }
-        .accessibilityElement(children: .combine)
+        .toggleStyle(.switch)
+        .tint(Palette.greenBar.color)
         .disabled(model.merging)
-        .opacity(model.merging ? 0.4 : 1)
-    }
-}
-
-/// A switch at the design's 36×22: the system one scaled down leaves its knob hanging off the track.
-private struct SmallSwitch: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button {
-            Haptics.tap()
-            configuration.isOn.toggle()
-        } label: {
-            Capsule()
-                .fill((configuration.isOn ? Palette.greenBar : Palette.line2).color)
-                .frame(width: 36, height: 22)
-                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                    Circle().fill(.white).shadow(color: .black.opacity(0.15), radius: 1, y: 1).padding(2)
-                }
-                .animation(.snappy(duration: 0.2), value: configuration.isOn)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }

@@ -1,5 +1,5 @@
 //! Where pocketd keeps its home on this machine, found the way pocketd finds it: mirrors `config.DefaultHome`,
-//! `config.SharedHome`, `config.AccountsDir` and `config.Moved`.
+//! `config.SharedHome` and `config.Moved`.
 
 use std::path::{Path, PathBuf};
 
@@ -19,13 +19,6 @@ pub fn default_home_for(user: &Path, release: bool) -> PathBuf {
 pub fn shared_home(user: &Path) -> PathBuf {
     let zoes = user.join(".zoes");
     if current(&under(user, &RELEASE_LEGACY), &zoes) == zoes { zoes } else { user.join(".anywhere") }
-}
-
-/// Holds the managed accounts, under `~/.anywhere` where they were made there: Claude Code names an account's Keychain
-/// item by its config folder's path.
-pub fn accounts_dir(user: &Path) -> PathBuf {
-    let made = user.join(".anywhere/accounts");
-    if made.exists() { made } else { shared_home(user).join("accounts") }
 }
 
 /// Each legacy home that leads into where it moved, as (legacy, home), the release home's first.
@@ -125,7 +118,7 @@ mod tests {
     #[test]
     fn a_home_moved_to_zoes_rehomes_paths_under_each_old_name() {
         let user = user("moved");
-        lay(&user, &[".zoes/dev/", ".zoes/accounts/", ".anywhere -> .zoes", ".coding-pocket -> .anywhere"]);
+        lay(&user, &[".zoes/dev/", ".anywhere -> .zoes", ".coding-pocket -> .anywhere"]);
         let moves = moved(&user);
         let (u, zoes) = (user.to_string_lossy().into_owned(), user.join(".zoes").to_string_lossy().into_owned());
         assert_eq!(moves.iter().map(|(f, _)| f.as_str()).collect::<Vec<_>>(), [format!("{u}/.coding-pocket"), format!("{u}/.anywhere")]);
@@ -134,7 +127,6 @@ mod tests {
         for kept in [format!("{u}/.anywhere-other/x"), format!("//m1{u}/.anywhere/x"), "/w/app/.anywhere/config.json".into()] {
             assert_eq!(rehome(&moves, &kept), None, "{kept}");
         }
-        assert_eq!(accounts_dir(&user), user.join(".anywhere/accounts"), "accounts keep the path Claude's Keychain item is named by");
         std::fs::remove_dir_all(&user).unwrap();
     }
 

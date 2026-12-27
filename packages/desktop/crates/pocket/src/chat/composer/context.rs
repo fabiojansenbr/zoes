@@ -42,7 +42,6 @@ impl Transfer {
 
 fn supported(agent: &agents::Summary, provider: &str, caps: &[String]) -> bool {
     agent.chat_only
-        && agent.bot.is_none()
         && agent.relationship != "subagent"
         && agent.provider != provider
         && agents::providers::get(&agent.provider).is_some()

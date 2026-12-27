@@ -24,8 +24,8 @@ public final class SessionModel: Identifiable {
         listing = Self.listing(summary, status)
     }
 
-    var ranked: Ranked {
-        Ranked(id: id, status: status, updatedAt: summary.updatedAt, createdAt: summary.createdAt)
+    package var ranked: Ranked {
+        Ranked(id: id, status: status, updatedAt: listing.card.updatedAt, createdAt: listing.card.createdAt)
     }
 
     /// Takes a newer summary; true when its place in the lists may have moved.

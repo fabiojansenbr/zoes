@@ -93,8 +93,7 @@ impl MachineMenu {
             .when(self.open, |d| d.bg(FILL_2))
             .hover(|s| s.bg(FILL_2))
             .children(lead)
-            .child(div().max_w(px(150.)).truncate().child(name))
-            .child(icon("chevron-down", 11., TEXT_3));
+            .child(div().max_w(px(150.)).truncate().child(name));
         ui::popover_trigger(pill, self.open, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(MachineEvent::Open)))
     }
 

@@ -1,4 +1,3 @@
-import Domain
 import SwiftUI
 
 public struct MenuItem: Identifiable {
@@ -42,7 +41,7 @@ public struct MenuSection: Identifiable {
     }
 }
 
-/// For menus anchored in a custom layout; the system `Menu` stays the default where it fits.
+/// The gallery's drawing of a system menu, which doesn't render off iOS.
 @MainActor
 public struct MenuCard: View {
     let sections: [MenuSection]
@@ -118,39 +117,5 @@ private struct MenuRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(item.checked ? .isSelected : [])
-    }
-}
-
-@MainActor
-public struct AccessMenu: View {
-    let choices: [AccessPill.Choice]
-    let picked: String
-    let pick: (String) -> Void
-
-    public init(choices: [AccessPill.Choice], picked: String, pick: @escaping (String) -> Void) {
-        self.choices = choices
-        self.picked = picked
-        self.pick = pick
-    }
-
-    public var body: some View {
-        MenuCard([
-            MenuSection("Access level", items: choices.map { choice in
-                MenuItem(
-                    choice.label, hint: choice.hint, icon: Self.icon(choice.value), iconTint: AccessPill.warns(choice.value) ? Palette.amber : nil,
-                    checked: choice.value == picked
-                ) { pick(choice.value) }
-            })
-        ], width: nil)
-    }
-
-    public nonisolated static func icon(_ access: String) -> Icon {
-        switch access {
-        case "settings": .gear
-        case "ask": .hand
-        case "auto": .eye
-        case "full": .shieldBolt
-        default: .shieldCheck
-        }
     }
 }

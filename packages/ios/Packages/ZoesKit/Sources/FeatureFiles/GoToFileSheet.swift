@@ -8,47 +8,32 @@ import SwiftUI
 struct GoToFileSheet: View {
     @State var search: FileSearch
     let pick: (String) -> Void
-    @FocusState private var focused: Bool
+    @State private var searching = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            Grabber().padding(.top, 6)
-            field.padding(EdgeInsets(top: Space.m, leading: Space.l, bottom: 0, trailing: Space.l))
+        NavigationStack {
             results
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
-        .presentationCornerRadius(Radius.sheet)
-        .presentationBackground(Palette.sheet.color)
-        .task { search.start() }
-        .onAppear { focused = true }
-    }
-
-    private var field: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text3.color)
-            TextField("File name", text: $search.query)
-                .textFieldStyle(.plain)
-                .font(.system(size: 15, design: .monospaced))
-                .focused($focused)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .screenBackground()
+                .navigationTitle("Go to file")
+                #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                    }
+                }
+                .searchable(text: $search.query, isPresented: $searching, prompt: "File name")
                 .autocorrectionDisabled()
-                .onSubmit { if let first = search.results.first { pick(first) } }
-            #if os(iOS)
-                .textInputAutocapitalization(.never)
-            #endif
-            if !search.query.isEmpty {
-                Button { search.query = "" } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text3.color).hitTarget() }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear")
-            }
+                #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                #endif
+                .onSubmit(of: .search) { if let first = search.results.first { pick(first) } }
         }
-        .padding(.leading, Space.m)
-        .padding(.trailing, Space.xs)
-        .frame(height: 44)
-        .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder((focused ? Palette.text : Palette.line).color, lineWidth: Border.width))
-        .background(RoundedRectangle(cornerRadius: Radius.card + 3, style: .continuous).fill(Palette.fill.color).padding(-3).opacity(focused ? 1 : 0))
+        .task { search.start() }
+        .onAppear { searching = true }
     }
 
     @ViewBuilder

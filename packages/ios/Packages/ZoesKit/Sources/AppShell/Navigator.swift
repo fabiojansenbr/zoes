@@ -2,7 +2,7 @@ import Domain
 import Foundation
 import Observation
 
-/// The app's top-level sections: tabs on iPhone, sidebar rows on iPad.
+/// The app's top-level sections: sidebar rows on iPad, one stack on iPhone.
 public enum Tab: String, Codable, CaseIterable, Hashable, Sendable {
     case sessions
     case settings
@@ -48,15 +48,22 @@ public final class Navigator {
     }
     /// The selected Mac's device id.
     public private(set) var macId: String?
+    public private(set) var allMachines = false
     public var sessionsPath: [Route] = []
     public var settingsPath: [Route] = []
+
+    var activeLaunch: Route? { sessionsPath.last(where: \.startsSession) }
+
+    var selectedSession: Route? {
+        guard sessionsPath.last?.startsSession != true else { return nil }
+        return sessionsPath.last { if case .chat = $0 { true } else { false } }
+    }
+
     /// On iPad, the project, worktree or Local (a `.project`, `.worktree` or `.local` route) the sessions list is narrowed to.
     public var tree: Route? {
         didSet { if tree != oldValue { held = nil } }
     }
     public var pairing: PairingRequest?
-    /// A `.newSession` route shown as a sheet over the current screen.
-    public var sheet: Route?
     /// A link that arrived before its Mac connected, opened once it does.
     public private(set) var held: DeepLink?
     /// What each place last showed on the iPad, as the desktop's worktrees each keep their own tabs.
@@ -95,18 +102,35 @@ public final class Navigator {
         setPath(live && !kept.isEmpty ? kept : Array(chats.prefix(1)), for: .sessions)
     }
 
+    /// The iPhone has no Settings section: its screens go on the one stack, over what was there.
+    public func stackSettings() {
+        guard tab == .settings else { return }
+        let screens = [Route.settings] + settingsPath
+        tab = .sessions
+        settingsPath = []
+        sessionsPath += screens
+    }
+
+    /// The iPad shows Settings as a section, so an iPhone's stack holding it opens that.
+    public func unstackSettings() {
+        guard let at = sessionsPath.firstIndex(of: .settings) else { return }
+        settingsPath = Array(sessionsPath[(at + 1)...])
+        sessionsPath = Array(sessionsPath[..<at])
+        tab = .settings
+    }
+
     private func rememberPlace() {
         if let tree { shownIn[tree] = sessionsPath }
     }
 
-    /// Pushes onto the current section's stack, as a chat's links do; New Session opens as a sheet, and a chat already on
-    /// the stack is gone back to.
+    /// Pushes onto the current section's stack, as a chat's links do. A chat already on the stack is gone back to, and the
+    /// chat of a session just started takes the place of the screen it was started on.
     public func push(_ route: Route) {
         let path = path(tab)
-        if case .newSession = route {
-            sheet = route
-        } else if case .chat = route, let at = path.lastIndex(of: route) {
+        if case .chat = route, let at = path.lastIndex(of: route) {
             setPath(Array(path[...at]), for: tab)
+        } else if case .chat = route, path.last?.startsSession == true {
+            setPath(path.dropLast() + [route], for: tab)
         } else {
             setPath(path + [route], for: tab)
         }
@@ -139,9 +163,14 @@ public final class Navigator {
 
     public func dropHeld() { held = nil }
 
+    func selectAllMachines() {
+        if let macId { select(mac: macId, allMachines: true) }
+    }
+
     /// Selects a Mac. Routes belong to one Mac, so switching clears the Mac's stacks, and drops a held link as any move does.
-    public func select(mac id: String) {
-        guard id != macId else { return }
+    public func select(mac id: String, allMachines: Bool = false) {
+        guard self.allMachines != allMachines || id != macId else { return }
+        self.allMachines = allMachines
         held = nil
         switchMac(to: id)
     }
@@ -161,6 +190,7 @@ public final class Navigator {
         if let first = macs.first {
             switchMac(to: first.id)
         } else {
+            allMachines = false
             macId = nil
             sessionsPath = []
             tree = nil
@@ -189,7 +219,7 @@ public final class Navigator {
                 return
             }
             tab = .sessions
-            select(mac: ref.id)
+            select(mac: ref.id, allMachines: allMachines)
             tree = nil
             guard ref.online else {
                 held = link
@@ -218,15 +248,18 @@ public final class Navigator {
         public var sessions: [Route]
         public var settings: [Route]
         public var tree: Route?
+        public var allMachines: Bool?
     }
 
     public var saved: Saved {
-        Saved(tab: tab, macId: macId, sessions: sessionsPath, settings: settingsPath, tree: tree)
+        // What a new session's screen holds is gone by the next launch.
+        Saved(tab: tab, macId: macId, sessions: sessionsPath.filter { !$0.startsSession }, settings: settingsPath, tree: tree, allMachines: allMachines)
     }
 
     public func restore(_ saved: Saved, macs: [MacRef]) {
         tab = saved.tab
         settingsPath = saved.settings
+        allMachines = saved.allMachines ?? false
         guard let id = saved.macId, macs.contains(where: { $0.id == id }) else { return keepSelection(macs) }
         macId = id
         sessionsPath = saved.sessions

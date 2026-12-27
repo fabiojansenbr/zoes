@@ -40,6 +40,7 @@ public struct TextStyle: Hashable, Sendable {
     public static let headline = TextStyle(17, .semibold, line: 22, relativeTo: .headline)
     public static let rowTitle = TextStyle(17, .medium, line: 22, relativeTo: .body)
     public static let body = TextStyle(17, .regular, line: 23, relativeTo: .body)
+    public static let callout = TextStyle(16, .regular, line: 21, relativeTo: .callout)
     /// "Up next", "Working".
     public static let groupHeader = TextStyle(15, .semibold, line: 20, relativeTo: .subheadline)
     public static let footnote = TextStyle(13, .regular, line: 18, relativeTo: .footnote)
@@ -68,6 +69,7 @@ public enum Typography {
     public static let headline = TextStyle.headline.font
     public static let rowTitle = TextStyle.rowTitle.font
     public static let body = TextStyle.body.font
+    public static let callout = TextStyle.callout.font
     public static let groupHeader = TextStyle.groupHeader.font
     public static let footnote = TextStyle.footnote.font
     public static let meta = TextStyle.meta.font

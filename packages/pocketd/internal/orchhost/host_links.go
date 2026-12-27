@@ -160,7 +160,7 @@ func (h *Host) LinkTask(ctx context.Context, link hostlink.Record, r hostlink.Re
 			if _, _, err := orch.Access(p.Access, AgentInfo(p.Agent)); err != nil {
 				return err
 			}
-			launched, err = h.launch(orch.Effect{}, p, nil)
+			launched, err = h.launch(orch.Effect{}, p)
 			return err
 		})
 		if err != nil {

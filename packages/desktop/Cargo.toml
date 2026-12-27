@@ -91,7 +91,6 @@ imara-diff = "0.2"
 # The same on Linux, asking only for changes: notify's own watch also reports every file opened.
 inotify = { version = "0.11", default-features = false }
 libc = "0.2"
-noise = { version = "0.9", default-features = false }
 # What changed on disk, so git refresh reads a tree when it changes rather than on a timer (macOS, Windows).
 notify = "8"
 objc2 = "0.6"

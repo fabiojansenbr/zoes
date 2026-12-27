@@ -8,16 +8,12 @@ import Wire
 
 public enum SettingsGallery {
     @MainActor public static var scenes: [GalleryScene] {
-        let tabs = [TabItem("Sessions", icon: .sessions, badge: 2), TabItem("Settings", icon: .gear)]
         func screen(scrolled: Bool) -> AnyView {
             let app = designApp()
             let rows = app.hosts.map { NotificationsSection.Row(id: $0.id, name: $0.name, state: .registered, test: {}) }
             return AnyView(
-                VStack(spacing: 0) {
-                    NavigationStack { SettingsView(app: app, center: NotificationsGallery.center(allowed: true), alerts: rows, scrolled: scrolled) }
-                    TabBar(tabs, selected: "Settings") { _ in }
-                }
-                .screenBackground())
+                NavigationStack { SettingsView(app: app, center: NotificationsGallery.center(allowed: true), alerts: rows, scrolled: scrolled) }
+                    .screenBackground())
         }
         return [
             GalleryScene("d15.1", size: CGSize(width: 393, height: 852)) { screen(scrolled: false) },
@@ -34,6 +30,15 @@ public enum SettingsGallery {
             return [
                 GalleryScene("settings\(suffix)", dark: dark) {
                     AnyView(NavigationStack { SettingsView(app: sampleApp(), pair: {}) })
+                },
+                GalleryScene("settings-machines\(suffix)", dark: dark) {
+                    let app = sampleApp()
+                    app.hosts[0].preview(machines: [
+                        Machine(id: "gpu", name: "gpu-server", hostId: "h2", online: true, tailnet: true, projects: 1),
+                        Machine(id: "nas", name: "old-nas", hostId: "h3", online: true, tailnet: false, projects: 0),
+                        Machine(id: "pi", name: "lab-pi", online: false, tailnet: false, projects: 0),
+                    ])
+                    return AnyView(NavigationStack { SettingsView(app: app, pair: {}) })
                 },
                 GalleryScene("settings-mac-offline\(suffix)", dark: dark) {
                     let app = sampleApp()

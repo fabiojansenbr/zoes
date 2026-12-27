@@ -1,0 +1,6 @@
+# New session after an update: pocketd refuses the first account read, and no "not signed in" note stays under the composer.
+fixture sessions
+env FIXTURE_ACCOUNTS_FAILS=1
+key cmd-n
+wait 2500
+shot accounts-late

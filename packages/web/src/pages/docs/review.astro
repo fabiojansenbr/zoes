@@ -13,12 +13,12 @@ const diffFig = figure({
 			<article>
 				<h1>Review and commit an agent's changes</h1>
 				<p class="lede">Read a diff, stage the files you want and open a pull request alongside the chat that made the changes.</p>
-				<p>The right edge of the window has four buttons. They open the sessions, the files, <strong>Changes</strong>, and <strong>Pull request</strong> for the worktree on screen. <strong>Changes</strong> has a branch icon, and <strong>Pull request</strong> has the GitHub icon. Click the same button again to close the panel.</p>
+				<p>The <strong>Tools</strong> button, at the top right of the panes, opens <strong>Files</strong>, <strong>Changes</strong> and <strong>Pull request</strong> for the worktree on screen, each as a tab.</p>
 
 				<h2 id="read-the-diff">Read the diff</h2>
 				<ol>
 					<li>Select the session or worktree in the sidebar.</li>
-					<li>Click the branch icon on the right edge to open <strong>Changes</strong>. You can also click the worktree's <code>+N −M</code> count in the sidebar.</li>
+					<li>Click <strong>Tools</strong>, then <strong>Changes</strong>. You can also click the worktree's <code>+N −M</code> count in the sidebar.</li>
 					<li>Click a file under <strong>Changes</strong> or <strong>Staged Changes</strong> to open its diff. Double-click to keep the diff open.</li>
 				</ol>
 				<p>To find any file in the worktree, press <kbd>⌘P</kbd>.</p>
@@ -27,12 +27,12 @@ const diffFig = figure({
 				<h2 id="compare-with-a-branch">Compare with a branch</h2>
 				<p>By default, <strong>Changes</strong> shows uncommitted changes. To see everything a worktree changed against a branch, as a pull request shows it:</p>
 				<ol>
-					<li>In the <strong>Changes</strong> header, click the scope switch, which reads <strong>Uncommitted</strong>.</li>
-					<li>Pick a branch. The worktree's base branch is tagged <code>base</code>. Type in <strong>Search branches…</strong> to filter.</li>
+					<li>In the <strong>Changes</strong> header, click <strong>Branch</strong> in the scope switch. The list compares the worktree with its base branch.</li>
+					<li>To compare with another branch, click the branch's name in the switch and pick one. The worktree's base branch is tagged <code>base</code>. Type in <strong>Search branches…</strong> to filter.</li>
 				</ol>
-				<p>The switch now reads <code>vs &lt;branch&gt;</code>. The list shows the files changed from where the worktree left that branch to its latest commit. This view is read-only and has no commit box. Each worktree remembers its own choice. If the branch goes away, the view goes back to the base branch.</p>
-				<p>To go back, click the switch and pick <strong>Uncommitted</strong>.</p>
-				<p>The same switch lists the worktree's recent chat turns, to see what one turn changed. See <a href="/docs/checkpoints">Go back to before a message</a>.</p>
+				<p>The switch now shows the branch's name. The list shows the files changed from where the worktree left that branch to its latest commit. This view is read-only and has no commit box. Each worktree remembers its own choice. If the branch goes away, the view goes back to the base branch.</p>
+				<p>To go back, click <strong>Uncommitted</strong>.</p>
+				<p>The switch's <strong>Turns</strong> lists the worktree's recent chat turns, to see what one turn changed. See <a href="/docs/checkpoints">Go back to before a message</a>.</p>
 
 				<h2 id="stage-discard-and-commit">Stage, discard, and commit</h2>
 				<ol>
@@ -53,25 +53,24 @@ const diffFig = figure({
 					<li>When nothing is left to commit, the commit box shows how many commits are ready. Click <strong>Push <var>n</var> commits</strong>.</li>
 					<li>Click <strong>Create Pull Request</strong>.</li>
 					<li>Fill in <strong>Title</strong> and <strong>Description</strong>, or wait for the agent to write them.</li>
-					<li>Click <strong>Create PR</strong>. To open a draft, choose <strong>Create draft pull request</strong> from the button's menu.</li>
+					<li>Click <strong>Create PR</strong>. To open a draft, select <strong>Draft</strong> first. The button then reads <strong>Create draft PR</strong>.</li>
 				</ol>
 
 				<h2 id="use-the-pull-request-card">Use the pull request card</h2>
-				<p>Click the GitHub icon on the right edge, or the <code>#123</code> chip in the <strong>Changes</strong> header, to open the <strong>Pull request</strong> panel. The icon takes the pull request's state colour, and a red dot shows when it needs something from you.</p>
-				<p>The card's header shows the title, the number, and a verdict such as <strong>Ready to merge</strong>, <strong>Changes requested</strong>, or the number of checks that failed. The button with the external-link icon opens the pull request on GitHub. Below the header are three sections.</p>
+				<p>Click <strong>Tools</strong>, then <strong>Pull request</strong>, to open the <strong>Pull request</strong> panel.</p>
+				<p>The panel has two tabs.</p>
 				<ul>
-					<li><strong>Checks</strong> lists the checks. A failed check has <strong>Log</strong> to read its output and <strong>Send</strong> to hand it to the agent.</li>
-					<li><strong>Review</strong> shows approvals, requested changes, and up to three open comments, each with <strong>Send</strong>.</li>
-					<li><strong>Merge</strong> says what stands in the way, such as conflicts or checks that haven't passed.</li>
+					<li><strong>Overview</strong> shows the title and the number, then a verdict such as <strong>Ready to merge</strong>, <strong>Checks failed</strong> or <strong>Review required</strong> with the merge button, then the pull request's <strong>Status</strong>, <strong>Checks</strong>, <strong>Branch</strong>, <strong>Reviewers</strong> and <strong>Labels</strong>. The button with the external-link icon opens the pull request on GitHub.</li>
+					<li><strong>Conversation</strong> shows the comments and reviews, with a box to leave a comment. A failed check has <strong>Send to agent</strong> to hand it to the agent and, when GitHub Actions ran it, <strong>Re-run</strong>. A conflict with the base branch has <strong>Send to agent</strong> too.</li>
 				</ul>
-				<p>When there is more than one thing to fix, <strong>Send all</strong> sends them all to the agent at once.</p>
+				<p><strong>Send <var>n</var> fixes to agent</strong>, beside the merge button, sends everything there is to fix to the agent at once.</p>
 
 				<h3>Merge</h3>
 				<ol>
 					<li>Pick the merge method from the arrow on the merge button: <strong>Squash and merge</strong>, <strong>Create a merge commit</strong>, or <strong>Rebase and merge</strong>. Squash is the default.</li>
 					<li>Click the merge button. It works only when the card says the pull request is ready.</li>
 				</ol>
-				<p><strong>Delete the worktree after merging</strong> is on by default. It keeps the branch. If the branch conflicts with the base, the merge button changes to <strong>Resolve with</strong> and the agent's name. For a draft, it changes to <strong>Ready for review</strong>.</p>
+				<p>For a draft, the merge button is <strong>Ready for review</strong>. After a merge, the panel offers <strong>Delete worktree</strong> and <strong>Keep</strong>.</p>
 
 				<h3>Pull request links in a chat</h3>
 				<p>A link to a GitHub pull request in a chat shows as a chip. If the pull request belongs to one of your worktrees, the chip shows its title, number, and status. Hover over the chip to open a card with <strong>Open in panel</strong> and <strong>Send to</strong> the agent.</p>

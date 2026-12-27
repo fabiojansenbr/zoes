@@ -4,7 +4,7 @@ import Wire
 public enum ChangeSection: String, Hashable, Sendable, CaseIterable {
     case staged, changes
 
-    public var title: String { self == .staged ? "Staged" : "Unstaged" }
+    public var title: String { self == .staged ? "Staged" : "Not staged" }
 }
 
 /// One uniform-height row of the Changes list (pocket/git_ui/changes.rs `Row`), keyed so it keeps its identity across refreshes.
@@ -128,13 +128,9 @@ public enum Composer {
         return .run(all: !amend && noneStaged, busy: amend ? "Amending…" : "Committing…")
     }
 
-    public static func label(files: [GitFile], busy: String?, commitAll: Bool) -> String {
-        label(totals: totals(files), busy: busy, commitAll: commitAll)
-    }
-
-    public static func label(totals: GitTotals, busy: String?, commitAll: Bool) -> String {
-        if let busy { return busy }
-        return commitAll && totals.files > 0 && totals.staged == 0 ? "Commit All" : "Commit"
+    /// How many files a commit takes: the staged ones, or with `commitAll` every one when none is.
+    public static func count(totals: GitTotals, commitAll: Bool) -> Int {
+        totals.staged == 0 && commitAll ? totals.files : totals.staged
     }
 
     public static func ready(files: [GitFile], message: String, busy: Bool, commitAll: Bool) -> Bool {

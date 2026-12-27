@@ -19,10 +19,9 @@ public enum GitGallery {
                             held: [
                                 "staged:src/wallet/connect.ts": .leading, "changes:src/wallet/retry.test.ts": .leading,
                                 "changes:src/wallet/legacy-reconnect.ts": .trailing,
-                            ], menuOpen: true, message: "Back off wallet reconnects")
+                            ], message: "Back off wallet reconnects")
                     }
                 },
-                GalleryScene("d8.3\(suffix)", dark: dark) { screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, scopeMenu: true) } },
                 // Select mode with files of both sections picked, so the bar offers Unstage, Discard and Stage.
                 GalleryScene("git-changes-select\(suffix)", dark: dark) {
                     screen {
@@ -33,9 +32,6 @@ public enum GitGallery {
                 },
                 GalleryScene("git-changes-tree\(suffix)", dark: dark) {
                     screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, defaults: Design.treeDefaults) }
-                },
-                GalleryScene("git-changes-tree-menu\(suffix)", dark: dark) {
-                    screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, scopeMenu: true, defaults: Design.treeDefaults) }
                 },
                 GalleryScene("d9.1\(suffix)", dark: dark) { screen { DiffScreen(host: $0, tree: Sample.tree, path: Design.connect, at: .working, files: .list(Design.staged)) } },
                 GalleryScene("d9.2\(suffix)", dark: dark) {
@@ -53,10 +49,13 @@ public enum GitGallery {
                     screen(online: false, status: false) { GitView(host: $0, route: .changes(mac: Sample.mac, tree: Sample.tree)) }
                 },
                 GalleryScene("git-compare\(suffix)", dark: dark) {
-                    screen { CompareList(host: $0, tree: Sample.tree, against: "main") {} }
+                    screen { CompareList(host: $0, tree: Sample.tree, against: "main", collapsed: .constant(false)) }
                 },
                 GalleryScene("git-diff-split\(suffix)", size: CGSize(width: 1024, height: 768), dark: dark) {
                     screen { DiffScreen(host: $0, tree: Sample.tree, path: Sample.smallDiff.path, at: .working, files: .list([])) }
+                },
+                GalleryScene("git-diff-new\(suffix)", dark: dark) {
+                    screen { DiffScreen(host: $0, tree: Sample.tree, path: Design.newDiff.path, at: .working, files: .list([])) }
                 },
                 // A long diff opens on its first hunk, at the left edge.
                 GalleryScene("git-diff-long\(suffix)", size: CGSize(width: 1024, height: 768), dark: dark) {
@@ -72,6 +71,7 @@ public enum GitGallery {
         host.git.take(Design.log, tree: Sample.tree)
         host.git.take(Design.connectDiff, at: .working)
         host.git.take(Design.commit)
+        host.git.take(Design.newDiff, at: .working)
         host.git.take(Sample.smallDiff, at: .working)
         host.git.take(Sample.diff(lines: 2000), at: .working)
         let files = Sample.gitStatus(files: 40).files.filter { $0.status != .untracked }
@@ -130,11 +130,19 @@ private enum Design {
             DiffRow(k: .context, o: 14, n: 24, t: ""),
             DiffRow(k: .hunk, t: "@@ -40,7 +52,7 @@ export function useWallet()"),
             DiffRow(k: .context, o: 40, n: 52, t: "  const res = await connect(opts)"),
-            DiffRow(k: .deleted, o: 41, t: "  if (!res) return connect(opts)"),
-            DiffRow(k: .added, n: 53, t: "  if (!res) return connectWithRetry(opts)"),
+            DiffRow(k: .deleted, o: 41, t: "  if (!res) return connect(opts)", w: [[19, 26]]),
+            DiffRow(k: .added, n: 53, t: "  if (!res) return connectWithRetry(opts)", w: [[19, 35]]),
             DiffRow(k: .context, o: 42, n: 54, t: "  return res"),
             DiffRow(k: .context, o: 43, n: 55, t: "}"),
         ])
+
+    static let newDiff = GitDiff(
+        tree: Sample.tree, path: "docs/readme.html", language: "html", added: 9, removed: 0,
+        lines: [DiffRow(k: .hunk, t: "@@ -0,0 +1,9 @@")]
+            + [
+                "<!doctype html>", "<html lang=\"en\">", "<head>", "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />", "  <style>",
+                "    :root {", "      --pending-bg: #FFF7D7; --pending-fg: #4A3B1C;", "    }", "  </style>",
+            ].enumerated().map { DiffRow(k: .added, n: $0.offset + 1, t: $0.element) })
 
     private static func sha(_ short: String) -> String { short + String(repeating: "0", count: 33) }
 

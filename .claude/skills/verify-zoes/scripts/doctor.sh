@@ -8,7 +8,7 @@ ok() { echo "ok    $1"; }
 fail() { echo "FAIL  $1"; bad=1; }
 warn() { echo "warn  $1"; }
 command -v bun >/dev/null && ok "bun $(bun --version)" || fail "bun not on PATH (the fake pocketd needs it)"
-[ -x "$HOME/.cargo/bin/cargo" ] || command -v cargo >/dev/null && ok "cargo present" || fail "cargo not on PATH"
+command -v cargo >/dev/null && ok "cargo present" || fail "cargo not on PATH"
 [ -f "$root/.ui-review/fixture/fixture.ts" ] && ok "fixture at .ui-review/fixture/fixture.ts" || fail "fixture.ts missing"
 if [ -x "$bin" ]; then
   # The string only exists in a build without the capture feature, where screenshots fail.

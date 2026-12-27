@@ -3,7 +3,7 @@ public struct Wizard: Hashable, Sendable {
     /// How long a single-select pick shows before the wizard moves on.
     public static let autoAdvance: Seconds = 0.22
     public static let placeholder = "Something else…"
-    public static let placeholderPicked = "Something else, or leave blank to use your pick"
+    public static let placeholderPicked = "Or something else…"
 
     public enum Step: Hashable, Sendable {
         case stay, autoAdvance
@@ -32,12 +32,12 @@ public struct Wizard: Hashable, Sendable {
     public func isPicked(_ option: Int) -> Bool { picked[page].contains(option) }
     public var pageHasPick: Bool { !picked[page].isEmpty }
     public func canAdvance(typedEmpty: Bool) -> Bool { pageHasPick || !typedEmpty }
-    public var primary: String { last ? "Submit" : "Next" }
+    public var primary: String { last ? "Send answers" : "Next" }
     public var currentTyped: String { typed[page] }
     public var currentPlaceholder: String { pageHasPick ? Self.placeholderPicked : Self.placeholder }
 
     /// A pick over typed words clears them and the picks they hid, since typed words win.
-    /// The last page's pick waits for Submit, so an answer is never sent by a stray key.
+    /// The last page's pick waits for Send answers, so an answer is never sent by a stray key.
     public mutating func select(_ option: Int) -> Step {
         let q = questions[page]
         guard option < q.options.count else { return .stay }

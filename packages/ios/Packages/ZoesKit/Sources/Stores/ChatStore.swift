@@ -52,6 +52,7 @@ public final class ChatStore: HostStore {
     public var suggest = Suggest()
     public private(set) var btw: Btw?
     public private(set) var accounts: [Account] = []
+    private var listedModels: [AgentModel] = []
     /// Why the last send went nowhere, for the footer.
     public private(set) var notice: String?
     public var draft = Draft() { didSet { persist() } }
@@ -63,6 +64,8 @@ public final class ChatStore: HostStore {
     public private(set) var armed = false
     /// The ask an answer is on its way to, until pocketd says it's resolved or the answer fails.
     public private(set) var answering: String?
+    /// The last ask pocketd said is answered, here or anywhere else.
+    public private(set) var resolved: String?
     /// A New Session `/new` asked to open, until the screen opens it.
     public private(set) var newSession: NewSession?
     /// The main agent's call a sub-agent's screen asked the chat to show, until the chat shows it.
@@ -71,11 +74,13 @@ public final class ChatStore: HostStore {
     @ObservationIgnored var asked: (session: NewSession, draft: Draft)?
     /// Messages being let out as they stream, by message id.
     public private(set) var reveals: [String: Reveal] = [:]
-    /// A reply that just settled, by its fold's row id, so its label fades in.
-    public private(set) var settled: (row: String, at: Seconds)?
     /// Bumped by each send now, `steers` by each send into the running turn: the chat goes back to its end on either.
     public private(set) var sends = 0
     public private(set) var steers = 0
+    /// The chat opens in the place of the screen its session started on, with the first prompt where that had it: at the top.
+    @ObservationIgnored public var opensOnPrompt = false
+    /// That screen's composer had the keyboard, which the chat's takes over.
+    @ObservationIgnored public var opensTyping = false
     public private(set) var mcpOffered = false
     /// Sub-agents and commands at work after their turn ended, and the sub-agents the map shows: worked out once per
     /// refold, so the composer doesn't walk the transcript on each keystroke.
@@ -83,6 +88,8 @@ public final class ChatStore: HostStore {
     public private(set) var agents: [Spawned] = []
     /// The chat's turns, from pocketd's `checkpoint.list` and `checkpoint.update`.
     public private(set) var checkpoints = Checkpoints()
+    public enum CheckpointLoad: Sendable { case loading, failed, done }
+    public private(set) var checkpointLoad = CheckpointLoad.loading
     /// What Edit from here would do, from `checkpoint.preview`, until it's confirmed or cancelled.
     public private(set) var rewinding: RewindPreview?
 
@@ -121,8 +128,32 @@ public final class ChatStore: HostStore {
     public struct Draft: Codable, Hashable, Sendable {
         public var text = ""
         public var images: [Attachment] = []
+        public var references: [Reference] = []
         public init() {}
-        public var isEmpty: Bool { text.allSatisfy(\.isWhitespace) && images.isEmpty }
+        public var isEmpty: Bool { text.allSatisfy(\.isWhitespace) && images.isEmpty && references.isEmpty }
+
+        /// A draft saved before references has none.
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            text = try c.decode(String.self, forKey: .text)
+            images = try c.decode([Attachment].self, forKey: .images)
+            references = try c.decodeIfPresent([Reference].self, forKey: .references) ?? []
+        }
+    }
+
+    /// A file or lines the draft carries, sent after its text: `@path`, or a quote (`CodeQuote.payload`).
+    public struct Reference: Codable, Hashable, Sendable, Identifiable {
+        public var text: String
+        public var id: String { text }
+
+        public init(_ text: String) { self.text = text }
+
+        /// "connect.ts", or "connect.ts:12-14".
+        public var title: String {
+            let line = text.prefix { !$0.isNewline }
+            let place = text.contains("\n") ? line.components(separatedBy: ", ")[0] : String(line.dropFirst(line.hasPrefix("@") ? 1 : 0))
+            return place.split(separator: "/").last.map(String.init) ?? place
+        }
     }
 
     /// An image on its way to the Mac, or there at `path`.
@@ -203,10 +234,12 @@ public final class ChatStore: HostStore {
             }
             refreshWizard()
             return true
-        case .permissionResolved(let resolved):
-            guard let at = requests.firstIndex(where: { $0.requestId == resolved.requestId }) else { return false }
+        case .permissionResolved(let done):
+            guard let at = requests.firstIndex(where: { $0.requestId == done.requestId }) else { return false }
             requests.remove(at: at)
-            if answering == resolved.requestId { answering = nil }
+            if answering == done.requestId { answering = nil }
+            if wizard?.requestId == done.requestId { wizard = nil }
+            resolved = done.requestId
             notice = nil
             refreshWizard()
             return true
@@ -225,9 +258,14 @@ public final class ChatStore: HostStore {
         case .agentProviders(let p):
             providers = p
             return true
+        case .agentModels(let m):
+            guard m.provider == provider else { return false }
+            listedModels = m.models
+            return true
         case .checkpointList(let list):
             guard list.agentId == agentId else { return false }
             checkpoints.replace(list.turns)
+            checkpointLoad = .done
             return true
         case .checkpointUpdate(let update):
             guard update.agentId == agentId else { return false }
@@ -264,8 +302,9 @@ public final class ChatStore: HostStore {
         notice = nil
         requests = []
         answering = nil
+        wizard?.sent = false
         checkpointsAsked = false
-        refreshWizard()
+        checkpointLoad = .loading
         // Not agent.view: the host sends it, as in the background it must say nothing is viewed.
         if viewing { open() }
     }
@@ -362,12 +401,10 @@ public final class ChatStore: HostStore {
         let moving = reveals.filter { $0.value.moving(now) }
         if moving.count != reveals.count { reveals = moving }
         let before = textLengths(session.transcript)
-        let tail = session.liveTail.map { session.transcript.turns[$0].id }
         let working = summary.map(Composer.working) ?? false
         let hint = min(unchanged, items.count)
         unchanged = items.count
         if session.update(revision, items, working: working, now: clock(), unchanged: hint) != nil {
-            if let turn = settledTail(tail, session.transcript) { settled = ("\(turn)#fold", now) }
             let background = inBackground(session.transcript.turns[...]).map(\.call)
             if background != self.background { self.background = background }
             let agents = spawned(session.transcript)
@@ -396,8 +433,8 @@ public final class ChatStore: HostStore {
         guard viewers == 1 else { return }
         send(.agentView(.init(agentIds: [agentId])))
         open()
-        if let cwd = summary?.cwd, let pieces = files?.takeAdditions(for: agentId, in: cwd), !pieces.isEmpty {
-            draft.text = FilesStore.draft(draft.text, adding: pieces)
+        if let cwd = summary?.cwd, let pieces = files?.takeAdditions(for: agentId, in: cwd) {
+            pieces.forEach(refer)
         }
         ticker?.cancel()
         ticker = Task { @MainActor [weak self] in
@@ -422,16 +459,26 @@ public final class ChatStore: HostStore {
         olderFailed = false
         fetch()
         if providers == nil { request(.agentProviders()) { [weak self] in _ = self?.apply($0) } }
-        if hasCap(Caps.checkpoint), !checkpointsAsked {
-            checkpointsAsked = true
-            request(.checkpointList(.init(agentId: agentId))) { [weak self] in _ = self?.apply($0) } failed: { [weak self] _ in
-                self?.checkpointsAsked = false
-            }
+        loadCheckpoints()
+        if hasCap(Caps.models), listedModels.isEmpty, !provider.isEmpty {
+            request(.agentModels(.init(provider: provider)), timeout: .seconds(60)) { [weak self] in _ = self?.apply($0) }
         }
         if let agent = summary, agent.chatOnly == true {
             request(.accountList(.init(provider: agent.provider))) { [weak self] reply in
                 if case .accountList(let list) = reply { self?.accounts = list.accounts }
             }
+        }
+    }
+
+    public func loadCheckpoints() {
+        guard hasCap(Caps.checkpoint) else { return checkpointLoad = .done }
+        guard !checkpointsAsked else { return }
+        checkpointsAsked = true
+        if checkpointLoad == .failed { checkpointLoad = .loading }
+        request(.checkpointList(.init(agentId: agentId))) { [weak self] in _ = self?.apply($0) } failed: { [weak self] _ in
+            guard let self else { return }
+            checkpointsAsked = false
+            if checkpointLoad == .loading { checkpointLoad = .failed }
         }
     }
 
@@ -488,6 +535,12 @@ public final class ChatStore: HostStore {
 
     public var info: ProviderInfo? { providers?.info(provider) }
 
+    public var models: [AgentModel] { ModelPill.offered(provider, listed: listedModels) }
+
+    public var runningModel: AgentModel? { summary.flatMap { ModelPill.running($0, of: models) } }
+
+    public var efforts: [String] { ModelPill.efforts(runningModel, info) }
+
     public var capabilities: Capabilities { adapter.capabilities }
 
     /// Whether the access pill is a menu: pocketd lets the phone set a chat agent's access, and the agent has more than Full.
@@ -535,7 +588,7 @@ public final class ChatStore: HostStore {
         if busy && !capabilities.sendWhileWorking { return }
         let steer = busy && !stopping && !queue
         let typed = draft.text
-        let text = ChatModel.prompt(typed, images: draft.images.compactMap(\.path))
+        let text = ChatModel.prompt(FilesStore.draft(typed, adding: draft.references.map(\.text)), images: draft.images.compactMap(\.path))
         guard !text.isEmpty else { return }
         let command = slash(typed).map { (adapter.command($0.name, $0.arg), $0.name, $0.arg) }
         if case (.unsupported, let name, _)? = command {
@@ -587,8 +640,8 @@ public final class ChatStore: HostStore {
     /// Runs a command the phone does itself.
     func runLocal(_ local: ChatModel.Local, _ arg: String) {
         switch (local, arg) {
-        case (.model, "") where ModelPill.aliases(provider).isEmpty: notice = Composer.noChoices("/model", provider: provider)
-        case (.effort, "") where (info?.efforts ?? []).isEmpty: notice = Composer.noChoices("/effort", provider: provider)
+        case (.model, "") where models.isEmpty: notice = Composer.noChoices("/model", provider: provider)
+        case (.effort, "") where efforts.isEmpty: notice = Composer.noChoices("/effort", provider: provider)
         case (.model, ""), (.effort, ""): settingsMenu = local
         case (.new, let prompt): startNewSession(prompt)
         case (.btw, ""): break
@@ -760,19 +813,23 @@ public final class ChatStore: HostStore {
 
     // MARK: Asks
 
-    public func allow() { resolve(.allow) }
-
-    public func deny(_ message: String? = nil) {
-        let message = message?.trimmingCharacters(in: .whitespacesAndNewlines)
-        resolve(.deny, message: message?.isEmpty == false ? message : nil)
+    /// Whether an answer to `ask` can go now: online, allowed to approve, and it's the one waiting, not yet answered.
+    public func canAnswer(_ ask: String) -> Bool {
+        online && canApprove && requests.first?.requestId == ask && answering != ask
     }
 
-    /// Answers the first ask, once: a second answer waits until this one fails.
-    func resolve(_ decision: Decision, message: String? = nil, answers: [String: String]? = nil) {
-        guard online, let request = requests.first, answering != request.requestId else { return }
-        let id = request.requestId
+    public func allow(_ ask: String) { resolve(ask, .allow) }
+
+    public func deny(_ ask: String, _ message: String? = nil) {
+        let message = message?.trimmingCharacters(in: .whitespacesAndNewlines)
+        resolve(ask, .deny, message: message?.isEmpty == false ? message : nil)
+    }
+
+    func resolve(_ id: String, _ decision: Decision, message: String? = nil, answers: [String: String]? = nil) {
+        guard canAnswer(id) else { return }
         answering = id
-        self.request(
+        notice = nil
+        request(
             .permissionResolve(.init(requestId: id, decision: decision, message: message, answers: answers)), timeout: Self.patience
         ) { _ in } failed: {
             [weak self] error in
@@ -788,23 +845,24 @@ public final class ChatStore: HostStore {
     public func wizard(_ change: (inout Wizard) -> Wizard.Step) {
         guard var w = wizard, !w.sent else { return }
         let step = change(&w)
-        if case .done = step, !online { return }
+        guard case .done(let answers) = step else { return wizard = w }
+        guard canAnswer(w.requestId) else { return }
+        w.sent = true
         wizard = w
-        if case .done(let answers) = step {
-            wizard?.sent = true
-            resolve(.allow, answers: answers)
-        }
+        resolve(w.requestId, .allow, answers: answers)
     }
 
     /// Skips the questions: a deny that stops the agent's turn.
     public func skipQuestions() {
-        guard wizard?.sent == false, online else { return }
+        guard let w = wizard, !w.sent, canAnswer(w.requestId) else { return }
         wizard?.sent = true
-        resolve(.deny)
+        resolve(w.requestId, .deny)
     }
 
+    /// With no ask the wizard stays, as pocketd sends the open ones again after a reconnect and the answers so far should last.
     func refreshWizard() {
-        guard let ask, !ask.questions.isEmpty else {
+        guard let ask else { return }
+        guard !ask.questions.isEmpty else {
             if wizard != nil { wizard = nil }
             return
         }
@@ -813,8 +871,8 @@ public final class ChatStore: HostStore {
 
     // MARK: Settings, side questions, servers
 
-    public func settings(model: String? = nil, effort: String? = nil, access: String? = nil) {
-        request(.agentSettings(.init(agentId: agentId, model: model, effort: effort, access: access))) { _ in } failed: { [weak self] error in
+    public func settings(model: String? = nil, effort: String? = nil, access: String? = nil, options: [String: String]? = nil) {
+        request(.agentSettings(.init(agentId: agentId, model: model, effort: effort, access: access, options: options))) { _ in } failed: { [weak self] error in
             self?.notice = error
         }
     }
@@ -949,6 +1007,16 @@ public final class ChatStore: HostStore {
 
     // MARK: Images
 
+    /// Adds a file or lines to the draft, once.
+    public func refer(_ text: String) {
+        let reference = Reference(text)
+        if !draft.references.contains(reference) { draft.references.append(reference) }
+    }
+
+    public func unrefer(_ id: String) {
+        draft.references.removeAll { $0.id == id }
+    }
+
     /// Attaches an image and uploads it; the send waits until it lands.
     public func attach(_ data: Data, name: String, thumbnail: Data? = nil) {
         let id = UUID().uuidString
@@ -1023,14 +1091,6 @@ public final class ChatStore: HostStore {
     }
 
     // MARK: Rows
-
-    public func toggle(_ id: String, _ fallback: Bool) { session.toggle(id, fallback) }
-
-    /// Opens what hides `row`: the shut fold over it and its shut phase.
-    public func show(_ row: Int) {
-        if let fold = session.shutFoldOver(row) { session.toggle(fold, false) }
-        if session.shutPhase(row), session.rows.indices.contains(row) { session.toggle(session.ids[row], false) }
-    }
 
     /// Everything the agent did is held and folded: the first page came, no older one is left and no refold is due.
     public var whole: Bool { loaded && !hasOlder && !flushing }

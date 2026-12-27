@@ -4,6 +4,7 @@ import Fixtures
 import Foundation
 import Stores
 import SwiftUI
+import Wire
 
 public enum PairingGallery {
     static let link = PairingLink(host: "macbook-pro.tail4b2c.ts.net", code: "q3xYq3xYq3xYq3xYq3xY_-", name: "MacBook Pro")
@@ -35,6 +36,11 @@ public enum PairingGallery {
             GalleryScene("pairing-unreachable") { AnyView(stack { ConfirmView(model: model(phase: .failed(.unreachable)), link: link) }) },
             GalleryScene("pairing-expired", dark: true) { AnyView(stack { ConfirmView(model: model(phase: .failed(.expired)), link: link) }) },
             GalleryScene("pairing-paired") { AnyView(stack { ConfirmView(model: model(phase: .paired("MacBook Pro")), link: link) }) },
+            GalleryScene("import-pick") { AnyView(importing([:])) },
+            GalleryScene("import-help", dark: true) { AnyView(importing([:], help: "nas")) },
+            GalleryScene("import-adding") { AnyView(importing(["box": .added, "gpu": .adding])) },
+            GalleryScene("import-failed") { AnyView(importing(["box": .unreachable])) },
+            GalleryScene("import-done", dark: true) { AnyView(importing(["box": .added, "gpu": .added])) },
             GalleryScene("banner-reconnecting", size: CGSize(width: 393, height: 120)) { AnyView(banner(offlineFor: 10)) },
             GalleryScene("banner-unreachable", size: CGSize(width: 393, height: 120), dark: true) { AnyView(banner(offlineFor: 45)) },
         ]
@@ -71,6 +77,19 @@ public enum PairingGallery {
         model.path = []
         model.phase = phase
         return model
+    }
+
+    public static let machines = [
+        Machine(id: "box", name: "build-box", hostId: "h1", online: true, tailnet: true, projects: 3),
+        Machine(id: "gpu", name: "gpu-server", hostId: "h2", online: true, tailnet: true, projects: 1),
+        Machine(id: "nas", name: "old-nas", hostId: "h3", online: true, tailnet: false, projects: 0),
+    ]
+
+    @MainActor
+    static func importing(_ outcomes: [String: MachineImport.Outcome], help: String? = nil) -> some View {
+        let adding = MachineImport(app: AppModel(), host: host([]), phoneName: "iPhone")
+        adding.preview(outcomes)
+        return ImportMachinesView(adding, machines: machines, help: help)
     }
 
     @MainActor

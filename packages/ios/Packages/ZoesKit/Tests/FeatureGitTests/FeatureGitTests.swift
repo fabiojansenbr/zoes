@@ -29,13 +29,9 @@ import Wire
     #expect(GitText.push(GitHead(s)) == nil)
 }
 
-@Test func the_branch_card_names_the_branch_and_how_far_it_is_from_its_base() {
+@Test func the_branch_bar_names_the_branch_or_says_there_is_none() {
     var s = Sample.gitStatus(files: 1)
     #expect(GitText.branchName(GitHead(s)) == "calm-otter")
-    #expect(GitText.distance(GitHead(s)) == "4 ahead · 1 behind")
-    s.ahead = 0
-    s.behind = 0
-    #expect(GitText.distance(GitHead(s)) == nil)
     s.detached = true
     #expect(GitText.branchName(GitHead(s)) == "Detached HEAD")
 }
@@ -49,12 +45,6 @@ import Wire
     #expect(GitText.pull(GitHead(s)) == nil)
     s.upstream = nil
     #expect(GitText.pull(GitHead(s)) == nil)
-}
-
-@Test func the_buttons_read_plain_while_their_accessibility_labels_keep_the_count() {
-    #expect(GitText.plain("Push 3") == "Push")
-    #expect(GitText.plain("Pull") == "Pull")
-    #expect(GitText.plain("Publish Branch") == "Publish Branch")
 }
 
 @Test func commit_all_follows_the_mac_and_defaults_on_for_an_older_pocketd() {
@@ -92,11 +82,11 @@ import Wire
 }
 
 @Test func stage_all_says_how_many_only_while_it_runs() {
-    #expect(GitText.stageAll(.changes, bulk: nil) == "Stage All")
-    #expect(GitText.stageAll(.staged, bulk: nil) == "Unstage All")
+    #expect(GitText.stageAll(.changes, bulk: nil) == "Stage all")
+    #expect(GitText.stageAll(.staged, bulk: nil) == "Unstage all")
     let bulk = BulkStage(section: .changes, count: 1200)
     #expect(GitText.stageAll(.changes, bulk: bulk) == "Staging \(1200.formatted())…")
-    #expect(GitText.stageAll(.staged, bulk: bulk) == "Unstage All")
+    #expect(GitText.stageAll(.staged, bulk: bulk) == "Unstage all")
 }
 
 @Test func the_discard_confirm_says_untracked_files_get_deleted() {
@@ -156,15 +146,41 @@ import Wire
     #expect(GitText.split("README.md") == ("README.md", ""))
 }
 
-@Test func each_section_s_rows_make_one_card_under_its_header() {
+@Test func a_separator_sits_between_rows_and_not_under_a_section_s_header() {
     let files = [
         GitFile(path: "a.swift", status: .modified, staged: true, unstaged: true),
         GitFile(path: "b.swift", status: .untracked, staged: false, unstaged: true),
     ]
     let lines = ChangeLine.lines(ChangeTree.rows(files, tree: false, folded: []))
     #expect(lines.map(\.id) == ["staged", "staged:a.swift", "changes", "changes:a.swift", "changes:b.swift"])
-    #expect(lines.map(\.first) == [false, true, false, true, false])
-    #expect(lines.map(\.last) == [false, true, false, false, true])
+    #expect(lines.map(\.first) == [true, true, false, true, false])
+}
+
+@Test func a_staged_file_keeps_its_place_on_screen_as_the_same_row_and_one_in_both_sections_has_two() {
+    var files = [
+        GitFile(path: "a.swift", status: .modified, staged: true, unstaged: true),
+        GitFile(path: "b.swift", status: .modified, staged: false, unstaged: true),
+    ]
+    func slots() -> [String] { ChangeLine.lines(ChangeTree.rows(files, tree: false, folded: [])).map(\.slot) }
+    let before = slots()
+    #expect(Set(before).count == before.count)
+    ChangeTree.flipStaged(&files, paths: ["b.swift"], staged: true)
+    #expect(before.last == "file:b.swift" && slots().contains("file:b.swift"))
+}
+
+@Test func a_row_says_what_happened_to_a_file_and_where_it_is() {
+    #expect(GitText.detail("src/a.ts", status: .modified, inTree: false) == "src")
+    #expect(GitText.detail("package.json", status: .modified, inTree: false) == "Project root")
+    #expect(GitText.detail("src/a.ts", status: .untracked, inTree: false) == "New · src")
+    #expect(GitText.detail("src/a.ts", status: .deleted, inTree: true) == "Deleted")
+    #expect(GitText.detail("src/a.ts", status: .modified, inTree: true).isEmpty)
+}
+
+@Test func the_file_menu_lists_only_the_files_around_the_one_shown() {
+    let files = (0..<1000).map(String.init)
+    #expect(DiffFiles.near(500, in: files, reach: 2) == ["498", "499", "500", "501", "502"])
+    #expect(DiffFiles.near(0, in: files, reach: 2) == ["0", "1", "2"])
+    #expect(DiffFiles.near(999, in: files, reach: 2) == ["997", "998", "999"])
 }
 
 @Test func a_selection_picks_files_of_its_own_section_only() {
@@ -217,15 +233,6 @@ import Wire
     #expect(Set(files) == [path])
 }
 
-@Test func a_diff_says_which_file_of_how_many_and_without_a_place_what_it_is_against() {
-    #expect(GitText.place(0, of: 3, at: .working) == "1 of 3 files")
-    #expect(GitText.place(nil, of: 3, at: .staged) == "Staged")
-    #expect(GitText.place(nil, of: 2, at: .working) == "Unstaged")
-    #expect(GitText.place(nil, of: 2, at: .commit(rev: "abcdef1234567")) == GitText.short("abcdef1234567"))
-    #expect(GitText.place(nil, of: 1, at: .base(rev: "main")) == "main")
-    #expect(GitText.place(nil, of: 1, at: .base(rev: nil)) == "base")
-}
-
 @Test func a_commit_reads_as_today_yesterday_or_its_day() {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -250,19 +257,6 @@ import Wire
     #expect(HistoryScreen.labels("h", tips: tips, head: head).map(\.name) == ["calm-otter", "main"])
     #expect(HistoryScreen.labels("u", tips: tips, head: head).map(\.name) == ["origin/calm-otter"])
     #expect(HistoryScreen.labels("x", tips: tips, head: head).isEmpty)
-}
-
-@Suite("GitHub marks")
-struct GitHubMarksTests {
-    @Test("a diffstat is five blocks: a block a line under five, else in proportion with each side that has any kept")
-    func diffstat() {
-        #expect(GitText.diffstat(added: 0, removed: 0) == (0, 0, 5))
-        #expect(GitText.diffstat(added: 3, removed: 2) == (3, 2, 0))
-        #expect(GitText.diffstat(added: 1, removed: 1) == (1, 1, 3))
-        #expect(GitText.diffstat(added: 69, removed: 1) == (4, 1, 0))
-        #expect(GitText.diffstat(added: 1, removed: 99) == (1, 4, 0))
-        #expect(GitText.diffstat(added: 50, removed: 0) == (5, 0, 0))
-    }
 }
 
 private enum Design {

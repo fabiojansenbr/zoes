@@ -4,9 +4,6 @@ use crate::desktop::chrome::move_area;
 use gpui_kit::*;
 use workspace::tree::{PaneId, Rect};
 
-/// How far the first strip's content sits right of the main area's left edge: the card's margin and border, and the strip's inset.
-const STRIP_X: f32 = 8. + 1. + super::STRIP_PAD;
-
 /// What the panes' top corners hold in place of a bar: room for the traffic lights and the sidebar toggle at the left; the
 /// side panel's toggle at the right.
 pub(super) struct Head {
@@ -26,9 +23,13 @@ pub(super) fn ends(layout: &[(PaneId, Rect)], card: Rect) -> Option<(PaneId, Pan
 impl Panels {
     pub(super) fn head(&self, bar: BarFrame) -> Head {
         let BarFrame { pad, toggle, side_toggle, caption } = bar;
-        let inset = pad - STRIP_X;
-        let lights = (inset > 0.).then(|| move_area(div()).w(px(inset)).h_full().flex_none());
-        let lead = div().h_full().flex().flex_none().items_center().gap(px(4.)).mr(px(4.)).children(lights).children(toggle);
+        let inset = pad - super::CARD_INSET - 1.;
+        let lead = if let Some(toggle) = toggle {
+            div().h_full().flex().flex_none().items_center().pl(px(inset.max(super::STRIP_PAD))).mr(px(4.)).child(toggle)
+        } else {
+            // The strip adds one gap between this drag area and the first tab.
+            move_area(div()).w(px(inset.max(super::TAB_INSET) - super::strip::GAP)).h_full().flex_none()
+        };
         let trail = div().self_stretch().flex().flex_none().items_center().pl(px(2.)).child(side_toggle).children(caption.map(super::strip_end));
         Head { lead, trail: trail.into_any_element() }
     }

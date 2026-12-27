@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +22,11 @@ import (
 // fakePocketd serves one conn at a unix socket: it answers hello, sends an agent.list, then runs script.
 // fakePocketd lists agents on each hello, then runs script for the conn.
 func fakePocketd(t *testing.T, script func(read func() map[string]any, send func(any)), agents ...proto.AgentSummary) string {
+	t.Helper()
+	return fakePocketdSaying(t, map[string]any{"caps": []string{"launch.v1"}}, script, agents...)
+}
+
+func fakePocketdSaying(t *testing.T, ok map[string]any, script func(read func() map[string]any, send func(any)), agents ...proto.AgentSummary) string {
 	t.Helper()
 	// t.TempDir is past a unix socket path's limit on macOS.
 	dir, err := os.MkdirTemp(socketBase(), "hc")
@@ -60,7 +66,9 @@ func fakePocketd(t *testing.T, script func(read func() map[string]any, send func
 			ws.Write(ctx, websocket.MessageText, raw)
 		}
 		hello := read()
-		send(map[string]any{"type": "hello.ok", "id": hello["id"], "caps": []string{"launch.v1"}})
+		reply := map[string]any{"type": "hello.ok", "id": hello["id"]}
+		maps.Copy(reply, ok)
+		send(reply)
 		send(map[string]any{"type": "agent.list", "agents": append([]proto.AgentSummary{}, agents...)})
 		script(read, send)
 		ws.Read(ctx)

@@ -15,16 +15,15 @@ struct PrHeader: View {
     /// Takes a draft out of draft; nil when it isn't one or the Mac can't be asked.
     let markReady: (() -> Void)?
     @State private var checksOpen: Bool
-    let descriptionOpen: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(pr: PullRequest, branch: String?, target: ChatTarget, now: Int, markReady: (() -> Void)?, checksOpen: Bool = false, descriptionOpen: Bool = false) {
+    init(pr: PullRequest, branch: String?, target: ChatTarget, now: Int, markReady: (() -> Void)?, checksOpen: Bool = false) {
         self.pr = pr
         self.branch = branch
         self.target = target
         self.now = now
         self.markReady = markReady
         _checksOpen = State(initialValue: checksOpen)
-        self.descriptionOpen = descriptionOpen
     }
 
     var body: some View {
@@ -33,7 +32,7 @@ struct PrHeader: View {
             byline.padding(.top, 10)
             properties.padding(.top, 14)
             if let body = pr.body?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
-                PrDescription(body, url: pr.url, head: pr.head, open: descriptionOpen).padding(.top, 14).padding(.horizontal, 2)
+                PrDescription(body, url: pr.url, head: pr.head).padding(.top, 14).padding(.horizontal, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,19 +138,22 @@ struct PrHeader: View {
 
     private var branchRow: some View {
         PrPropertyRow(icon: Icon.branch.image(size: 15), label: "Branch") {
-            if let branch {
-                Text(branch).font(.system(size: 14, weight: .medium, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                Icon.chevronRight.image(size: 11).foregroundStyle(Palette.text3.color)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s) { branchDetails }
+                VStack(alignment: .leading, spacing: Space.xs) { branchDetails }
             }
-            Text(PullRequestText.baseBranch(pr.base)).font(.system(size: 14, weight: .medium, design: .monospaced)).lineLimit(1).layoutPriority(1)
-            if pr.additions != nil || pr.deletions != nil {
-                HStack(spacing: Space.xs) {
-                    Text("+\(pr.additions ?? 0)").foregroundStyle(Palette.green.color)
-                    Text("\u{2212}\(pr.deletions ?? 0)").foregroundStyle(Palette.red.color)
-                }
-                .font(Typography.diffStat)
-                .lineLimit(1)
-                .fixedSize()
+            .font(.system(.footnote, design: .monospaced, weight: .medium))
+        }
+    }
+
+    @ViewBuilder
+    private var branchDetails: some View {
+        let names = branch.map { PullRequestText.headLine(branch: $0, base: pr.base, ahead: nil) } ?? PullRequestText.baseBranch(pr.base)
+        Text(names)
+        if pr.additions != nil || pr.deletions != nil {
+            HStack(spacing: Space.xs) {
+                Text("+\(pr.additions ?? 0)").foregroundStyle(Palette.green.color)
+                Text("\u{2212}\(pr.deletions ?? 0)").foregroundStyle(Palette.red.color)
             }
         }
     }
@@ -186,7 +188,7 @@ struct PrHeader: View {
         if case .one(let session) = target {
             PrPropertyRow(icon: Image(systemName: "text.bubble"), label: "Thread") {
                 if let provider = target.provider { AgentTile(provider, size: 16) }
-                Text(session.title).lineLimit(1)
+                Text(session.title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             }
         }
     }
@@ -196,7 +198,7 @@ struct PrHeader: View {
         ForEach(Array((pr.closingIssues ?? []).prefix(3).enumerated()), id: \.offset) { index, issue in
             PrPropertyRow(icon: index == 0 ? Image(systemName: "circle") : nil, label: index == 0 ? "Issue" : "") {
                 Text("#\(issue.number)").font(Typography.diffStat).foregroundStyle(Palette.text2.color)
-                if let title = issue.title { Text(title).lineLimit(1) }
+                if let title = issue.title { Text(title).lineLimit(typeSize.isAccessibilitySize ? nil : 1) }
             }
         }
     }

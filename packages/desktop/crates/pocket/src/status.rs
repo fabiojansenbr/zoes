@@ -68,8 +68,6 @@ pub struct Card {
     pub account: String,
     /// A session delegated to by another, whose parent takes what it reports.
     pub child: bool,
-    /// The name of the Bot it plays; empty for a session the user started.
-    pub bot: String,
 }
 
 /// An agent's card, placed by the folder its terminal started in.
@@ -90,7 +88,6 @@ pub fn card(a: &Summary, cwd: &str) -> Card {
         pinned: a.pinned,
         account: a.shown_account().to_string(),
         child: is_child(a),
-        bot: a.bot.as_ref().map(|b| b.name.clone()).unwrap_or_default(),
     }
 }
 
@@ -127,7 +124,7 @@ pub fn wants_a_look(status: Status, child: bool) -> bool {
 }
 
 /// What `a`'s status says to the user: a child done reads as idle, and so does the Done of a session in `quiet`,
-/// whose end the Board or a bot's Activity carries.
+/// whose end the Board carries.
 pub fn alert_status(a: &Summary, quiet: &HashSet<String>) -> Option<Status> {
     Status::of(a).map(|s| if s == Status::Done && (is_child(a) || quiet.contains(&a.id)) { Status::Idle } else { s })
 }

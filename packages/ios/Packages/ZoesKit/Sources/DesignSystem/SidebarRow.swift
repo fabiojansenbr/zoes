@@ -4,7 +4,7 @@ import SwiftUI
 /// `detail` shows whole or not at all.
 @MainActor
 public struct SidebarRow<Icon: View, Trailing: View>: View {
-    public static var height: CGFloat { 36 }
+    public static var height: CGFloat { HitTarget.minimum }
 
     let title: String
     let detail: String?
@@ -40,7 +40,7 @@ public struct SidebarRow<Icon: View, Trailing: View>: View {
             Spacer(minLength: 0)
             trailing.frame(minWidth: 16, minHeight: 16)
         }
-        .frame(height: Self.height)
+        .frame(minHeight: Self.height)
     }
 
     private var name: some View {

@@ -99,11 +99,11 @@ pub(crate) struct Lay {
 
 fn lay(s: Section, f: &AsideFrame) -> Lay {
     let Body::Sections(b) = &f.body else { return Lay::default() };
-    let sizes = |blocks: &[ProjectFrame]| blocks.iter().map(|b| b.size(f.by_recency)).collect();
+    let sizes = |blocks: &[ProjectFrame]| blocks.iter().map(|b| b.size(f.pages.is_some())).collect();
     match s {
         Section::Pinned => {
             let item = |i: &PinnedItem| match i {
-                PinnedItem::Project(p) => p.size(f.by_recency),
+                PinnedItem::Project(p) => p.size(f.pages.is_some()),
                 PinnedItem::Tree { row, .. } => Size { bare: row.as_ref().map_or(0., |r| r.height()), pad: 0. },
             };
             Lay { rows: b.pinned.iter().flat_map(|p| &p.items).map(item).collect(), placeholder: 0. }

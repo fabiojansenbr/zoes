@@ -4,6 +4,7 @@ pub(crate) mod link;
 pub(crate) mod sessions;
 pub(crate) mod updating;
 
+use crate::creating::Create;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Confirm;
 use crate::terminals::bell::Bell;
@@ -176,6 +177,13 @@ impl Terminals {
     pub(crate) fn spawned(&mut self, host: Option<&str>) -> Option<Intent> {
         let at = self.intents.iter().position(|i| hosts::host_of(&i.0) == host)?;
         self.intents.remove(at)
+    }
+
+    pub(crate) fn place_create(&mut self, c: &Create) {
+        if c.top_tab {
+            let tabs = if c.chat() { &mut self.tab_chats } else { &mut self.tab_terms };
+            tabs.insert(c.request.clone(), Place::Top);
+        }
     }
 
     pub(crate) fn created(&mut self, request: &str, id: String, tree: String, setup: bool) {
@@ -428,7 +436,10 @@ impl Desktop {
 
     pub(crate) fn adopt_terminal(&mut self, id: String, tree: String, place: Place, activation: Activation, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace(&tree, cx, |w| w.open_term(id.clone(), place));
-        if activation.reveals(self.place(cx).as_deref(), &tree) {
+        // New session opened while this one started: it stays, with what's typed in it. The page standing in for `tree`'s empty panes gives way.
+        let form = self.new_form.read(cx);
+        let covered = form.shown() && form.here.as_ref() != Some(&tree) && self.creates.read(cx).started_terminal(&id);
+        if !covered && activation.reveals(self.place(cx).as_deref(), &tree) {
             self.show_tree(&tree, cx);
             self.load_active(cx);
             self.focus_chat_or_terminal(id, window, cx);
@@ -679,8 +690,9 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Activation, Created, Fit, Intent, LISTED_WITHIN, Terminals, tab_agent};
+    use super::{Activation, Create, Created, Fit, Intent, LISTED_WITHIN, Terminals, tab_agent};
     use daemon::{Info, Msg};
+    use serde_json::json;
     use std::collections::HashMap;
     use std::time::Instant;
     use workspace::Place;
@@ -1040,6 +1052,21 @@ mod tests {
         t.listed(vec![info("a")]);
         assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w".into(), place: Place::Top, replaces: None })]);
         assert!(t.tab_terms.is_empty());
+    }
+
+    #[test]
+    fn a_create_with_a_top_tab_of_its_own_opens_there_as_a_chat_or_a_terminal() {
+        for chat in [true, false] {
+            let mut t = Terminals::new(Default::default());
+            let spec = json!({"project": "/p", "checkout": {"local": "local-2"}, "chat": chat});
+            let mut c = Create::in_place("r1".into(), "local-2".into(), "Local 2".into(), spec, Instant::now());
+            c.top_tab = true;
+            t.place_create(&c);
+            assert_eq!((t.tab_chats.contains_key("r1"), t.tab_terms.contains_key("r1")), (chat, !chat));
+            t.created("r1", "a".into(), "/p".into(), false);
+            t.listed(vec![info("a")]);
+            assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/p".into(), place: Place::Top, replaces: None })]);
+        }
     }
 
     #[test]

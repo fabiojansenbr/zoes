@@ -6,7 +6,6 @@ import (
 
 	"pocketd/internal/accounts"
 	"pocketd/internal/daemon"
-	"pocketd/internal/ghapp"
 	"pocketd/internal/shellenv"
 )
 
@@ -20,14 +19,13 @@ import (
 // account's env, set after the user's rc files ran, with the keys that would
 // sign the agent in as someone else unset; nil leaves the env alone.
 func Wrap(shell, exe, setup string, argv, account []string) []string {
-	return wrap(shell, exe, setup, argv, account, ghapp.Env{})
-}
-
-// wrap is Wrap for a Bot, whose GitHub env the shell sets after the account's.
-func wrap(shell, exe, setup string, argv, account []string, github ghapp.Env) []string {
-	pre := preamble(shell, account) + botEnv(shell, github)
+	pre := preamble(shell, account)
+	post := ""
+	if left := accounts.AgentOnly(account); left != nil {
+		post = unsets(shell, left)
+	}
 	if shellenv.PowerShell(shell) {
-		return wrapPowerShell(shell, exe, setup, argv, pre)
+		return wrapPowerShell(shell, exe, setup, argv, pre, post)
 	}
 	hook := daemon.ShellQuote(exe) + " hook exit"
 	if filepath.Base(shell) == "fish" {
@@ -35,20 +33,20 @@ func wrap(shell, exe, setup string, argv, account []string, github ghapp.Env) []
 		if setup != "" {
 			script = "function pocket_setup_exit --on-event fish_exit; " + hook + " setup $status; end\nbegin\n" + setup + "\nend; or exit\nfunctions -e pocket_setup_exit\n" + hook + " setup 0\n"
 		}
-		script += pre + "$argv; set s $status; " + hook + " agent $s; exec " + daemon.ShellQuote(shell) + " -l"
+		script += pre + "$argv; set s $status; " + post + hook + " agent $s; exec " + daemon.ShellQuote(shell) + " -l"
 		return append([]string{"-l", "-c", script}, argv...)
 	}
 	script := ""
 	if setup != "" {
 		script = "pocket_setup_exit() { " + hook + " setup $1; }\ntrap 'pocket_setup_exit $?' EXIT\n{\n" + setup + "\n} || exit\ntrap - EXIT\n" + hook + " setup 0\n"
 	}
-	script += pre + `"$@"; s=$?; ` + hook + " agent $s; exec " + daemon.ShellQuote(shell) + " -l"
+	script += pre + `"$@"; s=$?; ` + post + hook + " agent $s; exec " + daemon.ShellQuote(shell) + " -l"
 	return append([]string{"-l", "-c", script, shell}, argv...)
 }
 
 // wrapPowerShell is Wrap for PowerShell, whose -NoExit leaves the shell
 // running after the script. A setup that calls exit goes unreported.
-func wrapPowerShell(shell, exe, setup string, argv []string, preamble string) []string {
+func wrapPowerShell(shell, exe, setup string, argv []string, pre, post string) []string {
 	hook := "& " + shellenv.PSQuote(exe) + " hook exit"
 	// $? is false after a native command exits non-zero; a cmdlet sets no code.
 	status := "$s = if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }; "
@@ -56,7 +54,7 @@ func wrapPowerShell(shell, exe, setup string, argv []string, preamble string) []
 	if setup != "" {
 		script = setup + "\n" + status + "if ($s) { " + hook + " setup $s; exit $s }\n" + hook + " setup 0\n"
 	}
-	script += preamble + shellenv.PSCommandIn(shell, argv) + "; " + status + hook + " agent $s"
+	script += pre + shellenv.PSCommandIn(shell, argv) + "; " + status + post + hook + " agent $s"
 	return []string{"-NoLogo", "-NoExit", "-Command", script}
 }
 
@@ -67,15 +65,6 @@ func preamble(shell string, account []string) string {
 		return ""
 	}
 	return unsets(shell, accounts.Unset) + exports(shell, account)
-}
-
-// botEnv is shell's script that unsets env.Unset and exports env.Set; "" for none.
-func botEnv(shell string, env ghapp.Env) string {
-	script := ""
-	if len(env.Unset) > 0 {
-		script = unsets(shell, env.Unset)
-	}
-	return script + exports(shell, env.Set)
 }
 
 func unsets(shell string, keys []string) string {

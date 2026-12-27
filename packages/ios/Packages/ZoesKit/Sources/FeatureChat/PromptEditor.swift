@@ -73,7 +73,7 @@ struct PromptEditor: View {
         let plain = String(out.characters)
         let all = out.startIndex..<out.endIndex
         out[all][Scope.FontAttribute.self] = ChatFont.bubble
-        out[all].lineHeight = .exact(points: BubbleBody.lineHeight)
+        out[all].lineHeight = .leading(increase: PromptStyle.lineSpacing)
         out[all][Scope.ForegroundColorAttribute.self] = Palette.text.color
         out[all][Scope.BackgroundColorAttribute.self] = nil
         out[all][Scope.UnderlineStyleAttribute.self] = nil
@@ -86,11 +86,11 @@ struct PromptEditor: View {
             let r = range(span.range)
             switch span.kind {
             case .command, .mention:
-                out[r][Scope.FontAttribute.self] = .system(size: PromptStyle.chipSize, weight: .medium, design: .monospaced)
+                out[r][Scope.FontAttribute.self] = PromptStyle.chipFont
                 out[r][Scope.ForegroundColorAttribute.self] = Palette.accent.color
                 out[r][Scope.BackgroundColorAttribute.self] = Palette.accentBackground.color
             case .code:
-                out[r][Scope.FontAttribute.self] = .system(size: PromptStyle.codeSize, design: .monospaced)
+                out[r][Scope.FontAttribute.self] = PromptStyle.codeFont
                 out[r][Scope.BackgroundColorAttribute.self] = Palette.text.color.opacity(PromptStyle.codeOpacity)
             case .link:
                 out[r][Scope.ForegroundColorAttribute.self] = Palette.accent.color

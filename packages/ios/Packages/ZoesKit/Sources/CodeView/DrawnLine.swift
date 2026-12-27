@@ -119,7 +119,10 @@ public final class DrawnText: @unchecked Sendable {
         }
         for t in tints {
             cg.setFillColor(t.color)
-            cg.fill(CGRect(x: t.from, y: top, width: t.to - t.from, height: ascent + descent))
+            let word = CGRect(x: t.from, y: top, width: t.to - t.from, height: ascent + descent)
+            let radius = min(3, word.width / 2, word.height / 2)
+            cg.addPath(CGPath(roundedRect: word, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            cg.fillPath()
         }
         cg.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         cg.textPosition = CGPoint(x: 0, y: top + ascent)
@@ -242,7 +245,7 @@ struct DrawnRows: View {
     nonisolated static func blocks(_ count: Int) -> Int { (count + block - 1) / block }
 }
 
-/// A gutter drawn over a block of rows at the scroll view's left edge `x`, on the surface colour, so it stays put while
+/// A gutter drawn over a block of rows at the scroll view's left edge `x`, on `ground`, so it stays put while
 /// the rows scroll sideways under it. It isn't clamped to the block's width: a block of short lines still shows its
 /// gutter when a longer block elsewhere scrolls the view past it. Touches pass through to the rows.
 @MainActor
@@ -251,10 +254,10 @@ struct PinnedGutter: View {
     let rowHeight: CGFloat
     let width: CGFloat
     let x: CGFloat
-    let dark: Bool
+    let ground: CGColor
 
     var body: some View {
-        let surface = Cell(fill: DrawnText.cgColor(Palette.surface.rgba(dark: dark)))
+        let surface = Cell(fill: ground)
         DrawnRows(rows: rows.map { [surface] + $0 }, rowHeight: rowHeight, width: width)
             .offset(x: x)
             .allowsHitTesting(false)

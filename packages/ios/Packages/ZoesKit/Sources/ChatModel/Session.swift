@@ -19,8 +19,6 @@ public struct Session: Sendable {
     public private(set) var transcript = Transcript()
     public private(set) var rows: [Row] = []
     public private(set) var ids: [String] = []
-    /// Open/closed choices the user made, by row id: folds, phases and sub-agents.
-    public var folds: [String: Bool] = [:]
     public var outgoing = Outgoing()
     var revision = 0
     var fold = Fold()
@@ -83,32 +81,9 @@ public struct Session: Sendable {
         return Change(keep + first..<keep + range.lowerBound, keep + range.lowerBound..<keep + range.upperBound, count)
     }
 
-    /// Whether the row `id` shows open: the user's choice, else `default`.
-    public func open(_ id: String, _ fallback: Bool) -> Bool {
-        folds[id] ?? fallback
-    }
-
-    public mutating func toggle(_ id: String, _ fallback: Bool) {
-        folds[id] = !open(id, fallback)
-    }
-
-    /// The fold over row `ix` when it shows shut, to open so the row shows; none while work going on holds it open.
-    public func shutFoldOver(_ ix: Int) -> String? {
-        let t = transcript
-        guard let turn = rows[ix].turn, let f = foldOf(t, turn), !atWorkOn(t, folded(t, f)) else { return nil }
-        let id = "\(t.turns[f].id)#fold"
-        return open(id, false) ? nil : id
-    }
-
     /// The fold whose live line shows under the newest exchange, read off the trailer rather than the whole transcript.
     public var liveTail: Int? {
         if case .live(let turn)? = rows.last { turn } else { nil }
-    }
-
-    /// Whether row `ix` is a phase that shows shut.
-    public func shutPhase(_ ix: Int) -> Bool {
-        guard case .phase = rows[ix] else { return false }
-        return !open(ids[ix], false)
     }
 }
 

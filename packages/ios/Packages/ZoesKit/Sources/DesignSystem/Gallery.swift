@@ -13,7 +13,6 @@ public enum DesignSystemGallery {
             ("design-file-types", 120, { AnyView(FileTypes()) }),
             ("design-status", 120, { AnyView(StatusSheet()) }),
             ("design-mascot", 200, { AnyView(MascotSheet()) }),
-            ("design-projects", 120, { AnyView(ProjectStrip()) }),
             ("design-toast", 240, {
                 AnyView(Color.clear.toast(.constant(Toast("Mentioned in Fix the flaky login test", actionTitle: "Go to chat") {})))
             }),
@@ -44,10 +43,6 @@ public enum DesignSystemGallery {
                 AnyView(SheetHeader("New Worktree in Ferry", actionTitle: "Create", cancel: {}, action: {}).frame(maxHeight: .infinity, alignment: .top))
             }),
             ("design-segmented", 170, { AnyView(Segments()) }),
-            ("design-tab-bar", 120, {
-                AnyView(TabBar([TabItem("Sessions", icon: .sessions, badge: 2), TabItem("Changes", icon: .branch), TabItem("Settings", icon: .gear)], selected: "Sessions") { _ in }
-                    .frame(maxHeight: .infinity, alignment: .bottom))
-            }),
             ("design-empty-state", 400, {
                 AnyView(EmptyState("No sessions yet", detail: "Start one from your Mac or tap New session.", actionTitle: "New session") {})
             }),
@@ -216,22 +211,6 @@ private struct MascotSheet: View {
 }
 
 @MainActor
-private struct ProjectStrip: View {
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ProjectTile(.icon(.layers), name: "All", selected: true)
-            ProjectTile(.icon(.sessions), name: "Threads")
-            Rectangle().fill(Palette.text.color.opacity(0.2)).frame(width: 1, height: 32).padding(.top, 12)
-            ProjectTile(.pixel(.rocket), name: "Ferry")
-            ProjectTile(.pixel(.books), name: "Atlas")
-            ProjectTile(.pixel(.lightning), name: "Lumen")
-        }
-        .padding(.horizontal, Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-@MainActor
 private struct Buttons: View {
     var body: some View {
         VStack(spacing: Space.m) {
@@ -320,10 +299,7 @@ private struct Chips: View {
             }
             HStack(spacing: 6) {
                 ComposerPill("fix/wallet-retry", icon: .worktree, mono: true, state: .readOnly)
-                ModelPill(provider: "claude", model: "Opus 4.5", effort: "High")
             }
-            ModelPill(provider: "codex", model: "GPT-5.1", effort: "Medium", state: .open).frame(width: 140, alignment: .leading)
-            ModelPill(provider: "grok", model: nil, effort: nil, state: .readOnly)
         }
         .padding(Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)

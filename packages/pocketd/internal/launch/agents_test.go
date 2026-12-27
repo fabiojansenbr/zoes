@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/agent"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
@@ -258,23 +259,36 @@ func TestAChatResumeRunsTheAgentBehindAPipe(t *testing.T) {
 	s.Chat = true
 	var asked string
 	found := func(p string) (string, bool) { asked = p; return "/opt/agy", true }
-	_, args, reason := resumeCmd(s, config.DefaultArgs("antigravity"), Bots{}, "/bin/zsh", "/pd", nil, nil, found)
+	_, args, reason := resumeCmd(s, config.DefaultArgs("antigravity"), "/bin/zsh", "/pd", nil, nil, found)
 	if reason != "" || asked != "antigravity" || !strings.Contains(strings.Join(args, " "), "/pd pipe /opt/agy acp") {
 		t.Fatalf("resumeCmd = %q %q", args, reason)
+	}
+}
+
+func TestAnAntigravitySessionResumesInItsAccountsFolder(t *testing.T) {
+	account := (&accounts.Store{Root: "/a"}).Env("antigravity", "abc")
+	find := func(string) (string, bool) { return "/opt/agy", true }
+	for chat, want := range map[bool]string{true: "/pd pipe /opt/agy acp --gemini_dir /a/antigravity/abc", false: " /opt/agy --gemini_dir /a/antigravity/abc "} {
+		s := saved("antigravity", state.Launch{Access: "ask"})
+		s.Chat = chat
+		_, args, reason := resumeCmd(s, config.AgentArgs{Resume: []string{"--conversation"}}, "/bin/zsh", "/pd", account, nil, find)
+		if line := strings.Join(args, " "); reason != "" || !strings.Contains(line, want) || !strings.Contains(line, "export AGY_CLI_FORCE_FILE_TOKEN_STORAGE='1'") {
+			t.Errorf("chat %v: %q %q", chat, line, reason)
+		}
 	}
 }
 
 func TestSignInRunsTheCommandEachCLISignsInWith(t *testing.T) {
 	for provider, want := range map[string]string{
 		"claude": "x auth login", "codex": "x login --device-auth", "cursor": "x login", "grok": "x login", "opencode": "x auth login",
-		"fx": "x login", "hermes": "x model", "antigravity": "x", "copilot": "x login", "kimi": "x login", "cline": "x auth", "vibe": "x --setup", "pi": "", "omp": "",
+		"fx": "x login", "hermes": "x model", "antigravity": "x login --no-browser", "copilot": "x login", "kimi": "x login", "cline": "x auth", "vibe": "x --setup", "pi": "", "omp": "",
 	} {
 		if got := strings.Join(loginArgv(provider, "x"), " "); got != want {
 			t.Errorf("%s: got %q, want %q", provider, got, want)
 		}
 	}
 	for _, p := range providers.All {
-		if p != &providers.Claude && p != &providers.Codex && clis[p.ID].logout("x") != nil {
+		if p != &providers.Claude && p != &providers.Codex && p != &providers.Antigravity && clis[p.ID].logout("x") != nil {
 			t.Errorf("%s has a logout, and no account to sign out of", p.ID)
 		}
 	}
@@ -386,10 +400,10 @@ func TestACreateOfAnAgentThatNeverAttachesEndsOnceItRuns(t *testing.T) {
 
 func TestAChatOfVibeRunsTheACPServerBesideItsCommand(t *testing.T) {
 	bin := filepath.Join("/opt", "vibe", "bin")
-	if got := serverExe("vibe", filepath.Join(bin, "vibe")); got != filepath.Join(bin, "vibe-acp") {
+	if got := ServerExe("vibe", filepath.Join(bin, "vibe")); got != filepath.Join(bin, "vibe-acp") {
 		t.Errorf("vibe: %s", got)
 	}
-	if got := serverExe("hermes", filepath.Join(bin, "hermes")); got != filepath.Join(bin, "hermes") {
+	if got := ServerExe("hermes", filepath.Join(bin, "hermes")); got != filepath.Join(bin, "hermes") {
 		t.Errorf("hermes: %s", got)
 	}
 }

@@ -1,0 +1,12 @@
+# A second Antigravity account: the list, the Add menu, then its sign-in taking the code from the browser.
+fixture sessions
+env FIXTURE_ANTIGRAVITY=two
+key cmd-,
+click #settings-section-7
+wait 600
+shot antigravity-accounts
+click #accounts-add
+shot antigravity-accounts-add
+click #accounts-add-0-antigravity
+wait 1200
+shot antigravity-accounts-sign-in

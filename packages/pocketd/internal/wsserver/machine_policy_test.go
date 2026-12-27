@@ -50,7 +50,8 @@ func TestAnOldClientCannotAnswerAMachineCard(t *testing.T) {
 	m := p.recv()
 	request := m["request"].(map[string]any)["requestId"].(string)
 	p.send(`{"type":"permission.resolve","id":"r","requestId":` + q(request) + `,"decision":"allow"}`)
-	if reply := p.recv(); reply["type"] != "error" {
+	// A request asked while hello is still answering comes twice: in hello's snapshot and from the hub.
+	if reply := p.reply("r"); reply["type"] != "error" {
 		t.Fatalf("old client approved: %v", reply)
 	}
 	if len(s.Broker.Open()) != 1 {

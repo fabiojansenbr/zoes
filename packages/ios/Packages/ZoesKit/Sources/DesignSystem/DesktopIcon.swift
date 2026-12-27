@@ -11,10 +11,10 @@ extension Image {
     }
 }
 
-/// Outlines on a 24-unit grid that SF Symbols draws differently or not at all: the design's (page 02) and the desktop's
-/// fullscreen (`crates/theme/assets/icons`), drawn once per size since iOS can't draw an SVG file.
+/// Outlines on a 24-unit grid that SF Symbols draws differently or not at all: the design's (page 02), drawn once per
+/// size since iOS can't draw an SVG file.
 enum DesktopIcon: String, CaseIterable {
-    case worktree, branch, commit, prOpen, prMerged, prClosed, prDraft, laptop, fullscreen
+    case worktree, branch, commit, prOpen, prMerged, prClosed, prDraft, laptop
 
     @MainActor private static var drawn: [String: CGImage] = [:]
 
@@ -35,7 +35,7 @@ enum DesktopIcon: String, CaseIterable {
         context.translateBy(x: 0, y: CGFloat(pixels))
         context.scaleBy(x: unit, y: -unit)
         context.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-        context.setLineWidth(self == .fullscreen ? 1.6 : 1.5)
+        context.setLineWidth(1.5)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.addPath(outline.cgPath)
@@ -108,18 +108,6 @@ enum DesktopIcon: String, CaseIterable {
             line(18, 10.5, 18, 12)
         case .laptop:
             path = LaptopOutline.Shape24().path(in: CGRect(x: 0, y: 0, width: 24, height: 24))
-        case .fullscreen:
-            let brackets: [(CGPoint, CGPoint, CGPoint)] = [
-                (CGPoint(x: 4, y: 8), CGPoint(x: 4, y: 4), CGPoint(x: 8, y: 4)),
-                (CGPoint(x: 16, y: 4), CGPoint(x: 20, y: 4), CGPoint(x: 20, y: 8)),
-                (CGPoint(x: 20, y: 16), CGPoint(x: 20, y: 20), CGPoint(x: 16, y: 20)),
-                (CGPoint(x: 8, y: 20), CGPoint(x: 4, y: 20), CGPoint(x: 4, y: 16)),
-            ]
-            for (start, corner, end) in brackets {
-                path.move(to: start)
-                path.addArc(tangent1End: corner, tangent2End: end, radius: 2)
-                path.addLine(to: end)
-            }
         }
         return path
     }

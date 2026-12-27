@@ -41,7 +41,6 @@ page_list! {
     OpenActivity => Activity, "Activity", "radar", |_| true;
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
-    OpenBots => Bots, "Bots", "bot", Agents::bots_v2_offered;
 }
 
 /// The page an action named `action` goes to.
@@ -61,7 +60,6 @@ impl Desktop {
             Screen::Activity => self.open_activity(window, cx),
             Screen::Board => self.open_board(window, cx),
             Screen::Automations => self.open_automations(window, cx),
-            Screen::Bots => self.open_bots(window, cx),
             Screen::Settings => self.open_settings(&OpenSettings, window, cx),
             Screen::Sessions => {
                 self.screen = Screen::Sessions;
@@ -78,7 +76,7 @@ impl Desktop {
         match screen {
             Screen::Board => self.leave_board(window, cx),
             Screen::Activity => self.leave_activity(cx),
-            Screen::Sessions | Screen::Automations | Screen::Bots | Screen::Settings => self.go_to_screen(Screen::Sessions, window, cx),
+            Screen::Sessions | Screen::Automations | Screen::Settings => self.go_to_screen(Screen::Sessions, window, cx),
         }
     }
 
@@ -88,7 +86,6 @@ impl Desktop {
             Screen::Activity => Some(self.activity_page(cx)),
             Screen::Automations => Some(self.automations_page(cx)),
             Screen::Board => Some(self.board_page(window, cx)),
-            Screen::Bots => Some(self.bots_page(window, cx)),
             Screen::Sessions | Screen::Settings => None,
         }
     }
@@ -100,7 +97,6 @@ impl Desktop {
             Screen::Activity => self.escape_activity(window, cx),
             Screen::Automations => self.escape_automations(cx),
             Screen::Board => self.escape_board(window, cx),
-            Screen::Bots => self.escape_bots(cx),
             Screen::Sessions => return false,
         }
         true
@@ -111,7 +107,7 @@ impl Desktop {
         match self.screen {
             Screen::Board => self.board_key(key, window, cx),
             Screen::Activity => self.activity_key(key, window, cx),
-            Screen::Sessions | Screen::Automations | Screen::Bots | Screen::Settings => false,
+            Screen::Sessions | Screen::Automations | Screen::Settings => false,
         }
     }
 }
@@ -127,15 +123,11 @@ mod tests {
     }
 
     #[test]
-    fn board_automations_and_bots_show_only_once_pocketd_runs_them() {
+    fn board_and_automations_show_only_once_pocketd_runs_them() {
         assert_eq!(screens(&Agents::default()), [Screen::Activity]);
         let mut a = Agents::default();
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
         assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations]);
-        a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into(), "bots.v2".into()], version: String::new() });
-        assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations]);
-        a.bots_enabled = true;
-        assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations, Screen::Bots]);
     }
 
     #[test]

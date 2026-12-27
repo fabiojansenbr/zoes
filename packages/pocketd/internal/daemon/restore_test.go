@@ -174,7 +174,7 @@ func resuming(d *Daemon, bin string, args ...string) <-chan restoreReport {
 
 func savedAgent(dir, provider string) state.File {
 	return state.File{Version: state.Version, Terminals: []state.Terminal{{TerminalID: "t-1", LaunchDir: dir, Cols: 80, Rows: 24,
-		Provider: provider, ConversationID: "c1", Launch: &state.Launch{Access: "ask"}, AgentID: "a-1", CreatedAt: 7, Status: "working"}}}
+		Provider: provider, ConversationID: "c1", Launch: &state.Launch{Access: "ask"}, AgentID: "a-1", CreatedAt: 7, UpdatedAt: 9, Status: "working"}}}
 }
 
 func report(t *testing.T, reports <-chan restoreReport) restoreReport {
@@ -821,5 +821,43 @@ func TestWaitRestoredReturnsOnceTheRestoreHasFailed(t *testing.T) {
 	}
 	if s := a.Summary(); s.Restore != proto.RestoreFailed || s.Attached {
 		t.Fatalf("summary = %+v", s)
+	}
+}
+
+func TestARestoredAgentKeepsWhenItLastMoved(t *testing.T) {
+	d := newDaemon(t)
+	reports := resuming(d, fakeAgent(t, "claude"), "--resume", "c1")
+	saved := savedAgent(t.TempDir(), "claude")
+	saved.Terminals[0].Status, saved.Terminals[0].UpdatedAt = "done", 5000
+	d.Restore(saved, "/bin/sh")
+	term, a := restoredIn(t, d)
+	if got := a.Summary().UpdatedAt; got != 5000 {
+		t.Fatalf("while resuming, updatedAt = %d", got)
+	}
+	pr := waitPresent(t, d, term)
+	hookFrom(d, pr, sessionStart("c1", transcript(t, "hi")))
+	if r := report(t, reports); !r.ok {
+		t.Fatalf("report = %+v", r)
+	}
+	if got := a.Summary().UpdatedAt; got != 5000 {
+		t.Fatalf("once back, updatedAt = %d", got)
+	}
+	if got := d.Snapshot().Terminals[0].UpdatedAt; got != 5000 {
+		t.Fatalf("saved updatedAt = %d", got)
+	}
+}
+
+func TestAnAgentSavedBeforeItsLastMoveWasKeptTakesItFromItsTranscript(t *testing.T) {
+	d := newDaemon(t)
+	resuming(d, fakeAgent(t, "claude"), "--resume", "c1")
+	saved := savedAgent(t.TempDir(), "claude")
+	saved.Terminals[0].Status, saved.Terminals[0].UpdatedAt, saved.Terminals[0].TranscriptPath = "done", 0, transcript(t, "hi")
+	at := time.UnixMilli(1_700_000_000_000)
+	if err := os.Chtimes(saved.Terminals[0].TranscriptPath, at, at); err != nil {
+		t.Fatal(err)
+	}
+	d.Restore(saved, "/bin/sh")
+	if _, a := restoredIn(t, d); a.Summary().UpdatedAt != at.UnixMilli() {
+		t.Fatalf("updatedAt = %d", a.Summary().UpdatedAt)
 	}
 }

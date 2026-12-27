@@ -9,9 +9,10 @@ const HOLD: f32 = 0.25;
 /// How long the chat takes to glide a sent prompt to where it's held.
 const GLIDE: Duration = Duration::from_millis(520);
 
-/// A sent prompt held a quarter down the chat while its reply grows under it, by room padded under the list's end.
-/// The chat glides it there from the list's end, keeping the end of what came before in sight. Once the reply fills
-/// what's under it the chat follows its tail again.
+/// A sent prompt held while its reply grows under it, by room padded under the list's end. Sent where the chat fills
+/// the pane, it shows at the list's end and the chat glides it a quarter down, keeping the end of what came before in
+/// sight; sent where the chat still fits the pane, it's held right where it shows, under what came before, and nothing
+/// moves. Once the reply fills what's under it the chat follows its tail again.
 #[derive(Debug, PartialEq)]
 pub(super) struct Pin {
     /// Until the prompt's row is measured.
@@ -28,11 +29,13 @@ pub(super) struct Pin {
     glide: Option<(f32, Instant)>,
     /// Steers sent into the prompt's turn since, whose rows land under it.
     steers: usize,
+    /// Whether the chat still fit the pane when the prompt was first measured: it's held where it showed.
+    fits: bool,
 }
 
 impl Pin {
     pub(super) fn new() -> Self {
-        Self { sent: true, anchored: false, spacer: 0., room: 0., held: TOP, glide: None, steers: 0 }
+        Self { sent: true, anchored: false, spacer: 0., room: 0., held: TOP, glide: None, steers: 0, fits: false }
     }
 
     /// A steer went into the held prompt's turn: the prompt stays held and the steer shows under its reply.
@@ -69,10 +72,17 @@ impl Pin {
     /// any of it is unmeasured. A row being measured may have shrunk, and a list too short for the viewport scrolls up to
     /// the turn before, so until it's measured the spacer fills what's under the prompt but for a pixel: a list whose
     /// padding covers it paints no rows, and the prompt's row is taller than that pixel.
-    /// Once first measured, the prompt glides from the list's end unless `glide` is false.
+    /// Once first measured, a prompt shown at the list's end glides a quarter down unless `glide` is false; one shown
+    /// above the list's end, in a chat that still fits the pane, stays there.
     /// Returns false once the reply fills what's under the prompt and the pin lets go.
     pub(super) fn step(&mut self, viewport: f32, above: f32, below: Option<f32>, glide: Option<Instant>) -> bool {
-        self.held = (viewport * HOLD).min(TOP + above);
+        let under = TOP + above;
+        if self.sent
+            && let Some(below) = below
+        {
+            self.fits = under <= viewport - BOTTOM - below;
+        }
+        self.held = if self.fits { under } else { (viewport * HOLD).min(under) };
         if let Some(below) = below {
             self.room = viewport - self.held - BOTTOM - below;
             if self.room <= 0. {
@@ -81,7 +91,8 @@ impl Pin {
             if self.sent {
                 self.sent = false;
                 self.anchored = true;
-                self.glide = glide.map(|now| (viewport - BOTTOM - below, now));
+                let shown = (viewport - BOTTOM - below).min(under);
+                self.glide = glide.filter(|_| shown - self.held > 0.5).map(|now| (shown, now));
             }
         }
         if !self.sent {
@@ -188,6 +199,25 @@ mod tests {
         let mut pin = Pin::new();
         pin.step(800., 60., Some(100.), None);
         assert_eq!(pin.top(Instant::now()), (68., false));
+    }
+
+    #[test]
+    fn a_prompt_sent_in_a_chat_that_fits_the_pane_stays_where_it_shows() {
+        let (mut pin, t0) = (Pin::new(), Instant::now());
+        pin.step(800., 300., Some(100.), Some(t0));
+        assert_eq!(pin.top(t0), (308., false), "under the turn before, though that's below a quarter down");
+        assert_eq!(pin.spacer, 368., "the room fills the pane under its reply");
+        pin.step(800., 300., Some(400.), None);
+        assert_eq!(pin.top(t0), (308., false), "its reply growing past what fit doesn't move it");
+        assert!(!pin.step(800., 300., Some(468.), None), "lets go once the reply fills what's under it");
+    }
+
+    #[test]
+    fn a_prompt_sent_where_the_chat_just_fills_the_pane_glides_from_the_end() {
+        let (mut pin, t0) = (Pin::new(), Instant::now());
+        pin.step(800., 700., Some(100.), Some(t0));
+        assert_eq!(pin.top(t0), (676., true), "the list's end shows it above where the turn before ends");
+        assert_eq!(pin.top(t0 + GLIDE), (200., false));
     }
 
     #[test]

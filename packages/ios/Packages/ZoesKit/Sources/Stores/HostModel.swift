@@ -25,8 +25,13 @@ public final class HostModel: Identifiable {
     public private(set) var hello: HelloOk?
     /// Tailscale and keep-awake on the Mac, from hello.ok and each `host.changed`.
     public private(set) var hostState: HostState?
+    /// The machines the Mac is connected to, as of the last `loadMachines`.
+    public internal(set) var machines: [Machine] = []
     /// When the link last left online, or when it first dialed; nil while online.
     public private(set) var offlineSince: Date?
+    /// A dial the user asked for is in flight.
+    public private(set) var retrying = false
+    @ObservationIgnored private var retryStarted = ContinuousClock.now
 
     public let sessions: SessionsStore
     public let workspace: WorkspaceStore
@@ -102,11 +107,6 @@ public final class HostModel: Identifiable {
 
     /// In the background the phone stops being Seen at once, so pocketd pushes what ends meanwhile; in front it redials
     /// now, or checks a link that looks up is still there; after a long background it dials afresh.
-    /// Whether a turn of `provider`'s agent can be stopped, as its chat's Stop button decides.
-    public func canInterrupt(_ provider: String) -> Bool {
-        Adapter.for(provider, workspace.providers?.info(provider)?.chat).capabilities.interrupt
-    }
-
     public func scene(active: Bool) {
         self.active = active
         let connection = connection
@@ -122,6 +122,31 @@ public final class HostModel: Identifiable {
         Task {
             if active { await connection.foregrounded(after: away) }
             if let view { _ = try? await connection.send(.agentView(view)) }
+        }
+    }
+
+    public func retry() {
+        if case .ended = link { return }
+        guard !retrying, link != .online else { return }
+        retrying = true
+        retryStarted = .now
+        Task { [connection] in await connection.reconnectNow() }
+    }
+
+    /// Stops only the dial the user asked for; the link goes on retrying by itself.
+    public func cancelRetry() {
+        guard retrying else { return }
+        retrying = false
+        Task { [connection] in await connection.cancelDial() }
+    }
+
+    /// A Mac that refuses at once would drop the retry before it's seen, as if the tap did nothing.
+    private func retryFailed() {
+        guard retrying else { return }
+        let started = retryStarted
+        Task { [weak self] in
+            try? await Task.sleep(until: started + .milliseconds(700))
+            if let self, retryStarted == started { retrying = false }
         }
     }
 
@@ -187,6 +212,7 @@ public final class HostModel: Identifiable {
                 hello = ok
                 hostState = ok.host
                 link = .online
+                retrying = false
                 offlineSince = nil
                 for store in stores { store.connected(ok) }
                 if let view = sceneView(front: ok.has(Caps.front)) { Task { [connection] in _ = try? await connection.send(.agentView(view)) } }
@@ -195,6 +221,7 @@ public final class HostModel: Identifiable {
             case .terminal(let frame):
                 _ = terminals.apply(frame)
             case .closed(let outcome):
+                retryFailed()
                 switch outcome {
                 case .retrying(let seconds): link = .retrying(seconds: seconds)
                 default: link = .ended(outcome)
@@ -257,6 +284,14 @@ extension ServerMessage {
 extension HostModel {
     /// This phone may answer a session's asks.
     public var canApprove: Bool { Composer.canApprove(hello?.scopes ?? []) }
+
+    /// Leaves the last list when the Mac can't say, or this phone may not start sessions there.
+    public func loadMachines() async {
+        guard let hello, hello.has(Caps.machines), hello.scopes?.contains(.spawn) == true,
+            case .machineList(let list)? = try? await connection.request(.machineList)
+        else { return }
+        machines = list.machines
+    }
 
     /// The Mac's iOS Simulator page; nil when the phone reaches the Mac off the tailnet, where the page can't load.
     public func simulatorPage(dark: Bool) async throws -> URL? {

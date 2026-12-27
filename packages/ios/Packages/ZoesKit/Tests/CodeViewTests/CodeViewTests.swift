@@ -65,26 +65,27 @@ struct CodeStyleTests {
         #expect(runs.tints.isEmpty && runs.colors.isEmpty)
     }
 
-    @Test("a diff row is its numbers right-aligned, its sign, then its code, with word tints moved past the gutter")
+    @Test("a diff row is its code with its changed words tinted, and says when the Mac cut it")
     func diffRow() {
         let line = UnifiedLine(id: 3, kind: .added, new: 12, text: "let a = 2", words: [8..<9], cut: true)
-        let runs = CodeStyle.diffRow(line, gutter: .both, digits: 3, spans: [HighlightSpan(range: 0..<3, kind: .keyword)], dark: false)
-        #expect(runs.string == "     12 + let a = 2 …")
+        let runs = CodeStyle.diffRow(line, spans: [HighlightSpan(range: 0..<3, kind: .keyword)], dark: false)
+        #expect(runs.string == "let a = 2 …")
         let utf16 = Array(runs.string.utf16)
         #expect(runs.tints.map { String(decoding: utf16[$0.range], as: UTF16.self) } == ["2"])
         #expect(runs.colors.contains { String(decoding: utf16[$0.range], as: UTF16.self) == "let" })
-        #expect(CodeStyle.diffRow(line, gutter: .old, digits: 2, spans: [], dark: false).string.hasPrefix("   + "))
     }
 
-    @Test("the gutter pinned over sideways-scrolled code is the row's own numbers and sign, as wide as the columns before its code")
-    func diffGutter() {
-        let line = UnifiedLine(id: 0, kind: .deleted, old: 7, text: "x")
-        for gutter in [CodeStyle.Gutter.both, .old, .new, .one] {
-            var runs = LineRuns()
-            CodeStyle.diffGutter(line, gutter: gutter, digits: 3, dark: false, into: &runs)
-            #expect(runs.string.count == CodeStyle.diffCodeStart(gutter, digits: 3))
-            #expect(CodeStyle.diffRow(line, gutter: gutter, digits: 3, spans: [], dark: false).string == runs.string + "x")
+    @Test("a row's number is the new line's, or the old one's for a deletion, and carries a sign only when colour can't be relied on")
+    func diffNumber() {
+        let added = UnifiedLine(id: 0, kind: .added, new: 12, text: "x")
+        let deleted = UnifiedLine(id: 1, kind: .deleted, old: 7, text: "y")
+        func number(_ line: UnifiedLine, _ gutter: CodeStyle.Gutter = .one, signs: Bool = false) -> String {
+            CodeStyle.diffNumber(line, gutter: gutter, digits: 3, signs: signs, dark: false).string
         }
+        #expect(number(added) == " 12")
+        #expect(number(deleted) == "  7")
+        #expect(number(added, .old) == "   ")
+        #expect(number(added, signs: true) == " 12+" && number(deleted, signs: true) == "  7−")
     }
 
     @Test("a drawn line is as wide as its text and puts a word's tint over that word")
@@ -112,15 +113,14 @@ struct CodeRowsTests {
         #expect(rows.first(of: 2) == 2 && rows.rows(of: 2) == 2..<3)
     }
 
-    @Test("a fold row sits ahead of its line, which keeps its own row and number")
+    @Test("a hunk header takes two rows for the lines folded above it, and none without any")
     func folds() {
-        let rows = CodeRows(lineCount: 3, foldedBefore: [2])
-        #expect(rows.count == 4)
-        #expect(rows[2].fold && rows[2].line == 2 && !rows[2].first)
-        #expect(rows[3] == CodeRows.Row(line: 2, range: nil) && rows[3].first)
-        #expect(rows.first(of: 2) == 2)
-        let wrapped = CodeRows(["a", "b"], columns: 4, foldedBefore: [1])
-        #expect(wrapped.count == 3 && wrapped[1].fold)
+        let rows = CodeRows(lineCount: 4, hunks: [0: false, 2: true])
+        #expect((0..<rows.count).map { rows[$0].line } == [1, 2, 2, 3])
+        #expect(rows[1].fold && rows[2].fold && !rows[1].first && rows[3].first)
+        #expect(rows.first(of: 3) == 3)
+        let wrapped = CodeRows(["", "a", "", "b"], columns: 4, hunks: [0: false, 2: true])
+        #expect((0..<wrapped.count).map { wrapped[$0].line } == [1, 2, 2, 3])
     }
 
     @Test("a wrapped line breaks after the last space that fits")
@@ -157,6 +157,16 @@ struct CodeRowsTests {
         #expect(rows.count == 27)
         #expect(rows[25].range == 1000..<1024)
         #expect(rows[26].more)
+    }
+
+    @Test("a hanging line's later rows sit two columns in from its own indent, and are cut to the room left")
+    func hanging() {
+        let text = "  let total = price"
+        let rows = CodeRows([text], columns: 12, hangs: true)
+        #expect(pieces(text, rows) == ["  let total ", "= price"])
+        #expect((0..<rows.count).map { rows[$0].indent } == [0, 4])
+        let long = CodeRows(["abcdefghijklmnop"], columns: 6, hangs: true)
+        #expect(pieces("abcdefghijklmnop", long) == ["abcdef", "ghij", "klmn", "op"])
     }
 
     @Test("wide characters take two columns")
@@ -255,6 +265,18 @@ struct LinePickTests {
         #expect(seen == [6...8, 6...9, 5...6])
     }
 
+    @Test("a tap picks a line, a second stretches the pick either way within its hunk, and one on the pick clears it")
+    func tapping() {
+        let lines = [UnifiedLine.Kind.hunk, .context, .added, .added, .context, .hunk, .context].enumerated().map { UnifiedLine(id: $0.offset, kind: $0.element, text: "x") }
+        let one = LinePick.tapped(2, nil, in: lines)
+        #expect(one?.lines == 2...2)
+        let down = LinePick.tapped(4, one, in: lines)
+        #expect(down?.lines == 2...4)
+        #expect(LinePick.tapped(1, down, in: lines)?.lines == 1...4)
+        #expect(LinePick.tapped(3, down, in: lines) == nil)
+        #expect(LinePick.tapped(6, down, in: lines)?.lines == 6...6)
+    }
+
     @Test("in a diff a pick stops at the edge of its hunk")
     func hunk() {
         var pick = LinePick(1)
@@ -304,29 +326,11 @@ struct LinePickTests {
 
 @Suite("Wrapped rows")
 struct WrappedRowTests {
-    @Test("a wrapped diff on a narrow screen keeps both numbers unless its lines all sit on one side")
-    func gutterChoice() {
-        let edit = [UnifiedLine(id: 0, kind: .deleted, old: 7, text: "y"), UnifiedLine(id: 1, kind: .added, new: 7, text: "x")]
-        let created = [UnifiedLine(id: 0, kind: .added, new: 1, text: "x")]
-        #expect(DiffView.gutter(wraps: true, width: 393, twoSided: DiffView.twoSided(edit)) == .both)
-        #expect(DiffView.gutter(wraps: true, width: 393, twoSided: DiffView.twoSided(created)) == .one)
-        #expect(DiffView.gutter(wraps: false, width: 393, twoSided: false) == .both)
-        #expect(DiffView.gutter(wraps: true, width: 1024, twoSided: false) == .both)
-    }
-
-    @Test("a one-number gutter shows the new line's, or the old one's for a deletion")
-    func oneNumber() {
-        let added = UnifiedLine(id: 0, kind: .added, new: 12, text: "x")
-        let deleted = UnifiedLine(id: 1, kind: .deleted, old: 7, text: "y")
-        #expect(CodeStyle.diffRow(added, gutter: .one, digits: 3, spans: [], dark: false).string == " 12 + x")
-        #expect(CodeStyle.diffRow(deleted, gutter: .one, digits: 3, spans: [], dark: false).string == "  7 − y")
-    }
-
-    @Test("a wrapped diff line's later rows leave the gutter blank, and only the last shows the Mac's cut")
+    @Test("only a wrapped diff line's last row shows the Mac's cut")
     func diffPieces() {
         let line = UnifiedLine(id: 0, kind: .added, new: 12, text: "abcdef", cut: true)
-        #expect(CodeStyle.diffRow(line, gutter: .one, digits: 2, spans: [], dark: false, part: 0..<3).string == "12 + abc")
-        #expect(CodeStyle.diffRow(line, gutter: .one, digits: 2, spans: [], dark: false, part: 3..<6).string == "     def …")
+        #expect(CodeStyle.diffRow(line, spans: [], dark: false, part: 0..<3).string == "abc")
+        #expect(CodeStyle.diffRow(line, spans: [], dark: false, part: 3..<6).string == "def …")
     }
 
     @Test("a wrapped source line keeps the gutter's width on its later rows but not its number")
@@ -363,21 +367,31 @@ struct DiffTargetTests {
 
 @Suite("Diff folds")
 struct DiffFoldTests {
+    @Test("only a new or deleted file is one-sided")
+    func oneSided() {
+        func lines(_ kinds: UnifiedLine.Kind...) -> [UnifiedLine] { kinds.enumerated().map { UnifiedLine(id: $0.offset, kind: $0.element, text: "x") } }
+        #expect(DiffView.oneSided(lines(.hunk, .added, .added)))
+        #expect(DiffView.oneSided(lines(.hunk, .deleted)))
+        #expect(!DiffView.oneSided(lines(.hunk, .context, .added)))
+        #expect(!DiffView.oneSided(lines(.hunk, .deleted, .added)))
+    }
+
     private func document(_ rows: [Wire.DiffRow]) -> DiffDocument {
         DiffDocument(GitDiff(tree: "/r", path: "a.ts", language: "typescript", added: 1, removed: 0, lines: rows))
     }
 
-    @Test("unchanged lines between two hunks fold ahead of the second; the first and a hunk that follows on has none")
+    @Test("unchanged lines above a hunk fold, the first one's too; a hunk that follows on has none")
     func between() {
         let apart = document([
             Wire.DiffRow(k: .hunk, t: "@@ -12,2 +12,3 @@"), Wire.DiffRow(k: .context, o: 12, n: 12, t: "a"), Wire.DiffRow(k: .added, n: 13, t: "b"),
             Wire.DiffRow(k: .hunk, t: "@@ -40,1 +41,1 @@"), Wire.DiffRow(k: .context, o: 40, n: 41, t: "c"),
         ])
-        #expect(DiffView.folds(apart) == [3])
+        #expect(DiffView.hunks(apart) == [0: true, 3: true])
+        #expect(DiffView.pairs(apart).compactMap(\.left) == [0, 0, 1, 3, 3, 4], "a fold takes two rows side by side too")
         let adjacent = document([
             Wire.DiffRow(k: .hunk, t: "@@ -1,1 +1,2 @@"), Wire.DiffRow(k: .context, o: 1, n: 1, t: "a"), Wire.DiffRow(k: .added, n: 2, t: "b"),
             Wire.DiffRow(k: .hunk, t: "@@ -2,1 +3,1 @@"), Wire.DiffRow(k: .context, o: 2, n: 3, t: "c"),
         ])
-        #expect(DiffView.folds(adjacent).isEmpty)
+        #expect(DiffView.hunks(adjacent) == [0: false, 3: false])
     }
 }

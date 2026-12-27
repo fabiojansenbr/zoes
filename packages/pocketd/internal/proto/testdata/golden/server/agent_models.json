@@ -1,0 +1,20 @@
+{
+  "type": "agent.models",
+  "id": "m1",
+  "provider": "claude",
+  "models": [
+    {
+      "value": "opus",
+      "name": "Opus 5.5",
+      "resolved": "claude-opus-5-5"
+    },
+    {
+      "value": "claude-opus-4-8",
+      "name": "Opus 4.8",
+      "older": true
+    },
+    {
+      "value": "haiku"
+    }
+  ]
+}

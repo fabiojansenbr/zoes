@@ -173,6 +173,10 @@ pub struct ListScrollEvent {
 
     /// Whether the list is currently in follow-tail mode (auto-scrolling to end).
     pub is_following_tail: bool,
+
+    /// Whether the scroll left the list at its end: scrolled as far down as it goes, or too short to scroll. A list
+    /// aligned to the top keeps a scroll anchor there, so `is_scrolled` can't tell.
+    pub is_at_end: bool,
 }
 
 /// The sizing behavior to apply during layout.
@@ -1042,6 +1046,7 @@ impl StateInner {
                         self.follow_state,
                         FollowState::Tail { is_following: true }
                     ),
+                    is_at_end: new_scroll_top >= scroll_max,
                 },
                 window,
                 cx,

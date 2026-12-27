@@ -1,0 +1,13 @@
+name: Set up mbx
+description: Install mr boxington (mbx) and restore the desktop workspace's build cache, which only a push to main saves.
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+      with:
+        version: 2.6.0
+        working-directory: packages/desktop
+        # Off by default on macOS, and without it mbx keeps no incremental state for the app itself.
+        cache-links: 'true'
+        save-on-workflow-dispatch: 'true'

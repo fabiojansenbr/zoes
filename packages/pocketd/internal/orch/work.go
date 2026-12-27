@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"path"
 	"slices"
 	"strings"
 
-	"pocketd/internal/bots"
 	"pocketd/internal/proto"
 )
 
@@ -19,6 +19,15 @@ import (
 const workerItems = ` FROM items WHERE session_id = ? AND parent_tool = '' AND ts BETWEEN ? AND ?
  AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_id = items.session_id AND d.task_id != ?
  AND d.created_at <= items.ts AND (d.settled_at = 0 OR d.settled_at >= items.ts))`
+
+// bounds is the time task t's own work lies in: from its creation to its settling.
+func bounds(t Delegation) (from, until int64) {
+	until = math.MaxInt64
+	if t.SettledAt > 0 {
+		until = t.SettledAt
+	}
+	return t.CreatedAt, until
+}
 
 // Work is what task t's child has been doing for it: its latest steps, how many came before them, and how many there
 // are. They are the child's task list, else the tools it ran itself.
@@ -144,16 +153,14 @@ func toolText(name string, d proto.ToolDetail) string {
 	return text
 }
 
-// Permission is the payload of a permission ask's Request. Rule is the command "always" saves for a bot, "" for none.
+// Permission is the payload of a permission ask's Request.
 type Permission struct {
 	Command string `json:"command"`
-	Rule    string `json:"rule,omitempty"`
 }
 
 // PermissionOf is what req asks to do: the command to run, else the tool's use in words.
 func PermissionOf(req proto.PermissionRequest) Permission {
-	rule, _ := bots.AllowRule(req.Detail.Command)
-	return Permission{cmp.Or(req.Detail.Command, toolText(req.ToolName, req.Detail)), rule}
+	return Permission{cmp.Or(req.Detail.Command, toolText(req.ToolName, req.Detail))}
 }
 
 // AskOf is the oldest permission session waits on, nil for none.
@@ -171,34 +178,4 @@ func (s *Store) AskOf(session string) *proto.WorkAsk {
 		return &proto.WorkAsk{RequestID: r.ID, AgentID: session, Command: p.Command}
 	}
 	return nil
-}
-
-// EndHandoff gives the item of hand-off task in session, a chat no longer running, the state the hand-off came to.
-func (s *Store) EndHandoff(session, task, state string) error {
-	return s.Tx(func(tx *Tx) error {
-		var epoch int64
-		var body []byte
-		err := tx.QueryRow(`SELECT epoch, body FROM items WHERE session_id = ? AND kind = 'handoff' AND json_extract(CAST(body AS TEXT), '$.taskId') = ?`, session, task).Scan(&epoch, &body)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		var it proto.Item
-		if err == nil {
-			err = json.Unmarshal(body, &it)
-		}
-		if err != nil || it.Handoff.State == state {
-			return err
-		}
-		it.Handoff.State = state
-		return putItem(tx, session, epoch, it)
-	})
-}
-
-// DropAsks marks the asks pocketd left open when it last stopped as gone: nothing waits for their answer any more.
-// Those of a linked host (a tagged id) may still wait there.
-func (s *Store) DropAsks() error {
-	_, err := s.db.Exec(`UPDATE items SET body = json_remove(json_set(CAST(body AS TEXT), '$.answer', '` + proto.AnswerGone + `'), '$.of')
-		WHERE kind = 'ask' AND session_id NOT LIKE '%/%'
-		AND json_extract(CAST(body AS TEXT), '$.answer') IS NULL`)
-	return err
 }

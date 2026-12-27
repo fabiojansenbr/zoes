@@ -9,15 +9,10 @@ public struct MacSwitchMenu: View {
     }
 
     public var body: some View {
+        MenuChoice("All machines", icon: Icon.machines.image(size: 17), picked: macSwitch.allMachines, pick: macSwitch.selectAll)
+        Divider()
         ForEach(macSwitch.macs) { mac in
-            Button { macSwitch.select(mac.id) } label: {
-                Label {
-                    Text(mac.name)
-                    Text(mac.detail)
-                } icon: {
-                    (mac.current ? Icon.check : Icon.laptop).image(size: 17)
-                }
-            }
+            MenuChoice(mac.name, detail: mac.detail, icon: Icon.laptop.image(size: 17), picked: mac.current) { macSwitch.select(mac.id) }
         }
         Divider()
         Button("Pair another machine", systemImage: Icon.plus.systemName, action: macSwitch.pair)

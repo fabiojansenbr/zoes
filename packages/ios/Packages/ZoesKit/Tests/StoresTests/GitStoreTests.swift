@@ -117,8 +117,9 @@ struct GitStoreTests {
         let c = store.compare(Sample.tree, against: "main")
         c.take(GitCompare(tree: Sample.tree, against: "main", totals: totals, files: [files[2]]), cursor: 5, generation: c.generation)
         #expect(c.files.count == 2 && c.nextCursor == 2)
+        c.error = "offline"
         c.take(GitCompare(tree: Sample.tree, against: "main", totals: totals, files: [files[2]]), cursor: 2, generation: c.generation)
-        #expect(c.files == files && c.nextCursor == nil && c.totals == totals)
+        #expect(c.files == files && c.nextCursor == nil && c.totals == totals && c.error == nil)
         #expect(store.compare(Sample.tree, against: "dev").files.isEmpty)
     }
 

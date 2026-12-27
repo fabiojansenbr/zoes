@@ -20,6 +20,15 @@ struct PadSidebar: View {
 
     var body: some View {
         List(selection: $selection) {
+            let all = PadRoot.Item.allMachines
+            SidebarRow("All machines", selected: selection == all) {
+                Icon.machines.image(size: 16)
+            } trailing: {
+                let count = app.sessionHosts.reduce(0) { $0 + $1.sessions.upNext.count }
+                if count > 0 { SidebarCount(count) }
+            }
+            .sidebarListRow(selected: selection == all, indent: Space.m)
+            .tag(all)
             ForEach(app.hosts) { host in
                 Section {
                     // A row, as a section header adds 24pt the sidebar has no way to take back.
@@ -45,7 +54,7 @@ struct PadSidebar: View {
             .toolbar { leadingTitle }
         #endif
         .navigationTitle("Zoes")
-        .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+        .navigationSplitViewColumnWidth(min: 240, ideal: 300)
         .onGeometryChange(for: Bool.self) { $0.size.width < 240 } action: { narrow = $0 }
         .onChange(of: macId, initial: true) { if let macId { folds.openMacs.insert(macId) } }
         .safeAreaInset(edge: .bottom, spacing: 0) { settings }
@@ -58,7 +67,7 @@ struct PadSidebar: View {
 
     @ViewBuilder
     private func rows(_ host: HostModel) -> some View {
-        let sessions = PadRoot.Item(tab: .sessions, mac: host.id)
+        let sessions = PadRoot.Item.sessions(mac: host.id)
         SidebarRow("Sessions", selected: sessions == selection) {
             Icon.sessions.image(size: 16)
         } trailing: {
@@ -67,7 +76,7 @@ struct PadSidebar: View {
         .sidebarListRow(selected: sessions == selection, indent: Self.indent)
         .tag(sessions)
         TreeSidebar(host: host, selected: selection, folded: $folds.foldedProjects, projectIndent: Self.indent, treeIndent: narrow ? 40 : 48) {
-            PadRoot.Item(tab: .sessions, mac: host.id, tree: $0)
+            PadRoot.Item.sessions(mac: host.id, tree: $0)
         }
     }
 
@@ -81,7 +90,8 @@ struct PadSidebar: View {
                 HStack(spacing: Space.s) {
                     Icon.laptop.image(size: 16).foregroundStyle(Palette.text3.color)
                     HStack(spacing: narrow ? 6 : Space.s) {
-                        Text(host.name).font(Typography.body.bold()).foregroundStyle(Palette.text.color).lineLimit(1)
+                        Text(host.name).font(Typography.body.bold()).foregroundStyle(Palette.text.color)
+                            .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
                         LinkDot(reach.tone)
                     }
                     Spacer(minLength: 0)
@@ -89,13 +99,13 @@ struct PadSidebar: View {
                         if reach == .online {
                             if host.sessions.needsYouCount > 0 { SidebarCount(host.sessions.needsYouCount) }
                         } else if reach != .connecting {
-                            Text(reach == .reconnecting ? reach.label : "Offline").font(Typography.footnote).foregroundStyle(Palette.text3.color).lineLimit(1)
+                            Text(reach == .reconnecting ? "Retrying" : "Offline").font(Typography.footnote).foregroundStyle(Palette.text3.color).lineLimit(1)
                         }
                     }
                     SidebarChevron(open: isOpen)
                 }
                 .padding(.horizontal, Space.m)
-                .frame(height: 40)
+                .frame(minHeight: HitTarget.minimum)
                 .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 .contentShape(Rectangle())
             }
@@ -109,7 +119,7 @@ struct PadSidebar: View {
     }
 
     private var settings: some View {
-        let item = PadRoot.Item(tab: .settings, mac: nil)
+        let item = PadRoot.Item.settings
         let selected = item == selection
         return VStack(spacing: Space.s) {
             Rectangle().fill(Palette.line.color).frame(height: Border.width)
@@ -120,7 +130,7 @@ struct PadSidebar: View {
                     EmptyView()
                 }
                 .padding(.horizontal, Space.m)
-                .frame(height: 36)
+                .frame(minHeight: HitTarget.minimum)
                 .background((selected ? Palette.accentBackground : Palette.fill2).color, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 .contentShape(Rectangle())
             }

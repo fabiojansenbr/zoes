@@ -4,7 +4,7 @@ use crate::checkpoints;
 use crate::hosts;
 use crate::ids::{
     BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, MOVE, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id,
-    boat_id, cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id,
+    boat_id, cloud_id, delete_id, host_id, inspect_id, prompt_id, queue_id, registry_id, request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -14,8 +14,6 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
-
-mod bots;
 
 /// A reply to a permission ask. pocketd interrupts the turn on a deny.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -131,23 +129,6 @@ impl Outbox {
     pub fn prompt_queued(&self, agent_id: &str, text: &str) -> String {
         let id = prompt_id();
         self.send(json!({"type": "agent.prompt", "id": id, "agentId": agent_id, "text": text, "queue": true}));
-        id
-    }
-
-    /// Prompts a bot's home chat with what the owner's message replies to, as `(agent, item)`, and the files sent with it.
-    pub fn prompt_bot(&self, agent_id: &str, text: &str, queue: bool, reply_to: Option<(&str, &str)>, files: &[String]) -> String {
-        let id = prompt_id();
-        let mut m = json!({"type": "agent.prompt", "id": id, "agentId": agent_id, "text": text});
-        if queue {
-            m["queue"] = json!(true);
-        }
-        if let Some((agent, item)) = reply_to {
-            m["replyTo"] = json!({"agentId": agent, "itemId": item});
-        }
-        if !files.is_empty() {
-            m["files"] = json!(files);
-        }
-        self.send(m);
         id
     }
 
@@ -280,7 +261,7 @@ impl Outbox {
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": decision}));
     }
 
-    /// Allows the ask with the allow variant `option` it offered, as a bot's "bot-always".
+    /// Allows the ask with the allow variant `option` it offered.
     pub fn allow_with(&self, request_id: &str, option: &str) {
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": "allow", "option": option}));
     }
@@ -585,19 +566,6 @@ impl Outbox {
         self.boat(json!({"type": "host.sleep", "hostId": host_id}))
     }
 
-    /// Answered with the URL to authorize `provider`'s own login on `host_id`.
-    pub fn host_agent_login(&self, host_id: &str, provider: &str) -> String {
-        let id = login_id();
-        self.send(json!({"type": "host.agent_login", "id": id, "hostId": host_id, "provider": provider}));
-        id
-    }
-
-    pub fn host_agent_login_cancel(&self, host_id: &str) -> String {
-        let id = login_id();
-        self.send(json!({"type": "host.agent_login.cancel", "id": id, "hostId": host_id}));
-        id
-    }
-
     fn boat(&self, mut m: Value) -> String {
         let id = boat_id();
         m["id"] = id.clone().into();
@@ -617,48 +585,8 @@ impl Outbox {
         id
     }
 
-    pub fn cloud_route(&self, ask: &crate::cloud::relay::RouteAsk) -> String {
-        let id = cloud_id(crate::cloud::Verb::Route);
-        let route = match ask.route {
-            crate::cloud::Route::Network => "network",
-            crate::cloud::Route::Relay => "relay",
-        };
-        let mut m = json!({"type": "cloud.route", "id": id, "hostId": ask.host, "route": route});
-        if let Some(from) = &ask.from {
-            m["from"] = from.as_str().into();
-        }
-        self.send(m);
-        id
-    }
-
     fn send(&self, m: Value) {
         let _ = self.0.send(m);
-    }
-}
-
-/// A create sent to pocketd, one at a time, and the failure it answered with until the next send.
-#[derive(Default)]
-pub struct CreateReply {
-    pending: Option<String>,
-    pub error: Option<(String, String)>,
-}
-
-impl CreateReply {
-    pub fn waiting(&self) -> bool {
-        self.pending.is_some()
-    }
-
-    pub fn sent(&mut self, request: String) {
-        (self.pending, self.error) = (Some(request), None);
-    }
-
-    /// Whether `request` was the one sent.
-    pub fn answer(&mut self, request: &str, error: Option<(String, String)>) -> bool {
-        if self.pending.as_deref() != Some(request) {
-            return false;
-        }
-        (self.pending, self.error) = (None, error);
-        true
     }
 }
 
@@ -745,10 +673,7 @@ mod tests {
             base: String::new(),
             model: String::new(),
             effort: String::new(),
-            bot_id: String::new(),
             time_zone: String::new(),
-            results_to: String::new(),
-            only_when_found: false,
         };
         out.automation_save(draft);
         out.automation_enable("au1", false);
@@ -862,16 +787,6 @@ mod tests {
             }),
             without_id(golden!("client/agent_prompt.json"))
         );
-    }
-
-    #[test]
-    fn a_prompt_to_a_bot_carries_what_it_replies_to_and_its_files_as_the_golden_does() {
-        let files = ["f4k2".to_string()];
-        assert_eq!(
-            sent_but_id(|o| _ = o.prompt_bot("a1", "Why that one?", false, Some(("a0", "i4")), &files)),
-            without_id(golden!("client/agent_prompt_bot.json"))
-        );
-        assert_eq!(sent_but_id(|o| _ = o.prompt_bot("a1", "hi", false, None, &[])), without_id(golden!("client/agent_prompt.json")));
     }
 
     #[test]

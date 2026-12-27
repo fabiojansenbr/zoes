@@ -56,13 +56,11 @@ public struct Ranked: Hashable, Sendable {
 public enum Order {
     /// The sessions that want a look, in the order to handle them: Needs you, then Failed, then Done, each oldest status change first.
     public static func upNext(_ sessions: [Ranked]) -> [String] {
-        sessions.filter(\.status.wantsLook)
-            .sorted { a, b in
-                if a.status != b.status { return a.status < b.status }
-                if a.updatedAt != b.updatedAt { return a.updatedAt < b.updatedAt }
-                return a.id < b.id
-            }
-            .map(\.id)
+        sessions.filter(\.status.wantsLook).sorted(by: upNextFirst).map(\.id)
+    }
+
+    package static func upNextFirst(_ a: Ranked, _ b: Ranked) -> Bool {
+        (a.status, a.updatedAt, a.id) < (b.status, b.updatedAt, b.id)
     }
 
     /// Every session, newest first.

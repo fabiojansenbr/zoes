@@ -52,7 +52,7 @@ fn needs_action(status: Status) -> bool {
 
 impl Desktop {
     pub(super) fn topics(&self, project: &str, cards: &[Card]) -> Vec<Topic> {
-        if !self.by_recency() || cards.is_empty() {
+        if self.has_rail() || cards.is_empty() {
             return Vec::new();
         }
         let now = now_ms();

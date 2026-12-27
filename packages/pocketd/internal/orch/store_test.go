@@ -1,9 +1,11 @@
 package orch
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -84,6 +86,21 @@ func TestPruneDropsWhatAClosedSessionOwnsFifteenDaysAfterItClosed(t *testing.T) 
 				t.Errorf("%s rows of a session closed 16 days ago = %d", c.table, n)
 			}
 		})
+	}
+}
+
+func TestPruneKeepsAClosedChatABotHadAsItsHome(t *testing.T) {
+	s := openTest(t)
+	now := time.Now()
+	execAll(t, s,
+		`INSERT INTO sessions (id, bot_id, closed_at) VALUES ('home', 'bot_a', `+itoa(now.Add(-ClosedKept-time.Hour).UnixMilli())+`)`,
+		`INSERT INTO items (session_id, item_id, seq, epoch, kind, body, ts) VALUES ('home', 'i1', 1, 1, 'user', '{}', 1)`,
+	)
+	if err := s.Prune(now); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(s, `SELECT COUNT(*) FROM items WHERE session_id = 'home'`); n != 1 {
+		t.Fatal("a chat a bot had as its Home was dropped")
 	}
 }
 
@@ -266,31 +283,134 @@ func TestAStoreFromBeforeKeepsTheNewestSearchRowOfAnItemWrittenTwice(t *testing.
 	}
 }
 
-func TestPruneKeepsABotsHomeChatUntilTheBotIsDeleted(t *testing.T) {
+func TestUpgradingEndsTheWorkBotsLeftWaitingAndLeavesOtherWorkAlone(t *testing.T) {
 	s := openTest(t)
-	now := time.Now()
-	old := now.Add(-ClosedKept - time.Hour).UnixMilli()
 	execAll(t, s,
-		`INSERT INTO sessions (id, created_at, closed_at) VALUES ('home', 1, `+itoa(old)+`)`,
-		`INSERT INTO items (session_id, item_id, seq, epoch, kind, body, ts) VALUES ('home', 'i1', 1, 1, 'user', '{}', 1)`,
+		`DELETE FROM schema_version WHERE version > 21`,
+		`INSERT INTO delegations (task_id, parent_id, child_id, isolation, status, awaits_start, created_at) VALUES
+			('start', 'home', '', 'worktree', 'queued', 1, 1), ('handoff', 'home', 'chat', 'home', 'working', 0, 1),
+			('slot', 'own', '', 'worktree', 'queued', 0, 1), ('done', 'home', 'chat', 'home', 'completed', 0, 1),
+			('worked', 'own', 'worker', 'worktree', 'completed', 0, 1)`,
+		`INSERT INTO queue (id, session_id, text, origin, ord, state, created_at) VALUES
+			('q1', 'home', 'x', 'handoff', 1, 'pending', 1), ('q2', 'home', 'x', 'ticket', 2, 'held', 1), ('q3', 'own', 'x', 'wake', 1, 'pending', 1)`,
+		`INSERT INTO queue (id, session_id, text, origin, ord, state, refs, sender, created_at) VALUES
+			('q4', 'home', 'x', 'wake', 3, 'held', '["t1","paused"]', 'worker', 1), ('q5', 'home', 'x', 'user', 4, 'held', '["paused"]', '', 1),
+			('q6', 'own', 'x', 'user', 2, 'held', '["cut"]', 'other', 1), ('q7', 'own', 'x', 'wake', 3, 'held', '', 'other', 1)`,
+		`INSERT INTO outbox (session_id, kind, payload, created_at) VALUES ('home', 'handoff.home', '{}', 1), ('own', 'turn.start', '{}', 1)`,
+		`INSERT INTO outbox (session_id, kind, payload, state, created_at) VALUES ('home', 'turn.start', '{"origin":"handoff"}', 'pending', 1),
+			('home', 'turn.start', '{"origin":"ticket"}', 'running', 1), ('own', 'turn.start', '{"origin":"wake"}', 'running', 1)`,
 	)
-	if err := s.MarkHome("home", "bot_a", 1); err != nil {
+	if err := sqlmigrate.Run(s.db, migrations); err != nil {
 		t.Fatal(err)
 	}
-	kept := func() int { return countRows(s, `SELECT COUNT(*) FROM items WHERE session_id = 'home'`) }
-	if err := s.Prune(now); err != nil {
+	for q, want := range map[string]int{
+		`SELECT COUNT(*) FROM delegations WHERE task_id IN ('start', 'handoff') AND status = 'cancelled' AND delivery = 'disposed' AND settled_at > 0`: 2,
+		`SELECT COUNT(*) FROM delegations WHERE task_id = 'slot' AND status = 'queued' AND delivery = 'none'`:                                          1,
+		`SELECT COUNT(*) FROM delegations WHERE task_id = 'done' AND status = 'completed' AND settled_at = 0`:                                          1,
+		`SELECT COUNT(*) FROM delegations WHERE child_id = 'chat'`:                                                                                     0,
+		`SELECT COUNT(*) FROM delegations WHERE task_id = 'worked' AND child_id = 'worker'`:                                                            1,
+		`SELECT COUNT(*) FROM queue WHERE id IN ('q1', 'q2', 'q4') AND state = 'cancelled'`:                                                            3,
+		`SELECT COUNT(*) FROM queue WHERE id IN ('q5', 'q6', 'q7') AND state = 'held'`:                                                                 3,
+		`SELECT COUNT(*) FROM queue WHERE id = 'q3' AND state = 'pending'`:                                                                             1,
+		`SELECT COUNT(*) FROM outbox WHERE kind = 'handoff.home' AND state = 'failed'`:                                                                 1,
+		`SELECT COUNT(*) FROM outbox WHERE session_id = 'home' AND kind = 'turn.start' AND state = 'failed'`:                                           2,
+		`SELECT COUNT(*) FROM outbox WHERE session_id = 'own' AND kind = 'turn.start' AND state IN ('pending', 'running')`:                             2,
+	} {
+		if n := countRows(s, q); n != want {
+			t.Errorf("%s = %d, want %d", q, n, want)
+		}
+	}
+}
+
+func TestWhatASessionAskedForAndNotStartedIsCancelledAndNeverLaunched(t *testing.T) {
+	s := openTest(t)
+	launch := `('launch:%[1]s', '` + EffLaunch + `', '{"taskId":"%[1]s","parent":"%[2]s"}', '` + CmdDelegateStarted + `', '` + CmdDelegateFailed + `', 1)`
+	execAll(t, s,
+		`INSERT INTO delegations (task_id, parent_id, child_id, agent, brief, access, status, created_at) VALUES
+			('waits', 'home', '', 'claude', 'ship it', 'auto', 'queued', 1), ('starts', 'home', '', 'claude', 'ship it', 'auto', 'starting', 1),
+			('runs', 'home', 'worker', 'claude', 'ship it', 'auto', 'working', 1), ('mine', 'own', '', 'claude', 'ship it', 'auto', 'starting', 1)`,
+		`INSERT INTO outbox (session_id, kind, payload, then_cmd, else_cmd, created_at) VALUES `+fmt.Sprintf(launch, "starts", "home")+`, `+fmt.Sprintf(launch, "mine", "own"),
+	)
+	for _, id := range []string{"home", "own"} {
+		putSession(t, s, Session{ID: id, Agent: "claude", Access: "auto", Status: "working", Project: "proj", Cwd: "/r"})
+	}
+
+	if err := s.CancelUnstarted([]string{"home"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if kept() != 1 {
-		t.Fatal("a bot's Home chat was dropped")
+
+	if n := countRows(s, `SELECT COUNT(*) FROM delegations WHERE task_id = 'runs' AND status = 'working'`); n != 1 {
+		t.Fatal("the task that had started was cancelled too")
 	}
-	if err := s.ForgetBot("bot_a"); err != nil {
+	f := &fakeEffector{result: func(Effect) (map[string]any, error) { return map[string]any{"childId": "kid"}, nil }}
+	e := NewEngine(s, f)
+	e.Agent = agents
+	if err := e.Recover(); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Prune(now); err != nil {
+	if _, err := e.Dispatch(Command{Kind: CmdDelegatePump, Session: "home"}); err != nil {
 		t.Fatal(err)
 	}
-	if kept() != 0 {
-		t.Fatal("a deleted bot's chat was kept past retention")
+	waitFor(t, func() bool {
+		return countRows(s, `SELECT COUNT(*) FROM delegations WHERE task_id = 'mine' AND status = 'working' AND child_id = 'kid'`) == 1
+	})
+	if ran := f.kinds(); slices.Contains(ran, EffLaunch+"@launch:waits") || slices.Contains(ran, EffLaunch+"@launch:starts") {
+		t.Fatalf("a cancelled task was launched: %v", ran)
+	}
+	if n := countRows(s, `SELECT COUNT(*) FROM delegations WHERE task_id IN ('waits', 'starts') AND status = 'cancelled' AND delivery = 'disposed' AND settled_at > 0`); n != 2 {
+		t.Fatalf("%d of the 2 tasks that had not started ended cancelled", n)
+	}
+}
+
+func TestUpgradingKeepsWhatItsOwnerTellsAHomeChatOutOfTheHandOffItAnswered(t *testing.T) {
+	s := openTest(t)
+	execAll(t, s,
+		`DELETE FROM schema_version WHERE version > 21`,
+		`INSERT INTO delegations (task_id, parent_id, child_id, isolation, status, summary, created_at) VALUES ('handed', 'p', 'chat', 'home', 'completed', 'Shipped', 1)`,
+	)
+	if err := sqlmigrate.Run(s.db, migrations); err != nil {
+		t.Fatal(err)
+	}
+	putSession(t, s, Session{ID: "p", Agent: "claude", Access: "auto", Status: "idle", Project: "proj", Cwd: "/r"})
+	putSession(t, s, Session{ID: "chat", Agent: "claude", Access: "ask", Status: "idle", Project: "proj", Cwd: "/r"})
+	e := NewEngine(s, &fakeEffector{result: func(e Effect) (map[string]any, error) {
+		if e.Kind == EffTurnStart {
+			return started()
+		}
+		return nil, nil
+	}})
+	e.Agent = agents
+	k := NewSink(s)
+	defer k.Close()
+	k.OnTurn = e.OnTurn
+	if _, err := e.Dispatch(NewCommand("m1", CmdMessageSend, "chat", SendPayload{Text: "Only for this chat"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		return countRows(s, `SELECT COUNT(*) FROM outbox WHERE session_id = 'chat' AND kind = '`+EffTurnStart+`' AND state = 'done'`) == 1
+	})
+	k.Summary(proto.AgentSummary{ID: "chat", Provider: "claude", Status: "working"})
+	k.Item("chat", 1, proto.Item{ID: "i1", Seq: 1, Kind: "assistant", Text: "A reply for its owner"})
+	k.Item("chat", 1, proto.Item{ID: "i2", Seq: 2, Kind: "result", OK: true})
+	k.Summary(proto.AgentSummary{ID: "chat", Provider: "claude", Status: "done"})
+	k.Flush()
+	time.Sleep(150 * time.Millisecond)
+	if ts, _ := s.Delegations(`parent_id = 'p'`); len(ts) != 1 || ts[0].Summary != "Shipped" {
+		t.Fatalf("what the chat was told reached the session that once handed it work: %+v", ts)
+	}
+}
+
+func TestATimelineLeavesOutTheKindsOlderVersionsStored(t *testing.T) {
+	s := openTest(t)
+	insert := `INSERT INTO items (session_id, item_id, seq, epoch, kind, body, ts) VALUES ('s', '%[1]s', %[2]d, 1, '%[1]s', '{"kind":"%[1]s","id":"%[1]s"}', 1)`
+	for i, kind := range []string{"user", "ask", "connector_request", "file", "handoff", "report", "assistant"} {
+		execAll(t, s, fmt.Sprintf(insert, kind, i+1))
+	}
+	items, err := s.Items("s")
+	if err != nil || len(items) != 2 || items[0].Kind != "user" || items[1].Kind != "assistant" {
+		t.Fatalf("%+v, %v", items, err)
+	}
+	if _, err := json.Marshal(items); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,0 +1,16 @@
+# A chat of long Markdown replies
+fixture chat
+env FIXTURE_CHAT=long-markdown
+chat
+wait 2000
+expect #table-*
+
+# at its end
+bench
+
+# scrolling back
+bench-scroll #pane:0 0 8
+expect #chat-jump
+
+# scrolling forward
+bench-scroll #pane:0 0 -6

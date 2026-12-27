@@ -38,12 +38,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 return true
             }
         #endif
-        Task {
-            let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
-            PushCenter.shared.granted(granted)
-            if granted { application.registerForRemoteNotifications() }
-        }
+        if !app.hosts.isEmpty { Task { await registerForNotifications() } }
         return true
+    }
+
+    func registerForNotifications() async {
+        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+        PushCenter.shared.granted(granted)
+        if granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

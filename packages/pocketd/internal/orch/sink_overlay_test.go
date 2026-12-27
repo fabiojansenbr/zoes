@@ -1,6 +1,7 @@
 package orch
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -87,12 +88,17 @@ func TestASummaryStaysOverlaidUntilItsTransactionCommits(t *testing.T) {
 	s := openTest(t)
 	k := NewSink(s)
 	defer k.Close()
-	release := held(t, s)
+	// Not held: a first summary reads before it writes, and SQLite fails that upgrade at once instead of waiting for
+	// the lock. Taking the only connection makes the write wait.
+	conn, err := s.DB().Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	k.Summary(proto.AgentSummary{ID: "a", Status: "working", CreatedAt: 1})
 	if len(k.unwritten()) != 1 {
 		t.Fatal("nothing pending")
 	}
-	release()
+	conn.Close()
 	k.Flush()
 	if len(k.unwritten()) != 0 {
 		t.Fatalf("pending %v after the commit", k.unwritten())

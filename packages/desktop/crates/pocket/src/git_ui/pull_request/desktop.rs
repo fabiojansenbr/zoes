@@ -12,7 +12,7 @@ use gpui_kit::*;
 use std::time::Instant;
 use theme::provider_name;
 use workspace::tree::PaneId;
-use workspace::{Doc, Panel};
+use workspace::{Doc, Panel, Tab};
 
 impl Desktop {
     /// Opens the panel on the Pull request side.
@@ -51,6 +51,12 @@ impl Desktop {
     pub(crate) fn sync_pr_side(&mut self, cx: &mut Context<Self>) {
         let frame = self.pr_frame(cx);
         self.pr.update(cx, |p, cx| p.set(frame, cx));
+    }
+
+    /// Whether the Pull request side on screen previews an image; one left open on a side no longer drawn covers nothing.
+    pub(crate) fn pr_previewing_image(&self, cx: &App) -> bool {
+        let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return false };
+        self.pr.read(cx).lightbox.is_some() && w.shown().into_iter().any(|(_, tab)| matches!(tab, Tab::Panel(Panel::PullRequest)))
     }
 
     pub(crate) fn shown_pr(&self, cx: &App) -> Option<(String, &Pr)> {

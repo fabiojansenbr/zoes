@@ -199,7 +199,7 @@ impl Page {
             return Err(super::control::TAKEN.into());
         }
         if !self.control_visible() {
-            return Err("Show the agent's browser tab first".into());
+            return Err(super::control::HIDDEN.into());
         }
         if self.page_loading() || !self.url().is_some_and(|s| origin(&s).is_some()) {
             return Err("The requested page isn't ready".into());

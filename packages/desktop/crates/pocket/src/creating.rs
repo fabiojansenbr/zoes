@@ -67,11 +67,16 @@ struct Line {
     note: String,
 }
 
-/// A worktree this window asked pocketd to make, from Send until its agent starts.
+/// A session this window asked pocketd to start, from Send until its agent starts.
 pub(crate) struct Create {
     pub(crate) request: String,
-    /// Where the worktree goes, until pocketd says where it went.
+    /// The tree its page shows over: where a new worktree goes, until pocketd says where it went, or the one it starts in.
     pub(crate) path: String,
+    /// The name of the tree it starts in, when that is there already.
+    starts_in: Option<String>,
+    /// Its session opens in a top tab of its own there.
+    pub(crate) top_tab: bool,
+    terminal: Option<String>,
     spec: Value,
     lines: Vec<Line>,
     at: usize,
@@ -81,7 +86,7 @@ pub(crate) struct Create {
     /// The agent pocketd started, once the create is done.
     agent: Option<String>,
     pub(crate) failed: Option<(String, String)>,
-    /// The worktree's terminal is on screen instead.
+    /// Its terminal is on screen instead.
     pub(crate) output: bool,
 }
 
@@ -95,7 +100,35 @@ impl Create {
             vec![Step::Prepare, Step::Agent]
         };
         let lines = steps.into_iter().map(|step| Line { step, took: None, note: String::new() }).collect();
-        Self { request, path, spec, lines, at: 0, started: now, step_started: now, ended: None, agent: None, failed: None, output: false }
+        Self {
+            request,
+            path,
+            starts_in: None,
+            top_tab: false,
+            terminal: None,
+            spec,
+            lines,
+            at: 0,
+            started: now,
+            step_started: now,
+            ended: None,
+            agent: None,
+            failed: None,
+            output: false,
+        }
+    }
+
+    /// `tree` is a Local's id or a folder's path.
+    pub(crate) fn in_place(request: String, tree: String, name: String, spec: Value, now: Instant) -> Self {
+        Self { starts_in: Some(name), ..Self::new(request, tree, spec, now) }
+    }
+
+    fn retried(&self, request: String, now: Instant) -> Self {
+        Self { starts_in: self.starts_in.clone(), top_tab: self.top_tab, ..Self::new(request, self.path.clone(), self.again(), now) }
+    }
+
+    pub(crate) fn is_in_place(&self) -> bool {
+        self.starts_in.is_some()
     }
 
     pub(crate) fn project(&self) -> &str {
@@ -103,7 +136,7 @@ impl Create {
     }
 
     pub(crate) fn name(&self) -> String {
-        basename(&self.path)
+        self.starts_in.clone().unwrap_or_else(|| basename(&self.path))
     }
 
     fn worktree(&self) -> git::Worktree {
@@ -201,7 +234,7 @@ impl Create {
         self.ended.unwrap_or(now) - self.started
     }
 
-    /// Whether git has made the worktree.
+    /// Whether git has made the worktree; one starting in place has none to wait for.
     pub(crate) fn made(&self) -> bool {
         self.lines.iter().position(|l| l.step == Step::Worktree).is_none_or(|w| self.at > w)
     }
@@ -209,7 +242,7 @@ impl Create {
     /// The spec a retry sends: once the worktree exists, asking for it again would fail as taken.
     pub(crate) fn again(&self) -> Value {
         let mut spec = self.spec.clone();
-        if self.made() {
+        if !self.is_in_place() && self.made() {
             spec["checkout"] = json!({"worktree": self.path});
         }
         spec
@@ -247,7 +280,6 @@ const FLIP_OUT: Duration = Duration::from_millis(200);
 const FLIP_BY: f32 = 10.;
 /// Reduced motion cross-fades the labels instead.
 const FADE: Duration = Duration::from_millis(150);
-const ZOE: ui::Look = ui::Look { acc: ui::Acc::None, body: ui::Body::Mint };
 const ZOE_SIZE: f32 = 106.;
 
 /// A part's opacity and how far it still sits below its place.
@@ -309,6 +341,7 @@ pub(crate) fn dock_in(since: Duration, reduce_motion: bool) -> Option<f32> {
 struct Arrival {
     at: Instant,
     prompt: String,
+    terminal: Option<String>,
 }
 
 pub(crate) enum CreatesEvent {
@@ -326,10 +359,6 @@ pub(crate) struct Creates {
     ticking: bool,
     /// The chats finished creates handed off to, by agent.
     arrivals: HashMap<String, Arrival>,
-    /// Prompts of sessions started in place, which have no create page, by request until pocketd makes their terminal.
-    asked: HashMap<String, String>,
-    /// Those prompts once pocketd made their terminal, by terminal: the agent is listed before it has the prompt.
-    opening: HashMap<String, Arrival>,
     /// The sky behind the page, and the one being drawn.
     sky: Option<(SkyKey, Arc<RenderImage>)>,
     drawing: Option<SkyKey>,
@@ -351,9 +380,15 @@ impl Creates {
         Some(self.list.remove(i))
     }
 
-    /// The create whose progress shows for worktree `tree`.
+    /// Adds `create`, in place of one that failed in the same tree.
+    pub(crate) fn add(&mut self, create: Create) {
+        self.list.retain(|c| c.failed.is_none() || c.path != create.path);
+        self.list.push(create);
+    }
+
+    /// The create whose progress shows for `tree`: the last one sent there.
     pub(crate) fn shown(&self, tree: &str) -> Option<&Create> {
-        self.list.iter().find(|c| c.path == tree && !c.output)
+        self.list.iter().rfind(|c| c.path == tree && !c.output)
     }
 
     pub(crate) fn show_progress(&mut self, tree: &str) {
@@ -362,10 +397,21 @@ impl Creates {
         }
     }
 
-    /// pocketd made this window's create in `cwd`; returns where the create expected it. `cwd` joins its project's
+    /// Whether `terminal` is a create's, still going or handed off: pocketd may list it only after the agent.
+    pub(crate) fn started_terminal(&self, terminal: &str) -> bool {
+        self.list.iter().map(|c| &c.terminal).chain(self.arrivals.values().map(|a| &a.terminal)).any(|t| t.as_deref() == Some(terminal))
+    }
+
+    pub(crate) fn made_terminal(&mut self, request: &str, terminal: String) {
+        if let Some(c) = self.get(request) {
+            c.terminal = Some(terminal);
+        }
+    }
+
+    /// pocketd made this window's new worktree in `cwd`; returns where the create expected it. `cwd` joins its project's
     /// `worktrees` now: the create's terminal arrives before git lists it, and would be taken for a project of its own.
     pub(crate) fn started(&mut self, request: &str, cwd: String, worktrees: &mut HashMap<String, Vec<git::Worktree>>) -> Option<String> {
-        let c = self.get(request)?;
+        let c = self.get(request).filter(|c| !c.is_in_place())?;
         let expected = std::mem::replace(&mut c.path, cwd);
         let listed = worktrees.entry(c.project().to_string()).or_default();
         if !listed.iter().any(|w| w.path == c.path) {
@@ -376,13 +422,13 @@ impl Creates {
 
     /// `listed`, then the worktrees of `project` being made that git doesn't list yet.
     pub(crate) fn trees(&self, project: &str, listed: &[git::Worktree]) -> Vec<git::Worktree> {
-        let making = self.list.iter().filter(|c| c.project() == project && !listed.iter().any(|w| w.path == c.path));
+        let making = self.list.iter().filter(|c| !c.is_in_place() && c.project() == project && !listed.iter().any(|w| w.path == c.path));
         listed.iter().cloned().chain(making.map(Create::worktree)).collect()
     }
 
-    /// `setups`, plus each running create keyed by its request.
+    /// `setups`, plus each worktree being made keyed by its create's request.
     pub(crate) fn setups(&self, setups: &HashMap<String, String>) -> HashMap<String, String> {
-        let running = self.list.iter().filter(|c| c.failed.is_none()).map(|c| (c.request.clone(), c.path.clone()));
+        let running = self.list.iter().filter(|c| !c.is_in_place() && c.failed.is_none()).map(|c| (c.request.clone(), c.path.clone()));
         setups.clone().into_iter().chain(running).collect()
     }
 
@@ -396,33 +442,18 @@ impl Creates {
         self.list = going;
         self.arrivals.retain(|_, a| now - a.at < FRESH);
         for c in &done {
-            self.arrivals.insert(c.agent.clone().unwrap_or_default(), Arrival { at: now, prompt: c.prompt().to_string() });
+            // Backdated past every rise, so a chat already on screen doesn't rise again.
+            let at = c.ended.filter(|_| c.output).unwrap_or(now);
+            self.arrivals.insert(c.agent.clone().unwrap_or_default(), Arrival { at, prompt: c.prompt().to_string(), terminal: c.terminal.clone() });
         }
         !done.is_empty()
     }
 
-    /// A session started in place sent `prompt`; its chat shows it on its way from when pocketd makes its terminal.
-    pub(crate) fn sent_in_place(&mut self, request: String, prompt: &str) {
-        if !prompt.is_empty() {
-            self.asked.insert(request, prompt.to_string());
-        }
-    }
-
-    pub(crate) fn made_terminal(&mut self, request: &str, terminal: String, now: Instant) {
-        self.opening.retain(|_, a| now - a.at < FRESH);
-        if let Some(prompt) = self.asked.remove(request) {
-            self.opening.insert(terminal, Arrival { at: now, prompt });
-        }
-    }
-
-    pub(crate) fn failed_in_place(&mut self, request: &str) {
-        self.asked.remove(request);
-    }
-
     /// The prompt to show on its way when `agent`'s chat in `terminal` first opens; not once the transcript should hold it, or it would never settle.
     pub(crate) fn unsent(&self, agent: &str, terminal: &str, now: Instant) -> Option<&str> {
-        let a = self.arrivals.get(agent).or_else(|| self.opening.get(terminal))?;
-        (!a.prompt.is_empty() && now - a.at < FRESH).then_some(a.prompt.as_str())
+        let starting = || self.list.iter().find(|c| c.terminal.as_deref() == Some(terminal)).map(|c| (c.prompt(), c.ended.unwrap_or(now)));
+        let (prompt, at) = self.arrivals.get(agent).map(|a| (a.prompt.as_str(), a.at)).or_else(starting)?;
+        (!prompt.is_empty() && now - at < FRESH).then_some(prompt)
     }
 
     /// How far `part` of `agent`'s chat has risen, while it still moves.
@@ -433,6 +464,13 @@ impl Creates {
     /// How far the pane of `agent`'s new chat has come in, while it still moves.
     pub(crate) fn docking(&self, agent: &str, now: Instant, reduce_motion: bool) -> Option<f32> {
         dock_in(now - self.arrivals.get(agent)?.at, reduce_motion)
+    }
+
+    /// Marks `request` failed; whether that still needs saying, as its page isn't `shown` and only a new worktree's row marks a failure.
+    pub(crate) fn fail(&mut self, request: &str, message: String, detail: String, shown: bool, now: Instant) -> bool {
+        let Some(c) = self.get(request) else { return true };
+        c.fail(message, detail, now);
+        c.is_in_place() && !shown
     }
 
     pub(crate) fn failed(&self, tree: &str) -> bool {
@@ -492,13 +530,14 @@ impl Render for Creates {
             None => el,
         };
         let zoe = match c.failed {
-            Some(_) => ui::mascot(ZOE, ZOE_SIZE, ui::Mood::Oops).into_any_element(),
-            None => ui::mascot::watching("create-zoe", ZOE, ZOE_SIZE, reduce).into_any_element(),
+            Some(_) => ui::mascot::oops(ZOE_SIZE).into_any_element(),
+            None => ui::mascot::watching("create-zoe", ZOE_SIZE, reduce).into_any_element(),
         };
         // The design's 128px box leaves room under Zoe that the tight crop drops.
         let zoe = rising(div().mb(px(27.)).child(zoe), TITLE);
         let title = div().text_size(px(24.)).font_weight(FontWeight(550.)).line_height(px(30.)).text_color(TEXT).child(
             match (&c.failed, c.made(), c.agent.is_some()) {
+                (None, ..) if c.is_in_place() => "Starting session",
                 (None, _, false) => "Creating worktree",
                 (None, _, true) => "Worktree ready",
                 (Some(_), false, _) => "Couldn't create worktree",
@@ -604,7 +643,7 @@ impl Render for Creates {
                     ui::button("create-dismiss", ui::Variant::Ghost, None, "Dismiss")
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(CreatesEvent::Dismiss(dismiss.clone())))),
                 )
-                .when(!c.made(), |d| {
+                .when(c.is_in_place() || !c.made(), |d| {
                     d.child(
                         ui::button("create-edit", ui::Variant::Secondary, None, "Edit")
                             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(CreatesEvent::Edit(edit.clone())))),
@@ -669,9 +708,9 @@ pub(crate) fn arriving(creates: &Entity<Creates>, agent: &str, part: Part, el: D
 }
 
 impl Desktop {
-    /// The create on screen, unless its worktree's terminal is.
+    /// The create on screen, unless its terminal or the New session page is.
     pub(crate) fn shown_create<'a>(&self, cx: &'a App) -> Option<&'a Create> {
-        if self.terminals.read(cx).link.is_down() || self.screen != Screen::Sessions {
+        if self.terminals.read(cx).link.is_down() || self.screen != Screen::Sessions || self.new_form.read(cx).shown() {
             return None;
         }
         self.creates.read(cx).shown(&self.place(cx)?)
@@ -685,6 +724,22 @@ impl Desktop {
             c.forget_sky(cx);
             handed
         })
+    }
+
+    /// Hands a create that just finished to its chat on time, though its page may be off screen or pocketd slow to list its agent.
+    pub(crate) fn hand_off_soon(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            for wait in [HOLD + LEAVE, UNLISTED] {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |d, cx| {
+                    if d.hand_off_creates(cx) {
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     fn tick_create(&mut self, cx: &mut Context<Self>) {
@@ -728,10 +783,11 @@ impl Desktop {
 
     fn retry_create(&mut self, request: &str, cx: &mut Context<Self>) {
         let Some(spec) = self.creates.read(cx).list.iter().find(|c| c.request == request).map(|c| c.again()) else { return };
-        if let Some(sent) = self.send_create(spec.clone(), cx) {
-            self.creates.update(cx, |cs, _| {
+        if let Some(sent) = self.send_create(spec, cx) {
+            self.creates.update(cx, |cs, cx| {
                 if let Some(c) = cs.get(request) {
-                    *c = Create::new(sent, c.path.clone(), spec, Instant::now());
+                    *c = c.retried(sent, Instant::now());
+                    self.terminals.update(cx, |t, _| t.place_create(c));
                 }
             });
         }
@@ -744,7 +800,7 @@ impl Desktop {
             cs.forget_sky(cx);
             c
         }) {
-            self.reopen_new_worktree(&c, window, cx);
+            if c.is_in_place() { self.reopen_in_place(&c, window, cx) } else { self.reopen_new_worktree(&c, window, cx) }
         }
     }
 
@@ -754,14 +810,14 @@ impl Desktop {
         }
         self.tick_create(cx);
         let Some(c) = self.shown_create(cx) else { return div() };
-        let (request, tree) = (c.request.clone(), c.path.clone());
-        let has_terminal = self.workspaces.read(cx).get(&tree).is_some_and(|w| w.tree.panes().iter().any(|p| !p.tabs.is_empty()));
+        let request = c.request.clone();
+        let has_terminal = c.terminal.as_ref().is_some_and(|t| self.workspaces.read(cx).get(&c.path).is_some_and(|w| w.tab_of(t).is_some()));
         self.creates.update(cx, |c, _| c.show(request, has_terminal));
-        // No bar at the window's corner holds the caption buttons, so the strip does, as on the Bots page.
+        // No bar at the window's corner holds the caption buttons, so the strip does.
         crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
         let (pad, toggle) = self.bar_start(12., cx);
         let bar = crate::desktop::chrome::drag_area(ui::page_bar()).absolute().top_0().left_0().right_0().pl(px(pad)).children(toggle);
-        crate::panels::shell(None, [self.creates.clone().into_any_element(), bar.into_any_element()], [])
+        crate::panels::shell([self.creates.clone().into_any_element(), bar.into_any_element()], [])
     }
 }
 
@@ -779,6 +835,12 @@ mod tests {
     fn create(copy: bool, setup: bool) -> (Create, Instant) {
         let t0 = Instant::now();
         (Create::new("r1".into(), "/w/fix".into(), spec(copy, setup), t0), t0)
+    }
+
+    fn local() -> (Create, Instant) {
+        let (spec, t0) =
+            (json!({"project": "/p", "checkout": {"local": "local-2"}, "provider": "claude", "access": "ask", "prompt": "Fix CI"}), Instant::now());
+        (Create::in_place("r1".into(), "local-2".into(), "Local 2".into(), spec, t0), t0)
     }
 
     fn marks(c: &Create) -> Vec<(Step, Mark)> {
@@ -879,6 +941,74 @@ mod tests {
     }
 
     #[test]
+    fn a_session_starting_in_place_shows_over_its_tree_and_makes_no_worktree() {
+        let mut creates = Creates { list: vec![local().0], ..Default::default() };
+        let mut worktrees = HashMap::new();
+        assert_eq!(creates.started("r1", "/p".into(), &mut worktrees), None);
+        assert!(worktrees.is_empty() && creates.trees("/p", &[]).is_empty() && creates.setups(&HashMap::new()).is_empty());
+        assert_eq!(creates.shown("local-2").map(|c| (c.name(), c.base().to_string())), Some(("Local 2".to_string(), String::new())));
+    }
+
+    #[test]
+    fn a_retry_in_place_starts_in_the_same_tree_as_the_first_try() {
+        let (mut c, t0) = local();
+        c.top_tab = true;
+        c.fail("Couldn't start a terminal".into(), String::new(), t0);
+        let again = c.retried("r2".into(), t0);
+        assert!(again.top_tab);
+        assert_eq!((again.request.as_str(), again.path.as_str(), again.name().as_str()), ("r2", "local-2", "Local 2"));
+        assert_eq!((&again.spec["checkout"], again.prompt(), again.failed.is_none()), (&json!({"local": "local-2"}), "Fix CI", true));
+    }
+
+    #[test]
+    fn a_new_start_shows_over_an_earlier_one_in_its_tree_and_replaces_a_failed_one() {
+        let start = |request: &str| Create { request: request.into(), ..local().0 };
+        let mut creates = Creates::default();
+        creates.add(start("r1"));
+        creates.add(start("r2"));
+        assert_eq!(creates.shown("local-2").map(|c| c.request.as_str()), Some("r2"));
+        creates.fail("r1", "No".into(), String::new(), true, Instant::now());
+        creates.add(create(false, false).0);
+        assert!(creates.get("r1").is_some_and(|c| c.failed.is_some()), "a start elsewhere leaves it");
+        creates.add(start("r3"));
+        assert_eq!(creates.list.iter().filter(|c| c.path == "local-2").map(|c| c.request.as_str()).collect::<Vec<_>>(), ["r2", "r3"]);
+    }
+
+    #[test]
+    fn a_failed_start_still_needs_saying_unless_its_page_or_its_worktrees_row_says_it() {
+        let failed = |c: Create, request: &str, shown| {
+            let mut creates = Creates { list: vec![c], ..Default::default() };
+            creates.fail(request, "No".into(), String::new(), shown, Instant::now())
+        };
+        assert_eq!([failed(local().0, "r1", true), failed(local().0, "r1", false)], [false, true]);
+        assert!(!failed(create(false, false).0, "r1", false));
+        assert!(failed(local().0, "r9", true), "a create sent from elsewhere has no page");
+    }
+
+    #[test]
+    fn a_chat_already_on_screen_when_its_create_hands_off_does_not_rise_again() {
+        let (mut c, t0) = local();
+        (c.output, c.terminal) = (true, Some("t1".into()));
+        c.finish("a1".into(), t0);
+        let mut creates = Creates { list: vec![c], ..Default::default() };
+        let now = t0 + Duration::from_millis(410);
+        assert!(creates.hand_off(|_| true, now));
+        assert_eq!((creates.arriving("a1", BUBBLE, now, false), creates.docking("a1", now, false)), (None, None));
+        assert_eq!(creates.unsent("a1", "t1", now), Some("Fix CI"));
+    }
+
+    #[test]
+    fn a_terminal_stays_its_creates_after_the_hand_off() {
+        let (mut c, t0) = local();
+        c.finish("a1".into(), t0);
+        let mut creates = Creates { list: vec![c], ..Default::default() };
+        creates.made_terminal("r1", "t1".into());
+        assert!(creates.started_terminal("t1") && !creates.started_terminal("t2"));
+        assert!(creates.hand_off(|_| true, t0 + Duration::from_millis(410)));
+        assert!(creates.started_terminal("t1") && !creates.started_terminal("t2"));
+    }
+
+    #[test]
     fn a_running_create_sets_up_its_worktree_and_a_failed_one_is_marked_failed() {
         let mut creates = Creates::default();
         creates.list.push(create(false, false).0);
@@ -973,23 +1103,15 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_sent_in_place_shows_as_sending_from_when_its_terminal_is_made() {
-        let (mut creates, t0) = (Creates::default(), Instant::now());
-        creates.sent_in_place("r1".into(), "Fix CI");
+    fn a_chat_opened_before_its_create_hands_off_shows_the_prompt_as_sending() {
+        let (c, t0) = local();
+        let mut creates = Creates { list: vec![c], ..Default::default() };
         assert_eq!(creates.unsent("a1", "t1", t0), None);
-        creates.made_terminal("r1", "t1".into(), t0);
-        assert_eq!(creates.unsent("a1", "t1", t0 + Duration::from_secs(2)), Some("Fix CI"));
-        assert_eq!(creates.unsent("a1", "t1", t0 + Duration::from_secs(30)), None);
+        creates.made_terminal("r1", "t1".into());
+        assert_eq!(creates.unsent("a1", "t1", t0 + Duration::from_secs(30)), Some("Fix CI"));
         assert_eq!(creates.unsent("a1", "t2", t0), None);
-    }
-
-    #[test]
-    fn a_session_that_failed_to_start_in_place_forgets_its_prompt() {
-        let (mut creates, t0) = (Creates::default(), Instant::now());
-        creates.sent_in_place("r1".into(), "Fix CI");
-        creates.failed_in_place("r1");
-        creates.made_terminal("r1", "t1".into(), t0);
-        assert_eq!(creates.unsent("a1", "t1", t0), None);
+        creates.get("r1").unwrap().finish("a1".into(), t0);
+        assert_eq!(creates.unsent("a1", "t1", t0 + Duration::from_secs(30)), None);
     }
 
     #[test]

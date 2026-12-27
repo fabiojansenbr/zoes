@@ -11,6 +11,7 @@ const crew = [
 ---
 <div class="bridge" role="group" aria-label="Meet the agents">
 	<picture>
+		<source media="(max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x)" srcset="/orbit/mission-mobile-828.webp" width="1254" height="1254">
 		<source media="(max-aspect-ratio: 4/5)" srcset="/orbit/mission-mobile.webp" width="1254" height="1254">
 		<img src="/orbit/mission.webp" width="1839" height="855" fetchpriority="high" alt="">
 	</picture>
@@ -271,5 +272,9 @@ const crew = [
 		.reply { bottom: calc(100% + 20px); padding: 8px 10px; }
 		:is(.research, .write) .reply { top: calc(100% + 10px); bottom: auto; transform-origin: top; }
 		:is(.research, .write) .reply::after { top: -4px; }
+	}
+	/* Must match the first <source>, or a phone downloads the scene twice. */
+	@media (max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x) {
+		.bridge { --art: url("/orbit/mission-mobile-828.webp"); }
 	}
 </style>

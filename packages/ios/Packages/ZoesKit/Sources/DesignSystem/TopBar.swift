@@ -22,7 +22,7 @@ public struct TopBar<Leading: View, Center: View, Trailing: View>: View {
             HStack(spacing: Space.s) { trailing }.frame(minWidth: 36, alignment: .trailing)
         }
         .padding(.horizontal, Space.l)
-        .frame(height: 52)
+        .frame(height: RowHeight.topBar)
     }
 }
 

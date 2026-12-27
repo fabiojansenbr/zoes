@@ -11,17 +11,18 @@ struct RowItem: Identifiable, Hashable, Sendable {
 }
 
 enum RowContent: Hashable, Sendable {
-    /// Under a shut fold, or the live reply's fold, whose line moved to the bottom.
+    /// The agent's work, which the reply's details show.
     case hidden
     case prompt(PromptContent)
-    case fold(label: String, open: Bool, settled: Bool)
-    case phase(PhaseContent)
-    /// What finished in the background; `call` is the first, whose phase a tap shows.
+    case speaker(String)
+    /// Sub-agents that failed, which the reply may not mention.
+    case failed([Call])
+    /// What finished in the background; `call` is the first, which a tap shows.
     case notice(label: String, call: String?)
     case note(text: String, error: Bool)
     case tasks([Todo])
     case text(TextContent)
-    case question(String)
+    case question(AskedQuestion)
     case page(PageContent)
     case compacted(auto: Bool)
     case end(EndContent)
@@ -50,29 +51,6 @@ struct PromptContent: Hashable, Sendable {
     var edit: Int?
 }
 
-struct PhaseContent: Hashable, Sendable {
-    var id: String
-    var title: String
-    var glyph: Glyph
-    var live: Bool
-    var open: Bool
-    /// A phase of one step that isn't a sub-agent shows just that step.
-    var lone: Bool
-    var count: Int
-    var steps: [StepContent]
-}
-
-struct StepContent: Hashable, Sendable, Identifiable {
-    /// The key its open state goes by.
-    var id: String
-    var block: Block
-    var open: Bool
-    var live: Bool
-    /// A thought's header once it's done: "Thought for 3s", or "Thought".
-    var thought: String?
-    var tool: ToolSummary?
-}
-
 struct TextContent: Hashable, Sendable {
     var message: String
     var text: String
@@ -85,8 +63,8 @@ struct TextContent: Hashable, Sendable {
 }
 
 enum EndContent: Hashable, Sendable {
-    case interrupted(String)
-    case failed(String)
+    case interrupted(String, details: TurnRef?)
+    case failed(String, details: TurnRef?)
     case done(Footer?)
 }
 
@@ -94,8 +72,8 @@ struct Footer: Hashable, Sendable {
     var answer: String
     /// The turn whose prompt a retry sends again.
     var retry: Int?
-    /// What the turn changed in the work tree, once its end is captured.
-    var changed: TurnChange?
+    /// The reply, when it has changes or activity to look into.
+    var details: TurnRef?
     var stats: String
 }
 
@@ -105,6 +83,7 @@ struct LiveContent: Hashable, Sendable {
     var live: Live
     /// When the reply began, Unix ms, so the elapsed time ticks without the row being rebuilt.
     var start: Int?
+    var details: TurnRef?
 
     func label(now: Int) -> String {
         if case .working(_, let background) = live, let start {
@@ -136,10 +115,8 @@ struct RowBuilder {
     let ask: Bool?
     let stopping: Bool
     let reveals: [String: Reveal]
-    let settled: String?
     let canSendNow: Bool
     let now: Int
-    let liveTail: Int?
     /// The chat's turns, for Edit from here and what each turn changed.
     let checkpoints: Checkpoints
     /// A prompt may offer Edit from here.
@@ -149,7 +126,7 @@ struct RowBuilder {
 
     init(
         session: Session, provider: String, model: String?, ask: Bool?, stopping: Bool, reveals: [String: Reveal] = [:],
-        settled: String? = nil, canSendNow: Bool, now: Int, checkpoints: Checkpoints = Checkpoints(), rewinds: Bool = false, tree: String? = nil
+        canSendNow: Bool, now: Int, checkpoints: Checkpoints = Checkpoints(), rewinds: Bool = false, tree: String? = nil
     ) {
         self.session = session
         self.provider = provider
@@ -157,35 +134,41 @@ struct RowBuilder {
         self.ask = ask
         self.stopping = stopping
         self.reveals = reveals
-        self.settled = settled
         self.canSendNow = canSendNow
         self.now = now
         self.checkpoints = checkpoints
         self.rewinds = rewinds
         self.tree = tree
-        liveTail = session.liveTail
     }
 
     var t: Transcript { session.transcript }
     var who: String { AgentName.who(provider) }
 
-    /// Whether the fold over `turn` shows open: the user's choice, or held open while its reply is at work.
-    func foldOpen(_ turn: Int) -> Bool {
-        guard let f = foldOf(t, turn) else { return false }
-        return session.open("\(t.turns[f].id)#fold", false) || atWorkOn(t, folded(t, f))
-    }
-
+    /// The agent's work stays out of the chat, but for its tasks and a sub-agent that failed.
     func visible(_ row: Row) -> Bool {
-        if case .fold(let turn) = row, turn == liveTail { return false }
-        return shown(t, row, foldOpen: row.turn.map(foldOpen) ?? false)
+        if case .tasks = row { return true }
+        return shown(t, row, foldOpen: false)
     }
 
     func item(_ ix: Int) -> RowItem {
         let row = session.rows[ix]
         let id = session.ids[ix]
         guard visible(row) else { return RowItem(id: id, gap: 0, content: .hidden) }
-        let prev = ix > 0 ? session.rows[ix - 1] : nil
-        return RowItem(id: id, gap: topGap(prev, row), content: content(row, id))
+        let prev = session.rows[..<ix].lastIndex(where: visible)
+        return RowItem(id: id, gap: gap(prev, row, ix), content: content(row, id))
+    }
+
+    private func gap(_ prev: Int?, _ row: Row, _ ix: Int) -> Double {
+        if case .fold = row { return prev == nil ? 16 : 18 }
+        if case .phase = row { return 8 }
+        let gap = topGap(prev.map { session.rows[$0] }, row)
+        // Text on either side of work left out reads as paragraphs of one message.
+        return prev == ix - 1 ? gap : max(gap, 10)
+    }
+
+    private func details(_ turn: Int) -> TurnRef? {
+        guard let ref = TurnRef(t, holding: turn), TurnWork(t, ref, checkpoints: checkpoints)?.hasDetails == true else { return nil }
+        return ref
     }
 
     /// The last write or edit of the file `path` names, by its place in the chat's folder.
@@ -199,11 +182,10 @@ struct RowBuilder {
             guard let m = t.turns[turn].prompt else { return .hidden }
             let (text, images) = splitImages(m.text)
             return .prompt(PromptContent(text: text, images: images, at: m.at, edit: rewinds ? checkpoints.editable(m.id) : nil))
-        case .fold(let turn):
-            let reply = folded(t, turn)
-            return .fold(label: settledLabel(who, took(t, reply)), open: foldOpen(turn), settled: settled == id)
+        case .fold:
+            return .speaker(who)
         case .phase(let turn, let blocks):
-            return .phase(phase(turn, blocks, id))
+            return .failed(t.turns[turn].blocks[blocks].compactMap(\.call).filter { $0.agent != nil && $0.status == .failed })
         case .notice(let turn):
             let calls = reported(t, turn)
             return .notice(label: noticeLabel(calls), call: calls.first?.id)
@@ -222,8 +204,8 @@ struct RowBuilder {
             return .text(TextContent(message: m.id, text: text, offset: range.lowerBound, planHeader: plan && range.lowerBound == 0 && !text.hasPrefix("#"),
                                      revealing: reveals[m.id]?.reaches(before: range.upperBound) ?? false))
         case .question(let turn, let block):
-            guard let call = t.turns[turn].blocks[block].call else { return .hidden }
-            return .question(questionValue(call))
+            guard let call = t.turns[turn].blocks[block].call, let asked = AskedQuestion(call) else { return .hidden }
+            return .question(asked)
         case .page(let turn, let block):
             guard let call = t.turns[turn].blocks[block].call else { return .hidden }
             switch call.kind {
@@ -244,7 +226,7 @@ struct RowBuilder {
             let reply = folded(t, turn)
             let first = t.turns[reply.lowerBound]
             let start = first.prompt?.at ?? first.blocks.lazy.compactMap(blockAt).first
-            return .live(LiveContent(who: who, model: model, live: liveState(t, reply, ask: ask, stopping: stopping, now: now), start: start))
+            return .live(LiveContent(who: who, model: model, live: liveState(t, reply, ask: ask, stopping: stopping, now: now), start: start, details: TurnRef(t, holding: turn)))
         case .working:
             return .working
         case .pending(let i):
@@ -263,44 +245,10 @@ struct RowBuilder {
         }
     }
 
-    func phase(_ turn: Int, _ blocks: Range<Int>, _ id: String) -> PhaseContent {
-        let slice = t.turns[turn].blocks[blocks]
-        let all = Phase.steps(slice)
-        let live = phaseLive(t, turn, blocks)
-        let open = live || session.open(id, true)
-        let lastIndex = all.last?.index
-        let steps = (live ? Array(all.suffix(Phase.liveSteps)) : all).map { (b, block) -> StepContent in
-            let key = "\(id)/\(b)"
-            switch block {
-            case .thinking(let m):
-                let stepLive = live && b == lastIndex
-                let thought = stepLive ? nil : Phase.thoughtFor(m.at, nextAt(t, turn, b + 1)) ?? "Thought"
-                return StepContent(id: key, block: block, open: session.open(key, false), live: stepLive, thought: thought)
-            case .tool(let c):
-                let tool = c.agent == nil ? ToolSummary.of(c) : nil
-                return StepContent(id: key, block: block, open: session.open(key, Self.opens(c, live: live)), live: c.status == .running, tool: tool)
-            default:
-                return StepContent(id: key, block: block, open: false, live: false)
-            }
-        }
-        return PhaseContent(
-            id: id, title: phaseTitle(slice, live: live), glyph: Phase.glyph(slice), live: live, open: open,
-            lone: all.count == 1 && all[0].block.call?.agent == nil, count: all.count, steps: steps)
-    }
-
-    static func opens(_ call: Call, live: Bool) -> Bool {
-        if call.status == .failed { return true }
-        guard live, call.agent == nil else { return false }
-        switch call.kind {
-        case .edit, .write: return true
-        default: return false
-        }
-    }
-
     func end(_ turn: Int) -> EndContent {
         switch t.turns[turn].end {
         case .failed(let error, _)?:
-            return interrupted(error) ? .interrupted(interruptedNotice(who)) : .failed(error)
+            return interrupted(error) ? .interrupted(interruptedNotice(who), details: details(turn)) : .failed(error, details: details(turn))
         default:
             guard let reply = reply(t, turn), let f = foldOf(t, turn), !atWorkOn(t, folded(t, f)) else { return .done(nil) }
             let first = t.turns[reply.lowerBound]
@@ -308,7 +256,7 @@ struct RowBuilder {
             var stats = [TimeText.elapsed(seconds: ms / 1000)]
             if let at = first.prompt?.at ?? first.blocks.lazy.compactMap(blockAt).first { stats.append(TimeText.clock(ms: at + ms)) }
             return .done(Footer(
-                answer: answer(t, reply), retry: first.prompt != nil ? reply.lowerBound : nil, changed: first.prompt.flatMap { checkpoints.changed($0.id) },
+                answer: answer(t, reply), retry: first.prompt != nil ? reply.lowerBound : nil, details: details(turn),
                 stats: stats.joined(separator: " · ")))
         }
     }

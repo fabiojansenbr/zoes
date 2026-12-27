@@ -31,7 +31,8 @@ zoes ticket create [--project &lt;name|path&gt;] [--provider &lt;agent&gt;] [--b
 zoes ticket list [--json]
 zoes ticket read [--json] &lt;id&gt;
 zoes ticket update [--title &lt;text&gt;] [--provider &lt;agent&gt;] [--base &lt;branch&gt;] [--prompt &lt;text|-&gt;] &lt;id&gt;
-zoes ticket delete &lt;id&gt;</code></pre>
+zoes ticket delete &lt;id&gt;
+zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
 
 				<h2 id="conventions">Conventions</h2>
 				<ul>
@@ -147,6 +148,10 @@ zoes ticket delete &lt;id&gt;</code></pre>
 				<h2 id="ticket-delete">ticket delete</h2>
 				<pre><code>zoes ticket delete &lt;id&gt;</code></pre>
 				<p>Deletes the ticket.</p>
+
+				<h2 id="host-add">host add</h2>
+				<pre><code>zoes host add [--name &lt;text&gt;] [--json] &lt;ssh-alias&gt;</code></pre>
+				<p>Adds the host that <code>~/.ssh/config</code> names by this alias as a <a href="/docs/hosts">machine</a>, or takes the machine already added for the alias, and prints its id. Unless the machine is already connected, pocketd starts installing itself there. The command doesn't wait for the install, and the app shows how it goes. <code>--name</code> names a machine the command adds. <code>--json</code> prints its id, name and link state.</p>
 
 				<h2 id="inside-an-anywhere-terminal">Inside a Zoes terminal</h2>
 				<p>A process that runs inside a Zoes terminal can only read. <code>project list</code>, <code>session list</code>, <code>session read</code>, and <code>session wait</code> work there. Every other command fails with this message:</p>
