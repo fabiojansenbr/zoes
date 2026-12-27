@@ -34,7 +34,7 @@ pub(crate) struct ProjectFrame {
     pub(super) color: u32,
     pub(super) machine: Option<String>,
     pub(super) expanded: bool,
-    pub(super) latest: Option<String>,
+    pub(super) expandable: bool,
     pub(super) working: usize,
     pub(crate) git: bool,
     pub(crate) open: bool,
@@ -522,16 +522,8 @@ impl Sidebar {
     /// `p`'s block, item `at` of its section's. The last block in a box drops its rows' bottom pad, so the box's own padding is all that sits under them.
     fn project_block(&self, p: &ProjectFrame, at: usize, ends_box: bool, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
         let (i, path) = (p.ix, p.path.as_str());
-        let latest = p.latest.clone();
-        let chevron = p.git.then(|| {
-            let project = p.path.clone();
-            ui::chevron(("aside-chevron", i), p.expanded).when(latest.is_some(), |chevron| {
-                chevron.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(SidebarEvent::ToggleProject(project.clone()));
-                }))
-            })
-        });
+        // The whole header, including its chevron, toggles the list without opening a session.
+        let chevron = p.expandable.then(|| ui::chevron(("aside-chevron", i), p.expanded));
         let menu = RowMenu::Project(path.to_string());
         let mut buttons = Vec::new();
         if p.git {
@@ -563,9 +555,9 @@ impl Sidebar {
         });
         let mark = setup.or(working).or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
-        let (target, git) = (path.to_string(), p.git);
+        let (target, expandable) = (path.to_string(), p.expandable);
         // By recency the row's card says what the project holds, so it doesn't also open a preview.
-        let collapsed = git && !p.open && rf.menu.is_none() && !rf.by_recency;
+        let collapsed = p.git && !p.open && rf.menu.is_none() && !rf.by_recency;
         let head_h = p.header_height(rf.by_recency);
         let row = if rf.by_recency {
             ui::project_row(("aside-repo", i), chevron, &p.name, topics::chip(&p.mark, p.color), p.selected)
@@ -591,9 +583,7 @@ impl Sidebar {
             .when(p.flashed, |row| row.bg(ACCENT_BG))
             .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| this.preview = Default::default()))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                if let Some(agent) = &latest {
-                    cx.emit(SidebarEvent::OpenTopic(agent.clone()));
-                } else if git {
+                if expandable {
                     cx.emit(SidebarEvent::ToggleProject(target.clone()));
                 } else {
                     cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree: None, progress: false });

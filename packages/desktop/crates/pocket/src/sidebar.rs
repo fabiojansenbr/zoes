@@ -368,9 +368,15 @@ impl Desktop {
             }
             SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),
             SidebarEvent::OpenTopic(agent) => {
-                self.sidebar.update(cx, |s, _| s.expanded_project = None);
                 self.inbox(cx).update(cx, |i, cx| i.shut(cx));
                 self.focus_agent(agent, window, cx);
+                // Switching threads within an expanded project must leave its other threads reachable.
+                let selected = self.project.as_deref().map(|p| self.aside.merges.id_of(p));
+                self.sidebar.update(cx, |s, _| {
+                    if s.expanded_project.as_deref() != selected {
+                        s.expanded_project = None;
+                    }
+                });
             }
             SidebarEvent::AnswerTopic(agent) => self.toggle_inline(agent, cx),
             SidebarEvent::ToggleFocus => {

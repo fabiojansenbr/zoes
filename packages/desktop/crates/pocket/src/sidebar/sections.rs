@@ -470,7 +470,8 @@ impl Desktop {
         let recent = self.by_recency();
         let focus = recent && self.store.sidebar.focus_projects && only.is_none();
         let compact = focus && sidebar.expanded_project.as_deref() != Some(p);
-        let fold = ProjectRow::new(trees.as_deref(), !focus && only.is_none() && self.store.collapsed.contains(p), &setups);
+        let collapsed = !focus && only.is_none() && self.store.collapsed.contains(p);
+        let fold = ProjectRow::new(trees.as_deref(), collapsed, &setups);
         let selected = fold.selected(current.as_deref());
         let ProjectRow { git, open, setting_up } = fold;
         let lead = if open { None } else { rolled(&self.calm_cards(p, cx)).filter(|_| !setting_up) };
@@ -489,22 +490,21 @@ impl Desktop {
         };
         // Focusing never writes to the manual fold set. Keep every actionable session, even on a shared checkout.
         let mut visible = open;
-        let mut latest = None;
+        let mut expandable = git;
         let mut working = 0;
         if recent {
             if !git && rows.is_empty() {
                 let row = self.folder_frame(p, cx);
                 if !row.topics.is_empty() {
+                    expandable = true;
                     rows.push(row);
                 }
             }
             if compact {
                 working = rows.iter().flat_map(|r| &r.topics).filter(|t| t.background_work()).count();
             }
-            if compact && current.is_none() && !offline {
-                latest = rows.iter().flat_map(|r| &r.topics).find(|t| !t.offline).map(|t| t.agent().to_string());
-            }
-            if compact || !open {
+            // A folder can have sessions without any Git worktrees. Its manual fold works the same way.
+            if compact || collapsed {
                 rows.retain_mut(|row| {
                     let visible = compact && row.selected;
                     let empty = row.topics.is_empty();
@@ -524,14 +524,14 @@ impl Desktop {
             ix,
             machine,
             working,
-            latest,
+            expandable,
             color: topics::accent(&name, self.store.repos.get(p).map_or(0, |r| r.color)),
             path: p.to_string(),
             mark: self.project_mark(p, if recent { crate::util::initials(&name) } else { ui::mark_letter(&name) }),
             name,
             git,
             open: visible,
-            expanded: if focus { !compact } else { open },
+            expanded: expandable && !compact && !collapsed,
             preview,
             setting_up,
             selected,

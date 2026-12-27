@@ -211,10 +211,10 @@ fn chip_colors(accent: u32, dark: bool) -> (u32, u32) {
 }
 
 pub(super) fn chip(mark: &ui::Mark, color: u32) -> Div {
-    let tile = ui::repo_tile(mark, 24., false);
     if !matches!(mark, ui::Mark::Letters(_)) {
-        return tile;
+        return ui::repo_tile(mark, 24., false);
     }
+    let tile = ui::repo_tile(mark, 22., false);
     let (bg, fg) = chip_colors(color, is_dark());
     tile.bg(rgba(bg)).shadow(Vec::new()).text_color(rgba(fg)).text_size(px(ui::SIDEBAR_META_TEXT)).font_weight(FontWeight::BOLD)
 }
