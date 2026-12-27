@@ -87,6 +87,16 @@ impl Recency {
         waits
     }
 
+    /// In Focus a fresh reply should not fall below older running projects when GRACE expires.
+    /// Only order the projects this way. Threads and the full list keep their working-first order.
+    pub(super) fn sort_projects(&self, projects: &mut [String], focus: bool) {
+        if focus {
+            projects.sort_by_cached_key(|id| Reverse(self.places.get(&Key::Project(id.clone())).map_or(0, |p| p.at)));
+        } else {
+            self.sort(projects, |id| Key::Project(id.clone()));
+        }
+    }
+
     /// Orders `rows`; ones never observed go last, as they came.
     pub(super) fn sort<T>(&self, rows: &mut [T], key: impl Fn(&T) -> Key) {
         rows.sort_by_cached_key(|row| match self.places.get(&key(row)) {
@@ -186,6 +196,20 @@ mod tests {
         let mut r = Recency::default();
         observe(&mut r, &[("a", at(5)), ("b", at(9)), ("c", Seen { at: 1, ..WORKING })], Instant::now());
         assert_eq!(order(&r, &["a", "b", "c"]), "cba");
+    }
+
+    #[test]
+    fn focus_keeps_a_fresh_reply_above_older_work_after_the_grace_period() {
+        let (mut r, now) = (Recency::default(), Instant::now());
+        observe(&mut r, &[("a", WORKING), ("b", WORKING)], now);
+        let finished = [("a", Seen { at: 5, ..WORKING }), ("b", at(9))];
+        observe(&mut r, &finished, now);
+        observe(&mut r, &finished, now + GRACE);
+        let mut projects = ["a".to_string(), "b".to_string()];
+        r.sort_projects(&mut projects, true);
+        assert_eq!(projects, ["b", "a"]);
+        r.sort_projects(&mut projects, false);
+        assert_eq!(projects, ["a", "b"]);
     }
 
     #[test]

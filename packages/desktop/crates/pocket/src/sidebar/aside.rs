@@ -35,6 +35,7 @@ pub(crate) struct ProjectFrame {
     pub(super) machine: Option<String>,
     pub(super) expanded: bool,
     pub(super) latest: Option<String>,
+    pub(super) working: usize,
     pub(crate) git: bool,
     pub(crate) open: bool,
     pub(crate) preview: bool,
@@ -547,7 +548,20 @@ impl Sidebar {
         }
         buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx));
         let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), i18n::t("Setting up…")).into_any_element());
-        let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
+        let working = (p.working > 0).then(|| {
+            let label = i18n::t("Working");
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_color(GOAL_TEXT)
+                .text_size(px(ui::SIDEBAR_META_TEXT))
+                .when(rf.reduce_motion, |d| d.child(icon("state-working", 14., GOAL_TEXT)))
+                .when(!rf.reduce_motion, |d| d.child(spinner(id(format!("working:{path}")), 14., GOAL_TEXT)))
+                .when(rf.width >= 300. || p.working > 1, |d| d.child(if p.working > 1 { format!("{} {label}", p.working) } else { label.to_string() }))
+                .into_any_element()
+        });
+        let mark = setup.or(working).or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
         let (target, git) = (path.to_string(), p.git);
         // By recency the row's card says what the project holds, so it doesn't also open a preview.
@@ -1051,7 +1065,7 @@ impl Render for Sidebar {
             .children(keys)
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::NewSession)));
         let focus = (f.by_recency && !f.head_only && self.header.read(cx).grouped_by_project()).then(|| {
-            let tip = if f.focus_projects { "Show all sessions" } else { "Focus on current session and requests" };
+            let tip = if f.focus_projects { "Show all sessions" } else { "Show current session, requests and new replies" };
             let button = slot("aside-focus", f.focus_projects, 28.)
                 .child(icon("eye", 16., TEXT_2))
                 .when(f.width >= 320., |b| b.w_auto().px(px(9.)).gap(px(6.)).text_color(TEXT_2).text_size(px(ui::SIDEBAR_META_TEXT)).child(i18n::t("Focus")));

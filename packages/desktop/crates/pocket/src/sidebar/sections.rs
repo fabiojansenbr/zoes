@@ -219,7 +219,7 @@ impl Desktop {
             self.aside.merges.projects().iter().filter(|m| m.checkouts.iter().any(|c| filter.admits_key(c))).map(|m| m.id.clone()).collect();
         let sections = &self.store.sections;
         if self.by_recency() {
-            self.sidebar.read(cx).recency.sort(&mut projects, |p| Key::Project(p.clone()));
+            self.sidebar.read(cx).recency.sort_projects(&mut projects, self.store.sidebar.focus_projects);
         } else {
             sort_listed(&mut projects, sections.sort, |p| self.repo_name(p), |p| self.project_cards(p, cx).iter().map(|c| c.at).max().unwrap_or(0));
         }
@@ -490,12 +490,16 @@ impl Desktop {
         // Focusing never writes to the manual fold set. Keep every actionable session, even on a shared checkout.
         let mut visible = open;
         let mut latest = None;
+        let mut working = 0;
         if recent {
             if !git && rows.is_empty() {
                 let row = self.folder_frame(p, cx);
                 if !row.topics.is_empty() {
                     rows.push(row);
                 }
+            }
+            if compact {
+                working = rows.iter().flat_map(|r| &r.topics).filter(|t| t.background_work()).count();
             }
             if compact && current.is_none() && !offline {
                 latest = rows.iter().flat_map(|r| &r.topics).find(|t| !t.offline).map(|t| t.agent().to_string());
@@ -519,6 +523,7 @@ impl Desktop {
         ProjectFrame {
             ix,
             machine,
+            working,
             latest,
             color: topics::accent(&name, self.store.repos.get(p).map_or(0, |r| r.color)),
             path: p.to_string(),
