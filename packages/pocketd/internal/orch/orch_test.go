@@ -2560,3 +2560,74 @@ func TestAPromptSteeredMidTurnLeavesTheTurnsSettleAlone(t *testing.T) {
 		t.Fatalf("summary %q", g.Summary)
 	}
 }
+
+func TestAChildWhoseReasonForFailingArrivesLateStillTellsItsParent(t *testing.T) {
+	const why = "You've hit your usage limit."
+	task, _ := stoppedChildTask(t, func(e *Engine, k *Sink) {
+		k.Item("child-1", 1, proto.Item{ID: "i1", Seq: 1, Kind: "assistant", Text: "Half done"})
+		k.Summary(proto.AgentSummary{ID: "child-1", Provider: "codex", Status: "done", Failed: true})
+		k.Flush()
+		time.Sleep(200 * time.Millisecond)
+		k.Item("child-1", 1, proto.Item{ID: "i2", Seq: 2, Kind: "result", Error: why + "\nTry again at 5pm."})
+	})
+	if task.Status != TaskFailed || task.Error != why || task.Summary != "Half done" {
+		t.Fatalf("task = %+v", task)
+	}
+}
+
+func TestATaskIsFinishedOnceHoweverOftenItsChildsEndIsHeard(t *testing.T) {
+	var finishes atomic.Int32
+	task, _ := stoppedChildTask(t, func(e *Engine, k *Sink) {
+		e.FinishTask = func(context.Context, Delegation) (string, error) {
+			if finishes.Add(1) > 1 {
+				return "", errors.New("index.lock: File exists")
+			}
+			time.Sleep(200 * time.Millisecond)
+			return "task/held", nil
+		}
+		k.Item("child-1", 1, proto.Item{ID: "i1", Seq: 1, Kind: "result", Error: "out of credits"})
+		k.Summary(proto.AgentSummary{ID: "child-1", Provider: "codex", Status: "done", Failed: true})
+		k.Flush()
+		e.catchUp("child-1")
+	})
+	if finishes.Load() != 1 || task.Error != "out of credits" || task.ResultBranch != "task/held" {
+		t.Fatalf("finished %d times: %+v", finishes.Load(), task)
+	}
+}
+
+func TestAFailedChildsReasonIsKeptWhenItsWorkCantComeBack(t *testing.T) {
+	task, _ := stoppedChildTask(t, func(e *Engine, k *Sink) {
+		e.FinishTask = func(context.Context, Delegation) (string, error) { return "", errors.New("the machine is gone") }
+		k.Summary(proto.AgentSummary{ID: "child-1", Provider: "codex", Status: "done", Failed: true, Error: "out of credits"})
+	})
+	if task.Status != TaskFailed || task.Error != "out of credits" {
+		t.Fatalf("task = %+v", task)
+	}
+}
+
+func TestWorkingOnAHostIsWhatWasLaunchedThereAndHasNotEnded(t *testing.T) {
+	s := openTest(t)
+	for id, status := range map[string]string{"h/own": "working", "h/asks": "needsYou", "h/idle": "idle", "h2/other": "working", "local": "working"} {
+		putSession(t, s, Session{ID: id, Agent: "claude", Status: status, Project: "proj", Cwd: "/r"})
+	}
+	for id, at := range map[string][3]string{"t1": {"h", "", "starting"}, "t2": {"h", "h/own", "working"}, "t3": {"h", "h/gone", "completed"}, "t4": {"h2", "h2/x", "working"}} {
+		if _, err := s.db.Exec(`INSERT INTO delegations (task_id, parent_id, environment_id, child_id, status, created_at) VALUES (?, 'p', ?, ?, ?, 1)`, id, at[0], at[1], at[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.WorkingOn("h")
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, []string{"", "h/asks", "h/own"}) {
+		t.Fatalf("%q, %v", got, err)
+	}
+}
+
+func TestAClosedChildWhoseWorkCantComeBackSaysSo(t *testing.T) {
+	task, _ := stoppedChildTask(t, func(e *Engine, k *Sink) {
+		e.FinishTask = func(context.Context, Delegation) (string, error) { return "", errors.New("the machine is gone") }
+		k.Summary(proto.AgentSummary{ID: "child-1", Provider: "codex", Status: "closed"})
+	})
+	if task.Status != TaskFailed || task.Error != "the machine is gone" {
+		t.Fatalf("task = %+v", task)
+	}
+}

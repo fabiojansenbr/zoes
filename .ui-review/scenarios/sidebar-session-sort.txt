@@ -1,0 +1,82 @@
+# Sort sessions by orders the rows under a project in both sidebar styles; only Manual lets a row be dragged.
+fixture sessions
+wait 1500
+shot rail-manual
+slow-pan #aside-tree:*fix-ota-resume 0 -80
+wait 2000
+shot rail-manual-dragged
+key cmd-,
+click #settings-section-15
+click #session-sort
+shot sort-options
+click #session-sort-4
+shot sort-name
+click #settings-back
+move 900 200
+shot rail-name
+slow-pan #aside-tree:*fix-ota-resume 0 -80
+wait 2000
+shot rail-name-dragged
+click #aside-filter
+type fix
+wait 500
+shot rail-name-filtered
+key down
+wait 300
+shot rail-name-filtered-down
+click #aside-filter-close
+key cmd-,
+click #settings-section-15
+click #session-sort
+click #session-sort-2
+click #settings-back
+move 900 200
+shot rail-status
+key cmd-,
+click #settings-section-15
+click #session-sort
+click #session-sort-1
+shot sort-newest
+click #settings-back
+move 900 200
+shot rail-newest
+key cmd-,
+click #settings-section-15
+click #session-sort
+click #session-sort-3
+click #settings-back
+move 900 200
+shot rail-activity
+key cmd-,
+click #settings-section-15
+click #session-sort
+click #session-sort-4
+click #sidebar-pages #segment-1
+click #settings-back
+move 900 200
+shot bottom-name
+click #aside-organize
+move #aside-sort
+wait 300
+click #aside-sort-Name
+move 900 200
+shot bottom-both-names
+click #aside-organize
+move #aside-sort
+wait 300
+click #aside-sort-Recent*activity
+move 900 200
+shot bottom-recent-name
+key cmd-,
+click #settings-section-15
+click #session-sort
+click #session-sort-0
+click #settings-back
+move 900 200
+shot bottom-recent-manual
+click #aside-organize
+move #aside-sort
+wait 300
+click #aside-sort-Manual
+move 900 200
+shot bottom-manual

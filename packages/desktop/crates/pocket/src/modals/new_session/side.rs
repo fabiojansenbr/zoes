@@ -11,6 +11,8 @@ pub(crate) struct Project {
 }
 
 pub(crate) struct Side {
+    /// None where a session can't go to Instabox.
+    pub(crate) sandbox: Option<super::sandbox::SandboxSide>,
     pub(crate) machine: Machine,
     pub(crate) preparation: Option<agents::setup::Preparation>,
     pub(crate) offline: Option<crate::machine_notice::Note>,

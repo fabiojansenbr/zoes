@@ -129,12 +129,23 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case hostInstall(ClientMessage.HostInstall)
     case hostSignIn(ClientMessage.HostSignIn)
     case hostWake(ClientMessage.HostRef)
-    case hostSleep(ClientMessage.HostRef)
-    case boatStatus
-    case boatSignin
-    case boatSigninCancel
-    case boatDisconnect
-    case boatCreate(ClientMessage.BoatCreate)
+    case sandboxStatus
+    case sandboxConnect(ClientMessage.SandboxConnect)
+    case sandboxDisconnect
+    case sandboxClaude
+    case sandboxClaudeCode(ClientMessage.SandboxClaudeCode)
+    case sandboxClaudeCancel
+    case sandboxGitHub(ClientMessage.SandboxGitHubToken)
+    case sandboxSignOut(ClientMessage.SandboxSignOut)
+    case sandboxSize(ClientMessage.SandboxSizeSet)
+    case sandboxStart(ClientMessage.SandboxStart)
+    case sandboxRetry(ClientMessage.SandboxRef)
+    case sandboxCheck(ClientMessage.SandboxRef)
+    case sandboxDelete(ClientMessage.SandboxRef)
+    case sandboxMachineCreate(ClientMessage.SandboxMachineCreate)
+    case sandboxMachineLeave(ClientMessage.SandboxMachineRef)
+    case sandboxMachineCheck(ClientMessage.SandboxMachineRef)
+    case sandboxMachineDelete(ClientMessage.SandboxMachineRef)
     case hostAgentLogin(ClientMessage.HostAgentLogin)
     case hostAgentLoginCancel(ClientMessage.HostRef)
     case cloudStatus
@@ -278,12 +289,23 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "host.install": self = .hostInstall(try ClientMessage.HostInstall(from: decoder))
         case "host.sign_in": self = .hostSignIn(try ClientMessage.HostSignIn(from: decoder))
         case "host.wake": self = .hostWake(try ClientMessage.HostRef(from: decoder))
-        case "host.sleep": self = .hostSleep(try ClientMessage.HostRef(from: decoder))
-        case "boat.status": self = .boatStatus
-        case "boat.signin": self = .boatSignin
-        case "boat.signin.cancel": self = .boatSigninCancel
-        case "boat.disconnect": self = .boatDisconnect
-        case "boat.create": self = .boatCreate(try ClientMessage.BoatCreate(from: decoder))
+        case "sandbox.status": self = .sandboxStatus
+        case "sandbox.connect": self = .sandboxConnect(try ClientMessage.SandboxConnect(from: decoder))
+        case "sandbox.disconnect": self = .sandboxDisconnect
+        case "sandbox.claude": self = .sandboxClaude
+        case "sandbox.claude.code": self = .sandboxClaudeCode(try ClientMessage.SandboxClaudeCode(from: decoder))
+        case "sandbox.claude.cancel": self = .sandboxClaudeCancel
+        case "sandbox.github": self = .sandboxGitHub(try ClientMessage.SandboxGitHubToken(from: decoder))
+        case "sandbox.signout": self = .sandboxSignOut(try ClientMessage.SandboxSignOut(from: decoder))
+        case "sandbox.size": self = .sandboxSize(try ClientMessage.SandboxSizeSet(from: decoder))
+        case "sandbox.start": self = .sandboxStart(try ClientMessage.SandboxStart(from: decoder))
+        case "sandbox.retry": self = .sandboxRetry(try ClientMessage.SandboxRef(from: decoder))
+        case "sandbox.check": self = .sandboxCheck(try ClientMessage.SandboxRef(from: decoder))
+        case "sandbox.delete": self = .sandboxDelete(try ClientMessage.SandboxRef(from: decoder))
+        case "sandbox.machine.create": self = .sandboxMachineCreate(try ClientMessage.SandboxMachineCreate(from: decoder))
+        case "sandbox.machine.leave": self = .sandboxMachineLeave(try ClientMessage.SandboxMachineRef(from: decoder))
+        case "sandbox.machine.check": self = .sandboxMachineCheck(try ClientMessage.SandboxMachineRef(from: decoder))
+        case "sandbox.machine.delete": self = .sandboxMachineDelete(try ClientMessage.SandboxMachineRef(from: decoder))
         case "host.agent_login": self = .hostAgentLogin(try ClientMessage.HostAgentLogin(from: decoder))
         case "host.agent_login.cancel": self = .hostAgentLoginCancel(try ClientMessage.HostRef(from: decoder))
         case "cloud.status": self = .cloudStatus
@@ -426,9 +448,19 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry(let m): try m.encode(to: encoder)
         case .hostInstall(let m): try m.encode(to: encoder)
         case .hostSignIn(let m): try m.encode(to: encoder)
-        case .hostWake(let m), .hostSleep(let m): try m.encode(to: encoder)
-        case .boatStatus, .boatSignin, .boatSigninCancel, .boatDisconnect: break
-        case .boatCreate(let m): try m.encode(to: encoder)
+        case .hostWake(let m): try m.encode(to: encoder)
+        case .sandboxStatus, .sandboxDisconnect, .sandboxClaude, .sandboxClaudeCancel: break
+        case .sandboxConnect(let m): try m.encode(to: encoder)
+        case .sandboxClaudeCode(let m): try m.encode(to: encoder)
+        case .sandboxGitHub(let m): try m.encode(to: encoder)
+        case .sandboxSignOut(let m): try m.encode(to: encoder)
+        case .sandboxSize(let m): try m.encode(to: encoder)
+        case .sandboxStart(let m): try m.encode(to: encoder)
+        case .sandboxRetry(let m), .sandboxCheck(let m), .sandboxDelete(let m): try m.encode(to: encoder)
+        case .sandboxMachineCreate(let m): try m.encode(to: encoder)
+        case .sandboxMachineLeave(let m): try m.encode(to: encoder)
+        case .sandboxMachineCheck(let m): try m.encode(to: encoder)
+        case .sandboxMachineDelete(let m): try m.encode(to: encoder)
         case .hostAgentLogin(let m): try m.encode(to: encoder)
         case .hostAgentLoginCancel(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
@@ -569,12 +601,23 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostInstall: "host.install"
         case .hostSignIn: "host.sign_in"
         case .hostWake: "host.wake"
-        case .hostSleep: "host.sleep"
-        case .boatStatus: "boat.status"
-        case .boatSignin: "boat.signin"
-        case .boatSigninCancel: "boat.signin.cancel"
-        case .boatDisconnect: "boat.disconnect"
-        case .boatCreate: "boat.create"
+        case .sandboxStatus: "sandbox.status"
+        case .sandboxConnect: "sandbox.connect"
+        case .sandboxDisconnect: "sandbox.disconnect"
+        case .sandboxClaude: "sandbox.claude"
+        case .sandboxClaudeCode: "sandbox.claude.code"
+        case .sandboxClaudeCancel: "sandbox.claude.cancel"
+        case .sandboxGitHub: "sandbox.github"
+        case .sandboxSignOut: "sandbox.signout"
+        case .sandboxSize: "sandbox.size"
+        case .sandboxStart: "sandbox.start"
+        case .sandboxRetry: "sandbox.retry"
+        case .sandboxCheck: "sandbox.check"
+        case .sandboxDelete: "sandbox.delete"
+        case .sandboxMachineCreate: "sandbox.machine.create"
+        case .sandboxMachineLeave: "sandbox.machine.leave"
+        case .sandboxMachineCheck: "sandbox.machine.check"
+        case .sandboxMachineDelete: "sandbox.machine.delete"
         case .hostAgentLogin: "host.agent_login"
         case .hostAgentLoginCancel: "host.agent_login.cancel"
         case .cloudStatus: "cloud.status"

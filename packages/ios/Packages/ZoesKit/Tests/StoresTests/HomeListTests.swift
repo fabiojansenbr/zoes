@@ -94,6 +94,27 @@ struct HomeListTests {
         #expect(build([session("chat", zoes), session("child", otter, parent: "chat")], query: "child").matches.isEmpty)
     }
 
+    @Test("closing a session empties its worktree or Local only when no other terminal there has one, and never the project's own checkout")
+    func emptied() {
+        let login = "/Users/mingo/.worktrees/zoes/fix-login"
+        let sessions = [
+            session("alone", otter), session("child", otter, parent: "alone"),
+            session("one", login), session("two", login),
+            session("own", zoes), session("in-local", zoes, terminal: "t-review"), session("lost", "/tmp/x"),
+        ]
+        let emptied = { (sessions: [HomeList.Session], id: String) in
+            build(sessions, localOfTerminal: ["t-review": "review"]).emptied(closing: id) { id in sessions.first { $0.card.id == id }?.terminalId }?.id
+        }
+        #expect(emptied(sessions, "alone") == otter, "the session it delegated to closes with it")
+        #expect(emptied(sessions, "one") == nil)
+        #expect(emptied(sessions, "in-local") == "review")
+        #expect(emptied(sessions, "own") == nil)
+        #expect(emptied(sessions, "lost") == nil)
+        #expect(emptied([session("a", login, terminal: "t"), session("b", login, terminal: "t")], "a") == login, "a terminal's sessions close together")
+        #expect(build(sessions).emptied(closing: "alone", starting: [otter]) { $0 } == nil, "one is starting there")
+        #expect(emptied([session("a", login, terminal: ""), session("b", login, terminal: "")], "a") == nil, "no terminal isn't a shared one")
+    }
+
     @Test("a folder inside a project but outside its worktrees goes to the project's own checkout")
     func projectFolder() {
         let projects = [Project(path: "/p", name: "p", worktrees: [Worktree(name: "main", path: "/p/main", branch: "main", isMain: true)])]

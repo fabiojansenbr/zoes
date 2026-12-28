@@ -1,0 +1,11 @@
+# New machine while Instabox can't be reached: it says so instead of opening an empty dialog.
+fixture sessions
+env FIXTURE_SANDBOX=on FIXTURE_SANDBOX_UNREACHABLE=1
+key cmd-n
+dark
+wait 1200
+hand-click #form-machine
+wait 500
+hand-click #machine-instabox-new
+wait 700
+shot unreachable

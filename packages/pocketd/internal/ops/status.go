@@ -12,13 +12,15 @@ import (
 
 // Status is what pocketd status reports about the running host.
 type Status struct {
-	PID          int            `json:"pid"`
-	Version      string         `json:"version"`
-	SharedHome   string         `json:"sharedHome,omitempty"`
-	Home         string         `json:"home"`
-	Sock         string         `json:"sock"`
-	Log          string         `json:"log"`
-	Uptime       int64          `json:"uptime"` // seconds
+	PID        int    `json:"pid"`
+	Version    string `json:"version"`
+	SharedHome string `json:"sharedHome,omitempty"`
+	Home       string `json:"home"`
+	Sock       string `json:"sock"`
+	Log        string `json:"log"`
+	Uptime     int64  `json:"uptime"` // seconds
+	// IdleSecs is how long no agent has worked here and nobody has typed in a terminal.
+	IdleSecs     int64          `json:"idleSecs,omitempty"`
 	Listen       []string       `json:"listen"`
 	Terminals    int            `json:"terminals"`
 	Agents       map[string]int `json:"agents"` // by status

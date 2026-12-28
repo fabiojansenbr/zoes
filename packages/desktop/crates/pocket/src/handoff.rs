@@ -202,15 +202,12 @@ impl Desktop {
     pub(crate) fn can_hand_off(&self) -> bool {
         !self.agents.observe_only() && self.agents.caps.iter().any(|c| c == "session-move.v1")
     }
-    pub(crate) fn is_boat(&self, id: &str) -> bool {
-        self.fleet.hosts.list.iter().any(|h| h.id == id && h.boat.is_some())
-    }
     pub(crate) fn machine_label(&self, id: &str) -> String {
         self.space_name(&Space::on(host_of(id)))
     }
     pub(crate) fn destinations(&self, source: &str) -> Vec<String> {
         std::iter::once(THIS_MAC.to_string())
-            .chain(self.fleet.hosts.list.iter().filter(|h| self.fleet.hosts.links.online(&h.id)).map(|h| h.id.clone()))
+            .chain(self.fleet.hosts.list.iter().filter(|h| h.sandbox.is_none() && self.fleet.hosts.links.online(&h.id)).map(|h| h.id.clone()))
             .filter(|id| id != source)
             .collect()
     }

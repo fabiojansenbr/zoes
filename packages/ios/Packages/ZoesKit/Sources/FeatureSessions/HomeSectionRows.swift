@@ -37,7 +37,7 @@ struct HomeSectionRows: View {
     var body: some View {
         let limit = section.id == .recent && !showsAll ? 20 : Int.max
         let showMachine = allMachines && section.machine == nil
-        FlatHeader(section.title, count: section.count, project: section.machine == nil ? nil : face(section.title),
+        FlatHeader(section.title, count: section.count, project: section.isProject ? face(section.title) : nil,
                    machine: allMachines ? section.machine : nil)
         ForEach(section.launches) { launch in
             CreationRow(host: launch.host, item: launch.item, showMachine: showMachine)
@@ -80,7 +80,7 @@ struct SessionListRow: View {
             if let ask { AnswerRow(host: host, request: ask) }
         }
         .flatRow(first: first)
-        .modifier(SessionActions(machine: host.id, session: session, action: $action))
+        .modifier(SessionActions(host: host, session: session, action: $action))
     }
 }
 

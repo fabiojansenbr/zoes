@@ -854,6 +854,65 @@ fn a_rebuilt_measured_leaf_measuring_the_same_leaves_its_layout_alone() {
     assert_eq!(retained, fresh);
 }
 
+/// A [`MeasuredLeaf`] in a box of a width that changes, as in a pane being resized.
+struct ResizedLeafView {
+    height: Rc<Cell<f32>>,
+    width: f32,
+}
+
+impl Render for ResizedLeafView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(self.width)).child(MeasuredLeaf {
+            height: self.height.clone(),
+        })
+    }
+}
+
+#[test]
+fn a_leaf_being_resized_is_not_measured_at_every_width_it_had() {
+    let mut cx = TestAppContext::single();
+    let height = Rc::new(Cell::new(20.));
+    let window = cx.add_window({
+        let height = height.clone();
+        move |_, _| ResizedLeafView {
+            height,
+            width: 100.,
+        }
+    });
+    draw_frame(&mut cx, window.into());
+    let steady = change_and_draw(&mut cx, window, |_| {}).measure_calls;
+
+    for step in 1..=20 {
+        let resized = change_and_draw(&mut cx, window, |view| view.width = 100. + step as f32);
+        assert!(
+            resized.measure_calls <= 2 * steady + 1,
+            "resize {step} measured {} times, a steady frame {steady}",
+            resized.measure_calls
+        );
+    }
+
+    // A width measured before the leaf grew is not taken from the cache, nor
+    // measured again once the leaf settles at another.
+    change_and_draw(&mut cx, window, |_| {});
+    height.set(40.);
+    change_and_draw(&mut cx, window, |view| view.width = 119.);
+    let settled = change_and_draw(&mut cx, window, |_| {});
+    assert_eq!(
+        (settled.measure_calls, settled.measurements_replayed),
+        (steady, 1),
+        "{settled:?}"
+    );
+    let (retained, fresh) = cx
+        .update_window(window.into(), |_, window, cx| {
+            let retained = window.describe_rendered_frame();
+            window.forget_retained_state();
+            window.draw(cx).clear(cx);
+            (retained, window.describe_rendered_frame())
+        })
+        .unwrap();
+    assert_eq!(retained, fresh);
+}
+
 /// A message's body, a view of its own inside a list row, as a Markdown
 /// view keeps its parsed text in an entity.
 struct ListRowBody {

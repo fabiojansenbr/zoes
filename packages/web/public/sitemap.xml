@@ -76,6 +76,11 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
+    <loc>https://zoes.dev/docs/sandboxes</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
     <loc>https://zoes.dev/docs/move</loc>
     <lastmod>2026-12-23</lastmod>
     <changefreq>monthly</changefreq>

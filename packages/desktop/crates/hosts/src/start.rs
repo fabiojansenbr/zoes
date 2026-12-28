@@ -114,7 +114,7 @@ mod tests {
             name: "SSH".into(),
             target: crate::Target::alias("ssh"),
             windows: false,
-            boat: None,
+            sandbox: None,
             socket: "/tmp/ssh.sock".into(),
         };
         assert!(matches!(Client::for_machine(Some("ssh"), None, &[host]).unwrap(), Client::Socket(Some(_))));
@@ -211,7 +211,8 @@ mod tests {
             assert_eq!(serde_json::from_str::<serde_json::Value>(&line).unwrap(), json!({"op":"accounts"}));
             writeln!(&stream, "{}", json!({"ev":"accounts","accounts":[{"id":"builtin","provider":"claude","signedIn":true}]})).unwrap();
         });
-        let host = crate::Host { id: "ssh".into(), name: "SSH".into(), target: crate::Target::alias("ssh"), windows: false, boat: None, socket: path.clone() };
+        let host =
+            crate::Host { id: "ssh".into(), name: "SSH".into(), target: crate::Target::alias("ssh"), windows: false, sandbox: None, socket: path.clone() };
         let client = Client::for_machine(Some("ssh"), None, &[host]).unwrap();
         assert!(client.accounts(false).unwrap().accounts[0].signed_in);
         server.join().unwrap();

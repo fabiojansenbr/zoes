@@ -1,6 +1,7 @@
 //! SSH hosts: the ones this Mac's pocketd links, shown and served here, and the Settings form that adds one.
 
 use crate::desktop::Desktop;
+use crate::sandbox::Sandboxes;
 use agents::hosts::{Entry, Failure, Link, Progress};
 use daemon::{Daemon, Endpoint};
 use futures::StreamExt;
@@ -102,14 +103,14 @@ pub(crate) struct Hosts {
 pub(crate) enum Turn {
     Online(String),
     Offline(String),
-    Gone(String),
+    Gone(Host),
 }
 
 impl Hosts {
     fn replace(&mut self, entries: Vec<Entry>) -> Vec<Turn> {
-        let gone: Vec<String> = self.list.iter().filter(|h| !entries.iter().any(|e| e.id == h.id)).map(|h| h.id.clone()).collect();
-        for id in &gone {
-            self.forget(id);
+        let gone: Vec<Host> = self.list.iter().filter(|h| !entries.iter().any(|e| e.id == h.id)).cloned().collect();
+        for host in &gone {
+            self.forget(&host.id);
         }
         gone.into_iter().map(Turn::Gone).chain(entries.into_iter().filter_map(|e| self.update(e))).collect()
     }
@@ -172,8 +173,6 @@ enum Asked {
     Uninstall(String),
     SignIn(String),
     Edit(String),
-    /// A Boat machine, which stays listed until pocketd has deleted its sandbox.
-    Delete(String),
 }
 
 #[derive(Debug, PartialEq)]
@@ -340,8 +339,8 @@ pub(crate) struct Fleet {
     /// Each host's next `status` ask after one failed; a newer one replaces it, so one runs per host.
     status_retries: HashMap<String, Task<()>>,
     pub cloud: cloud::CloudHosts,
-    pub boat: crate::boat::Boat,
     pub onboard: onboard::Onboard,
+    pub sandboxes: Sandboxes,
 }
 
 impl Fleet {
@@ -374,10 +373,10 @@ impl Fleet {
             InputEvent::Change if this.fleet.password.error.take().is_some() => cx.notify(),
             _ => {}
         }));
+        let (sandboxes, sandbox_subs) = Sandboxes::new(window, cx);
+        subs.extend(sandbox_subs);
         let form = AddForm { open: false, address, port, user, password: add_password, key_file: None, error: None, suggestions: Vec::new() };
         let password = PasswordForm { host: None, input: password, error: None, signing_in: false, tries: Tries::default() };
-        let (boat, boat_subs) = crate::boat::Boat::new(window, cx);
-        subs.extend(boat_subs);
         let fleet = Self {
             hosts: Hosts::default(),
             sessions: HashMap::new(),
@@ -394,8 +393,8 @@ impl Fleet {
             asked: HashMap::new(),
             status_retries: HashMap::new(),
             cloud: cloud::CloudHosts::new(window.window_handle()),
-            boat,
             onboard: onboard::Onboard::default(),
+            sandboxes,
         };
         (fleet, subs)
     }
@@ -524,7 +523,6 @@ impl Desktop {
             }
             Event::HostUpdate { request, host } => {
                 let id = host.id.clone();
-                self.boat_created(&request, &id, window, cx);
                 if self.fleet.retarget(std::slice::from_ref(&host)) {
                     self.relink_cloud(cx);
                 }
@@ -565,17 +563,13 @@ impl Desktop {
                         self.onboard_signed_in(&id, false, cx);
                     }
                     Some(Asked::Edit(id)) if self.fleet.edit.host.as_ref() == Some(&id) => self.fleet.edit.error = Some(message),
-                    Some(Asked::Delete(id)) => {
-                        self.fleet.notices.remove(&id);
-                        self.fail(message, cx);
-                    }
                     Some(Asked::Edit(_)) | None => {}
                 }
                 Vec::new()
             }
             Event::HostDone(request) => {
                 match self.fleet.asked.remove(&request) {
-                    Some(Asked::Uninstall(id) | Asked::Delete(id)) => self.leave_host(&id, Leave::Uninstalled, cx),
+                    Some(Asked::Uninstall(id)) => self.leave_host(&id, Leave::Uninstalled, cx),
                     Some(Asked::SignIn(id)) => {
                         self.signed_in(&id, None);
                         self.onboard_signed_in(&id, true, cx);
@@ -588,15 +582,14 @@ impl Desktop {
         };
         for turn in turns {
             match turn {
-                Turn::Online(id) => {
-                    self.host_online(&id, window, cx);
-                    self.boat_online(&id, window, cx);
-                }
+                Turn::Online(id) => self.host_online(&id, window, cx),
                 Turn::Offline(id) => {
                     hosts::remote::forget(&id);
                     self.forget_removals(Some(&id), cx);
                 }
-                Turn::Gone(id) => self.forget_host(&id, cx),
+                // The projects on a sandbox go with it.
+                Turn::Gone(h) if h.sandbox.is_some() => self.leave_host(&h.id, Leave::Uninstalled, cx),
+                Turn::Gone(h) => self.forget_host(&h.id, cx),
             }
         }
         let refused: Vec<(String, String)> = self
@@ -904,13 +897,6 @@ impl Desktop {
         self.outbox.local.host_retry(id);
     }
 
-    /// Asks pocketd to delete Boat machine `id`; its row and projects go once it has.
-    pub(crate) fn delete_boat_host(&mut self, id: &str) {
-        let request = self.outbox.local.host_remove(id, false);
-        self.fleet.asked.insert(request, Asked::Delete(id.into()));
-        self.fleet.notices.insert(id.into(), "Deleting\u{2026}".into());
-    }
-
     pub(crate) fn remove_host(&mut self, id: &str, uninstall: bool, cx: &mut Context<Self>) {
         self.leave_host(id, if uninstall { Leave::Uninstall } else { Leave::Keep }, cx);
     }
@@ -1152,7 +1138,7 @@ mod tests {
             name: id.into(),
             target: Target::alias(id),
             windows: false,
-            boat: None,
+            sandbox: None,
             socket: format!("/h/{id}.sock"),
             link,
             preview: None,
@@ -1199,7 +1185,7 @@ mod tests {
         let mut hosts = Hosts::default();
         hosts.replace(vec![entry("devbox", online()), entry("gpu", Link::Connecting)]);
         let turns = hosts.replace(vec![entry("gpu", Link::Retrying(Failure::NotRunning)), entry("nas", Link::Connecting)]);
-        assert_eq!(turns, [Turn::Gone("devbox".into())]);
+        assert_eq!(turns, [Turn::Gone(hosts::Host::from(&entry("devbox", online())))]);
         assert_eq!(hosts.list.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), ["gpu", "nas"]);
         assert_eq!((hosts.links.get("devbox"), hosts.links.get("gpu")), (None, Some(&Link::Retrying(Failure::NotRunning))));
     }

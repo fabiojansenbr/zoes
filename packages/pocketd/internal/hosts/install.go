@@ -257,11 +257,6 @@ func installPlan(h Host, platform Platform, version, dist string) (Host, Source,
 }
 
 func (m *Manager) install(ctx context.Context, h Host, update bool, dist string, on func(Progress)) error {
-	if h.Boat != "" {
-		if err := m.writeBoatJSON(ctx, h); err != nil {
-			return err
-		}
-	}
 	platform, err := m.platform(ctx, h)
 	if err != nil {
 		return err
@@ -353,7 +348,7 @@ func (m *Manager) bootstrap(ctx context.Context, h Host, src Source, force bool,
 	}
 	ctx, cancel := context.WithTimeout(ctx, sshWithin)
 	defer cancel()
-	cmd, err := m.command(ctx, m.sshArgs(h, nil, command))
+	cmd, err := m.command(ctx, m.sshArgs(m.renewed(ctx, h), nil, command))
 	if err != nil {
 		return fmt.Errorf("Couldn't run ssh: %w", err)
 	}

@@ -44,6 +44,7 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/rewind"
+	"pocketd/internal/sandbox"
 	"pocketd/internal/sharework"
 	"pocketd/internal/sim"
 	"pocketd/internal/skills"
@@ -157,7 +158,8 @@ type Server struct {
 	Checkpoints *rewind.Tracker
 	// Hosts serves the owner's host verbs and feed; nil serves none.
 	Hosts *Hosts
-	Boat  *Boat
+	// Sandboxes serves the owner's sandbox verbs and feed; nil serves none.
+	Sandboxes *sandbox.Service
 	// Cloud serves the owner's cloud verbs and feed; nil serves none.
 	Cloud  *cloud.Service
 	Tokens *cloud.Verifier
@@ -212,6 +214,7 @@ type conn struct {
 	stopHostLinks     func()
 	stopMachinePolicy func()
 	stopMoves         func()
+	stopSandboxes     func()
 	stopLocals        func()
 	stopRegistry      func()
 	stopPorts         func()
@@ -493,6 +496,7 @@ func (c *conn) handle(raw []byte) {
 		c.tasksHello()
 		c.hostLinksHello()
 		c.moveHello()
+		c.sandboxHello()
 		c.helloAreas()
 		c.helloBrowser()
 		if msgs != nil {
@@ -575,6 +579,9 @@ func (c *conn) closeAreas() {
 	c.closeHosts()
 	if c.stopMoves != nil {
 		c.stopMoves()
+	}
+	if c.stopSandboxes != nil {
+		c.stopSandboxes()
 	}
 	c.closeCloud()
 	c.closePorts()
@@ -800,8 +807,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	case "host.list", "host.add", "host.edit", "host.remove", "host.retry", "host.install", "host.sign_in":
 		return c.host(m)
-	case "boat.status", "boat.signin", "boat.signin.cancel", "boat.disconnect", "boat.create", "host.wake", "host.sleep", "host.agent_login", "host.agent_login.cancel":
-		return c.boatVerb(m)
+	case "sandbox.status", "sandbox.connect", "sandbox.disconnect", "sandbox.claude", "sandbox.claude.code", "sandbox.claude.cancel", "sandbox.github", "sandbox.signout", "sandbox.size", "sandbox.start", "sandbox.retry", "sandbox.check", "sandbox.delete", "sandbox.machine.create", "sandbox.machine.leave", "sandbox.machine.check", "sandbox.machine.delete", "host.wake", "host.agent_login", "host.agent_login.cancel":
+		return c.sandboxVerb(m)
 	case "cloud.status", "cloud.login", "cloud.cancel", "cloud.logout", "cloud.machines", "cloud.route", "cloud.deleteAccount", "cloud.devices", "cloud.revoke", "cloud.token":
 		return c.cloudVerb(m)
 	case "automation.save", "automation.enable", "automation.delete", "automation.run":

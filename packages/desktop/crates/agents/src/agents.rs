@@ -3,7 +3,6 @@
 mod golden;
 
 pub mod automations;
-pub mod boat;
 pub mod browser;
 pub mod catalogs;
 pub mod chat_handoff;
@@ -21,6 +20,7 @@ pub mod ports;
 pub mod providers;
 pub mod queue;
 pub mod registry;
+pub mod sandbox;
 pub mod setup;
 mod sim;
 pub mod tickets;
@@ -54,8 +54,8 @@ pub use summary::{Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, m
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOAT_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
-    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, SIM_CAP, SUGGEST_CAP, WORKTREES_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP, REGISTRY_CAP,
+    REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SANDBOX_CAP, SETTINGS_CAP, SIM_CAP, SUGGEST_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -373,7 +373,7 @@ impl Agents {
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
-            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::Down => {}
+            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Sandbox(_) | Event::Down => {}
         }
         if lineage {
             self.adopt_children();
@@ -638,9 +638,8 @@ impl Agents {
         !self.caps.is_empty()
     }
 
-    /// pocketd makes Boat cloud machines and links them as hosts.
-    pub fn boat_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == BOAT_CAP)
+    pub fn sandboxes_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == SANDBOX_CAP)
     }
 
     pub fn cloud_offered(&self) -> bool {

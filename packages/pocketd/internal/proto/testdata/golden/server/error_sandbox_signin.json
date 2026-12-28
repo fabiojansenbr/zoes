@@ -1,0 +1,6 @@
+{
+  "type": "error",
+  "id": "s1",
+  "message": "Install Claude Code on this machine first",
+  "code": "sandbox_signin"
+}

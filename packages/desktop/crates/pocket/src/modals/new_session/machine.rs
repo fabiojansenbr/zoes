@@ -28,11 +28,11 @@ fn ghost(id: &'static str, label: &str) -> Stateful<Div> {
     ui::button(id, ui::Variant::Ghost, None, i18n::t(label).to_string()).h(px(26.)).px(px(10.)).text_size(px(12.5))
 }
 
-fn button(id: &'static str, glyph: Option<&str>, label: String, primary: bool) -> Stateful<Div> {
+pub(super) fn button(id: &'static str, glyph: Option<&str>, label: String, primary: bool) -> Stateful<Div> {
     ui::button(id, if primary { ui::Variant::Primary } else { ui::Variant::Secondary }, glyph, label).h(px(26.)).px(px(11.)).text_size(px(12.5))
 }
 
-fn note(lead: AnyElement, text: String, failed: bool) -> Div {
+pub(super) fn note(lead: AnyElement, text: String, failed: bool) -> Div {
     div()
         .w_full()
         .max_w(px(600.))

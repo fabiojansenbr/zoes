@@ -1,4 +1,3 @@
-use super::boat::machine_line;
 use super::catalog::Setting;
 use super::fields::{filter_field, filter_matches};
 use super::host::service_line;
@@ -23,8 +22,6 @@ use theme::*;
 pub(super) const ROWS: &[Setting] = &[
     Setting::custom("hosts", "Machines", "Machines", |d, _, cx| d.machines_table(cx)),
     Setting::custom("add-host", "Machines", "Add a machine", |d, s, cx| d.add_host_row(s, cx)).hint("Add a machine you reach over SSH"),
-    Setting::custom("boat", "Machines", "Boat cloud machines", |d, s, cx| d.boat_row(s, cx))
-        .hint("Agents run on a cloud machine that sleeps when idle. You pay Boat directly."),
 ];
 
 /// What a host's row can do, most relevant first: the first is the row's button, all of them are in its menu.
@@ -203,13 +200,11 @@ impl Settings {
         let filtering = self.side.hosts.rows.len() + 1 > FILTER_ABOVE;
         let query = if filtering { query } else { String::new() };
         let show_here = filter_matches(&query, &[channel::this_machine!()]);
-        let (mut others, mut boats): (Vec<Other>, Vec<Other>) = (Vec::new(), Vec::new());
+        let mut others: Vec<Other> = Vec::new();
         for i in 0..self.side.hosts.rows.len() {
             let r = &self.side.hosts.rows[i];
             if filter_matches(&query, &[r.shown.as_str(), r.host.address().as_str()]) {
-                let boat = r.host.boat.is_some() && self.side.boat.is_some();
-                let row = self.host_line_row(i, cx);
-                if boat { boats.push(row) } else { others.push(row) }
+                others.push(self.host_line_row(i, cx));
             }
         }
         let cloud: Vec<usize> = (0..self.side.cloud_hosts.len())
@@ -222,15 +217,14 @@ impl Settings {
         let error = self.cloud.machines_error().map(|e| div().px(px(12.)).py(px(8.)).text_size(px(12.)).text_color(FAILED_TEXT).child(e.to_string()));
         let filter = filtering.then(|| div().mb(px(12.)).child(filter_field(&self.projects.hosts_filter)));
         let here = show_here.then(|| block(here, Vec::new(), false, false));
-        let boat = self.boat_section(blocks(boats, true), cx).map(|b| b.mt(px(24.)));
-        div().flex().flex_col().children(filter).child(panel(here.into_iter().collect(), blocks(others, true))).children(error).children(boat)
+        div().flex().flex_col().children(filter).child(panel(here.into_iter().collect(), blocks(others, true))).children(error)
     }
 
     /// An SSH host's row and what opens under it: its password form, or its install's progress.
     fn host_line_row(&mut self, i: usize, cx: &mut Context<Self>) -> Other {
-        let HostRow { host: h, link, shown, glyph: space_glyph, install, notice, stuck, sessions, working } = &self.side.hosts.rows[i];
+        let HostRow { host: h, link, shown, glyph: space_glyph, install, notice, stuck } = &self.side.hosts.rows[i];
         let (h, link, shown, install, notice) = (h.clone(), link.clone(), shown.clone(), install.clone(), notice.clone());
-        let (space_glyph, stuck, sessions, working) = (*space_glyph, *stuck, *sessions, *working);
+        let (space_glyph, stuck) = (*space_glyph, *stuck);
         let link = link.as_ref();
         let password_form = self.side.hosts.password.as_ref();
         let typing = password_form.is_some_and(|p| p.host.as_ref() == Some(&h.id));
@@ -242,31 +236,21 @@ impl Settings {
             signing_in: typing && password_form.is_some_and(|p| p.signing_in),
         };
         let target = Target { id: h.id.clone(), name: shown.clone(), windows: h.windows };
-        let boat = h.boat.is_some();
-        let items = if boat {
-            boat_fixes(&facts).into_iter().map(|a| self.action_item(a, &target)).chain(boat_items(&target, link)).collect()
-        } else {
-            self.host_items(&h, &target, &facts)
-        };
+        let items = self.host_items(&h, &target, &facts);
         let online = matches!(link, Some(Link::Online { .. }));
         // Connecting and retrying say what happens next, which beats when it was last seen.
         let trying = matches!(link, Some(Link::Connecting | Link::Waking | Link::Retrying(_)));
         let reading = (!trying).then(|| self.reading_line(&h.id, online)).flatten();
         let os = self.monitor.watch.reach.get(&h.id).map(|r| r.os.as_str());
-        let boat_line = boat.then(|| machine_line(link, sessions, working)).flatten();
         let who = Who {
             id: SharedString::from(format!("machine-{}", h.id)),
-            icon: if boat { "boat" } else { kind_icon(space_glyph, h.windows, os) },
+            icon: kind_icon(space_glyph, h.windows, os),
             name: shown.clone(),
             glyph: if notice.is_some() { Glyph::Working } else { link_glyph(link) },
-            line: notice.clone().or(boat_line).or(reading).unwrap_or_else(|| host_line(&h, &shown, link)),
+            line: notice.clone().or(reading).unwrap_or_else(|| host_line(&h, &shown, link)),
         };
-        let line = Line {
-            who,
-            meters: self.row_meters(&h.id, online),
-            access: vec![chip(if boat { "Boat" } else { "SSH" })],
-            actions: Some(more(i + 1, h.id.clone(), &shown, items, self, cx)),
-        };
+        let line =
+            Line { who, meters: self.row_meters(&h.id, online), access: vec![chip("SSH")], actions: Some(more(i + 1, h.id.clone(), &shown, items, self, cx)) };
         let flash = self.side.hosts.flash.as_ref() == Some(&h.id);
         let row = self.pickable(&h.id, grid_row(line), typing, cx).when(flash, |d| d.bg(SELECTION));
         let mut under = Vec::new();
@@ -430,29 +414,6 @@ impl Settings {
     }
 }
 
-/// What a Boat machine whose pocketd won't come up offers before its own items, so a stuck one isn't left running.
-fn boat_fixes(f: &Facts) -> Vec<HostAction> {
-    let failing = matches!(f.link, Some(Link::Retrying(_) | Link::Failed(_)));
-    actions(f).into_iter().filter(|a| matches!(a, HostAction::Install | HostAction::Update) || (*a == HostAction::Reconnect && failing)).collect()
-}
-
-/// A Boat machine's ⋯: Wake while asleep, Sleep now unless asleep or waking, and Delete.
-fn boat_items(target: &Target, link: Option<&Link>) -> Vec<Item> {
-    let id = target.id.clone();
-    let wake = {
-        let id = id.clone();
-        Item::new("Wake", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Wake(id.clone())))).enabled(link == Some(&Link::Asleep))
-    };
-    let sleep = {
-        let id = id.clone();
-        Item::new("Sleep now", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Sleep(id.clone()))))
-            .enabled(!matches!(link, None | Some(Link::Asleep | Link::Waking)))
-    };
-    let name = target.name.clone();
-    let delete = Item::new("Delete\u{2026}", move |_, cx| cx.emit(SettingsEvent::Ask(Confirm::DeleteBoatHost { id: id.clone(), name: name.clone() }))).danger();
-    vec![wake, sleep, delete]
-}
-
 /// The list's rows as blocks; the last one follows the panel's corners when `ends` the panel.
 fn blocks(others: Vec<Other>, ends: bool) -> Vec<Div> {
     let last = others.len().saturating_sub(1);
@@ -461,7 +422,7 @@ fn blocks(others: Vec<Other>, ends: bool) -> Vec<Div> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Facts, Failure, Host, HostAction, Link, actions, boat_fixes, checklist_title, failure_message, host_line, link_line};
+    use super::{Facts, Failure, Host, HostAction, Link, actions, checklist_title, failure_message, host_line, link_line};
     use agents::hosts::Progress;
     use hosts::Target;
     use hosts::checklist::Checklist;
@@ -492,7 +453,7 @@ mod tests {
 
     #[test]
     fn a_host_row_names_the_address_only_when_its_name_doesnt() {
-        let host = |name: &str, target| Host { id: "h".into(), name: name.into(), target, windows: false, boat: None, socket: Default::default() };
+        let host = |name: &str, target| Host { id: "h".into(), name: name.into(), target, windows: false, sandbox: None, socket: Default::default() };
         let alias = host("devbox", Target::alias("devbox"));
         assert_eq!(host_line(&alias, "devbox", None), "Not connected");
         assert_eq!(host_line(&alias, "GPU box", None), "devbox \u{b7} Not connected");
@@ -542,13 +503,5 @@ mod tests {
     #[test]
     fn an_update_in_progress_hides_the_update() {
         assert_eq!(actions(&Facts { needs_update: true, installing: true, ..facts(Some(&online())) }), [HostAction::Open, HostAction::Reconnect]);
-    }
-
-    #[test]
-    fn a_boat_machine_without_pocketd_offers_an_install_and_a_retry_but_one_asleep_offers_neither() {
-        let stopped = Link::Retrying(Failure::NotRunning);
-        assert_eq!(boat_fixes(&facts(Some(&stopped))), [HostAction::Install, HostAction::Reconnect]);
-        assert_eq!(boat_fixes(&facts(Some(&Link::Asleep))), []);
-        assert_eq!(boat_fixes(&facts(Some(&online()))), []);
     }
 }

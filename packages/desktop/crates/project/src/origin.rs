@@ -1,6 +1,6 @@
 //! Whether two git origin URLs name one repository.
 
-/// `origin` as git clones it with the GitHub login Boat gives each sandbox: GitHub's SSH forms become HTTPS, any other
+/// `origin` as git clones it with the GitHub login each sandbox gets: GitHub's SSH forms become HTTPS, any other
 /// URL stays as it is.
 pub fn https_url(origin: &str) -> String {
     let origin = origin.trim();
@@ -11,7 +11,7 @@ pub fn https_url(origin: &str) -> String {
 }
 
 /// The origin URL without what differs between two clones of one repository: a trailing `.git` or `/`, and GitHub's
-/// SSH form against its HTTPS one, which is how a Boat machine clones what this Mac cloned over SSH.
+/// SSH form against its HTTPS one, which is how a sandbox clones what this Mac cloned over SSH.
 pub fn same_origin(a: &str, b: &str) -> bool {
     let norm = |u: &str| https_url(u).trim_end_matches('/').trim_end_matches(".git").to_lowercase();
     norm(a) == norm(b)

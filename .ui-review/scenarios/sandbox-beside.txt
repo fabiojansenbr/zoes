@@ -1,0 +1,12 @@
+# The menu of a session's machine chip. FIXTURE_SANDBOX_BESIDE=worst|one|none|<n> picks who else is on the machine.
+fixture sessions
+env FIXTURE_SANDBOX=shared
+wait 1200
+hand-click #aside-tree:*/held
+wait 1200
+hand-click #chat-sandbox
+wait 600
+shot light
+dark
+wait 300
+shot dark

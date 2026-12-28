@@ -1,0 +1,62 @@
+{
+  "type": "sandbox.account",
+  "id": "b1",
+  "connected": true,
+  "name": "mingo",
+  "claude": true,
+  "github": {
+    "login": "mingo",
+    "name": "Mingo",
+    "avatar": "https://avatars.githubusercontent.com/u/1",
+    "expires": 1777000000000
+  },
+  "sizes": [
+    {
+      "vcpus": 2,
+      "memMiB": 4096,
+      "hourly": 0.017,
+      "chosen": false,
+      "seats": 4
+    },
+    {
+      "vcpus": 4,
+      "memMiB": 8192,
+      "hourly": 0.034,
+      "chosen": true,
+      "seats": 8
+    }
+  ],
+  "offers": [
+    {
+      "gpu": "l4",
+      "model": "NVIDIA L4",
+      "gpuMemGiB": 24,
+      "counts": [
+        1,
+        2
+      ],
+      "vcpus": 11,
+      "memMiB": 36864,
+      "diskGiB": 200,
+      "hourly": 0.765,
+      "seats": 4
+    },
+    {
+      "os": "macos",
+      "vcpus": 12,
+      "memMiB": 24576,
+      "diskGiB": 256,
+      "hourly": 0.5,
+      "hours": 24,
+      "seats": 24
+    },
+    {
+      "os": "windows",
+      "vcpus": 4,
+      "memMiB": 8192,
+      "diskGiB": 64,
+      "hourly": 0.194,
+      "seats": 8
+    }
+  ]
+}

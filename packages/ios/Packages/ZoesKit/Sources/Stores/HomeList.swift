@@ -49,6 +49,7 @@ public enum HomeList {
         /// The project's path.
         public var id: String
         public var name: String
+        public var repo: String?
         public var trees: [Tree]
         public var rollUp: RollUp?
     }
@@ -78,6 +79,15 @@ public enum HomeList {
             let titles = matches.map(\.id).filter(inShown.contains)
             let byTitle = Set(titles)
             return titles + shown.filter { !byTitle.contains($0) } + (only == nil ? elsewhere : [])
+        }
+
+        /// The worktree or Local that closing session `id` would leave without one. Sessions in one terminal close together.
+        /// A place in `starting` has another on its way.
+        public func emptied(closing id: String, starting: Set<String> = [], terminalOf: (String) -> String?) -> Tree? {
+            guard let tree = sections.lazy.flatMap(\.trees).first(where: { $0.sessions.contains(id) }), tree.kind != .own, !starting.contains(tree.id)
+            else { return nil }
+            let closing = terminalOf(id) ?? ""
+            return tree.sessions.allSatisfy { $0 == id || !closing.isEmpty && terminalOf($0) == closing } ? tree : nil
         }
     }
 
@@ -143,7 +153,7 @@ public enum HomeList {
                 shown.append(tree)
             }
             guard projectMatches || !shown.isEmpty else { continue }
-            sections.append(Section(id: project.path, name: project.name, trees: shown, rollUp: rollUp(all)))
+            sections.append(Section(id: project.path, name: project.name, repo: project.repo, trees: shown, rollUp: rollUp(all)))
             recent[project.path] = all.map(\.updatedAt).max() ?? 0
         }
         switch projectSort {

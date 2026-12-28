@@ -43,7 +43,7 @@ export const HostFailure = Schema.Literal(
 );
 export type HostFailure = typeof HostFailure.Type;
 
-/** `retrying` tries again by itself; `failed` waits for `host.retry`. A Boat machine is `asleep` while stopped and `waking` while it starts. */
+/** `retrying` tries again by itself; `failed` waits for `host.retry`. A sandbox is `asleep` while paused and `waking` while it starts. */
 export const HostLinkState = Schema.Union(
   Schema.Struct({ state: Schema.Literal("connecting", "asleep", "waking") }),
   Schema.Struct({ state: Schema.Literal("online"), version: Schema.String, uptime: Schema.Number }),
@@ -56,8 +56,8 @@ export const Host = Schema.Struct({
   name: Schema.String,
   target: HostTarget,
   windows: Schema.optional(Schema.Boolean),
-  /** The Boat sandbox id, for a Boat machine. */
-  boat: Schema.optional(Schema.String),
+  /** The provider a sandbox was made at, and its id there. */
+  sandbox: Schema.optional(Schema.Struct({ provider: Schema.String, id: Schema.String })),
   /** The local end of the tunnel to the host's pocketd. */
   socket: Schema.String,
   link: HostLinkState,

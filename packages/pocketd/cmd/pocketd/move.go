@@ -40,11 +40,11 @@ func (r moveRuntime) Name(id string) (string, bool) {
 	}
 	return "", false
 }
-func (r moveRuntime) Boat(id string) bool {
+func (r moveRuntime) Sandbox(id string) bool {
 	if r.ws.Hosts != nil {
 		for _, h := range r.ws.Hosts.Manager.List() {
 			if h.ID == id {
-				return h.Boat != ""
+				return h.Sandbox != (hosts.Sandbox{})
 			}
 		}
 	}

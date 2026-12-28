@@ -17,12 +17,11 @@ impl Desktop {
     /// The Threads section above Projects; `None` when the sidebar's filter leaves nothing in it.
     pub(super) fn scratch_frame(&self, query: &str, cx: &mut Context<Self>) -> Option<ScratchFrame> {
         let filtering = !query.is_empty();
-        let filter = self.aside.machines.shown();
         let rows: Vec<String> =
-            self.store.scratches().into_iter().filter(|p| filter.admits_key(p) && (!filtering || matches(&self.place_name(p), query))).collect();
+            self.store.scratches().into_iter().filter(|p| self.admits_key(p) && (!filtering || matches(&self.place_name(p), query))).collect();
         let loose: Vec<String> = unadded(self.projects(cx), &self.store.projects)
             .into_iter()
-            .filter(|p| filter.admits_key(p))
+            .filter(|p| self.admits_key(p))
             .filter(|p| !filtering || matches(&thread_title(&self.cards(p, cx)), query) || matches(p, query))
             .collect();
         let mut rows: Vec<String> = rows.into_iter().chain(loose.iter().cloned()).collect();

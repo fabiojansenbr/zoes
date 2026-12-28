@@ -36,8 +36,17 @@ type Host struct {
 	Target Target `json:"target"`
 	// Windows hosts are reached on pocketd's owner TCP port with a token, not on its socket.
 	Windows bool `json:"windows,omitempty"`
-	// Boat is the id of the Boat sandbox the host is, whose address changes each time it wakes.
-	Boat string `json:"boat,omitempty"`
+	// Sandbox is set on a host that is a cloud sandbox, which Zoes makes, wakes, pauses and deletes.
+	Sandbox Sandbox `json:"sandbox,omitzero"`
+}
+
+// ProviderInstabox is the one sandbox provider so far.
+const ProviderInstabox = "instabox"
+
+// Sandbox is where a cloud machine lives: its provider, and its id there.
+type Sandbox struct {
+	Provider string `json:"provider"`
+	ID       string `json:"id"`
 }
 
 // InvalidError is a target ssh could take for an option or can't use; it says what to fix.
@@ -214,3 +223,6 @@ func (p Paths) Token(id string) string { return p.file(id, ".token") }
 func (p Paths) KnownHosts(id string) string { return p.file(id, ".known_hosts") }
 
 func (p Paths) Key(id string) string { return p.file(id, ".key") }
+
+// Certificate is where ssh looks for the one that signs Key.
+func (p Paths) Certificate(id string) string { return p.Key(id) + "-cert.pub" }

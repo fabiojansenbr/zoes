@@ -123,7 +123,7 @@ func watchingWith(t *testing.T, caps []string, answers func(n int32) bool) (s *s
 			}()
 		}
 	}()
-	m := &Manager{links: map[string]Link{}, sups: map[string]*supervisor{}, changed: make(chan struct{}), remotes: map[string]*remote{}}
+	m := &Manager{links: map[string]Link{}, sups: map[string]*supervisor{}, changed: make(chan struct{}), remotes: map[string]*remote{}, working: map[string]heardWorking{}}
 	s = &supervisor{m: m, id: "devbox", events: make(chan event, 16), done: make(chan struct{}), every: 10 * time.Millisecond, within: 50 * time.Millisecond}
 	m.sups[s.id] = s
 	s.events <- event{evReady, 1}

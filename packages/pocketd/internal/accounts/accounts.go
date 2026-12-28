@@ -142,6 +142,8 @@ type Store struct {
 	Root string
 	// Home holds the built-in logins.
 	Home string
+	// ClaudeTokenFile holds the Claude login sent to a sandbox; on any other machine it isn't there.
+	ClaudeTokenFile string
 	// Secret reads a Keychain item's password; nil reads Claude's credentials file.
 	Secret func(service string) (string, bool)
 	// Agy finds Antigravity's CLI as a launch would: its path and the login

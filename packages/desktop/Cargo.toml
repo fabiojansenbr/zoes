@@ -150,10 +150,11 @@ zstd = "0.13"
 # It pins gpui-fast-macros to =0.1.24, which nothing else holds.
 # It also paints a texture the app made for the renderer (`Window::paint_texture`, a `PaintSurface` off Apple), for the in-app browser's frames; upstream has no equivalent.
 # It also draws a scroll layer holding a surface into the frame, since a tile would keep the surface's old pixels.
-# It also adds `Styled::fade_bottom`, which fades each glyph and quad in a band at an element's bottom by its height there, so clipped text fades out over glass, which no overlay colour matches; upstream has no equivalent.
+# It also adds `Styled::fade_bottom`, which fades each glyph and the shown part of each quad in a band at an element's bottom by its height there, so clipped text fades out over glass, which no overlay colour matches; upstream has no equivalent.
 # It also keeps a frame the platform couldn't present yet and presents it on a later tick (zed-industries/gpui#731); drop once upstream does.
 # It also paints a dynamic texture with rounded corners (`Window::paint_rounded_dynamic_texture`), for a device's screen off Apple; upstream has no equivalent.
 # It also adds `Window::record_element_ids`, listing each frame's elements that have an id with their shown bounds, so capture mode can click by id (`test-support` only); upstream has no equivalent.
+# It also stops checking a measured element at every width it had since a resize began, which wrapped each Markdown paragraph with inline code up to 16 times a frame; drop once upstream does.
 gpui-fast = { path = "vendor/gpui-fast" }
 # gpui-fast-macos 0.1.24 giving prompts the app icon explicitly, since macOS 26 sheet alerts drop the default one; drop once upstream does.
 # It also asks for the Badge permission, without which macOS hides the Dock badge; upstream has no equivalent.
@@ -182,6 +183,7 @@ gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
 # It also gives assistive technology no value for an input over 512 KB, since copying it out every render froze a 50 MB file; upstream has no equivalent.
 # It also keeps the text-selection scope stacks in a `RefCell` inside their global, since writing the global in every draw marks each view that reads it changed; upstream has no equivalent.
 # It also lets gpui-fast retain Markdown text per layout node, so closing a split restores the original line breaks; drop once upstream does.
+# It also shows the text cursor over a whole line with inline code, whose padding and extra height flipped it to an arrow; drop once upstream does.
 gpui-base = { path = "vendor/gpui-base" }
 # gpui-fast-wgpu 0.1.24 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux), inside rounded
 # clips too, and sharing its device, so the in-app browser's Chromium frames stay on the GPU; upstream has no equivalent.

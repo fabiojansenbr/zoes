@@ -129,7 +129,7 @@ func (h *Host) taskMachine(ctx context.Context, p orch.LaunchPayload, source ses
 	if err != nil {
 		return m, reading, false, err
 	}
-	m = sharework.Machine{ID: id, Online: true, Allowed: allowed, SignedIn: signed || p.Env != "auto", Project: projectErr == nil, HighPressure: reading.Mem.Pressure == "high", Free: reading.Mem.Total - min(used, reading.Mem.Total), CPU: h.Tasks.Observe(id, reading), Limit: settings.Limit, Running: running}
+	m = sharework.Machine{ID: id, Online: true, Allowed: allowed, SignedIn: signed || p.Env != "auto", Project: projectErr == nil, HighPressure: reading.Mem.Pressure == "high", Free: reading.Mem.Total - min(used, reading.Mem.Total), CPU: h.Tasks.Observe(id, reading), Limit: settings.Limit, Running: running, HighestAccess: policy.HighestAccess}
 	return m, reading, true, nil
 }
 
@@ -248,7 +248,10 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		sessionmove.Undo(dst, placed)
 		return nil, err
 	}
-	result["environmentId"], result["machineName"], result["access"] = machine, name, access
+	result["environmentId"], result["machineName"] = machine, name
+	if machine == "" {
+		result["access"] = access
+	}
 	transfer.ChildID, _ = result["childId"].(string)
 	if err := h.Tasks.Save(p.TaskID, transfer); err != nil {
 		return nil, err
@@ -340,6 +343,7 @@ func (h *Host) runHostTask(ctx context.Context, p orch.LaunchPayload, result *pr
 	}
 	result.MachineID, _ = launched["environmentId"].(string)
 	result.MachineName, _ = launched["machineName"].(string)
+	result.Access, _ = launched["access"].(string)
 	child, _ := launched["childId"].(string)
 	defer func() {
 		if ctx.Err() != nil {
@@ -354,17 +358,25 @@ func (h *Host) runHostTask(ctx context.Context, p orch.LaunchPayload, result *pr
 	h.waitHostTask(ctx, id, child, result)
 }
 
+// reasonWait bounds how long a failed turn is given to say why.
+const reasonWait = 3 * time.Second
+
 func (h *Host) waitHostTask(ctx context.Context, id, child string, result *proto.TaskResult) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
+	var ended time.Time
 	for {
 		if ctx.Err() != nil {
 			result.Error = ctx.Err().Error()
 			return
 		}
 		s, ok := h.Summary(child)
-		if ok && s.Status != "working" && s.Status != "needsYou" {
-			result.Access = s.Access
+		if s.Failed && s.Error == "" && ended.IsZero() {
+			ended = time.Now()
+		}
+		// An agent can say a turn failed before it says why.
+		unsaid := s.Failed && s.Error == "" && time.Since(ended) < reasonWait
+		if ok && s.Status != "working" && s.Status != "needsYou" && !unsaid {
 			for _, item := range h.Items(child) {
 				if item.Kind == "assistant" {
 					result.Summary = item.Text

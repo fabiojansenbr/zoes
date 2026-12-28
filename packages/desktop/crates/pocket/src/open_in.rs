@@ -278,7 +278,7 @@ impl Desktop {
 
     /// The folder Open in offers: the shown worktree's, while its panes and their bar are on screen; none for a tree on a host or off macOS.
     pub(crate) fn opens_in(&self, cx: &App) -> Option<String> {
-        let shown = cfg!(target_os = "macos") && self.session_tree(cx).is_some() && self.shown_create(cx).is_none();
+        let shown = cfg!(target_os = "macos") && self.session_tree(cx).is_some() && !self.making_page(cx);
         self.local_explore_root(cx).filter(|_| shown)
     }
 

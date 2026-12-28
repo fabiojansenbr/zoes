@@ -221,7 +221,7 @@ func (d *Daemon) restartSaved(pr *presence, e state.Terminal, ok func(proto.Agen
 	h.timer = time.AfterFunc(RestoreWait, func() { d.finish(h, "resume_timeout") })
 	d.mu.Unlock()
 	finishReplacement := pr.a.BeginDriverReplacement(d.waiting(h))
-	spec := terminal.Spec{ID: info.ID, Cwd: info.Cwd, Env: d.agentEnv(e.Provider), Local: info.Local}
+	spec := terminal.Spec{ID: info.ID, Cwd: info.Cwd, Local: info.Local}
 	if err := pr.t.Replace(cmd, args, d.terminalEnv(spec), pr.a.Summary().Origin); err != nil {
 		log.Printf("switch %s: %v", e.AgentID, err)
 		d.mu.Lock()

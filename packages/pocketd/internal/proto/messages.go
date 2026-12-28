@@ -36,8 +36,13 @@ type ClientMessage struct {
 	Pinned          bool
 	Spec            *LaunchSpec
 	Key             string
-	// Size is boat.create's machine size; empty is Boat's default.
-	Size              string
+	// VCPUs and MemMiB are sandbox.size's.
+	VCPUs  int
+	MemMiB int
+	// OS, GPU, GPUs and Wait are sandbox.machine.create's, and Machine a sandbox machine's id.
+	OS, GPU, Machine  string
+	GPUs              int
+	Wait              bool
 	Value             string
 	Caps              []string
 	Protocol          *Range
@@ -369,7 +374,7 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			ok = decode(f, &m)
 			break
 		}
-		if decode := boatVerbs[m.Type]; decode != nil {
+		if decode := sandboxVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}
@@ -583,9 +588,11 @@ type Worktree struct {
 }
 
 type Project struct {
-	ID        string     `json:"id,omitempty"`
-	Path      string     `json:"path"`
-	Name      string     `json:"name"`
+	ID   string `json:"id,omitempty"`
+	Path string `json:"path"`
+	Name string `json:"name"`
+	// Repo is the git origin as registry.RepoKey gives it, which clones on two machines share; absent without one.
+	Repo      string     `json:"repo,omitempty"`
 	Worktrees []Worktree `json:"worktrees"`
 }
 

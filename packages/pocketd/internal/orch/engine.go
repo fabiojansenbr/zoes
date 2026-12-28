@@ -48,14 +48,15 @@ type Engine struct {
 	Live func(id string) (Session, bool)
 	Now  func() time.Time
 
-	mu      sync.Mutex
-	locks   map[string]*sync.Mutex
-	lanes   map[string]*lane
-	waits   map[int64]*wait
-	stopped bool
-	running sync.WaitGroup
-	ctx     context.Context
-	cancel  context.CancelFunc
+	mu       sync.Mutex
+	locks    map[string]*sync.Mutex
+	lanes    map[string]*lane
+	waits    map[int64]*wait
+	stopped  bool
+	running  sync.WaitGroup
+	settling sync.Map
+	ctx      context.Context
+	cancel   context.CancelFunc
 	// PR is the pull request open on the branch of session's worktree, asked of GitHub now.
 	PR func(session string) proto.PRRef
 	// Diff is what session changed on its worktree's branch.
@@ -409,13 +410,13 @@ func (e *Engine) apply(tx *Tx, cmd Command, d Decision) ([]Effect, []Effect, err
 }
 
 func putDelegation(tx *Tx, t Delegation) error {
-	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, additions, deletions, files, requires_os)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, additions, deletions, files, requires_os, stepped_down_by_machine)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (task_id) DO UPDATE SET child_id = excluded.child_id, title = excluded.title, status = excluded.status, work_state = excluded.work_state, summary = excluded.summary,
-			error = excluded.error, completion_wake = excluded.completion_wake, delivery = excluded.delivery, pending_question = excluded.pending_question, settled_at = excluded.settled_at, pr_repo = excluded.pr_repo, pr_number = excluded.pr_number, access=excluded.access, environment_id=excluded.environment_id, machine_name=excluded.machine_name, placed_auto=excluded.placed_auto, result_branch=excluded.result_branch,
+			error = excluded.error, completion_wake = excluded.completion_wake, delivery = excluded.delivery, pending_question = excluded.pending_question, settled_at = excluded.settled_at, pr_repo = excluded.pr_repo, pr_number = excluded.pr_number, access=excluded.access, stepped_down=excluded.stepped_down, stepped_down_by_machine=excluded.stepped_down_by_machine, environment_id=excluded.environment_id, machine_name=excluded.machine_name, placed_auto=excluded.placed_auto, result_branch=excluded.result_branch,
 			additions = excluded.additions, deletions = excluded.deletions, files = excluded.files`,
 		t.TaskID, t.ParentID, t.ParentTurn, t.ChildID, t.Title, t.Role, t.Agent, t.Model, t.Effort, t.Brief, t.Isolation, t.Mode, t.Status, t.WorkState, t.Summary, t.Error, t.Access, t.SteppedDown,
-		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch, t.Diff.Additions, t.Diff.Deletions, t.Diff.Files, t.RequiresOS)
+		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch, t.Diff.Additions, t.Diff.Deletions, t.Diff.Files, t.RequiresOS, t.SteppedDownByMachine)
 	return err
 }
 
@@ -666,7 +667,7 @@ func loadQueue(q querier, session string, liveOnly bool) ([]QueueEntry, error) {
 	return out, rows.Err()
 }
 
-const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, additions, deletions, files, requires_os`
+const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, additions, deletions, files, requires_os, stepped_down_by_machine`
 
 func loadDelegations(q querier, where string, args ...any) ([]Delegation, error) {
 	rows, err := q.Query(`SELECT `+delegationCols+` FROM delegations WHERE `+where, args...)
@@ -678,7 +679,7 @@ func loadDelegations(q querier, where string, args ...any) ([]Delegation, error)
 	for rows.Next() {
 		var t Delegation
 		if err := rows.Scan(&t.TaskID, &t.ParentID, &t.ParentTurn, &t.ChildID, &t.Title, &t.Role, &t.Agent, &t.Model, &t.Effort, &t.Brief, &t.Isolation, &t.Mode, &t.Status, &t.WorkState, &t.Summary,
-			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch, &t.Diff.Additions, &t.Diff.Deletions, &t.Diff.Files, &t.RequiresOS); err != nil {
+			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch, &t.Diff.Additions, &t.Diff.Deletions, &t.Diff.Files, &t.RequiresOS, &t.SteppedDownByMachine); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -750,6 +751,25 @@ func (s *Store) Held() (tasks map[string][]string, until map[string]int64, err e
 
 func (s *Store) Delegations(where string, args ...any) ([]Delegation, error) {
 	return loadDelegations(s.db, where, args...)
+}
+
+// WorkingOn is each session at work on host that was launched from here, and "" for a task whose session is starting.
+func (s *Store) WorkingOn(host string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT child_id FROM delegations WHERE environment_id = ?1 AND status IN ('starting', 'working')
+		UNION SELECT id FROM sessions WHERE id GLOB ?1 || '/*' AND closed_at = 0 AND status IN ('working', 'needsYou')`, host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // Queue reads session's entries; liveOnly leaves out sent and cancelled ones.

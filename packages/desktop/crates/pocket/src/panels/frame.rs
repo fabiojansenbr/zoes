@@ -382,7 +382,7 @@ impl Desktop {
             (w.at, focused, live, drawn, w.tree.zoomed)
         });
         self.terminal.focused = focused.map(|id| self.delegated_term(&id));
-        let creating = self.shown_create(cx).is_some();
+        let creating = self.making_page(cx);
         self.panels.update(cx, |p, _| p.sync(tree, at, live, &drawn, zoomed, creating));
     }
 

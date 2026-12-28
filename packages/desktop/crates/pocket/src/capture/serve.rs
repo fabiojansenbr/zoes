@@ -1,8 +1,11 @@
 //! `--serve <socket>`: a capture run that keeps going on lines sent to a Unix socket, and `--ctl`, which sends them.
 
-use super::{Done, Shot, exec, fail, script, step};
+use super::fail;
+#[cfg(unix)]
+use super::{Done, Shot, exec, script, step};
 use crate::desktop::Desktop;
 use gpui_kit::{AnyWindowHandle, AsyncApp, Entity};
+#[cfg(unix)]
 use serde_json::json;
 use std::path::Path;
 
@@ -60,6 +63,7 @@ pub(super) async fn serve(_: &mut AsyncApp, _: AnyWindowHandle, _: &Entity<Deskt
     fail("--serve needs a Unix socket")
 }
 
+#[cfg(unix)]
 fn served(reply: Result<Done, String>) -> serde_json::Value {
     match reply {
         Ok(Done::Shot(Shot { png: Ok(png), layout, .. })) => json!({ "ok": true, "png": png, "layout": layout }),

@@ -13,7 +13,7 @@ One repository on one or more machines, or a folder with no remote, added to Poc
 _Avoid_: repository, repo, folder
 
 **Machine**:
-This Mac, an SSH host, a Zoes Cloud machine or a Boat machine. The sidebar currently lists this Mac, SSH hosts and Boat machines together; direct Cloud machines remain in Settings. Its header filters to All machines or one machine (⌃⌘0–9). Each machine has an icon, colour and name managed in Settings › Machines. The composer chooses where a session starts, using the project's last-used machine or This Mac. An offline machine's sessions stay in place, dimmed; reconnecting keeps them there. Scratch can run on any machine.
+This Mac, an SSH host or a Zoes Cloud machine. The sidebar currently lists this Mac and SSH hosts together; direct Cloud machines remain in Settings. Its header filters to All machines or one machine (⌃⌘0–9). Each machine has an icon, colour and name managed in Settings › Machines. The composer chooses where a session starts, using the project's last-used machine or This Mac. An offline machine's sessions stay in place, dimmed; reconnecting keeps them there. Scratch can run on any machine.
 _Avoid_: Space, machine view, workspace
 
 **Worktree**:
@@ -41,7 +41,7 @@ The shell set on the user's macOS account with `chsh`, such as fish. It stays th
 _Avoid_: TERM, $SHELL, default shell
 
 **Session**:
-What the session list shows as one card. Running `claude` then `codex` in a shell makes two sessions. A managed chat keeps its session when a context handoff replaces its agent. `/clear` keeps the session. It leaves the list when its last agent exits. Closing a session closes its terminal. The desktop doesn't let the user close a place's only session, except in the main worktree; deleting the place, or stopping the session's Ticket on the Board, still closes it. It belongs to its terminal's Local or worktree, wherever the agent `cd`s.
+What the session list shows as one card. Running `claude` then `codex` in a shell makes two sessions. A managed chat keeps its session when a context handoff replaces its agent. `/clear` keeps the session. It leaves the list when its last agent exits. Closing a session closes its terminal. The desktop doesn't let the user close a place's only session, except in the main worktree; deleting the place, or stopping the session's Ticket on the Board, still closes it. The phone offers to delete the place with it instead, when it's allowed to. It belongs to its terminal's Local or worktree, wherever the agent `cd`s.
 _Avoid_: card, workspace, tab
 
 **Agent**:

@@ -619,7 +619,7 @@ impl Desktop {
 
     /// Whether the main view shows panes with no overlay, menu or creating page over them.
     pub(crate) fn panes_on_screen(&self, cx: &App) -> bool {
-        self.session_tree(cx).is_some() && self.shown_create(cx).is_none() && self.overlay.is_none() && !self.menu_open(cx)
+        self.session_tree(cx).is_some() && !self.making_page(cx) && self.overlay.is_none() && !self.menu_open(cx)
     }
 
     /// The worktree whose panes the main view shows.
@@ -664,7 +664,8 @@ impl Desktop {
     /// Worktree `tree` on screen with nothing open in it, once the saved layouts are back.
     /// A session starts in a folder, which for a Local is its project's main checkout.
     fn idle(&self, tree: &str, cx: &App) -> bool {
-        self.workspaces.read(cx).is_restored()
+        !crate::sandbox::is_tree(tree)
+            && self.workspaces.read(cx).is_restored()
             && new_session::may_start(&self.agents)
             && self.place(cx).as_deref() == Some(tree)
             && !self.in_use(tree, cx)
@@ -688,6 +689,10 @@ impl Desktop {
             _ if self.shown_create(cx).is_some() => {
                 panes = true;
                 self.creating_page(window, cx)
+            }
+            _ if self.shown_sandbox(cx).is_some() => {
+                panes = true;
+                self.sandbox_page(window, cx)
             }
             Some(_) if self.idle_main(cx) => {
                 // Every way onto the main checkout ends here, and opening the page needs the window; re-checked since the frame may be stale by then.

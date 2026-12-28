@@ -123,7 +123,7 @@ fn toggled(shown: store::SidePanel, panes: bool) -> Option<store::SidePanel> {
 impl Desktop {
     pub(crate) fn toggle_side_panel(&mut self, _: &ToggleSidePanel, _: &mut Window, cx: &mut Context<Self>) {
         let page = self.screen == crate::desktop::chrome::Screen::Sessions && self.new_form.read(cx).shown();
-        let panes = page || self.session_tree(cx).is_some() && self.shown_create(cx).is_none() && !self.idle_page(cx);
+        let panes = page || self.session_tree(cx).is_some() && !self.making_page(cx) && !self.idle_page(cx);
         let Some(shown) = toggled(self.side_panel.shown, panes) else { return };
         self.side_panel.shown = shown;
         self.remember_side_panel(cx);

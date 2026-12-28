@@ -117,6 +117,7 @@ pub(crate) struct TreeFrame {
     pub(crate) renames: bool,
     pub(crate) menus: bool,
     pub(crate) card: Option<CardFrame>,
+    pub(crate) sandbox: bool,
 }
 
 pub(crate) enum PinnedItem {
@@ -223,6 +224,7 @@ pub(crate) struct AsideFrame {
     pub(crate) pages: Option<Entity<Rail>>,
     /// Rows are listed by recency, so dragging one doesn't reorder them.
     pub(crate) by_recency: bool,
+    pub(crate) trees_by_hand: bool,
     pub(super) focus_projects: bool,
     pub(super) answering: Option<String>,
     /// The title bar's rule, gone from the drawer's top strip where the traffic lights hold it.
@@ -396,7 +398,7 @@ impl Sidebar {
     fn tree_row(&self, f: &TreeFrame, at: Option<usize>, list: &str, rf: &AsideFrame, cx: &mut Context<Self>) -> AnyElement {
         let worktree = f.kind == Kind::Worktree;
         let menu = if worktree {
-            RowMenu::Tree { project: f.project.clone(), tree: f.key.clone() }
+            RowMenu::Tree { project: f.project.clone(), tree: f.key.clone(), sandbox: f.sandbox }
         } else {
             RowMenu::Local { project: f.project.clone(), local: f.key.clone() }
         };
@@ -431,7 +433,7 @@ impl Sidebar {
                 };
                 topics = topics.child(line);
             }
-            if let Some(ix) = at.filter(|_| !rf.by_recency && f.sub.is_none()) {
+            if let Some(ix) = at.filter(|_| rf.trees_by_hand && f.sub.is_none()) {
                 topics = self.holds(topics, List::Trees(list.to_string()), ix, true, cx);
             }
             return topics.into_any_element();
@@ -472,7 +474,7 @@ impl Sidebar {
             .when(f.lit, |row| row.bg(FILL_3))
             .when(f.machine.as_ref().is_some_and(|m| m.offline), |row| row.opacity(0.5))
             .when(f.menus, |row| row.on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx)));
-        let row = match at.filter(|_| !rf.by_recency && f.sub.is_none() && !self.renaming(key)) {
+        let row = match at.filter(|_| rf.trees_by_hand && f.sub.is_none() && !self.renaming(key)) {
             Some(ix) => self.holds(row, List::Trees(list.to_string()), ix, true, cx),
             None => row,
         };

@@ -18,18 +18,21 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
     public var projectId: String?
     public var path: String
     public var name: String
+    /// The git origin as pocketd normalizes it, which clones on two machines share; nil without one.
+    public var repo: String?
     public var worktrees: [Worktree]
 
     public var id: String { path }
 
     private enum CodingKeys: String, CodingKey {
-        case projectId = "id", path, name, worktrees
+        case projectId = "id", path, name, repo, worktrees
     }
 
-    public init(path: String, name: String, worktrees: [Worktree], projectId: String? = nil) {
+    public init(path: String, name: String, worktrees: [Worktree], projectId: String? = nil, repo: String? = nil) {
         self.projectId = projectId
         self.path = path
         self.name = name
+        self.repo = repo
         self.worktrees = worktrees
     }
 }

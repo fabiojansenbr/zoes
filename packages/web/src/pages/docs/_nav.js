@@ -20,6 +20,7 @@ export const NAV = [
 	] },
 	{ group: "Machines and devices", pages: [
 		{ href: "/docs/hosts", title: "Connect a machine", icon: "server" },
+		{ href: "/docs/sandboxes", title: "Cloud machines", icon: "cloud" },
 		{ href: "/docs/move", title: "Move a session", icon: "arrow-right" },
 		{ href: "/docs/iphone", title: "iPhone", icon: "phone" },
 	] },

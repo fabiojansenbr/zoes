@@ -1,0 +1,1 @@
+{"type":"sandbox.start","id":"s1","requestId":"r1","spec":{"project":"/Users/me/code/zoes","checkout":{"new":{"name":"fix-login","base":"main","copy":true}},"provider":"claude","access":"auto","plan":false,"prompt":"Fix the login"}}

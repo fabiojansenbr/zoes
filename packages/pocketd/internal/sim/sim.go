@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mingo023/zoes-device/android"
@@ -21,6 +22,8 @@ import (
 	"github.com/mingo023/zoes-device/ios"
 	"github.com/mingo023/zoes-device/server"
 	"github.com/mingo023/zoes-device/tools"
+
+	"pocketd/internal/proc"
 )
 
 const Prefix = "/sim/"
@@ -48,6 +51,13 @@ type Service struct {
 	settle    time.Duration
 	// missed has the agent and device of each answer from a linked machine about the screen that didn't arrive.
 	missed map[string]bool
+	// viewers is the requests for a device being answered now.
+	viewers int
+
+	// used is when a device was last used, for turning off the emulators started lists, which end does by pid.
+	used    atomic.Pointer[time.Time]
+	started func() ([]emulator, error)
+	end     func(pid int)
 
 	notes notes
 	tests tests
@@ -67,6 +77,8 @@ func serve(dir string, h *hub.Hub) *Service {
 	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{},
 		holds: map[string]*hold{}, idleAfter: idleAfter, doingFor: doingFor, settle: settle, missed: map[string]bool{}, notes: notes{news: make(chan struct{})},
 		tests: tests{recs: map[string]*recording{}, news: make(chan struct{})}}
+	s.started, s.end = startedHere, proc.Terminate
+	s.Used()
 	h.OnDown = s.down
 	s.tools = tools.Guarded(h, s.guard)
 	// Here rather than in Tools, which a linked machine's calls don't go through.
@@ -79,7 +91,7 @@ func serve(dir string, h *hub.Hub) *Service {
 	page.HandleFunc("GET /api/devices", s.listHere)
 	page.HandleFunc("GET /api/devices/{id}/use", s.watchUse)
 	page.HandleFunc("POST /api/devices/{id}/use", s.setUse)
-	page.Handle("/", server.New(h, server.Options{ShotsDir: s.shots(), OnInput: s.touched}))
+	page.Handle("/", s.viewed(server.New(h, server.Options{ShotsDir: s.shots(), OnInput: s.touched})))
 	s.page, s.own = page, s.ownPage()
 	return s
 }

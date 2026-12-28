@@ -56,7 +56,9 @@ impl Desktop {
             };
         }
         let link = self.fleet.hosts.links.get(host);
-        if matches!(link, Some(Link::Online { .. })) {
+        // What is sent to a paused sandbox wakes it and waits for it, so nothing stands in the way.
+        let waits = matches!(link, Some(Link::Asleep | Link::Waking | Link::Connecting)) && self.is_sandbox(host);
+        if waits || matches!(link, Some(Link::Online { .. })) {
             return None;
         }
         let name = self.host_name(host);

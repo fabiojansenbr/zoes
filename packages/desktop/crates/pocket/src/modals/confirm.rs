@@ -175,11 +175,36 @@ impl ConfirmText {
         }
     }
 
-    fn delete_boat_host(name: &str) -> Self {
+    fn close_sandbox(s: &agents::sandbox::Sandbox, others: usize, by_hand: bool) -> Self {
+        let machine = s.machine.as_deref().unwrap_or("its machine");
+        let work = match s.work {
+            _ if s.state != agents::sandbox::State::Started => None,
+            work => unpushed(work),
+        };
+        let stays = match others {
+            0 if by_hand => format!("{machine} stays, with no sessions on it"),
+            0 => "It\u{2019}s the last session there, so the machine is deleted too".to_string(),
+            1 => format!("The other session on {machine} stays open"),
+            n => format!("The other {n} sessions on {machine} stay open"),
+        };
+        let takes = format!("Deletes its folder on {machine} and this chat");
         Self {
-            title: format!("Delete {name}?"),
+            title: "Close this session?".into(),
+            action: "Close",
+            facts: work.into_iter().chain([takes]).chain(s.host.is_some().then_some(stays)).collect(),
+            dirty: 0,
+            lost: 0,
+            danger: true,
+        }
+    }
+
+    fn delete_machine(m: &agents::sandbox::Machine, least_hours: Option<u32>) -> Self {
+        let billed = least_hours.map(|h| format!("Instabox still bills its first {h} hours"));
+        let all = "Everything on it is deleted too".to_string();
+        Self {
+            title: format!("Delete {}?", m.name),
             action: "Delete",
-            facts: vec!["Deletes the Boat machine and everything on it".into(), "Its projects leave the list".into()],
+            facts: unpushed(m.work).into_iter().chain([all]).chain(billed).collect(),
             dirty: 0,
             lost: 0,
             danger: true,
@@ -227,6 +252,14 @@ impl ConfirmText {
     }
 }
 
+/// What of `work` goes with a sandbox; None is work nobody has looked at.
+fn unpushed(work: Option<agents::sandbox::Work>) -> Option<String> {
+    match work {
+        None => Some("It may hold work that isn\u{2019}t on GitHub".into()),
+        Some(w) => crate::sandbox::work_line(w).map(|w| format!("{w} not on GitHub will be lost")),
+    }
+}
+
 /// What deleting the Zoes Cloud account signed in as `login` does.
 fn delete_account_facts(login: &str) -> [String; 2] {
     [format!("Every machine and phone on @{login} is signed out."), "Projects and sessions on your machines are untouched.".into()]
@@ -244,11 +277,18 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
                 | Confirm::Forget { .. }
                 | Confirm::DeleteAutomation(_)
                 | Confirm::DeleteTicket(_)
+                | Confirm::CloseSandbox(_)
+                | Confirm::DeleteMachine(_)
         )
 }
 
 pub(crate) enum Sheet {
     Alert(ConfirmText),
+    /// A session to close; `push` while it may hold work its agent could push first.
+    Unpushed {
+        text: ConfirmText,
+        push: bool,
+    },
     /// The confirm draws itself from what it holds.
     Own,
     /// Each line is a setting, the value it has, and the default it goes back to.
@@ -313,7 +353,8 @@ impl ConfirmSheet {
     }
 
     pub(crate) fn takes_enter(&self, key: &Keystroke) -> bool {
-        !self.arrived && self.confirm.as_ref().is_some_and(|c| enter_confirms(key, c))
+        let pushable = matches!(self.sheet, Some(Sheet::Unpushed { push: true, .. }));
+        !self.arrived && !pushable && self.confirm.as_ref().is_some_and(|c| enter_confirms(key, c))
     }
 
     pub(crate) fn accept(&mut self, cx: &mut Context<Self>) {
@@ -434,7 +475,7 @@ impl ConfirmSheet {
 impl Render for ConfirmSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = match &self.sheet {
-            Some(Sheet::Alert(text)) => text,
+            Some(Sheet::Alert(text) | Sheet::Unpushed { text, .. }) => text,
             Some(Sheet::Reset { title, lead, lines }) => return Self::reset(title, lead, lines, cx),
             Some(Sheet::Own) => return self.own(window.viewport_size().height.as_f32(), cx),
             None => return div(),
@@ -511,6 +552,10 @@ impl Render for ConfirmSheet {
             ui::button("confirm-cancel", Variant::Secondary, None, "Cancel").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
         if worktree {
             return ui::dialog(&text.title, body, [cancel, action]);
+        }
+        if let Some(Sheet::Unpushed { push, .. }) = &self.sheet {
+            let push = push.then(|| second("confirm-push", Variant::Primary, "Push, then close"));
+            return ui::dialog(&text.title, body, [cancel, action].into_iter().chain(push));
         }
         ui::alert(&text.title, body, std::iter::once(action).chain(dont_save).chain(fresh).chain([cancel]))
     }
@@ -595,7 +640,19 @@ impl Desktop {
             | Confirm::Rewind { .. } => {
                 return Some(Sheet::Own);
             }
-            Confirm::DeleteBoatHost { name, .. } => ConfirmText::delete_boat_host(name),
+            Confirm::CloseSandbox(request) => {
+                let state = &self.fleet.sandboxes.state;
+                let s = state.get(request)?;
+                let by_hand = s.machine.as_deref().and_then(|m| state.machines.named(m)).is_some_and(|m| m.stays);
+                let push = s.state == agents::sandbox::State::Started && s.agent.is_some() && s.work.is_none_or(|w| crate::sandbox::work_line(w).is_some());
+                return Some(Sheet::Unpushed { text: ConfirmText::close_sandbox(s, state.beside(s).count(), by_hand), push });
+            }
+            Confirm::DeleteMachine(id) => {
+                let state = &self.fleet.sandboxes.state;
+                let m = state.machines.get(id)?;
+                let offer = state.account.as_ref().and_then(|a| a.offers.iter().find(|o| o.kind() == m.kind()));
+                ConfirmText::delete_machine(m, offer.and_then(|o| o.hours))
+            }
             Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SignOutAccount { key, name } => ConfirmText::sign_out_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SwitchAgent { agent, provider, .. } => {
@@ -639,6 +696,7 @@ impl Desktop {
             Confirm::Rewind { agent, seq, .. } => {
                 self.rewind(&agent, seq, false);
             }
+            Confirm::CloseSandbox(request) => self.push_then_close(&request, cx),
             Confirm::CloudSignedOut { .. } => {
                 self.settings.update(cx, |s, _| s.show(crate::settings::Section::Cloud));
                 if self.screen != Screen::Settings {
@@ -680,7 +738,8 @@ impl Desktop {
             Confirm::DeleteCloudAccount(_) => self.cloud_ask(agents::cloud::Verb::DeleteAccount, cx),
             Confirm::CloudSignedOut { .. } => {}
             Confirm::RemoveHost { id, uninstall, .. } => self.remove_host(&id, uninstall, cx),
-            Confirm::DeleteBoatHost { id, .. } => self.delete_boat_host(&id),
+            Confirm::CloseSandbox(request) => self.delete_sandbox(&request),
+            Confirm::DeleteMachine(id) => _ = self.outbox.local.sandbox_machine_delete(&id),
             Confirm::UpdateHost { id, .. } => self.install_host(&id, true, cx),
             Confirm::RemoveAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.remove"), cx),
             Confirm::SignOutAccount { key, .. } => self.account_op(key.host.clone(), key.op("accounts.signout"), cx),

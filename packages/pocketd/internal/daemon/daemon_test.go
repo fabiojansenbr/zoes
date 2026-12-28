@@ -19,6 +19,7 @@ import (
 
 	"pocketd/internal/agent"
 	"pocketd/internal/broker"
+	"pocketd/internal/envdir"
 	"pocketd/internal/hub"
 	"pocketd/internal/ops"
 	"pocketd/internal/registry"
@@ -341,5 +342,25 @@ func TestASignInIsListedAsOneAndAShellIsNot(t *testing.T) {
 		if i < 0 || listed[i].SignIn != signIn {
 			t.Fatalf("signIn %v: listed %+v", signIn, listed)
 		}
+	}
+}
+
+func TestASandboxsClaudeLoginReachesItsAgentsUnlessTheyHaveOne(t *testing.T) {
+	d := newDaemon(t)
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	if got := envdir.Value(d.LoginEnv(), "CLAUDE_CODE_OAUTH_TOKEN"); got != "" {
+		t.Fatalf("a login from nowhere: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(d.Home, "claude.token"), []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := envdir.Value(d.LoginEnv(), "CLAUDE_CODE_OAUTH_TOKEN"); got != "tok" {
+		t.Fatalf("token = %q", got)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "mine")
+	if got := envdir.Value(d.LoginEnv(), "CLAUDE_CODE_OAUTH_TOKEN"); got != "" {
+		t.Fatal("replaced the login the user set")
 	}
 }

@@ -421,20 +421,30 @@ func (m *Manager) follow(id string, l Link) {
 	}
 }
 
+// awakened is connected for something the user asked of the host, which wakes a sandbox that is paused. What Zoes reads
+// on its own goes through connected, or no sandbox would stay paused.
+func (m *Manager) awakened(ctx context.Context, id string) (*remote, error) {
+	m.mu.Lock()
+	h, _ := m.hostLocked(id)
+	state := m.links[id].State
+	m.mu.Unlock()
+	if h.Sandbox != (Sandbox{}) && (state == StateAsleep || state == StateWaking || state == StateConnecting) {
+		if m.woken(ctx, id) == nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	return m.connected(ctx, id)
+}
+
 func (m *Manager) connected(ctx context.Context, id string) (*remote, error) {
 	m.mu.Lock()
 	h, ok := m.hostLocked(id)
-	r, state := m.remotes[id], m.links[id].State
+	r := m.remotes[id]
 	m.mu.Unlock()
 	if !ok {
 		return nil, ErrUnknown
 	}
 	offline := Offline{h.Name}
-	if r == nil && (state == StateAsleep || state == StateWaking) {
-		if r = m.woken(ctx, id); r == nil && ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
 	if r == nil {
 		return nil, offline
 	}
@@ -456,7 +466,7 @@ func (m *Manager) LaunchMove(ctx context.Context, id string, spec proto.LaunchSp
 	return m.launch(ctx, id, spec, key, 11*time.Minute)
 }
 func (m *Manager) launch(ctx context.Context, id string, spec proto.LaunchSpec, key string, within time.Duration) (string, error) {
-	r, err := m.connected(ctx, id)
+	r, err := m.awakened(ctx, id)
 	if err != nil {
 		return "", err
 	}
@@ -494,7 +504,7 @@ func (m *Manager) launch(ctx context.Context, id string, spec proto.LaunchSpec, 
 }
 
 func (m *Manager) Send(ctx context.Context, id string, msg map[string]any) error {
-	r, err := m.connected(ctx, id)
+	r, err := m.awakened(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -518,16 +528,20 @@ type Deletion struct {
 }
 
 // DeleteWorktree deletes the worktree at path on host id as a phone's worktree.delete does, which takes its
-// subagents' there too, for the subagents named. One already gone, made since they closed, or that someone else
-// works in counts as deleted.
+// subagents' there too. When subagents are named, one made since they closed or that someone else works in stays, and
+// counts as deleted, as one already gone does.
 func (m *Manager) DeleteWorktree(ctx context.Context, id, path string, subagents []string, d Deletion) error {
 	c, err := m.worktrees(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	raw, err := c.Call(ctx, "ack", map[string]any{"type": "worktree.delete", "path": path, "deleteBranch": d.DeleteBranch, "force": d.Force, "subagents": subagents,
-		"trash": d.Trash, "teardownSecs": d.TeardownSecs, "teardown": d.Teardown})
+	msg := map[string]any{"type": "worktree.delete", "path": path, "deleteBranch": d.DeleteBranch, "force": d.Force,
+		"trash": d.Trash, "teardownSecs": d.TeardownSecs, "teardown": d.Teardown}
+	if subagents != nil {
+		msg["subagents"] = subagents
+	}
+	raw, err := c.Call(ctx, "ack", msg)
 	var e proto.Error
 	if err == nil || json.Unmarshal(raw, &e) != nil || e.Code == "" {
 		return err
@@ -561,7 +575,7 @@ func (m *Manager) InspectWorktree(ctx context.Context, id, path string) (proto.W
 // subscribe the link to every project.list. A pocketd without worktrees.v1 is refused: it would delete without the
 // teardown.
 func (m *Manager) worktrees(ctx context.Context, id string) (*Client, error) {
-	if _, err := m.connected(ctx, id); err != nil {
+	if _, err := m.awakened(ctx, id); err != nil {
 		return nil, err
 	}
 	socket, token, _ := m.Endpoint(id)
@@ -581,6 +595,21 @@ func (m *Manager) worktrees(ctx context.Context, id string) (*Client, error) {
 type Refusal struct{ Reply proto.Error }
 
 func (r Refusal) Error() string { return r.Reply.Message }
+
+// Agents is the sessions on the host.
+func (m *Manager) Agents(ctx context.Context, id string) ([]proto.AgentSummary, error) {
+	r, err := m.connected(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := r.client.Call(ctx, "agent.list", map[string]any{"type": "agent.list"})
+	if err != nil {
+		return nil, err
+	}
+	var l proto.AgentList
+	json.Unmarshal(raw, &l)
+	return l.Agents, nil
+}
 
 func (m *Manager) Projects(ctx context.Context, id string) ([]proto.Project, error) {
 	r, err := m.connected(ctx, id)

@@ -249,6 +249,9 @@ impl Desktop {
     /// Deletes a merged PR's worktree and its subagents', keeping their branches; asks first if any has changes.
     pub(crate) fn delete_merged(&mut self, tree: &str, cx: &mut Context<Self>) {
         let Some(project) = self.project.clone().filter(|_| self.deletable(tree)) else { return };
+        if self.sandbox_on(tree).is_some() {
+            return self.ask_delete_worktree(project, tree.to_string(), cx);
+        }
         self.inspect_worktree(Asked { project, tree: tree.to_string(), quiet: true }, cx);
     }
 

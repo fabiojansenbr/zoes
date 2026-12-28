@@ -267,7 +267,7 @@ impl Desktop {
 
     /// Covers that move the panes or draw something else there, where a page left up for its picture would hide them.
     fn covers_moving_panes(&self, cx: &App) -> bool {
-        self.panels.read(cx).parks_pages() || self.shown_create(cx).is_some() || self.settings.read(cx).sign_in.gate != crate::sign_in::Gate::Open
+        self.panels.read(cx).parks_pages() || self.making_page(cx) || self.settings.read(cx).sign_in.gate != crate::sign_in::Gate::Open
     }
 
     pub(crate) fn sync_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {

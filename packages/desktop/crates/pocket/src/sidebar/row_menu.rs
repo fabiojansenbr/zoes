@@ -140,6 +140,11 @@ pub(crate) fn open_on_right_click<V: 'static>(menu: RowMenu, send: Send<V>, cx: 
     cx.listener(move |this, e: &MouseDownEvent, window, cx| send(this, MenuEvent::Context(menu.clone(), e.position), window, cx))
 }
 
+/// On a shared machine the session goes with its worktree.
+fn delete_label(sandbox: bool) -> &'static str {
+    if sandbox { "Close session…" } else { "Delete worktree…" }
+}
+
 pub(crate) fn menu_button<V: 'static>(
     key: &str,
     menu: RowMenu,
@@ -150,7 +155,7 @@ pub(crate) fn menu_button<V: 'static>(
 ) -> AnyElement {
     let frame = shown.filter(|f| f.menu == menu);
     let delete = match &menu {
-        RowMenu::Tree { project, tree } => Some(("Delete worktree…", MenuAction::DeleteWorktree { project: project.clone(), tree: tree.clone() })),
+        RowMenu::Tree { project, tree, sandbox } => Some((delete_label(*sandbox), MenuAction::DeleteWorktree { project: project.clone(), tree: tree.clone() })),
         RowMenu::Local { local, .. } if local_deletable && is_local(local) => Some(("Delete Local…", MenuAction::DeleteLocal(local.clone()))),
         _ => None,
     };
@@ -260,6 +265,9 @@ impl Desktop {
     }
 
     fn ask_close_session(&mut self, id: String, cx: &mut Context<Self>) {
+        if let Some(request) = self.fleet.sandboxes.state.of_agent(&id).map(|s| s.request.clone()) {
+            return self.ask_close_sandbox(&request, cx);
+        }
         self.ask(Confirm::CloseSession(id), cx);
         cx.notify();
     }
@@ -463,7 +471,10 @@ impl Desktop {
                 );
                 items
             }
-            RowMenu::Tree { project, tree } => {
+            RowMenu::Tree { project, tree, .. } if crate::sandbox::is_tree(&tree) => {
+                vec![danger("aside-menu-delete", "trash", "Delete sandbox…", MenuAction::DeleteWorktree { project, tree })]
+            }
+            RowMenu::Tree { project, tree, sandbox } => {
                 let mut rows = vec![];
                 if self.store.projects.contains(&project) {
                     rows.push(self.pin_item(Pin::Tree { project: project.clone(), tree: tree.clone() }));
@@ -475,7 +486,7 @@ impl Desktop {
                 if !rows.is_empty() {
                     rows.push(MenuItem::Divider);
                 }
-                rows.push(danger("aside-menu-delete", "trash", "Delete worktree…", MenuAction::DeleteWorktree { project, tree }));
+                rows.push(danger("aside-menu-delete", "trash", delete_label(sandbox), MenuAction::DeleteWorktree { project, tree }));
                 rows
             }
             RowMenu::Local { project, local } => {
@@ -506,7 +517,8 @@ impl Desktop {
             }
             RowMenu::Session(id) => {
                 let Some(s) = self.agents.get(&id) else { return vec![] };
-                let handoff = self.can_hand_off().then(|| self.handoff.read(cx).moving(&id));
+                let handoff =
+                    (self.can_hand_off() && !hosts::session::untag(&id).0.is_some_and(|host| self.is_sandbox(host))).then(|| self.handoff.read(cx).moving(&id));
                 let mut rows = vec![];
                 for item in session_items(s, self.agents.observe_only(), &self.store.agents, self.agents.fork_offered(), handoff) {
                     match item {
@@ -520,6 +532,10 @@ impl Desktop {
                         SessionItem::Fork => rows.push(row("aside-menu-fork", "branch", "Fork session", MenuAction::Fork(id.clone()))),
                         SessionItem::Handoff(moving) => {
                             rows.push(row("aside-menu-handoff", "server", crate::handoff::menu_label(moving), MenuAction::Handoff(id.clone())))
+                        }
+                        SessionItem::Close if self.fleet.sandboxes.state.of_agent(&id).is_some() => {
+                            rows.push(MenuItem::Divider);
+                            rows.push(danger("aside-menu-close", "trash", "Close session…", MenuAction::Close(id.clone())));
                         }
                         SessionItem::Close if self.is_kept(&s.terminal_id, cx) => {}
                         SessionItem::Close => {

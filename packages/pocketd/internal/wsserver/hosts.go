@@ -6,8 +6,8 @@ import (
 	"slices"
 	"sync"
 
-	"pocketd/internal/boat"
 	"pocketd/internal/hosts"
+	"pocketd/internal/instabox"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 )
@@ -101,7 +101,7 @@ func (c *conn) host(m proto.ClientMessage) error {
 		go func() { c.hostReply(m, hs.SignIn(m.HostID, m.Password)) }()
 		return nil
 	case m.Type == "host.remove":
-		// Removing a Boat host deletes its sandbox, a call to Boat the conn's reader mustn't wait on.
+		// Removing a sandbox deletes it, a call to its provider the conn's reader mustn't wait on.
 		go func() { c.hostReply(m, hs.Remove(m.HostID, m.Uninstall)) }()
 		return nil
 	case m.Type == "host.add":
@@ -194,10 +194,8 @@ func hostError(m proto.ClientMessage, hs *Hosts, err error) proto.Error {
 		return proto.NewCodedError(m.ID, proto.CodeInvalidHost, err.Error(), "")
 	case errors.Is(err, hosts.ErrBusy):
 		return proto.NewCodedError(m.ID, proto.CodeHostBusy, err.Error(), "")
-	case errors.Is(err, hosts.ErrNoBoat), boat.Unauthorized(err):
-		return proto.NewCodedError(m.ID, proto.CodeNoBoat, hosts.ErrNoBoat.Error(), "")
-	case boat.Forbidden(err):
-		return proto.NewCodedError(m.ID, proto.CodeBoatScope, "Boat didn't allow that. Sign in with Boat again and leave every permission ticked.", "")
+	case errors.Is(err, hosts.ErrNoSandboxAccount), instabox.Unauthorized(err):
+		return proto.NewCodedError(m.ID, proto.CodeNoSandboxAccount, err.Error(), "")
 	case errors.As(err, &ssh) && m.Type == "host.sign_in" && ssh.Failure == hosts.FailAuth:
 		return proto.NewCodedError(m.ID, proto.CodeHostSSH, "Wrong password.", string(ssh.Failure))
 	case errors.As(err, &ssh):
@@ -215,6 +213,6 @@ func wireHosts(entries []hosts.Entry) []proto.Host {
 }
 
 func wireHost(e hosts.Entry) proto.Host {
-	return proto.Host{ID: e.ID, Name: e.Name, Target: proto.HostTarget(e.Target), Windows: e.Windows, Boat: e.Boat, Socket: e.Socket, Preview: e.Link.Preview, PreviewKey: e.Link.PreviewKey,
+	return proto.Host{ID: e.ID, Name: e.Name, Target: proto.HostTarget(e.Target), Windows: e.Windows, Sandbox: proto.HostSandbox(e.Sandbox), Socket: e.Socket, Preview: e.Link.Preview, PreviewKey: e.Link.PreviewKey,
 		Link: proto.HostLinkState{State: string(e.Link.State), Version: e.Link.Version, Uptime: e.Link.Uptime, Failure: string(e.Link.Failure)}}
 }

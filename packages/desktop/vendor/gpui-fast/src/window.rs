@@ -5875,7 +5875,11 @@ impl Window {
     pub fn paint_quad(&mut self, quad: PaintQuad) {
         self.invalidator.debug_assert_paint();
 
-        let opacity = self.opacity_at(quad.bounds.center().y);
+        let opacity = match self.element_fade {
+            // By its shown part, as one running far past the band would vanish whole.
+            Some(_) => self.opacity_at(quad.bounds.intersect(&self.content_mask().bounds).center().y),
+            None => self.element_opacity(),
+        };
         let snapped_bounds = self.snap_bounds(quad.bounds);
         let snapped_border_widths = self.snap_border_widths(quad.border_widths);
         let corner_radii =

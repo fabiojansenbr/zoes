@@ -37,8 +37,8 @@ extension NewSessionView {
         }
         .attachPickers($attachSource, attach: attach, unreadable: { images.unreadable() })
         .confirmsFullAccess($confirmingFull, who: AgentName.label(draft.provider.rawValue)) {
-            draft.access = .full
             form.accessPicked = true
+            pick { $0.access = .full }
         }
     }
 
@@ -126,7 +126,7 @@ extension NewSessionView {
             Menu {
                 ForEach(own, id: \.path) { other in
                     MenuChoice(other.name, detail: FileText.home(other.path), icon: MenuTile.project(face(other.name), scheme), picked: other.path == draft.project) {
-                        draft.pick(project: other.path)
+                        pick { $0.pick(project: other.path) }
                     }
                 }
             } label: { projectLabel(mark: .picks) }
@@ -148,7 +148,9 @@ extension NewSessionView {
             if options.count > 1 {
                 Menu {
                     ForEach(options) { option in
-                        MenuChoice(option.label, detail: option.hint, icon: option.symbol.image(size: 17), picked: option.place == picked.place) { draft.place = option.place }
+                        MenuChoice(option.label, detail: option.hint, icon: option.symbol.image(size: 17), picked: option.place == picked.place) {
+                            pick { $0.place = option.place }
+                        }
                     }
                 } label: { placeLabel(picked, mark: .picks) }
             } else {
@@ -170,14 +172,18 @@ extension NewSessionView {
         }
     }
 
+    private var chat: Binding<Bool> {
+        Binding(get: { draft.chat }, set: { chat in pick { $0.chat = chat } })
+    }
+
     private var agentRow: some View {
         let available = providers?.providers.filter(\.available).map(\.id) ?? []
         let named = accounts.map { AgentPicker.Account(id: $0.id, name: SessionText.account($0)) }
         return Menu {
             AgentPicker(
-                agents: available, provider: draft.provider.rawValue, supportsPlan: info?.plan == true, plan: $form.draft.plan, chat: $form.draft.chat,
+                agents: available, provider: draft.provider.rawValue, supportsPlan: info?.plan == true, plan: $form.draft.plan, chat: chat,
                 accounts: named.isEmpty ? [] : [.init(id: nil, name: "Default Account")] + named, account: draft.account,
-                pick: { draft.pick(provider: ProviderId(rawValue: $0)) }, pickAccount: { draft.account = $0 })
+                pick: { id in pick { $0.pick(provider: ProviderId(rawValue: id)) } }, pickAccount: { draft.account = $0 })
         } label: {
             SetupRow("Agent", value: AgentPicker.name(draft.provider.rawValue)) { AgentTile(draft.provider.rawValue, size: 20) }
         }
@@ -187,9 +193,11 @@ extension NewSessionView {
 
     private var modelRow: some View {
         Menu {
-            ModelChoices(models, picked: draft.model ?? "") {
-                draft.model = $0.isEmpty ? nil : $0
-                draft.keepSupported(info, listed: workspace.models[draft.provider.rawValue])
+            ModelChoices(models, picked: draft.model ?? "") { model in
+                pick {
+                    $0.model = model.isEmpty ? nil : model
+                    $0.keepSupported(info, listed: workspace.models[$0.provider.rawValue])
+                }
             }
         } label: {
             SetupRow("Model", value: draft.model.map { id in models.first { $0.id == id }?.name ?? modelName(id) } ?? "Default") { EmptyView() }
@@ -204,7 +212,7 @@ extension NewSessionView {
         let picked = setting.picked(in: draft.options)
         return Menu {
             ForEach(setting.choices, id: \.value) { choice in
-                MenuChoice(choice.name, picked: choice == picked) { draft.options[setting.id] = choice.value }
+                MenuChoice(choice.name, picked: choice == picked) { pick { $0.options[setting.id] = choice.value } }
             }
         } label: {
             SetupRow(setting.name, value: picked?.name ?? "Default") { EmptyView() }
@@ -224,7 +232,7 @@ extension NewSessionView {
             ModelEffortPicker(
                 provider: draft.provider.rawValue, effortTitle: AgentName.effort(draft.provider.rawValue), levels: ModelPicks.levels(efforts), level: level,
                 levelHint: ModelPicks.hint(level: level, efforts: efforts), models: [], model: nil,
-                pickLevel: { draft.effort = ModelPicks.effort(at: $0, in: efforts) }, pickModel: { _ in }
+                pickLevel: { level in pick { $0.effort = ModelPicks.effort(at: level, in: efforts) } }, pickModel: { _ in }
             )
             .frame(width: 310)
             .presentationCompactAdaptation(.popover)

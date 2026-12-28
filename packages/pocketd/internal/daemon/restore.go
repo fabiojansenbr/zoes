@@ -169,14 +169,6 @@ func lastMoved(e state.Terminal) int64 {
 	return e.UpdatedAt
 }
 
-// agentEnv is the env a resumed provider's Agent starts with; nil for the login env.
-func (d *Daemon) agentEnv(provider string) []string {
-	if d.AgentEnv == nil {
-		return nil
-	}
-	return d.AgentEnv(provider, d.LoginEnv())
-}
-
 func (d *Daemon) reopen(e state.Terminal, shell string) (*terminal.Terminal, string) {
 	if st, err := os.Stat(e.LaunchDir); err != nil || !st.IsDir() {
 		log.Printf("restore %s: launch_dir_missing", e.TerminalID)
@@ -190,11 +182,7 @@ func (d *Daemon) reopen(e state.Terminal, shell string) (*terminal.Terminal, str
 			reason = r
 		}
 	}
-	var env []string
-	if origin != "" {
-		env = d.agentEnv(e.Provider)
-	}
-	t, err := d.spawn(terminal.Spec{ID: e.TerminalID, Cmd: cmd, Args: args, Cwd: e.LaunchDir, Env: env, Cols: e.Cols, Rows: e.Rows, Local: e.Local, Origin: origin})
+	t, err := d.spawn(terminal.Spec{ID: e.TerminalID, Cmd: cmd, Args: args, Cwd: e.LaunchDir, Cols: e.Cols, Rows: e.Rows, Local: e.Local, Origin: origin})
 	if err != nil {
 		log.Printf("restore %s: %v", e.TerminalID, err)
 		return nil, cmp.Or(reason, "resume_not_accepted")

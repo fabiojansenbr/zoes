@@ -41,8 +41,9 @@ impl MachineFilter {
         }
     }
 
-    pub(crate) fn admits_key(&self, key: &str) -> bool {
-        self.admits(&crate::spaces::space_of(key))
+    /// A sandbox's keys go with This Mac, which started it.
+    fn admits_key(&self, key: &str, in_sandbox: bool) -> bool {
+        self.admits(&if in_sandbox { Space::Local } else { crate::spaces::space_of(key) })
     }
 
     /// Itself while its machine is still listed, else all machines. A host's list arrives after launch, so this is read each time and the saved choice kept until its host is really gone.
@@ -69,9 +70,9 @@ pub(crate) fn colour(space: &Space, saved: &HashMap<String, u32>, position: usiz
     Some(saved.get(id).copied().unwrap_or(ACCENT_SWATCHES[position.saturating_sub(1) % ACCENT_SWATCHES.len()]))
 }
 
-pub(crate) fn glyph(space: &Space, saved: &HashMap<String, String>, boat: bool) -> &'static str {
+pub(crate) fn glyph(space: &Space, saved: &HashMap<String, String>, sandbox: bool) -> &'static str {
     let Some(id) = space.host() else { return LOCAL_ICON };
-    let fallback = if boat { "boat" } else { HOST_ICONS[0] };
+    let fallback = if sandbox { "cloud" } else { HOST_ICONS[0] };
     saved.get(id).and_then(|s| HOST_ICONS.into_iter().find(|i| i == s)).unwrap_or(fallback)
 }
 
@@ -94,10 +95,6 @@ impl Machines {
         let saved = MachineFilter::saved(saved);
         Self { shown: saved.clone(), saved }
     }
-
-    pub(crate) fn shown(&self) -> &MachineFilter {
-        &self.shown
-    }
 }
 
 impl Desktop {
@@ -108,6 +105,7 @@ impl Desktop {
             .hosts
             .list
             .iter()
+            .filter(|h| h.sandbox.is_none())
             .map(|h| h.id.as_str())
             .chain(cloud.iter().filter(|r| r.via == agents::direct::Via::Direct).map(|r| r.machine.host_id.as_str()));
         order(arranged(ids, &self.store.host_order))
@@ -119,13 +117,19 @@ impl Desktop {
     }
 
     pub(crate) fn refresh_merges(&mut self, cx: &mut Context<Self>) {
-        if self.aside.merges.refresh(&mut self.store) {
+        let joins = self.sandbox_copies();
+        if self.aside.merges.refresh(&mut self.store, &joins) {
             self.save_soon(cx);
         }
     }
 
     pub(crate) fn machine_filter(&self) -> MachineFilter {
         self.aside.machines.shown.clone()
+    }
+
+    /// Whether the sidebar's filter shows what is at `key`.
+    pub(crate) fn admits_key(&self, key: &str) -> bool {
+        self.aside.machines.shown.admits_key(key, hosts::split(key).0.is_some_and(|h| self.is_sandbox(h)))
     }
 
     pub(crate) fn filtered_machine(&self) -> Space {
@@ -147,7 +151,7 @@ impl Desktop {
     }
 
     pub(crate) fn follow_filter(&mut self, project: &str, cx: &mut Context<Self>) {
-        if !self.machine_filter().admits_key(project) {
+        if !self.admits_key(project) {
             self.set_machine_filter(MachineFilter::All, cx);
         }
     }
@@ -177,7 +181,7 @@ impl Desktop {
         if space.host().is_some_and(|id| self.fleet.cloud.plan.direct(id).is_some()) {
             return "cloud";
         }
-        glyph(space, &self.store.sidebar.space_icons, space.host().is_some_and(|h| self.is_boat(h)))
+        glyph(space, &self.store.sidebar.space_icons, space.host().is_some_and(|h| self.is_sandbox(h)))
     }
 
     pub(crate) fn add_host_from_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -269,9 +273,10 @@ mod tests {
     #[test]
     fn a_filter_admits_what_is_on_its_machine_and_all_admits_everything() {
         let (mac, devbox) = (MachineFilter::Only(Space::Local), MachineFilter::Only(host("devbox")));
-        assert_eq!([mac.admits_key("/me/app"), mac.admits_key("//devbox/app")], [true, false]);
-        assert_eq!([devbox.admits_key("/me/app"), devbox.admits_key("//devbox/app")], [false, true]);
-        assert!(MachineFilter::All.admits_key("//zoes/app"));
+        assert_eq!([mac.admits_key("/me/app", false), mac.admits_key("//devbox/app", false)], [true, false]);
+        assert_eq!([devbox.admits_key("/me/app", false), devbox.admits_key("//devbox/app", false)], [false, true]);
+        assert!(MachineFilter::All.admits_key("//zoes/app", false));
+        assert_eq!([mac.admits_key("//box/app", true), devbox.admits_key("//box/app", true)], [true, false], "a sandbox goes with this Mac");
     }
 
     #[test]
@@ -302,12 +307,12 @@ mod tests {
     }
 
     #[test]
-    fn a_host_takes_its_saved_icon_else_the_server_or_a_boat_and_this_mac_keeps_its_own() {
+    fn a_host_takes_its_saved_icon_else_the_server_or_a_cloud_for_a_sandbox_and_this_mac_keeps_its_own() {
         let saved: HashMap<String, String> = [("build".to_string(), "cloud".to_string()), ("old".to_string(), "rocket".to_string())].into();
         assert_eq!(glyph(&host("build"), &saved, false), "cloud");
         assert_eq!(glyph(&host("devbox"), &saved, false), HOST_ICONS[0]);
         assert_eq!(glyph(&host("old"), &saved, false), HOST_ICONS[0]);
-        assert_eq!(glyph(&host("boat"), &saved, true), "boat");
+        assert_eq!(glyph(&host("box"), &saved, true), "cloud");
         assert_eq!(glyph(&Space::Local, &saved, false), crate::util::LOCAL_ICON);
     }
 }

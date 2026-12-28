@@ -147,3 +147,13 @@ func TestTheMachineListCountsTasksAlreadyPlaced(t *testing.T) {
 		t.Fatalf("%+v", info)
 	}
 }
+
+func TestOnlyAnotherMachineIsListedWithItsHighestAccess(t *testing.T) {
+	m := Machine{ID: "vps", HighestAccess: "ask"}
+	if got := Info(m, sysstat.Stats{}, "vps", false).HighestAccess; got != "ask" {
+		t.Errorf("another machine lists %q", got)
+	}
+	if got := Info(m, sysstat.Stats{}, "vps", true).HighestAccess; got != "" {
+		t.Errorf("the caller's own machine lists %q", got)
+	}
+}

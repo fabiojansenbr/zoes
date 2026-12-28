@@ -56,7 +56,7 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use store::prefs::sidebar::Pages;
+use store::prefs::sidebar::{Pages, SessionSort};
 use theme::*;
 
 pub(crate) struct State {
@@ -511,6 +511,10 @@ impl Desktop {
         recency::orders(self.store.sidebar.pages, self.store.sections.sort) || self.focused_projects()
     }
 
+    pub(super) fn trees_by_hand(&self) -> bool {
+        self.store.sidebar.sort == SessionSort::Manual && !self.by_recency()
+    }
+
     pub(super) fn rail_width(&self) -> f32 {
         if self.has_rail() { RAIL } else { 0. }
     }
@@ -544,8 +548,12 @@ impl Desktop {
 
     /// `state` of a tree in `p`, as a row shows it: a host that can't be reached has nothing working, so its spinners stop.
     pub(super) fn calm(&self, p: &str, state: Option<ui::State>) -> Option<ui::State> {
-        let unreachable = hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h));
+        let unreachable = self.unreachable(p);
         state.filter(|s| !(unreachable && *s == ui::State::Working))
+    }
+
+    pub(super) fn unreachable(&self, p: &str) -> bool {
+        hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h))
     }
 
     pub(super) fn tree_cards(&self, project: &str, tree: &str, cx: &App) -> Vec<Card> {
@@ -580,6 +588,7 @@ impl Desktop {
             toggle: title.toggle,
             pages,
             by_recency: self.by_recency(),
+            trees_by_hand: self.trees_by_hand(),
             focus_projects: self.store.sidebar.focus_projects,
             answering: self.inbox(cx).read(cx).inline.clone(),
             rule: title.rule,
@@ -596,7 +605,7 @@ impl Desktop {
 
     fn machine_mark(&self, project: &str) -> MachineMark {
         let space = space_of(project);
-        let asleep = space.host().is_some_and(|host| self.is_boat(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep));
+        let asleep = space.host().is_some_and(|host| self.is_sandbox(host) && self.fleet.hosts.links.get(host) == Some(&Link::Asleep));
         MachineMark {
             glyph: if asleep { "moon" } else { self.space_glyph(&space) },
             tint: self.space_colour(&space),
@@ -656,10 +665,12 @@ impl Desktop {
             lit,
             renames,
             menus,
+            sandbox: self.sandbox_on(key).is_some(),
         };
         match row.kind {
             Kind::Worktree => {
-                let (failed, setting) = (self.creates.read(cx).failed(key), setting_up(setups, key));
+                let sandbox_failed = self.sandbox_at(key).is_some_and(|s| s.state == agents::sandbox::State::Failed);
+                let (failed, setting) = (sandbox_failed || self.creates.read(cx).failed(key), setting_up(setups, key));
                 let state = self.calm(p, rolled_state(&cards).filter(|_| !failed && !setting));
                 let mark = if failed {
                     RowMark::Failed

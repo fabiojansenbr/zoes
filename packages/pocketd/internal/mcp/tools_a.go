@@ -195,7 +195,7 @@ func onHost(ctx context.Context, c *Call, t target, title string, worktree bool)
 		return "", fail(orch.CodeNotFound, "No linked host "+t.Environment)
 	}
 	env := list[i]
-	// Using an asleep Boat machine wakes it.
+	// Using an asleep sandbox wakes it.
 	if !slices.Contains([]string{"online", "asleep", "waking"}, env.State) {
 		return "", fail(orch.CodeUnavailable, fmt.Sprintf("%s isn't online (%s): %s", env.Label, env.State, cmp.Or(env.Error, "it's connecting")))
 	}
@@ -257,7 +257,7 @@ func groupA() []Tool {
 			Schema:      `{"type":"object","properties":{"search":{"type":"string","description":"Filter models by this text."}}}`,
 			Run:         capabilities},
 		{Name: "delegate_task", Group: "A",
-			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
+			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access, or the Machine's highestAccess when that is narrower.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
 				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},` +
 				`"requires":{"type":"object","properties":{"os":{"type":"string","enum":["macos","linux"]}},"description":"With environmentId auto: only Machines that meet it take the task, e.g. {os: macos} for swift test."},` +
@@ -357,7 +357,7 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 	out := map[string]any{
 		"self":   map[string]any{"threadId": c.Caller.ID, "agent": c.Caller.Provider, "access": c.Caller.Access, "depth": depth, "link": Link(c.Caller.ID)},
 		"agents": agents, "limits": limits,
-		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one.", "Waits return within 45 s.", "tool_search loads the other tools.",
+		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one, and a task on another Machine gets at most its highestAccess, which only the user can raise.", "Waits return within 45 s.", "tool_search loads the other tools.",
 			"To spread work across Machines, cut it into independent tasks and delegate each with target.environmentId auto: Zoes picks the Machine. machines, when listed, says how many can take work; don't probe them through the shell. Pin an environmentId only when the task needs that Machine; for an OS, add requires.os instead. Each remote task's code comes back as its resultBranch on your Machine: merge those branches yourself.",
 		},
 	}
@@ -429,7 +429,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	case t.Isolation == "worktree" && t.Environment == "" && c.Host.Dirty(c.Caller.Cwd):
 		warnings = append(warnings, "Your checkout has uncommitted changes; the child's worktree starts from your HEAD commit without them.")
 	}
-	if t.SteppedDown != "" {
+	if t.SteppedDown != "" && !t.SteppedDownByMachine {
 		warnings = append(warnings, fmt.Sprintf("%s doesn't offer %s access, so the child runs with %s.", agent, c.Caller.Access, t.SteppedDown))
 	}
 	switch {
@@ -438,7 +438,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	}
 	if t.Mode != "wait" {
 		v := viewTask(t)
-		v.Warnings = warnings
+		v.Warnings = append(warnings, machineLimitWarning(c, t)...)
 		return v, nil
 	}
 	var latest orch.Delegation
@@ -447,7 +447,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 		return latest.Terminal() || latest.PendingQuestion != ""
 	})
 	v := viewTask(latest)
-	v.Warnings = append(warnings, unreachable(c, latest)...)
+	v.Warnings = slices.Concat(warnings, machineLimitWarning(c, latest), unreachable(c, latest))
 	v.WaitTimedOut = !done
 	if latest.Terminal() {
 		c.dispatch(orch.NewCommand("", orch.CmdDelegateWaited, c.Caller.ID, orch.TaskPayload{TaskID: t.TaskID}))
@@ -457,16 +457,38 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	return v, nil
 }
 
-// unreachable warns that a running task's host isn't online, which a task there waits through.
-func unreachable(c *Call, t orch.Delegation) []string {
-	envs := c.Host.Environments()
-	if t.Environment == "" || t.Terminal() || envs == nil {
+func machineLimitWarning(c *Call, t orch.Delegation) []string {
+	if !t.SteppedDownByMachine {
 		return nil
 	}
-	for _, e := range envs.List() {
-		if e.ID == t.Environment && e.State != "online" {
-			return []string{"Host " + cmp.Or(e.Label, e.ID) + " is unreachable; the task keeps waiting."}
-		}
+	name := t.MachineName
+	if name == "" {
+		e, _ := environmentOf(c, t)
+		name = cmp.Or(e.Label, t.Environment)
+	}
+	return []string{fmt.Sprintf("This task is limited to %s access, so it may stop for permission prompts. The limit is Settings › Machines › %s › Highest access for their tasks; only the user can raise it.", t.SteppedDown, name)}
+}
+
+func environmentOf(c *Call, t orch.Delegation) (Environment, bool) {
+	envs := c.Host.Environments()
+	if t.Environment == "" || envs == nil {
+		return Environment{}, false
+	}
+	list := envs.List()
+	i := slices.IndexFunc(list, func(e Environment) bool { return e.ID == t.Environment })
+	if i < 0 {
+		return Environment{}, false
+	}
+	return list[i], true
+}
+
+// unreachable warns that a running task's host isn't online, which a task there waits through.
+func unreachable(c *Call, t orch.Delegation) []string {
+	if t.Terminal() {
+		return nil
+	}
+	if e, ok := environmentOf(c, t); ok && e.State != "online" {
+		return []string{"Host " + cmp.Or(e.Label, e.ID) + " is unreachable; the task keeps waiting."}
 	}
 	return nil
 }
@@ -503,7 +525,7 @@ func taskStatus(ctx context.Context, c *Call) (any, error) {
 			return nil, fail(orch.CodeForbidden, "Task "+id+" wasn't delegated from this session or one under it")
 		}
 		v := viewTask(t)
-		v.Warnings = unreachable(c, t)
+		v.Warnings = append(machineLimitWarning(c, t), unreachable(c, t)...)
 		if t.Terminal() && t.ChildID != "" {
 			store := c.Host.Engine().Store()
 			// A follow-up's words are its own task's; only the child's newest task reads them.
@@ -703,7 +725,7 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 	return out, nil
 }
 
-// addAccess says which access a launch runs with, when the agent lacked the caller's.
+// addAccess says which access a launch runs with, when it is less than the caller's.
 func addAccess(out map[string]any, r orch.Receipt) {
 	var res struct{ Access, SteppedDown string }
 	json.Unmarshal(r.Result, &res)

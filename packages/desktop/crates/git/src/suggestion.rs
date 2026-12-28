@@ -148,6 +148,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let run = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap().status.success(), "{args:?}");
         run(&["init", "-q", "-b", "main"]);
+        run(&["config", "core.autocrlf", "false"]);
         run(&["config", "user.email", "t@example.com"]);
         run(&["config", "user.name", "T"]);
         std::fs::write(dir.join("a.ts"), "one\ntwo\nthree\n").unwrap();

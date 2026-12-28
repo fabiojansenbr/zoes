@@ -4,10 +4,11 @@ use crate::checkpoints;
 use crate::hosts;
 use crate::ids::{
     BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, MOVE, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id,
-    boat_id, cloud_id, delete_id, host_id, inspect_id, prompt_id, queue_id, registry_id, request_id,
+    cloud_id, delete_id, host_id, inspect_id, prompt_id, queue_id, registry_id, request_id, sandbox_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
+use crate::sandbox::{Login, Order};
 use crate::tickets::{self, TicketDraft};
 use crate::timelines::{self, NEWEST, OLDER};
 use serde_json::{Value, json};
@@ -531,43 +532,114 @@ impl Outbox {
         id
     }
 
-    pub fn boat_status(&self) -> String {
-        self.boat(json!({"type": "boat.status"}))
+    pub fn sandbox_status(&self) -> String {
+        self.sandbox(json!({"type": "sandbox.status"}))
     }
 
-    /// Answered with the authorize URL to open in the browser; `boat.account` follows when the sign-in ends.
-    pub fn boat_signin(&self) -> String {
-        self.boat(json!({"type": "boat.signin"}))
+    pub fn sandbox_connect(&self, key: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.connect", "key": key}))
     }
 
-    pub fn boat_signin_cancel(&self) -> String {
-        self.boat(json!({"type": "boat.signin.cancel"}))
+    pub fn sandbox_disconnect(&self) -> String {
+        self.sandbox(json!({"type": "sandbox.disconnect"}))
     }
 
-    pub fn boat_disconnect(&self) -> String {
-        self.boat(json!({"type": "boat.disconnect"}))
+    /// Answered with the page that gives a code, then with the account or an error when the sign-in ends.
+    pub fn sandbox_claude(&self) -> String {
+        self.sandbox(json!({"type": "sandbox.claude"}))
     }
 
-    /// Answered with the new host's `host.update`; it installs and connects by itself, a dev build's pocketd from
-    /// `archive_dir`.
-    pub fn boat_create(&self, name: &str, size: &str, archive_dir: Option<&str>) -> String {
-        let mut msg = json!({"type": "boat.create", "name": name, "size": size});
+    pub fn sandbox_claude_code(&self, code: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.claude.code", "code": code}))
+    }
+
+    pub fn sandbox_github(&self, token: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.github", "token": token}))
+    }
+
+    pub fn sandbox_sign_out(&self, login: Login) -> String {
+        self.sandbox(json!({"type": "sandbox.signout", "provider": login.wire()}))
+    }
+
+    pub fn sandbox_claude_cancel(&self) -> String {
+        self.sandbox(json!({"type": "sandbox.claude.cancel"}))
+    }
+
+    pub fn sandbox_size(&self, vcpus: u32, mem_mib: u32) -> String {
+        self.sandbox(json!({"type": "sandbox.size", "vcpus": vcpus, "memMiB": mem_mib}))
+    }
+
+    /// On `machine`, by id, else on the one pocketd picks. `archive_dir` holds a dev build's pocketd.
+    pub fn sandbox_start(&self, request: &str, spec: Value, machine: Option<&str>, archive_dir: Option<&str>) -> String {
+        let mut msg = json!({"type": "sandbox.start", "requestId": request, "spec": spec});
+        if let Some(id) = machine {
+            msg["machine"] = id.into();
+        }
         if let Some(dir) = archive_dir {
             msg["archiveDir"] = dir.into();
         }
-        self.boat(msg)
+        self.sandbox(msg)
+    }
+
+    /// Answered with `sandbox.machine.made`.
+    pub fn sandbox_machine_create(&self, order: &Order, archive_dir: Option<&str>) -> String {
+        let mut msg = match &order.gpu {
+            Some(gpu) => json!({"type": "sandbox.machine.create", "gpu": gpu, "gpus": order.gpus}),
+            None => json!({"type": "sandbox.machine.create", "vcpus": order.vcpus, "memMiB": order.mem_mib}),
+        };
+        if let Some(os) = &order.os {
+            msg["os"] = os.as_str().into();
+        }
+        if order.wait {
+            msg["wait"] = true.into();
+        }
+        if let Some(dir) = archive_dir {
+            msg["archiveDir"] = dir.into();
+        }
+        self.sandbox(msg)
+    }
+
+    /// Gives up its place in line, which keeps one that ran before.
+    pub fn sandbox_machine_leave(&self, machine: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.machine.leave", "machine": machine}))
+    }
+
+    /// Has the machine list say afresh what it holds that is on no remote.
+    pub fn sandbox_machine_check(&self, machine: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.machine.check", "machine": machine}))
+    }
+
+    pub fn sandbox_machine_delete(&self, machine: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.machine.delete", "machine": machine}))
+    }
+
+    pub fn sandbox_retry(&self, request: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.retry", "requestId": request}))
+    }
+
+    /// Answered with its `sandbox.update`, which says what it holds that is on no remote.
+    pub fn sandbox_check(&self, request: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.check", "requestId": request}))
+    }
+
+    pub fn sandbox_delete(&self, request: &str) -> String {
+        self.sandbox(json!({"type": "sandbox.delete", "requestId": request}))
     }
 
     pub fn host_wake(&self, host_id: &str) -> String {
-        self.boat(json!({"type": "host.wake", "hostId": host_id}))
+        self.sandbox(json!({"type": "host.wake", "hostId": host_id}))
     }
 
-    pub fn host_sleep(&self, host_id: &str) -> String {
-        self.boat(json!({"type": "host.sleep", "hostId": host_id}))
+    pub fn host_agent_login(&self, host_id: &str, provider: &str) -> String {
+        self.sandbox(json!({"type": "host.agent_login", "hostId": host_id, "provider": provider}))
     }
 
-    fn boat(&self, mut m: Value) -> String {
-        let id = boat_id();
+    pub fn host_agent_login_cancel(&self, host_id: &str) -> String {
+        self.sandbox(json!({"type": "host.agent_login.cancel", "hostId": host_id}))
+    }
+
+    fn sandbox(&self, mut m: Value) -> String {
+        let id = sandbox_id();
         m["id"] = id.clone().into();
         self.send(m);
         id

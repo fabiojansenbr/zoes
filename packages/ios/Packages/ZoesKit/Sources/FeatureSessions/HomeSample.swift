@@ -18,7 +18,8 @@ enum HomeSample {
     static func project(_ name: String, trees: [(String, String)] = []) -> Project {
         let root = "/Users/mingo/code/\(name.lowercased())"
         return Project(path: root, name: name, worktrees: [Worktree(name: name.lowercased(), path: root, branch: "main", isMain: true)]
-            + trees.map { Worktree(name: $0.0, path: "/Users/mingo/.zoes/worktrees/\(name.lowercased())/\($0.0)", branch: $0.1, isMain: false) })
+            + trees.map { Worktree(name: $0.0, path: "/Users/mingo/.zoes/worktrees/\(name.lowercased())/\($0.0)", branch: $0.1, isMain: false) },
+            repo: "https://github.com/mingo/\(name.lowercased())")
     }
 
     static let projects: [Project] = [
@@ -75,6 +76,18 @@ enum HomeSample {
         GitStatus(
             tree: tree, rev: "r1", branch: branch, upstream: pushed ? "origin/\(branch)" : nil, base: "main", ahead: ahead, behind: 0,
             totals: GitTotals(files: files, added: added, removed: removed, staged: 0), files: [], commits: [])
+    }
+
+    static func studio() -> HostModel {
+        var hello = hello
+        (hello.serverId, hello.hostname) = ("studio", "Studio")
+        let agents = [
+            agent("studio-receipts", "Email receipts after checkout", "codex", cwd: ferry, status: .working, minutesAgo: 6),
+            agent("studio-icons", "Draw the new icon set", "claude", cwd: "/Users/mingo/code/kite", status: .idle, minutesAgo: 30),
+        ]
+        return HostModel.offline(hello: hello, messages: [
+            .agentList(AgentList(agents: agents)), .projectList(ProjectList(projects: [project("Ferry"), project("Kite")])),
+        ])
     }
 
     static func host(empty: Bool = false, droppedFor: TimeInterval? = nil) -> HostModel {

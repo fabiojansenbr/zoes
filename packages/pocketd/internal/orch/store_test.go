@@ -180,6 +180,7 @@ func TestAStoreFromBeforeFindsARewrittenItemOnce(t *testing.T) {
 		`ALTER TABLE requests DROP COLUMN outcome`,
 		`ALTER TABLE requests DROP COLUMN choice`,
 		`ALTER TABLE delegations DROP COLUMN requires_os`,
+		`ALTER TABLE delegations DROP COLUMN stepped_down_by_machine`,
 		`ALTER TABLE queue DROP COLUMN sender`,
 		`DROP TABLE task_comments`,
 		`DROP TABLE goals`,
@@ -265,6 +266,7 @@ func TestAStoreFromBeforeKeepsTheNewestSearchRowOfAnItemWrittenTwice(t *testing.
 		`ALTER TABLE requests DROP COLUMN outcome`,
 		`ALTER TABLE requests DROP COLUMN choice`,
 		`ALTER TABLE delegations DROP COLUMN requires_os`,
+		`ALTER TABLE delegations DROP COLUMN stepped_down_by_machine`,
 		`ALTER TABLE queue DROP COLUMN sender`,
 		`DROP TABLE task_comments`,
 		`DROP TABLE goals`,
@@ -287,6 +289,7 @@ func TestUpgradingEndsTheWorkBotsLeftWaitingAndLeavesOtherWorkAlone(t *testing.T
 	s := openTest(t)
 	execAll(t, s,
 		`DELETE FROM schema_version WHERE version > 21`,
+		`ALTER TABLE delegations DROP COLUMN stepped_down_by_machine`,
 		`INSERT INTO delegations (task_id, parent_id, child_id, isolation, status, awaits_start, created_at) VALUES
 			('start', 'home', '', 'worktree', 'queued', 1, 1), ('handoff', 'home', 'chat', 'home', 'working', 0, 1),
 			('slot', 'own', '', 'worktree', 'queued', 0, 1), ('done', 'home', 'chat', 'home', 'completed', 0, 1),
@@ -366,6 +369,7 @@ func TestUpgradingKeepsWhatItsOwnerTellsAHomeChatOutOfTheHandOffItAnswered(t *te
 	s := openTest(t)
 	execAll(t, s,
 		`DELETE FROM schema_version WHERE version > 21`,
+		`ALTER TABLE delegations DROP COLUMN stepped_down_by_machine`,
 		`INSERT INTO delegations (task_id, parent_id, child_id, isolation, status, summary, created_at) VALUES ('handed', 'p', 'chat', 'home', 'completed', 'Shipped', 1)`,
 	)
 	if err := sqlmigrate.Run(s.db, migrations); err != nil {

@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"pocketd/internal/boat"
 	"pocketd/internal/hostop"
+	"pocketd/internal/instabox"
 	"pocketd/internal/proto"
 	"pocketd/internal/terminal"
 )
@@ -46,8 +46,8 @@ type Manager struct {
 	name string
 	// Mirror, set before Start, keeps here the sessions this Mac starts on its hosts.
 	Mirror Mirror
-	// Boat, set before Start, is the Boat account's client, or nil while no key is saved.
-	Boat func() *boat.Client
+	// Instabox, set before Start, is the account's client, or nil while no key is saved.
+	Instabox func() *instabox.Client
 
 	mu sync.Mutex
 	// ctx is nil until Start, and no link runs before.
@@ -58,7 +58,7 @@ type Manager struct {
 	installs map[string]bool
 	// dist is where a dev build's pocketd archives are, as the desktop last said; installs pocketd starts by itself use it.
 	dist string
-	// creating holds Boat hosts whose create still waits to install, which then owns that install.
+	// creating holds sandboxes whose create still waits to install, which then owns that install.
 	creating map[string]bool
 	// work is what runs ssh to each host: its installs and sign-ins, and its removal until the tunnel is down.
 	work    map[string]*work
@@ -69,9 +69,12 @@ type Manager struct {
 	last      map[string]*remote
 	summaries map[string]proto.AgentSummary
 	refusals  map[string]*refusal
-	// awake is the Boat hosts asked to wake, until their sandbox runs.
-	awake    map[string]bool
-	boatPoll time.Duration
+	// awake is the sandboxes asked to wake, until they run, and used when each was last worked in or asked awake.
+	awake map[string]bool
+	used  map[string]time.Time
+	// working is how many agents each host last said were working or waiting on the user.
+	working     map[string]heardWorking
+	sandboxPoll time.Duration
 	// logins is each host's vendor sign-in under way.
 	logins map[string]*login
 }
@@ -83,7 +86,7 @@ func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*
 	}
 	m := &Manager{db: db, paths: paths, env: env, version: version, name: name, hosts: saved,
 		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, creating: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
-		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}, awake: map[string]bool{}, boatPoll: 3 * time.Second, logins: map[string]*login{}}
+		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}, awake: map[string]bool{}, used: map[string]time.Time{}, working: map[string]heardWorking{}, sandboxPoll: 3 * time.Second, logins: map[string]*login{}}
 	for _, h := range saved {
 		m.links[h.ID] = Link{State: StateConnecting}
 	}
@@ -283,7 +286,7 @@ func (m *Manager) Remove(id string, uninstall bool) error {
 	if err := m.deleteSandbox(context.Background(), h); err != nil {
 		return err
 	}
-	if uninstall && h.Boat == "" {
+	if uninstall && h.Sandbox == (Sandbox{}) {
 		if err := m.uninstall(context.Background(), h); err != nil {
 			return err
 		}
@@ -304,6 +307,8 @@ func (m *Manager) Remove(id string, uninstall bool) error {
 	delete(m.sups, id)
 	delete(m.links, id)
 	delete(m.awake, id)
+	delete(m.used, id)
+	delete(m.working, id)
 	m.forgetRefusals(id)
 	_, done := m.begin(id)
 	m.work[id].removed = true
@@ -349,7 +354,7 @@ func (m *Manager) begin(id string) (ctx context.Context, done func()) {
 		}
 		m.mu.Unlock()
 		if last && w.removed {
-			for _, f := range []string{m.paths.KnownHosts(id), m.paths.Token(id), m.paths.Key(id), m.paths.Key(id) + ".pub"} {
+			for _, f := range []string{m.paths.KnownHosts(id), m.paths.Token(id), m.paths.Key(id), m.paths.Key(id) + ".pub", m.paths.Certificate(id)} {
 				os.Remove(f)
 			}
 		}
@@ -532,7 +537,7 @@ var sshWithin = 10 * time.Minute
 
 // run is command's output on the host; an *SSHError only when ssh itself failed, which it says by exiting 255.
 func (m *Manager) run(ctx context.Context, h Host, command string, stdin []byte) (stdout, stderr []byte, code int, err error) {
-	code, stdout, stderr, err = hostop.Run(ctx, m.env(), "", append([]string{"ssh"}, m.sshArgs(h, nil, command)...), stdin, sshWithin)
+	code, stdout, stderr, err = hostop.Run(ctx, m.env(), "", append([]string{"ssh"}, m.sshArgs(m.renewed(ctx, h), nil, command)...), stdin, sshWithin)
 	switch {
 	case err != nil:
 		err = fmt.Errorf("Couldn't run ssh: %w", err)

@@ -1,9 +1,16 @@
+import CloudMachines from "../components/CloudMachines.astro";
 import ExpandComposer from "../components/ExpandComposer.astro";
 import SessionGroups from "../components/SessionGroups.astro";
 import SidebarStyle from "../components/SidebarStyle.astro";
 import TurnDetails from "../components/TurnDetails.astro";
 
 export const releases = [
+	{
+		version: "0.1.108", date: "2026-12-28",
+		title: "Run sessions on cloud machines",
+		summary: "Connect your Instabox account under Settings › Sandboxes, and new sessions can run on a cloud machine that keeps working while your computer sleeps. Zoes makes a Linux machine when you need one and deletes it with its last session, or you can create one with a GPU, macOS or Windows. This replaces Boat machines.",
+		Demo: CloudMachines,
+	},
 	{
 		version: "0.1.107", date: "2026-12-27",
 		title: "More room for long prompts on iPhone",

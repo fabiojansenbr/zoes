@@ -31,7 +31,7 @@ type Runtime interface {
 	Host(context.Context, string) (*Host, error)
 	Name(string) (string, bool)
 	Projects(context.Context, string) ([]string, error)
-	Boat(string) bool
+	Sandbox(string) bool
 	Busy(context.Context, string) (bool, error)
 	Interrupt(context.Context, string) error
 	Open(context.Context, string, string, proto.LaunchSpec) (string, error)
@@ -507,7 +507,7 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 		} else if project, targetBranch, err = m.projectThere(ctx, j, src, dst, branch); err != nil {
 			return err
 		}
-		if !SignedIn(dst, j.View.Provider, m.runtime.Boat(j.View.MachineID)) {
+		if !SignedIn(dst, j.View.Provider, m.runtime.Sandbox(j.View.MachineID)) {
 			return fmt.Errorf("Sign in %s on %s", j.View.Provider, j.View.MachineName)
 		}
 		p, err := packTree(src, j.Source.Summary.Cwd, id, have)
@@ -584,9 +584,9 @@ func (m *Manager) projectThere(ctx context.Context, j *job, src, dst *Host, bran
 			targetBranch = branch + "-" + id
 		}
 	}
-	// A move told where to put a project the destination lacks clones (or copies) it there, as a move to a Boat machine does.
+	// A move told where to put a project the destination lacks clones (or copies) it there, as a move to a sandbox does.
 	asked := j.Into != "" || j.Copy
-	if !probe.ReadyFor(m.runtime.Boat(j.View.MachineID)) && !(asked && len(probe.Problems) == 1 && probe.Problems[0].Kind == "project") {
+	if !probe.ReadyFor(m.runtime.Sandbox(j.View.MachineID)) && !(asked && len(probe.Problems) == 1 && probe.Problems[0].Kind == "project") {
 		return "", "", probe.Problems[0]
 	}
 	if probe.Project == "" {
@@ -669,8 +669,8 @@ func (m *Manager) openThere(ctx context.Context, j *job) error {
 		}
 		j = m.snapshot(id)
 	}
-	boat := m.runtime.Boat(j.View.MachineID)
-	if (boat || j.Files != nil) && !j.Prepared {
+	sandbox := m.runtime.Sandbox(j.View.MachineID)
+	if (sandbox || j.Files != nil) && !j.Prepared {
 		src, err := m.runtime.Host(ctx, j.Source.Machine)
 		if err != nil {
 			return err
@@ -683,7 +683,7 @@ func (m *Manager) openThere(ctx context.Context, j *job) error {
 		if err != nil {
 			return err
 		}
-		if boat {
+		if sandbox {
 			if _, err = Setup(dst, j.Placed.Project, j.Placed.Path); err != nil {
 				return err
 			}

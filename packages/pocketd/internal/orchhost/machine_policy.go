@@ -40,8 +40,13 @@ func (h *Host) AuthorizeAgent(ctx context.Context, caller string, cmd orch.Comma
 		if h.hasDirectTarget(p.Environment) {
 			return "", nil
 		}
-		if h.Tasks != nil && (p.Environment == "" || p.Environment == "auto" || p.Environment == "this-mac" || h.Tasks.HasBridge() || h.Policy != nil && h.Policy.HasClient()) {
+		if h.Tasks != nil && (p.Environment == "" || p.Environment == "auto" || p.Environment == "this-mac" || h.Tasks.HasBridge()) {
 			return "", nil
+		}
+		if h.Tasks != nil && h.Policy != nil && h.Policy.HasClient() {
+			// The launch asks the user; the result can already name the machine's limit.
+			policy, err := h.Policy.Get(p.Environment)
+			return policy.HighestAccess, err
 		}
 	case orch.CmdSessionCreate:
 	case orch.CmdTransferMerge:

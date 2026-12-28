@@ -52,9 +52,10 @@ public struct NewSessionScreen: View {
         case .newSession(_, let project, let place, let prompt):
             NewSessionView(
                 host: host, project: project.map(StartProject.path) ?? .first,
-                place: place.map { Places.place(key: $0, locals: host.workspace.locals) }, prompt: prompt ?? "", resume: resume, picked: picked, sent: sent)
+                place: place.map { Places.place(key: $0, locals: host.workspace.locals) }, prompt: prompt ?? "", defaults: .standard, resume: resume, picked: picked,
+                sent: sent)
         case .starting(_, let requestId):
-            NewSessionView(host: host, starting: requestId, resume: resume, picked: picked, sent: sent)
+            NewSessionView(host: host, starting: requestId, defaults: .standard, resume: resume, picked: picked, sent: sent)
         default:
             EmptyView()
         }
@@ -72,6 +73,8 @@ struct NewSessionView: View {
         nonmutating set { form.draft = newValue }
     }
     let preview: NewSessionPreview
+    /// Where the last picks are kept; nil keeps none.
+    let defaults: UserDefaults?
     let picked: (HostModel) -> Void
     let sent: (String, [String]) -> AnyView
     @State var confirmingFull = false
@@ -104,24 +107,30 @@ struct NewSessionView: View {
 
     init(
         host: HostModel, project: StartProject, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
-        preview: NewSessionPreview = NewSessionPreview(), resume: (LaunchForm) -> LaunchForm = { $0 },
+        preview: NewSessionPreview = NewSessionPreview(), defaults: UserDefaults? = nil, resume: (LaunchForm) -> LaunchForm = { $0 },
         picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView = { text, _ in AnyView(Text(text)) }
     ) {
         self.preview = preview
+        self.defaults = defaults
         self.picked = picked
         self.sent = sent
-        var draft = NewSessionDraft(project: project.path(in: host.workspace), place: place ?? .newWorktree)
+        let last = defaults.map(LastSetup.init(from:)) ?? LastSetup()
+        let lastProject = project == .first ? last.project(on: host.id, in: host.workspace.ownProjects) : nil
+        var draft = NewSessionDraft(project: lastProject ?? project.path(in: host.workspace), place: place ?? .newWorktree)
+        let accessPicked = last.fill(&draft, on: host.id, canMakeLocal: place == nil && host.workspace.canManage)
         draft.seed = Int.random(in: 0..<1_000_000)
         draft.prompt = prompt
-        if let provider = preview.provider { draft.provider = provider }
-        (draft.model, draft.effort) = (preview.model, preview.effort)
-        _form = State(initialValue: resume(LaunchForm(host: host, draft: draft, images: images)))
+        if let provider = preview.provider { (draft.provider, draft.model, draft.effort) = (provider, preview.model, preview.effort) }
+        let form = LaunchForm(host: host, draft: draft, images: images)
+        form.accessPicked = accessPicked
+        _form = State(initialValue: resume(form))
     }
 
-    init(host: HostModel, starting requestId: String, preview: NewSessionPreview = NewSessionPreview(), resume: (LaunchForm) -> LaunchForm = { $0 },
-         picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView) {
+    init(host: HostModel, starting requestId: String, preview: NewSessionPreview = NewSessionPreview(), defaults: UserDefaults? = nil,
+         resume: (LaunchForm) -> LaunchForm = { $0 }, picked: @escaping (HostModel) -> Void = { _ in }, sent: @escaping (String, [String]) -> AnyView) {
         let creation = preview.creation ?? host.workspace.creations[requestId]
         self.preview = preview
+        self.defaults = defaults
         self.picked = picked
         self.sent = sent
         let draft = creation?.draft ?? NewSessionDraft(project: creation?.project ?? "", place: .newWorktree)
@@ -337,17 +346,42 @@ struct NewSessionView: View {
 
     var hosts: [HostModel] { launchHosts.isEmpty ? [host] : launchHosts }
 
+    /// A change made by hand, which the next new session starts with.
+    func pick(_ change: (inout NewSessionDraft) -> Void) {
+        change(&draft)
+        keepSetup()
+    }
+
+    private func keepSetup() {
+        guard let defaults else { return }
+        var last = LastSetup(from: defaults)
+        last.keep(draft, on: host.id, accessPicked: form.accessPicked, canMakeLocal: workspace.canManage)
+        last.save(to: defaults)
+    }
+
     func pick(host new: HostModel) {
         guard new !== host else { return }
-        let name = project?.name
+        var name = project?.name
+        if let defaults {
+            var last = LastSetup(from: defaults)
+            last.pick(machine: new.id)
+            last.save(to: defaults)
+            let there = new.workspace.ownProjects
+            if !there.contains(where: { $0.name == name }), let path = last.project(on: new.id, in: there) {
+                name = there.first { $0.path == path }?.name
+            }
+        }
         form.images = images.moved(to: new.files, macName: new.name)
         form.host = new
         providersError = nil
         draft.move(from: name, to: new.workspace.ownProjects, listed: new.workspace.models[draft.provider.rawValue] ?? [])
         form.wantedProject = draft.project.isEmpty ? name ?? "" : nil
         settlePlace()
-        (checked, form.accessPicked) = (false, false)
-        draft.access = NewSessionDraft.defaultAccess()
+        checked = false
+        if draft.access == .full || !form.accessPicked {
+            form.accessPicked = false
+            draft.access = NewSessionDraft.defaultAccess()
+        }
         if let providers { check(providers) }
     }
 
@@ -358,12 +392,19 @@ struct NewSessionView: View {
            let first = providers.providers.first(where: \.available) {
             draft.pick(provider: ProviderId(rawValue: first.id))
         }
-        draft.keepSupported(providers.info(draft.provider.rawValue), listed: workspace.models[draft.provider.rawValue])
+        keepSupported()
+    }
+
+    /// Waits for both the agents and their models: with one missing, it would drop a kept effort or setting the machine does offer.
+    private func keepSupported() {
+        let listed = workspace.models[draft.provider.rawValue]
+        guard providers != nil, listed != nil || host.hello?.has(Caps.models) != true else { return }
+        draft.keepSupported(info, listed: listed)
     }
 
     private func loadModels(_ workspace: WorkspaceStore, _ provider: ProviderId) async {
         try? await workspace.loadModels(provider: provider.rawValue)
-        if workspace === self.workspace, provider == draft.provider { draft.keepSupported(info, listed: workspace.models[provider.rawValue]) }
+        if workspace === self.workspace, provider == draft.provider { keepSupported() }
     }
 
     /// Off a place this machine doesn't offer.
@@ -398,8 +439,8 @@ struct NewSessionView: View {
             Haptics.warning()
             confirmingFull = true
         } else {
-            draft.access = Access(rawValue: value)
             form.accessPicked = true
+            pick { $0.access = Access(rawValue: value) }
         }
     }
 
@@ -437,6 +478,7 @@ struct NewSessionView: View {
     }
 
     func start() {
+        keepSetup()
         let id = WorkspaceStore.newRequestId()
         let plan = draft.plan(
             taken: taken, localId: Sidebar.newLocalId(), localName: workspace.nextLocalName(project: draft.project), neverAsks: neverAsks,

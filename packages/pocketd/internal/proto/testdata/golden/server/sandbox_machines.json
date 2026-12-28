@@ -1,0 +1,64 @@
+{
+  "type": "sandbox.machines",
+  "machines": [
+    {
+      "id": "m1",
+      "hostId": "zoes-1",
+      "name": "zoes-1",
+      "vcpus": 4,
+      "memMiB": 8192,
+      "hourly": 0.034,
+      "seats": 8,
+      "working": 2
+    },
+    {
+      "id": "m2",
+      "hostId": "zoes-2",
+      "name": "zoes-2",
+      "vcpus": 2,
+      "memMiB": 4096,
+      "hourly": 0.017,
+      "seats": 4,
+      "working": 0,
+      "paused": true,
+      "stays": true,
+      "work": {
+        "files": 2,
+        "commits": 1
+      },
+      "kept": true
+    },
+    {
+      "id": "m3",
+      "hostId": "zoes-3",
+      "name": "zoes-3",
+      "gpu": "l4",
+      "gpus": 2,
+      "vcpus": 22,
+      "memMiB": 73728,
+      "hourly": 1.53,
+      "seats": 8,
+      "working": 0,
+      "starting": true,
+      "queue": 2,
+      "stays": true
+    },
+    {
+      "id": "m4",
+      "name": "zoes-4",
+      "os": "macos",
+      "vcpus": 12,
+      "memMiB": 24576,
+      "hourly": 0.5,
+      "seats": 24,
+      "working": 0,
+      "failed": true,
+      "stays": true
+    }
+  ],
+  "next": {
+    "action": "join",
+    "name": "zoes-1"
+  },
+  "newName": "zoes-5"
+}

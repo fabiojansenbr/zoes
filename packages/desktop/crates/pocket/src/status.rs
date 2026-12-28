@@ -158,10 +158,50 @@ fn model(a: &Summary) -> String {
 /// Orders a project's sessions as Sort sessions by says.
 pub fn sort(cards: &mut [Card], by: SessionSort) {
     match by {
-        SessionSort::Newest => cards.sort_by_key(|c| Reverse(c.created)),
+        SessionSort::Manual | SessionSort::Newest => cards.sort_by_key(|c| Reverse(c.created)),
         SessionSort::Status => cards.sort_by_key(|c| (c.status, Reverse(c.created))),
         SessionSort::Activity => cards.sort_by_key(|c| Reverse(c.at)),
         SessionSort::Name => cards.sort_by_cached_key(|c| (c.title.to_lowercase(), Reverse(c.created))),
+    }
+}
+
+pub struct Rank {
+    pub status: Status,
+    pub created: i64,
+    pub at: i64,
+}
+
+impl Rank {
+    pub fn new(made_ms: i64, cards: &[Card]) -> Self {
+        Self {
+            status: cards.iter().map(|c| c.status).min().unwrap_or(Status::Idle),
+            created: cards.iter().map(|c| c.created).max().unwrap_or(made_ms),
+            at: cards.iter().map(|c| c.at).max().unwrap_or(made_ms),
+        }
+    }
+
+    /// Its status must match the mark `Desktop::tree_frame` draws.
+    pub fn marked(self, failed: bool, setting: bool, offline: bool) -> Self {
+        let status = match self.status {
+            _ if failed => Status::Failed,
+            _ if setting => Status::Working,
+            Status::Working if offline => Status::Idle,
+            status => status,
+        };
+        Self { status, ..self }
+    }
+}
+
+pub fn sort_rows<T>(rows: &mut [T], by: SessionSort, name: impl Fn(&T) -> &str, rank: impl Fn(&T) -> Rank) {
+    match by {
+        SessionSort::Manual => {}
+        SessionSort::Newest => rows.sort_by_cached_key(|r| Reverse(rank(r).created)),
+        SessionSort::Status => rows.sort_by_cached_key(|r| {
+            let rank = rank(r);
+            (rank.status, Reverse(rank.created))
+        }),
+        SessionSort::Activity => rows.sort_by_cached_key(|r| Reverse(rank(r).at)),
+        SessionSort::Name => rows.sort_by_cached_key(|r| name(r).to_lowercase()),
     }
 }
 
@@ -308,10 +348,46 @@ mod tests {
             sort(&mut c, by);
             c.into_iter().map(|c| c.title).collect::<Vec<_>>()
         };
+        assert_eq!(order(SessionSort::Manual), ["a", "C", "b"]);
         assert_eq!(order(SessionSort::Newest), ["a", "C", "b"]);
         assert_eq!(order(SessionSort::Status), ["C", "a", "b"]);
         assert_eq!(order(SessionSort::Activity), ["b", "C", "a"]);
         assert_eq!(order(SessionSort::Name), ["a", "b", "C"]);
+    }
+
+    #[test]
+    fn a_projects_rows_sort_by_their_sessions_or_name_and_stay_as_dragged_by_hand() {
+        let at = |status: &str, created: i64, updated: i64| card(&Summary { created_at: created, updated_at: updated, ..agent("t", status) }, "/w");
+        let rows = [
+            ("fix/ota", 0, vec![at("idle", 1, 9), at("idle", 2, 3)]),
+            ("Chore/hooks", 0, vec![at("working", 4, 5)]),
+            ("feat/empty", 6, vec![]),
+            ("docs/ask", 0, vec![at("idle", 3, 4), at("needsYou", 1, 1)]),
+        ];
+        let order = |by| {
+            let mut rows = rows.clone();
+            sort_rows(&mut rows, by, |r| r.0, |(_, made, cards)| Rank::new(*made, cards));
+            rows.map(|r| r.0)
+        };
+        assert_eq!(order(SessionSort::Manual), ["fix/ota", "Chore/hooks", "feat/empty", "docs/ask"]);
+        assert_eq!(order(SessionSort::Newest), ["feat/empty", "Chore/hooks", "docs/ask", "fix/ota"]);
+        assert_eq!(order(SessionSort::Status), ["docs/ask", "Chore/hooks", "feat/empty", "fix/ota"]);
+        assert_eq!(order(SessionSort::Activity), ["fix/ota", "feat/empty", "Chore/hooks", "docs/ask"]);
+        assert_eq!(order(SessionSort::Name), ["Chore/hooks", "docs/ask", "feat/empty", "fix/ota"]);
+    }
+
+    #[test]
+    fn a_row_ranks_by_what_its_mark_shows() {
+        let working = [card(&Summary { created_at: 5, updated_at: 7, ..agent("t", "working") }, "/w")];
+        let rank = |made, cards: &[Card], failed, setting, offline| {
+            let r = Rank::new(made, cards).marked(failed, setting, offline);
+            (r.status, r.created, r.at)
+        };
+        assert_eq!(rank(1, &working, false, false, false), (Status::Working, 5, 7));
+        assert_eq!(rank(1, &working, false, false, true), (Status::Idle, 5, 7));
+        assert_eq!(rank(1, &working, true, false, false), (Status::Failed, 5, 7));
+        assert_eq!(rank(3, &[], false, true, false), (Status::Working, 3, 3));
+        assert_eq!(rank(0, &[], false, false, false), (Status::Idle, 0, 0));
     }
 
     #[test]

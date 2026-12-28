@@ -212,7 +212,7 @@ var serverGolden = map[string]any{
 	"pair_offer":         NewPairOffer("b1", "anywhere://pair?v=1&h=100.64.0.1:4517&c=abcdefghijklmnopqrstuv", "abcdefghijklmnopqrstuv", 1790000000000),
 	"pair_done":          NewPairDone("d1", "iPhone"),
 	"error_scope_denied": NewErrorCode("r1", CodeScopeDenied, "permission.resolve needs approve; run it outside Pocket Terminals, or against a scratch pocketd (POCKETD_SOCK)"),
-	"project_list": NewProjectList("p1", []Project{{ID: "p1a2b3c4d5e6f7a8", Path: "/Users/me/dev/pocket", Name: "pocket", Worktrees: []Worktree{
+	"project_list": NewProjectList("p1", []Project{{ID: "p1a2b3c4d5e6f7a8", Path: "/Users/me/dev/pocket", Name: "pocket", Repo: "https://github.com/me/pocket", Worktrees: []Worktree{
 		{Name: "pocket", Path: "/Users/me/dev/pocket", Branch: "main", IsMain: true},
 		{Name: "calm-otter", Path: "/Users/me/.worktrees/pocket/calm-otter", Branch: ""},
 	}}}),
@@ -258,7 +258,7 @@ func all(goldens ...map[string]any) map[string]any {
 
 // TestServerGolden pins the exact JSON the phone decodes.
 func TestServerGolden(t *testing.T) {
-	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden, portsServerGolden, simServerGolden, boatServerGolden) {
+	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden, portsServerGolden, simServerGolden, sandboxServerGolden) {
 		got, err := json.MarshalIndent(msg, "", "  ")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

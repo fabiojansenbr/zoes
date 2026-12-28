@@ -740,6 +740,7 @@ fn stage_comment_files(directory: &Path, request: &str, files: &[DraftFile]) -> 
         return Ok(uploads);
     }
     let partial = directory.join(format!("{request}.part"));
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
     let mut dirs = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut dirs, 0o700);

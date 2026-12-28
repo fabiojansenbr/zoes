@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,6 +52,35 @@ func (c *originCache) of(path string) string {
 	c.by[path] = origin{config, mod, size, url}
 	c.mu.Unlock()
 	return url
+}
+
+func (r *Registry) Repo(path string) string { return RepoKey(r.origins.of(path)) }
+
+// RepoKey is origin without what differs between two clones of one repository: a login, GitHub's SSH form against its
+// HTTPS one, a trailing .git or / and letter case. "" for a local path, which means another folder on another machine.
+func RepoKey(origin string) string {
+	key := strings.TrimSpace(origin)
+	for _, prefix := range []string{"git@github.com:", "ssh://git@github.com/"} {
+		if p, ok := strings.CutPrefix(key, prefix); ok {
+			key = "https://github.com/" + p
+		}
+	}
+	if strings.Contains(key, "://") {
+		u, err := url.Parse(key)
+		if err != nil || u.Host == "" {
+			return ""
+		}
+		key = u.Scheme + "://" + u.Host + u.Path
+	} else {
+		host, path, ok := strings.Cut(key, ":")
+		host = host[strings.LastIndex(host, "@")+1:]
+		// One letter is a Windows drive.
+		if !ok || len(host) < 2 || strings.ContainsAny(host, `/\`) {
+			return ""
+		}
+		key = host + ":" + path
+	}
+	return strings.ToLower(strings.TrimSuffix(strings.TrimRight(key, "/"), ".git"))
 }
 
 // gitConfig is the file holding the remotes of the repo at path: its own, or the main repo's when path is a worktree.

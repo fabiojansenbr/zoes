@@ -75,7 +75,7 @@ func (c *conn) setHostLink(source, target string, enabled bool) error {
 	for _, id := range []string{source, target} {
 		found := false
 		for _, h := range c.s.Hosts.Manager.List() {
-			if h.ID == id && !h.Windows && h.Boat == "" {
+			if h.ID == id && !h.Windows && h.Sandbox.ID == "" {
 				found = true
 				names[id] = h.Name
 			}
