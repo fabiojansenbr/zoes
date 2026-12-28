@@ -5,8 +5,6 @@ use crate::terminals::sessions::Session;
 use agents::Summary;
 use gpui_kit::*;
 
-const KEPT: &str = "This is the only session here, so it can't be closed. Start another one first.";
-
 /// What would be cut off by closing a terminal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Busy {
@@ -46,16 +44,9 @@ impl Desktop {
         tree.and_then(|t| self.kept_terminal(&t, cx)).is_some_and(|kept| kept == id)
     }
 
-    /// Whether the user can't close terminal `id`, telling them why when it runs its tree's only session.
-    pub(crate) fn refuses_close(&self, id: &str, cx: &mut Context<Self>) -> bool {
-        if !self.terminals.read(cx).may_close(id, self.agents.observe_only()) {
-            return true;
-        }
-        let kept = self.is_kept(id, cx);
-        if kept {
-            self.fail(KEPT, cx);
-        }
-        kept
+    /// Whether the user can't close terminal `id`, as when it runs its tree's only session.
+    pub(crate) fn refuses_close(&self, id: &str, cx: &App) -> bool {
+        !self.terminals.read(cx).may_close(id, self.agents.observe_only()) || self.is_kept(id, cx)
     }
 
     /// Closes terminal `id` once the user confirmed, unless its tree's other sessions ended while they were asked.

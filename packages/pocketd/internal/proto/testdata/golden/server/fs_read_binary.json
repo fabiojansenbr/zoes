@@ -1,0 +1,10 @@
+{
+  "type": "fs.read",
+  "id": "fr",
+  "tree": "/Users/me/dev/pocket",
+  "path": "/tmp/report.pdf",
+  "kind": "binary",
+  "size": 9,
+  "mtime": 1790000000000,
+  "data": "JVBERi0xLjcK"
+}

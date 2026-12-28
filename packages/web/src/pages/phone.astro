@@ -2,7 +2,7 @@
 import Head from "../components/Head.astro";
 import PhoneDemo from "../components/PhoneDemo.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import Sky from "../components/orbit/Sky.astro";
+import SiteNav from "../components/SiteNav.astro";
 import { icon } from "../lib/ui.js";
 
 const tour = [
@@ -36,64 +36,46 @@ const questions = [
 <!doctype html>
 <html lang="en">
 <head>
-	<Head title="Zoes – Agent Remote for iPhone" path="/phone" themeColor="#090615"
+	<Head title="Zoes – Agent Remote for iPhone" path="/phone" themeColor="#ffefd6" paper
 		cover={{ src: "/assets/phone/cover.png", width: 1200, height: 630, alt: "Zoes for iPhone showing an agent waiting for permission to run a command" }}
 		description="Run coding agents on your Mac and follow them from your iPhone. Start sessions, approve commands, and review diffs with Zoes – Agent Remote.">
 		<link rel="stylesheet" href="/site.css">
+		<link rel="stylesheet" href="/orbit/pages.css">
 		<link rel="stylesheet" href="/ui/base.css">
 	</Head>
 </head>
 <body>
-	<a class="s-skip" href="#main">Skip to content</a>
-	<main>
+	<SiteNav current="phone" />
+	<main id="main">
 		<section class="hero" aria-labelledby="title">
-			<Sky />
-			<header>
-				<a class="logo" href="/"><img src="/orbit/mark.svg" width="36" height="36" alt="">Zoes</a>
-				<nav aria-label="Main">
-					<a href="/">Desktop</a>
-					<a href="/phone" aria-current="page">iPhone</a>
-					<a href="/docs/">Docs</a>
-					<a href="/blog/">Blog</a>
-					<a href="/changelog">Changelog</a>
-				</nav>
-				<a class="s-btn s-btn-ghost" href="https://github.com/usezoes/zoes">
-					<Fragment set:html={icon("github-mark", 18)} />GitHub <Fragment set:html={icon("arrow-right")} />
-				</a>
-			</header>
-			<div class="intro" id="main">
+			<div class="intro s-container">
 				<div class="copy">
-					<div class="app"><img src="/assets/icon-144.webp" width="46" height="46" alt="">Zoes – Agent Remote</div>
-					<h1 id="title">Your agents.<br><span>In your pocket.<svg viewBox="0 0 340 20" fill="none" aria-hidden="true">
-						<path d="M3 13Q147 -4 337 10Q277 11 233 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
-					</svg></span></h1>
+					<h1 id="title">Your agents. <span>In your pocket.</span></h1>
 					<p>Keep Claude Code and Codex running on your Mac. Approve commands, review changes, and reply from your iPhone.</p>
 					<div class="s-actions">
 						<a class="s-btn s-btn-primary" href="/download/ios"><Fragment set:html={icon("apple", 20)} />Get on the App Store</a>
 						<a class="s-btn s-btn-ghost" href="#how-it-works">How it works <Fragment set:html={icon("arrow-right", 19)} /></a>
 					</div>
 				</div>
-				<div class="orbit">
-					<div class="planet"></div>
+				<div class="scene">
 					<div class="device">
-						<img src="/assets/phone/sessions.webp" srcset="/assets/phone/sessions-600.webp 600w, /assets/phone/sessions.webp 804w" sizes="(max-width: 800px) min(66vw, 294px), 348px" width="804" height="1748" fetchpriority="high" alt="Zoes on iPhone showing sessions on a MacBook Pro, with a command waiting for approval">
+						<img src="/assets/phone/sessions.webp" srcset="/assets/phone/sessions-600.webp 600w, /assets/phone/sessions.webp 804w" sizes="(max-width: 800px) min(62vw, 294px), 320px" width="804" height="1748" fetchpriority="high" alt="Zoes on iPhone showing sessions on a MacBook Pro, with a command waiting for approval">
 					</div>
-					<img class="orange" src="/orbit/plan.webp" width="400" height="400" alt="">
-					<img class="purple" src="/orbit/write.webp" width="340" height="340" alt="">
-					<img class="blue" src="/orbit/research.webp" width="340" height="340" alt="">
+					<img class="research" src="/orbit/paper/research.webp" width="396" height="396" alt="">
+					<img class="write" src="/orbit/paper/write.webp" width="396" height="396" alt="">
 				</div>
 			</div>
 		</section>
-		<section id="how-it-works" aria-labelledby="how-title">
+		<section id="how-it-works" class="sheet" aria-labelledby="how-title">
 			<div class="eyebrow">How it works</div>
 			<h2 id="how-title">Run tests on your Mac <span>with a tap on your iPhone.</span></h2>
 			<p>Zoes connects your iPhone directly to your Mac over Tailscale. Your project stays on the Mac, where your agent edits files and runs commands.</p>
 			<p class="hint">Try the demo. Approve or deny Claude’s request to run the wallet tests.</p>
 			<PhoneDemo />
 		</section>
-		<section id="tour" aria-labelledby="tour-title">
+		<section id="tour" class="sheet" aria-labelledby="tour-title">
 			<div class="walkthrough" role="radiogroup" aria-labelledby="tour-title">
-				<h2 id="tour-title">One fix,<br>start to finish.</h2>
+				<h2 id="tour-title">One fix, <span>start to finish.</span></h2>
 				{tour.map(({ screen, tab, text, alt }, i) => (
 					<div class="step">
 						<label>
@@ -108,21 +90,21 @@ const questions = [
 				))}
 			</div>
 		</section>
-		<section class="pair" id="pair" aria-labelledby="pair-title">
+		<section class="sheet" id="pair" aria-labelledby="pair-title">
 			<h2 id="pair-title">Pair once. <span>Then take your agents anywhere.</span></h2>
 			<ol>
 				<li>
-					<img src="/orbit/research.webp" width="110" height="110" loading="lazy" alt="">
+					<img src="/orbit/paper/research.webp" width="110" height="110" loading="lazy" alt="">
 					<h3>Connect both devices</h3>
 					<p>Install Zoes on your <a href="/docs/install#install-on-macos">Mac</a> and iPhone. Install <a href="https://tailscale.com/download">Tailscale</a> on both and join the same private network.</p>
 				</li>
 				<li>
-					<img src="/orbit/plan.webp" width="110" height="110" loading="lazy" alt="">
+					<img src="/orbit/paper/plan.webp" width="110" height="110" loading="lazy" alt="">
 					<h3>Show the QR code</h3>
 					<p>In Zoes on your Mac, open <strong>Settings → Phone &amp; Remote</strong>. Under Add a phone, click <strong>Show QR code</strong>.</p>
 				</li>
 				<li>
-					<img src="/orbit/write.webp" width="110" height="110" loading="lazy" alt="">
+					<img src="/orbit/paper/write.webp" width="110" height="110" loading="lazy" alt="">
 					<h3>Scan and confirm</h3>
 					<p>On your iPhone, tap <strong>Pair with your machine</strong>. Scan the code and tap <strong>Pair</strong> to see your Mac’s sessions.</p>
 				</li>
@@ -143,119 +125,152 @@ const questions = [
 				))}
 			</div>
 		</section>
-		<section class="download" aria-labelledby="download-title">
-			<img src="/orbit/zoes.webp" width="144" height="144" loading="lazy" alt="">
-			<h2 id="download-title">Zoes for iPhone</h2>
-			<div class="s-actions">
-				<a class="s-btn s-btn-primary" href="/download/ios"><Fragment set:html={icon("apple", 20)} />Get on the App Store</a>
-				<a class="s-btn s-btn-ghost" href="/#download">Zoes for Mac <Fragment set:html={icon("arrow-right", 19)} /></a>
+		<section class="sheet download" aria-labelledby="download-title">
+			<div class="s-container">
+				<div>
+					<h2 id="download-title">Zoes for <span>iPhone</span></h2>
+					<div class="s-actions">
+						<a class="s-btn s-btn-primary" href="/download/ios"><Fragment set:html={icon("apple", 20)} />Get on the App Store</a>
+						<a class="s-btn s-btn-ghost" href="/#download">Zoes for Mac <Fragment set:html={icon("arrow-right", 19)} /></a>
+					</div>
+				</div>
+				<img src="/orbit/paper/departure.webp" width="1184" height="719" loading="lazy" alt="">
 			</div>
 		</section>
 	</main>
-	<SiteFooter />
+	<SiteFooter paper />
 </body>
 </html>
 
 <style>
-	html { --lilac: #d3b5fc; --ink: #0c0913; background: #090615; scroll-padding-top: 0; }
-	main { --space: clamp(68px, 8vw, 128px); color: #fffdfb; }
+	main { --accent: light-dark(#bf4317, #ffa06e); }
 	.hero {
 		position: relative;
 		overflow: clip;
-		background: radial-gradient(ellipse 44% 70% at 76% 53%, #594294, #231c52 46%, transparent 86%),
-			radial-gradient(ellipse 64% 64% at 36% 37%, #201534, transparent), #090615;
+		margin-top: calc(-1 * var(--site-nav-h));
+		padding-top: var(--site-nav-h);
+		background: linear-gradient(#ffefd6, #ffd4a6), var(--paper) #ffe2bd;
+		background-blend-mode: overlay, normal;
 	}
-	.hero::after { content: ""; position: absolute; inset: auto 0 0; z-index: 1; height: clamp(36px, 5svh, 52px); background: linear-gradient(transparent, #090615); pointer-events: none; }
-	header, nav, .logo, .app { display: flex; align-items: center; }
-	header {
-		position: relative;
-		justify-content: space-between;
-		width: min(89%, 1360px);
-		height: clamp(78px, 10svh, 106px);
-		margin: auto;
+	.hero::before, .hero::after {
+		content: "";
+		position: absolute;
+		pointer-events: none;
 	}
-	header a { text-decoration: none; }
-	.logo { gap: 9px; font-size: 30px; font-weight: 620; letter-spacing: -.055em; }
-	nav { position: absolute; left: 50%; translate: -50%; gap: clamp(24px, 3vw, 48px); font-size: 15px; font-weight: 500; color: #e4dfea; }
-	nav a { padding-block: 10px; transition: color 160ms ease; }
-	nav a[aria-current] { color: var(--lilac); }
-	header .s-btn :global(.z-icon:last-child) { rotate: -45deg; }
-	.intro {
-		position: relative;
+	.hero::before {
+		inset: auto 0 -4% -10%;
+		height: min(54vw, 48%);
+		background: url("/orbit/paper/landscapes.webp") right bottom / 200.6% 200.6% no-repeat;
+		mask-image: linear-gradient(transparent, black 48%);
+	}
+	.hero::after {
+		inset: var(--site-nav-h) 0 0;
+		--cloud: url("/orbit/clouds.webp");
+		background: var(--cloud) -12% 0 / min(18%, 232px) auto no-repeat, var(--cloud) 113% 33% / 25% auto no-repeat,
+			url("/orbit/paper/birds.webp") 28% 4% / min(5%, 62px) auto no-repeat;
+	}
+	.night .hero { background: var(--paper) #40112f; background-blend-mode: overlay; }
+	.night .hero::before {
+		inset: var(--site-nav-h) 0 0;
+		height: auto;
+		background: url("/orbit/paper/night.webp") right bottom / cover no-repeat;
+		mask-image: linear-gradient(transparent 28%, black 54%);
+	}
+	.night .hero::after {
+		--star: url("/orbit/paper/star.webp");
+		background: url("/orbit/paper/moon.webp") 97% 7% / min(6%, 80px) auto no-repeat,
+			var(--star) 9% 4% / 22px no-repeat, var(--star) 30% 7% / 13px no-repeat,
+			var(--star) 51% 22% / 19px no-repeat, var(--star) 54% 72% / 14px no-repeat,
+			var(--star) 92% 44% / 24px no-repeat, var(--star) 36% 88% / 12px no-repeat;
+	}
+	.intro, .download .s-container {
 		display: grid;
 		grid-template-columns: 52% 48%;
 		align-items: center;
-		width: min(84%, 1210px);
-		min-height: min(90svh, 67vw, 940px);
-		margin: auto;
-		padding: 4svh 0 min(11svh, 7.5vw, 108px);
 	}
-	.app { gap: 10px; font-size: 18px; font-weight: 540; letter-spacing: -.025em; margin: 0 0 23px -4px; }
-	h1, h2 { margin: 0; font-weight: 570; line-height: 1.02; letter-spacing: -.051em; }
+	.intro {
+		position: relative;
+		z-index: 1;
+		min-height: min(100svh - var(--site-nav-h), 78vw, 900px);
+		padding-block: clamp(40px, 5svh, 64px) clamp(104px, 13svh, 160px);
+	}
 	.copy { container-type: inline-size; }
-	h1 { font-size: 14.3cqw; }
-	h1 span { position: relative; display: inline-block; color: var(--lilac); }
-	h1 svg { position: absolute; width: 51%; top: 104%; right: 2%; }
-	p { font-size: clamp(17px, 1.42vw, 20px); line-height: 1.55; letter-spacing: -.014em; color: #d7d0e0; text-wrap: pretty; }
-	.copy p { max-width: 25em; margin: 36px 0 30px; }
+	h1, h2 { margin: 0; color: var(--site-ink); font-weight: 700; line-height: 1.04; letter-spacing: -.049em; text-shadow: var(--type-shadow); }
+	h1 { font-size: 16cqw; font-weight: 740; }
+	h1 span {
+		position: relative;
+		display: block;
+		width: fit-content;
+		margin: .32em 0 0 .2em;
+		font-size: .86em;
+		font-weight: 700;
+		line-height: 1.1;
+		rotate: -1.8deg;
+		color: #fff7e3;
+		text-shadow: 1px 2px 2px #6d310f50;
+	}
+	h1 span::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		inset: -.17em -.4em -.23em;
+		background: url("/orbit/paper/ribbon.webp") center / 100% 100% no-repeat;
+		filter: drop-shadow(.03em .07em .065em #70321042);
+	}
+	.night h1 span { color: #312039; text-shadow: none; }
+	.night h1 span::before { background-image: url("/orbit/paper/ivory.webp"); }
+	p { font-size: clamp(17px, 1.42vw, 20px); line-height: 1.55; letter-spacing: -.014em; text-wrap: pretty; }
+	.copy p { max-width: 25em; margin: clamp(30px, 3vw, 44px) 0 28px; }
 	.s-actions { gap: 12px; }
-	.s-btn { font-weight: 550; letter-spacing: -.015em; }
-	.s-actions .s-btn { height: 54px; padding-inline: 24px; border-radius: 30px; font-size: 17px; }
+	.s-actions .s-btn { height: 54px; padding-inline: 24px; border-radius: 30px; font-size: 17px; letter-spacing: -.015em; }
 	.s-actions .s-btn :global(.z-icon) { width: var(--s); height: var(--s); }
-	.s-btn-primary { background: var(--lilac); color: var(--ink); }
-	.s-btn-ghost { background: #ffffff0c; box-shadow: inset 0 0 0 1px #ffffff36; }
+	.s-btn-ghost {
+		background: var(--paper) light-dark(#fff0d5, #372a43);
+		background-blend-mode: overlay;
+		box-shadow: inset 0 0 0 1px light-dark(#fff9e8, #846275), 0 2px light-dark(#d5ac83, #170c20), 3px 6px 10px #67300926;
+	}
 	.copy .s-btn-ghost :global(.z-icon) { rotate: 90deg; }
 	.device {
 		position: relative;
-		width: clamp(242px, min(25vw, 35svh), 348px);
+		width: clamp(230px, min(26vw, 34svh), 320px);
 		border-radius: 16% / 7.6%;
-		padding: 7px;
-		border: 3px solid transparent;
-		background: linear-gradient(black 0 0) padding-box, linear-gradient(130deg, #b0aabe, #37333b 22%, #888192 55%, #292632 75%, #aaa1b5) border-box;
-		box-shadow: 0 0 0 1px #16141c, 0 36px 72px -18px #09032aac;
+		padding: 8px;
+		background: var(--zi-text-inverse);
+		box-shadow: var(--print), 8px 24px 30px -10px #43161e40;
 	}
 	.device img { width: 100%; height: auto; border-radius: 14% / 6.5%; }
 	.device::after { content: ""; position: absolute; inset: 3% 35% auto; height: 4.1%; border-radius: 50px; background: black; }
-	.orbit { position: relative; display: grid; place-items: center; }
-	.orbit::before, .orbit::after {
+	.scene { position: relative; display: grid; place-items: center; }
+	.scene::before {
 		content: "";
 		position: absolute;
-		top: 50%;
-		left: 50%;
-		translate: -50% -50%;
-		width: 118%;
-		height: 44%;
-		border: 1px solid #dbc7ff59;
+		width: 112%;
+		height: 48%;
+		border: 2px dashed light-dark(#ac552994, #ffcf8799);
 		border-radius: 50%;
-		rotate: -27deg;
+		rotate: 32deg;
 	}
-	.orbit::after { width: 108%; height: 62%; rotate: 38deg; opacity: .55; }
-	.planet {
-		position: absolute;
-		z-index: 1;
-		top: 100%;
-		left: 50%;
-		translate: -50% -40%;
-		width: 150%;
-		aspect-ratio: 4.5;
-		background: radial-gradient(ellipse 24% 9% at 50% 40%, #210d32cc 24%, transparent),
-			url("/orbit/moon.webp") center bottom / 100% auto no-repeat;
-		mask-image: linear-gradient(90deg, transparent, black 9% 91%, transparent), linear-gradient(black 74%, transparent);
-		mask-composite: intersect;
+	.scene .device { rotate: 5deg; }
+	.scene > img { position: absolute; height: auto; filter: drop-shadow(2px 4px 2px #75391042) drop-shadow(4px 8px 5px #75391038); }
+	.research { width: 26%; left: 1%; top: 14%; rotate: -12deg; }
+	.write { width: 30%; right: -4%; bottom: 15%; rotate: 10deg; }
+	.sheet {
+		position: relative;
+		margin-top: calc(-1 * var(--edge));
+		padding-block: var(--site-section);
+		background: var(--paper) var(--site-bg);
+		background-blend-mode: overlay;
+		mask: url("/orbit/paper/edge.webp") top / 100% var(--edge) no-repeat,
+			linear-gradient(black, black) bottom / 100% calc(100% - var(--edge) + 1px) no-repeat;
 	}
-	.orbit .device { z-index: 1; }
-	.orbit > img { position: absolute; z-index: 2; height: auto; filter: drop-shadow(0 18px 14px #10032366); }
-	.orange { width: 36%; left: -5%; bottom: 7%; rotate: -12deg; }
-	.purple { width: 34%; right: -9%; top: 4%; rotate: 10deg; }
-	.blue { width: 20%; right: -2%; bottom: 11%; }
 	h2 { font-size: clamp(36px, 5vw, 70px); text-wrap: balance; }
-	h2 span { display: block; color: var(--lilac); }
-	#how-it-works, .pair { text-align: center; padding: var(--space) 6%; }
-	#how-it-works { background: radial-gradient(ellipse 54% 40% at 50% 64%, #332054, transparent); }
-	.eyebrow { margin-bottom: 22px; color: var(--lilac); font-weight: 550; }
+	h2 span { display: block; color: var(--accent); }
+	#how-it-works, #pair { text-align: center; padding-inline: 6%; }
+	.eyebrow { margin-bottom: 20px; font-weight: 650; color: var(--link); }
 	#how-it-works p { max-width: 36em; margin: 24px auto 0; text-wrap: balance; }
-	#how-it-works .hint { max-width: none; margin-top: 32px; color: #bfb4cf; font-size: 16px; }
-	#tour { background: var(--lilac); color: var(--ink); padding: clamp(60px, 7vw, 108px) 6%; }
+	#how-it-works .hint { margin-top: 32px; color: var(--site-muted); font-size: 16px; }
+	#how-it-works { padding-bottom: calc(var(--site-section) + var(--edge)); }
+	#tour { padding-inline: 6%; background-color: light-dark(#d4eae0, #203239); }
 	.walkthrough {
 		display: grid;
 		grid-template-columns: 48% auto auto 1fr;
@@ -265,7 +280,7 @@ const questions = [
 		max-width: 1080px;
 		margin: auto;
 	}
-	.walkthrough h2 { grid-area: 1 / 2 / 2 / -1; align-self: end; margin-bottom: 30px; font-size: clamp(48px, 5.5vw, 76px); }
+	.walkthrough h2 { grid-area: 1 / 2 / 2 / -1; align-self: end; margin-bottom: 30px; }
 	.step { display: contents; }
 	.step:not(:has(:checked)) :is(p, .device) { visibility: hidden; opacity: 0; }
 	label {
@@ -273,22 +288,24 @@ const questions = [
 		grid-row: 2;
 		justify-self: start;
 		padding: 12px 24px;
-		font: 550 17px/1.3 var(--site-font);
+		font: 600 17px/1.3 var(--site-font);
 		border-radius: 30px;
-		background: #ffffff4d;
+		color: var(--site-ink);
+		background: var(--paper) var(--site-panel);
+		background-blend-mode: overlay;
+		box-shadow: 0 2px #63341638, 2px 5px 8px #67300924;
 		cursor: pointer;
 		transition: background-color 160ms ease, color 160ms ease;
 	}
 	input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-	label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
-	label:has(:checked) { color: white; background: var(--ink); }
-	.walkthrough p { grid-area: 3 / 2 / 4 / -1; color: #30233f; max-width: 24em; margin: 24px 0 0; }
-	.walkthrough .device { grid-area: 1 / 1 / 4 / 2; place-self: center; rotate: -4deg; box-shadow: 0 32px 60px -16px #3c21677a; }
-	.pair { background: radial-gradient(ellipse at 50% 0, #25163c, transparent 70%); }
+	label:has(:focus-visible) { outline: 2px solid var(--site-focus); outline-offset: 3px; }
+	label:has(:checked) { color: var(--site-bg); background-color: var(--site-ink); }
+	.walkthrough p { grid-area: 3 / 2 / 4 / -1; max-width: 24em; margin: 24px 0 0; }
+	.walkthrough .device { grid-area: 1 / 1 / 4 / 2; place-self: center; rotate: -4deg; }
 	ol, #faq { display: grid; width: min(100%, 1120px); margin: auto; }
 	ol { --gap: clamp(32px, 4vw, 60px); grid-template-columns: repeat(3, 1fr); gap: var(--gap); padding: 0; list-style: none; margin-block: 48px 36px; }
 	li { position: relative; }
-	li:not(:last-child)::after { content: ""; position: absolute; top: 55px; left: calc(50% + 64px); width: calc(100% + var(--gap) - 128px); border-top: 2px dashed #d3b5fc48; }
+	li:not(:last-child)::after { content: ""; position: absolute; top: 55px; left: calc(50% + 64px); width: calc(100% + var(--gap) - 128px); border-top: 2px dashed var(--site-line-strong); }
 	li::before {
 		content: counter(list-item);
 		position: absolute;
@@ -297,65 +314,64 @@ const questions = [
 		width: 32px;
 		font: 600 16px/32px var(--site-font);
 		text-align: center;
-		background: #fffdfb;
-		color: var(--ink);
+		z-index: 1;
+		background: var(--paper) #ffc36c;
+		background-blend-mode: overlay;
+		box-shadow: 1px 2px 4px #52230144;
+		color: #672d15;
 		border-radius: 50%;
 	}
-	li img { margin: 0 auto 16px; }
-	h3 { font-size: clamp(22px, 2vw, 27px); font-weight: 550; line-height: 1.2; letter-spacing: -.035em; margin: 0; }
+	li img { margin: 0 auto 16px; filter: drop-shadow(2px 4px 2px #6d310f40); }
+	h3 { color: var(--site-ink); font-size: clamp(22px, 2vw, 27px); font-weight: 660; line-height: 1.2; letter-spacing: -.035em; margin: 0; }
 	li p, details p { font-size: 17px; }
 	li p { margin: 12px auto 0; text-wrap: balance; }
-	li strong { color: white; font-weight: 550; }
-	.more { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--lilac); font-weight: 550; text-decoration: none; }
-	#faq { width: min(88%, 1120px); grid-template-columns: 32% 1fr; border-top: 1px solid #ffffff26; padding-block: var(--space); }
+	li strong { color: var(--site-ink); font-weight: 600; }
+	li a { color: var(--link); }
+	.more { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--link); font-weight: 600; text-decoration: none; }
+	#faq { width: min(88%, 1120px); grid-template-columns: 32% 1fr; border-top: 1px dashed var(--site-line-strong); padding-block: var(--site-section); }
 	#faq .more { margin-top: 14px; }
-	details { border-bottom: 1px solid #ffffff26; }
-	summary { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding-block: 22px; cursor: pointer; font: 530 clamp(18px, 1.6vw, 22px)/1.35 var(--site-font); letter-spacing: -.02em; }
+	details { border-bottom: 1px dashed var(--site-line-strong); }
+	summary { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding-block: 22px; cursor: pointer; color: var(--site-ink); font: 600 clamp(18px, 1.6vw, 22px)/1.35 var(--site-font); letter-spacing: -.02em; }
 	summary::-webkit-details-marker { display: none; }
 	details:first-child summary { padding-top: 8px; }
-	summary :global(.z-icon) { color: var(--lilac); transition: transform 160ms ease; }
+	summary :global(.z-icon) { color: var(--link); transition: transform 160ms ease; }
 	details[open] :global(.z-icon) { transform: rotate(45deg); }
 	details p { max-width: 40em; margin: -6px 0 24px; }
-	.download { padding: 60px 6% 0; text-align: center; background: radial-gradient(ellipse at 50% 50%, #301b4b, transparent 72%); }
-	.download img { margin: 0 auto 10px; }
-	.download .s-actions { justify-content: center; margin-top: 30px; }
+	.download { background-color: light-dark(#ffdfb9, #3a2131); }
+	.download img { width: 100%; height: auto; filter: drop-shadow(5px 10px 6px #6d310f44); }
+	.download h2 span { display: inline; }
+	.download .s-actions { margin-top: 30px; }
+	:global(.s-footer-paper) { margin-top: calc(-1 * var(--edge)); }
 	@media (hover: hover) and (pointer: fine) {
-		nav a:hover, summary:hover { color: var(--lilac); }
-		.more:hover { color: white; }
-		.s-btn-primary:hover { background: #e2ceff; }
-		.s-btn-ghost:hover { background: #ffffff20; }
-		label:hover { background: #ffffff88; }
+		summary:hover { color: var(--link); }
+		.more:hover { text-decoration: underline; }
+		.s-btn-ghost:hover, label:not(:has(:checked)):hover { background-color: light-dark(white, #51405d); }
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		html { scroll-behavior: smooth; }
-		.orbit > img { animation: float 5s ease-in-out infinite alternate; }
-		.purple { animation-delay: -3s; }
-		.blue { animation-delay: -6s; }
+		.scene > img { animation: float 5s ease-in-out infinite alternate; }
+		.write { animation-delay: -3s; }
 		.walkthrough .device { transition: opacity 230ms ease, visibility 230ms; }
 	}
 	@keyframes float { to { transform: translateY(-8%); } }
 	@media (max-width: 1024px) {
-		.intro { width: 90%; }
 		.s-actions .s-btn { font-size: 15px; height: 48px; padding-inline: 17px; }
 		.copy p { max-width: 92%; }
 	}
 	@media (max-width: 800px) {
-		nav { display: none; }
-		.logo { font-size: 25px; gap: 6px; }
-		.logo img { width: 30px; height: 30px; }
-		.hero { background: radial-gradient(ellipse 84% 38% at 50% 72%, #594294, #231c52 48%, transparent), #100b21; }
-		.intro { grid-template-columns: 1fr; padding: 34px 0 64px; gap: 54px; text-align: center; }
-		.app, .s-actions { justify-content: center; }
-		.app { font-size: 16px; margin: 0 0 16px; }
-		.app img { width: 38px; height: 38px; }
-		h1 { font-size: min(14cqw, 72px); }
-		.copy p { max-width: 26em; margin: 26px auto 24px; text-wrap: balance; }
-		.orbit { width: min(100%, 490px); margin: auto; }
-		.planet { width: 130%; }
-		.device { width: min(66vw, 294px); }
-		.orange { left: -10%; }
-		.purple { right: -10%; }
-		.blue { right: -5%; }
+		.intro, .download .s-container { grid-template-columns: 1fr; text-align: center; gap: 48px; }
+		.intro { padding-block: 32px 76px; }
+		.hero::before { height: 68vw; bottom: 0; }
+		.hero::after { top: 48%; }
+		.night .hero::before { top: 42%; }
+		.s-actions { justify-content: center; }
+		h1 { font-size: min(15.4cqw, 76px); }
+		h1 span { margin-inline: auto; }
+		.copy p { max-width: 26em; margin: 28px auto 24px; text-wrap: balance; }
+		.scene, .download img { width: min(100%, 490px); margin: auto; }
+		.device { width: min(62vw, 294px); }
+		.research { left: -5%; }
+		.write { right: -6%; }
 		.walkthrough { grid-template-columns: repeat(3, auto); grid-template-rows: auto auto auto auto; justify-content: center; text-align: center; }
 		.walkthrough h2, .walkthrough p { grid-column: 1 / -1; }
 		.walkthrough h2 { font-size: min(11vw, 60px); }
@@ -365,17 +381,16 @@ const questions = [
 		ol { grid-template-columns: 1fr; text-align: left; gap: 32px; max-width: 460px; }
 		li { padding-left: 80px; }
 		li img { position: absolute; top: -10px; left: -10px; width: 80px; height: auto; }
-		li::before { left: 34px; top: 32px; z-index: 1; font-size: 14px; width: 26px; line-height: 26px; }
+		li::before { left: 34px; top: 32px; font-size: 14px; width: 26px; line-height: 26px; }
 		li::after { display: none; }
 		li p { text-wrap: pretty; margin-top: 8px; }
 		#faq { grid-template-columns: 1fr; gap: 24px; }
 		#faq > div:first-child { display: flex; justify-content: space-between; align-items: center; }
 		#faq .more { margin-top: 0; }
-		.download { padding-top: 0; }
 	}
-	@media (max-width: 420px) {
+	@media (max-width: 430px) {
 		.s-actions { gap: 8px; }
-		.s-actions .s-btn { font-size: 14px; padding-inline: 11px; gap: 6px; }
+		.s-actions .s-btn { font-size: 14px; padding-inline: 9px; gap: 6px; }
 	}
 	@media (max-width: 370px) {
 		.s-actions .s-btn { width: 220px; }

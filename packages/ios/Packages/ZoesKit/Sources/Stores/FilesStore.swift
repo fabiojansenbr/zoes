@@ -38,7 +38,7 @@ public final class FilesStore: HostStore {
     /// What waits for a chat's draft, oldest first.
     public private(set) var additions: [ChatAddition] = []
 
-    /// How many previews stay cached; images can be 20 MB each.
+    /// How many previews stay cached; images and documents can be 20 MB each.
     static let previewsKept = 8
 
     public init(connection: DaemonConnection? = nil, macName: String = ErrorText.unnamedMac) {
@@ -89,13 +89,13 @@ public final class FilesStore: HostStore {
 
     // MARK: Preview
 
-    /// The file's preview, cached; `load` fetches it.
-    public func preview(tree: String, path: String) -> FilePreview {
-        let key = Self.key(tree, path)
+    /// The file's preview, cached; `load` fetches it. With `agentId`, the one that session's chat opens.
+    public func preview(tree: String, path: String, agentId: String? = nil) -> FilePreview {
+        let key = Self.key(tree, path, agentId)
         recent.removeAll { $0 == key }
         recent.append(key)
         if let preview = previews[key] { return preview }
-        let preview = FilePreview(tree: tree, path: path)
+        let preview = FilePreview(tree: tree, path: path, agentId: agentId)
         previews[key] = preview
         while recent.count > Self.previewsKept { previews[recent.removeFirst()] = nil }
         return preview
@@ -103,22 +103,51 @@ public final class FilesStore: HostStore {
 
     /// Reads the file again; what shows changes only if the file did.
     public func load(_ preview: FilePreview) {
-        let (tree, path) = (preview.tree, preview.path)
+        let (tree, path, chat) = (preview.tree, preview.path, preview.agentId)
         preview.reading()
         Task {
             do {
-                let reply = try await request(.fsRead(.init(tree: tree, path: path)))
-                // fs.read can't tell a folder from a file it can't read; a folder lists.
-                if case .fsRead(let read) = reply, read.kind == .unreadable, read.mtime == 0,
-                    case .fsList? = try? await request(.fsList(.init(tree: tree, dir: path)))
-                {
-                    preview.folder()
-                } else {
-                    _ = apply(reply)
+                guard case .fsRead(var read) = try await read(tree: tree, path: path, chat: chat) else { return }
+                if read.kind == .unreadable, read.mtime == 0 {
+                    // fs.read can't tell a folder from a file it can't read; a folder lists.
+                    if case .fsList? = try? await request(.fsList(.init(tree: tree, dir: path))) { return preview.folder() }
+                    if let chat, let found = await meant(tree: tree, by: path, chat: chat), case .fsRead(let there) = try await self.read(tree: tree, path: found, chat: chat) {
+                        preview.found(at: found)
+                        read = there
+                    }
                 }
+                // The reply doesn't say which chat asked, so it can't be found by its tree and path as `apply` does.
+                preview.loaded(read)
             } catch {
                 preview.failed(describe(error))
             }
+        }
+    }
+
+    /// The file a chat here means by a path nothing is at, as the desktop looks one up: the only one in the project
+    /// whose path ends in it. pocketd lists files so named first; a search that still fills its limit may leave one
+    /// out, so it finds none. A session on another machine has its project there, which this Mac can't search.
+    private func meant(tree: String, by path: String, chat: String) async -> String? {
+        guard !chat.contains("/"), !FileText.isAbsolute(path),
+            let found = try? await search(tree: tree, query: FileText.baseName(path), limit: Limits.fsSearchMost), found.count < Limits.fsSearchMost
+        else { return nil }
+        return FileText.meant(by: path, among: found)
+    }
+
+    /// A preview's read; one a chat opened takes a binary file's bytes too. pocketd checks a chat linked the file only
+    /// when named one, as a path outside the tree needs. A session whose id holds a "/" runs on another machine, where
+    /// its project is too, so its files are asked for the same way first; a chat here asks that way once its folder
+    /// turns out to be no project.
+    private func read(tree: String, path: String, chat: String?) async throws -> ServerMessage {
+        let plain = ClientMessage.FsRead(tree: tree, path: path, bytes: chat == nil ? nil : true)
+        guard let chat else { return try await request(.fsRead(plain)) }
+        let linked = ClientMessage.FsRead(tree: tree, path: FileText.absolute(tree: tree, path), agentId: chat, bytes: true)
+        if FileText.isAbsolute(path) { return try await request(.fsRead(linked)) }
+        let (first, second) = chat.contains("/") ? (linked, plain) : (plain, linked)
+        do {
+            return try await request(.fsRead(first))
+        } catch where Self.refused(error) {
+            return try await request(.fsRead(second))
         }
     }
 
@@ -220,9 +249,9 @@ public final class FilesStore: HostStore {
         case .fsRead(let read):
             return previews[Self.key(read.tree, read.path)]?.loaded(read) ?? false
         case .gitChanged(let changed):
-            // A watched tree changed on disk: its letters, listings and files may have. Images stay, as they are large.
+            // A watched tree changed on disk: its letters, listings and files may have. Bytes stay, as they are large.
             if let model = trees[changed.tree] { open(model) }
-            for preview in previews.values where preview.tree == changed.tree && !preview.isImage { load(preview) }
+            for preview in previews.values where preview.tree == changed.tree && !preview.holdsBytes { load(preview) }
             return false
         default:
             return false
@@ -244,7 +273,9 @@ public final class FilesStore: HostStore {
         if case DaemonError.server = error { true } else { false }
     }
 
-    private static func key(_ tree: String, _ path: String) -> String { tree + "\u{0}" + path }
+    private static func key(_ tree: String, _ path: String, _ agentId: String? = nil) -> String {
+        [tree, path, agentId ?? ""].joined(separator: "\u{0}")
+    }
 
     /// What a failed request says to the reader, naming the Mac; nil for one that was cancelled.
     public func describe(_ error: any Error) -> String? { Self.describe(error, mac: macName) }
@@ -340,14 +371,18 @@ public final class FilePreview {
     }
 
     public let tree: String
-    public let path: String
+    /// Where a chat's name for the file was found, once it was looked up.
+    public private(set) var path: String
+    /// The chat that opened it; nil from the Files browser.
+    public let agentId: String?
     public private(set) var phase = Phase.loading
     /// Why a reload over what shows failed.
     public private(set) var notice: String?
 
-    public init(tree: String, path: String) {
+    public init(tree: String, path: String, agentId: String? = nil) {
         self.tree = tree
         self.path = path
+        self.agentId = agentId
     }
 
     /// The last read failed, so a reconnect reads it again.
@@ -356,8 +391,8 @@ public final class FilePreview {
         return notice != nil
     }
 
-    var isImage: Bool {
-        if case .loaded(let read) = phase { read.kind == .image } else { false }
+    var holdsBytes: Bool {
+        if case .loaded(let read) = phase { read.data != nil } else { false }
     }
 
     /// Takes a read; false when it shows what already showed.
@@ -380,6 +415,8 @@ public final class FilePreview {
     }
 
     func folder() { phase = .folder }
+
+    func found(at path: String) { self.path = path }
 
     /// A preview that failed shows it loads again.
     func reading() {

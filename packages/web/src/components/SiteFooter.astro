@@ -1,5 +1,9 @@
 ---
+type Props = { paper?: boolean };
+
 const repo = "https://github.com/usezoes/zoes";
+const home = Astro.url.pathname === "/";
+const paper = home || Astro.props.paper;
 const columns: [string, [string, string][]][] = [
 	["Product", [["Features", "/#features"], ["Download", "/#download"], ["Zoes for iPhone", "/phone"], ["Alternatives", "/alternatives/"]]],
 	["Docs", [["Get started", "/docs/"], ["Install Zoes", "/docs/install"], ["Supported agents", "/docs/agents"], ["Command line", "/docs/cli"]]],
@@ -7,11 +11,11 @@ const columns: [string, [string, string][]][] = [
 	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", "/changelog"], ["Support", "/support"]]],
 ];
 ---
-<footer class:list={["s-footer", { "s-footer-home": Astro.url.pathname === "/" }]}>
+<footer class:list={["s-footer", { "s-footer-home": home, "s-footer-paper": paper }]}>
 	<div class="s-container">
 		<div class="s-footer-grid">
 			<div class="s-footer-brand">
-				<a class="s-brand" href="/"><img src="/assets/icon-144.webp" alt="" width="24" height="24">Zoes</a>
+				<a class="s-brand" href="/"><img src={paper ? "/orbit/paper/zoes.webp" : "/assets/icon-144.webp"} alt="" width="24" height="24">Zoes</a>
 				<p>One workspace for your coding agents, across all your machines.</p>
 			</div>
 			{columns.map(([title, links]) => (
@@ -28,3 +32,34 @@ const columns: [string, [string, string][]][] = [
 		</div>
 	</div>
 </footer>
+
+<script>
+	// Keep direct file links for copied URLs, modified clicks and browsers without JavaScript.
+	document.addEventListener("click", event => {
+		if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const link = (event.target as Element).closest("a[href]:not([download]):not([target])");
+		const os = link?.getAttribute("href")?.match(/^\/download\/(mac|windows|linux)$/)?.[1];
+		if (!os) return;
+		event.preventDefault();
+		location.href = `/download/thanks?os=${os}`;
+	});
+</script>
+
+<style>
+	.s-footer-paper {
+		--site-ink: #fff3de;
+		--site-muted: #e5cfbf;
+		--site-faint: #d2b8ad;
+		--site-line: #fff3de33;
+		--site-focus: var(--site-ink);
+		--site-max: 1160px;
+		position: relative;
+		background: var(--paper) #291921;
+		background-blend-mode: overlay;
+		padding-top: calc(var(--edge) + 44px);
+		border: 0;
+		mask: url("/orbit/paper/edge.webp") top / 100% var(--edge) no-repeat,
+			linear-gradient(black, black) bottom / 100% calc(100% - var(--edge) + 1px) no-repeat;
+	}
+	.s-footer-home { margin-top: calc(-1 * var(--edge)); }
+</style>

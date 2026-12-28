@@ -1,0 +1,67 @@
+---
+import Head from "../components/Head.astro";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+
+type Props = { title: string; description: string; path: string; os?: string };
+const { os, ...head } = Astro.props;
+---
+<!doctype html>
+<html lang="en" data-os={os}>
+<head>
+	<Head {...head} themeColor="#fff7e8" paper>
+		<link rel="stylesheet" href="/site.css">
+		<link rel="stylesheet" href="/orbit/pages.css">
+		<link rel="stylesheet" href="/ui/base.css">
+		<slot name="head" />
+	</Head>
+</head>
+<body>
+	<SiteNav current="sponsor" />
+	<main class="s-container" id="main">
+		<header>
+			<h1><slot name="headline" /></h1>
+			<slot name="retry" />
+		</header>
+		<slot />
+	</main>
+	<SiteFooter paper />
+</body>
+</html>
+
+<style>
+	main { --site-max: 1060px; padding-top: clamp(28px, 5vh, 60px); }
+	header { text-align: center; margin-bottom: clamp(32px, 5vh, 56px); }
+	h1 {
+		margin: 0;
+		color: var(--site-ink);
+		font-size: clamp(38px, 5.6vw, 66px);
+		font-weight: 720;
+		line-height: 1.06;
+		letter-spacing: -.055em;
+		text-shadow: var(--type-shadow);
+		text-wrap: balance;
+	}
+	main :global(.facts) {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 32px;
+		margin: 42px 0 0;
+		padding: 0;
+		list-style: none;
+		font-size: 15px;
+		line-height: 1.5;
+		letter-spacing: -.012em;
+		color: var(--site-muted);
+		text-wrap: pretty;
+	}
+	main :global(.facts li) { position: relative; padding-left: 46px; }
+	main :global(.facts strong) { display: block; margin-bottom: 4px; color: var(--site-ink); font-size: 17px; font-weight: 650; letter-spacing: -.024em; }
+	main :global(a:hover) { text-decoration-color: currentColor; }
+	@media (max-width: 860px) {
+		main { --site-max: 548px; padding-top: 24px; }
+		header { margin-bottom: 34px; }
+		h1 { font-size: min(9.2vw, 50px); }
+		main :global(.facts) { grid-template-columns: 1fr; gap: 22px; margin-top: 32px; }
+	}
+</style>

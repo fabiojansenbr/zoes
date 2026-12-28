@@ -71,6 +71,8 @@ public enum Limits {
     public static let diffLineMaxChars = 1024
     public static let fsReadMax = 524_288
     public static let fsSearchLimit = 50
+    /// The most paths pocketd returns for one search.
+    public static let fsSearchMost = 500
     public static let attachChunk = 512 * 1024
     public static let attachTotal = 20 * 1024 * 1024
 }

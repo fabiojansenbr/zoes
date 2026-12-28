@@ -95,6 +95,17 @@ mod tests {
     }
 
     #[test]
+    fn a_remote_pdf_in_the_dialog_keeps_its_host_path_but_displays_the_local_copy() {
+        let mut state = PreviewState::<()>::default();
+        let path = "//box/repo/report.pdf".to_string();
+        assert!(use_dialog(&path, false));
+        state.open_dialog(path.clone(), false);
+        state.apply(DIALOG, (path.clone(), Some(Preview::Pdf("/copies/report.pdf".into())), None, vec![]));
+        assert_eq!(state.file(DIALOG), Some(path.as_str()));
+        assert_eq!(state.body(DIALOG), Body::Pdf("/copies/report.pdf".into()));
+    }
+
+    #[test]
     fn a_dialog_shares_the_draft_but_leaves_the_panel_and_its_pending_jump_alone() {
         let mut state = PreviewState::<()>::default();
         let path = "/repo/notes.md".to_string();

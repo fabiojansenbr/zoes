@@ -157,8 +157,8 @@ func Sort(entries []proto.FsEntry) {
 	})
 }
 
-// Read is the preview of the file at rel.
-func (s *Service) Read(tree, rel string, max int) (proto.FsRead, error) {
+// Read is the preview of the file at rel, with a binary file's bytes when whole.
+func (s *Service) Read(tree, rel string, max int, whole bool) (proto.FsRead, error) {
 	if rel == "" {
 		return proto.FsRead{}, errOutsideTree
 	}
@@ -166,7 +166,7 @@ func (s *Service) Read(tree, rel string, max int) (proto.FsRead, error) {
 	if err != nil {
 		return proto.FsRead{}, err
 	}
-	r := Read(full, rel, max)
+	r := Read(full, rel, max, whole)
 	r.Tree = tree
 	return r, nil
 }

@@ -114,10 +114,10 @@ func TestAListingOfATreeOutsideAProjectOrAPathOutOfItIsRefused(t *testing.T) {
 	if _, err := s.List(context.Background(), root, "../"); codeOf(err) != proto.CodeOutsideTree {
 		t.Fatal(err)
 	}
-	if _, err := s.Read(root, "../desktop.json", 0); codeOf(err) != proto.CodeOutsideTree {
+	if _, err := s.Read(root, "../desktop.json", 0, false); codeOf(err) != proto.CodeOutsideTree {
 		t.Fatal(err)
 	}
-	if _, err := s.Read(root, "", 0); codeOf(err) != proto.CodeOutsideTree {
+	if _, err := s.Read(root, "", 0, false); codeOf(err) != proto.CodeOutsideTree {
 		t.Fatal(err)
 	}
 }
@@ -125,7 +125,7 @@ func TestAListingOfATreeOutsideAProjectOrAPathOutOfItIsRefused(t *testing.T) {
 func TestAReadNamesTheTreeAndPathItWasAskedFor(t *testing.T) {
 	s, root := repo(t)
 	linked(t, root)
-	r, err := s.Read(root, "readme", 0)
+	r, err := s.Read(root, "readme", 0, false)
 	if err != nil || r.Tree != root || r.Path != "readme" || r.Kind != "text" || *r.Text != "# app\n" {
 		t.Fatalf("%+v %v", r, err)
 	}

@@ -63,9 +63,16 @@ public enum FileText {
         return String(path[..<slash])
     }
 
-    /// `rel` inside `tree`, as an absolute path to copy or hand to an agent.
+    /// Whether `path` starts at a root: `/…`, or a Windows drive's `C:/…` or `C:\…`.
+    public static func isAbsolute(_ path: String) -> Bool {
+        if path.hasPrefix("/") { return true }
+        let head = Array(path.unicodeScalars.prefix(3))
+        return head.count == 3 && head[0].isASCII && head[0].properties.isAlphabetic && head[1] == ":" && (head[2] == "/" || head[2] == "\\")
+    }
+
+    /// `rel` inside `tree`, as an absolute path to copy or hand to an agent; an absolute one is already that.
     public static func absolute(tree: String, _ rel: String) -> String {
-        rel.isEmpty ? tree : tree.hasSuffix("/") ? tree + rel : tree + "/" + rel
+        isAbsolute(rel) ? rel : rel.isEmpty ? tree : tree.hasSuffix("/") ? tree + rel : tree + "/" + rel
     }
 
     /// `rel` inside `dir`, both relative to the tree.
@@ -82,8 +89,17 @@ public enum FileText {
         linked(path.hasPrefix("/") ? path : cwd + "/" + path, from: "", tree: top)
     }
 
+    /// The one of `paths` a chat means by the path it wrote: that path, or the only one ending in it.
+    public static func meant(by written: String, among paths: [String]) -> String? {
+        let tail = "/" + written
+        let found = paths.filter { $0 == written || $0.hasSuffix(tail) }
+        return found.count == 1 ? found[0] : nil
+    }
+
     /// Where a link in the file at `file` points, relative to the tree; nil when it leads out of it.
     public static func linked(_ link: String, from file: String, tree: String) -> String? {
+        // Only a file outside the tree has an absolute path here, and what is beside it is outside too.
+        if isAbsolute(file) && !isAbsolute(link) { return nil }
         let root = tree.hasSuffix("/") ? tree : tree + "/"
         var parts = folder(file).split(separator: "/")
         var rest = Substring(link)

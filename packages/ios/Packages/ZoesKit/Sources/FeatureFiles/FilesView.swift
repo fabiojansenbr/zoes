@@ -26,9 +26,9 @@ public struct FilesView: View {
             FileTreeScreen(files: host.files, model: host.files.tree(tree), dir: dir, context: context(tree, chat: chat))
                 .onAppear { target = host.chatTarget(tree, opener: chat) }
         case .file(_, let tree, let path, let line, let chat):
-            if let path = FileText.relative(path, tree: tree) {
+            if let path = Self.previewed(path, tree: tree, chat: chat) {
                 FilePreviewScreen(
-                    files: host.files, preview: host.files.preview(tree: tree, path: path), line: line, context: context(tree, chat: chat)
+                    files: host.files, preview: host.files.preview(tree: tree, path: path, agentId: chat), line: line, context: context(tree, chat: chat)
                 )
                 .onAppear { target = host.chatTarget(tree, opener: chat) }
             } else {
@@ -37,6 +37,11 @@ public struct FilesView: View {
         default:
             EmptyState("Files").frame(maxHeight: .infinity).screenBackground()
         }
+    }
+
+    /// The path a preview reads: relative to `tree`, or the whole one of a file outside it that a chat named; nil to refuse.
+    static func previewed(_ path: String, tree: String, chat: String?) -> String? {
+        FileText.relative(path, tree: tree) ?? (chat != nil && FileText.isAbsolute(path) ? path : nil)
     }
 
     private func context(_ tree: String, chat: String?) -> FilesContext {

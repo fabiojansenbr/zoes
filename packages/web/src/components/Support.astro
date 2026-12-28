@@ -1,0 +1,270 @@
+---
+import { amounts, defaultAmount, monthlyPlans } from "../data/support";
+import { icon } from "../lib/ui.js";
+
+const repo = "https://github.com/usezoes/zoes";
+---
+<section class="support" aria-labelledby="support-title">
+	<div class="why">
+		<h2 id="support-title">Support Zoes.</h2>
+		<p>Zoes is free, and I build it with Claude Code and Codex. Your support pays for those accounts, so I can keep coding, plus the push relay and Apple’s developer fee.</p>
+		<p class="by"><img src="/assets/minh.webp" width="36" height="36" alt=""><span>Built by <a href="https://x.com/mingo_labs">Minh Ngo</a> and <a href={`${repo}/graphs/contributors`}>contributors</a>.</span></p>
+		<div class="crew" aria-hidden="true">
+			{["zoes", "plan", "build", "research", "write"].map((name, i) => {
+				const min = amounts[i - 1] ?? 0;
+				return <img class:list={[name, { up: min <= defaultAmount }]} data-min={min} src={`/orbit/paper/${name}.webp`} width="208" height="208" alt="" />;
+			})}
+		</div>
+	</div>
+	<div class="payment">
+		<fieldset class="cycle" aria-label="Support frequency">
+			<label>
+				<input type="radio" name="cycle" value="once" checked>
+				<span><Fragment set:html={icon("circle-check", 16)} />One-time</span>
+			</label>
+			<label>
+				<input type="radio" name="cycle" value="monthly">
+				<span><Fragment set:html={icon("reload", 16)} />Monthly</span>
+			</label>
+		</fieldset>
+		<fieldset class="amounts once">
+			<legend>Choose an amount <span>USD</span></legend>
+			{amounts.map(n => (
+				<label><input type="radio" name="amount" value={n} checked={n === defaultAmount}><span>${n}</span></label>
+			))}
+			<label class="custom">
+				<span aria-hidden="true">$</span>
+				<input type="text" inputmode="decimal" autocomplete="off" placeholder="Custom amount" aria-label="Custom amount in US dollars">
+			</label>
+		</fieldset>
+		<fieldset class="amounts plans" hidden>
+			<legend>Choose a plan <span>USD</span></legend>
+			{monthlyPlans.map(({ name, amount }, i) => (
+				<label>
+					<input type="radio" name="plan" value={amount} checked={i === 0} aria-label={`${name}, $${amount} per month`}>
+					<span class={name.toLowerCase()}>{name}<strong>${amount}<small>/mo</small></strong></span>
+				</label>
+			))}
+			<p class="renewal">Renews each month until you cancel.</p>
+		</fieldset>
+		<button class="s-btn s-btn-primary" type="button" aria-describedby="support-note">
+			<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.5 3.1 13C-3.3 6.6 5.4-1.8 12 5.1 18.6-1.8 27.3 6.6 20.9 13Z"/></svg>
+			<span>Support with ${defaultAmount}</span>
+		</button>
+		<p class="note" id="support-note" role="status">Preview only. No payment will be taken.</p>
+	</div>
+</section>
+
+<script>
+	const support = document.querySelector<HTMLElement>(".support")!;
+	const crew = support.querySelectorAll<HTMLElement>("[data-min]");
+	const monthly = support.querySelector<HTMLInputElement>("[value=monthly]")!;
+	const once = support.querySelector<HTMLFieldSetElement>(".once")!;
+	const plans = support.querySelector<HTMLFieldSetElement>(".plans")!;
+	const custom = support.querySelector<HTMLInputElement>(".custom input")!;
+	const button = support.querySelector("button")!;
+	const label = button.querySelector("span")!;
+	const note = support.querySelector(".note")!;
+	const preview = note.textContent;
+	let preset = support.querySelector<HTMLInputElement>("[name=amount]:checked") ?? support.querySelector<HTMLInputElement>("[name=amount][checked]")!;
+
+	function update() {
+		once.hidden = monthly.checked;
+		plans.hidden = !monthly.checked;
+		const selected = monthly.checked ? plans.querySelector<HTMLInputElement>(":checked")! : preset;
+		const value = monthly.checked ? "" : custom.value.replace(",", ".");
+		const valid = !value || (value.length <= 8 && /^\d+(\.\d{1,2})?$/.test(value));
+		const amount = valid ? Number(value || selected.value) : 0;
+		const dollars = amount.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 });
+		preset.checked = !custom.value;
+		button.disabled = amount < 5;
+		if (!valid) label.textContent = "Enter a valid amount";
+		else if (button.disabled) label.textContent = "Enter $5 or more";
+		else label.textContent = monthly.checked ? `Subscribe for $${dollars}/month` : `Support with $${dollars}`;
+		crew.forEach(member => member.classList.toggle("up", amount >= Number(member.dataset.min)));
+		note.textContent = preview;
+	}
+	support.addEventListener("input", event => {
+		const input = event.target as HTMLInputElement;
+		if (input.name === "amount") {
+			preset = input;
+			custom.value = "";
+		}
+		update();
+	});
+	button.addEventListener("click", () => {
+		note.textContent = "Checkout isn’t connected yet. No payment was made.";
+	});
+	update();
+</script>
+
+<style>
+	.support {
+		--pad: clamp(28px, 3.4vw, 44px);
+		position: relative;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		border-radius: 12px;
+		background: var(--paper) var(--site-panel);
+		background-blend-mode: overlay;
+		box-shadow: var(--print);
+	}
+	.support::after {
+		content: "";
+		position: absolute;
+		top: -18px;
+		left: 50%;
+		translate: -50%;
+		rotate: -4deg;
+		width: 122px;
+		height: 38px;
+		background: url("/orbit/paper/tape.webp") center / 100% 100%;
+	}
+	.why {
+		display: flex;
+		flex-direction: column;
+		overflow: clip;
+		border-radius: 12px 0 0 12px;
+		padding: var(--pad) var(--pad) 0;
+		background: var(--paper), linear-gradient(#fff1ce, #ffd6a7 64%, #f9a36d);
+		background-blend-mode: overlay, normal;
+	}
+	:global(.night) .why { background-image: url("/orbit/paper.webp"), linear-gradient(#312747, #433563 64%, #b36069); }
+	h2 { margin: 0; color: var(--site-ink); font-size: clamp(36px, 3.5vw, 46px); font-weight: 710; line-height: 1.08; letter-spacing: -.05em; text-shadow: var(--type-shadow); }
+	.why p { margin: 14px 0 0; font-size: 17px; line-height: 1.5; letter-spacing: -.012em; text-wrap: pretty; }
+	.why .by { display: flex; align-items: center; gap: 12px; margin: 20px 0 8px; font-size: 15px; color: var(--site-ink); }
+	.by img { border-radius: 50%; box-shadow: 0 0 0 2px #fff6df, 1px 3px 6px #43192545; }
+	.by a { font-weight: 620; }
+
+	.crew {
+		position: relative;
+		container-type: inline-size;
+		width: calc(100% + 2 * var(--pad));
+		margin: auto calc(-1 * var(--pad)) 0;
+		aspect-ratio: 2.6;
+		background: url("/orbit/clouds.webp") -14% 48% / 32% no-repeat,
+			url("/orbit/sun.webp") 7% 3% / 15.5% no-repeat, url("/orbit/paper/birds.webp") 92% 8% / 13% no-repeat;
+	}
+	:global(.night) .crew {
+		--star: url("/orbit/paper/star.webp");
+		background: url("/orbit/paper/moon.webp") 8% 4% / 11% no-repeat,
+			var(--star) 24% 15% / 3% no-repeat, var(--star) 4% 44% / 2% no-repeat,
+			var(--star) 74% 12% / 2% no-repeat, var(--star) 83% 7% / 4% no-repeat, var(--star) 95% 16% / 2% no-repeat;
+	}
+	.crew img {
+		position: absolute;
+		left: var(--x);
+		bottom: var(--y);
+		width: 18%;
+		height: auto;
+		filter: drop-shadow(2px 4px 2px #3c141c44);
+		translate: -50%;
+		transform: translateY(115%);
+		transition: transform 250ms ease-in;
+	}
+	.crew .up { transform: none; transition: transform 420ms cubic-bezier(.2, .9, .32, 1.15); }
+	.crew .zoes { --x: 50%; --y: 7cqw; width: 23%; }
+	.plan { --x: 30%; --y: 7cqw; }
+	.build { --x: 70%; --y: 8cqw; }
+	.research { --x: 12%; --y: 5cqw; }
+	.write { --x: 88%; --y: 11cqw; }
+	.crew::before, .crew::after {
+		content: "";
+		position: absolute;
+		z-index: 1;
+		inset: auto -8% -6cqw;
+		height: 18cqw;
+		rotate: -4deg;
+		background: var(--paper) light-dark(#68a78b, #7563a0);
+		background-blend-mode: overlay;
+		mask: url("/orbit/paper/edge.webp") top / 100% 3.5cqw no-repeat,
+			linear-gradient(black, black) bottom / 100% calc(100% - 3.5cqw + 1px) no-repeat;
+	}
+	.crew::after { height: 12cqw; rotate: 5deg; background-color: light-dark(#24685e, #443b71); }
+
+	.payment { display: flex; flex-direction: column; justify-content: center; padding: var(--pad); color: var(--site-ink); }
+	.payment [hidden] { display: none; }
+	fieldset { display: grid; min-width: 0; padding: 0; border: 0; margin: 0; }
+	.cycle {
+		position: relative;
+		grid-template-columns: 1fr 1fr;
+		padding: 4px;
+		margin-bottom: 20px;
+		border-radius: 28px;
+		background: var(--site-fill-2);
+		box-shadow: inset 0 1px 2px #41212522;
+	}
+	.cycle::before {
+		content: "";
+		position: absolute;
+		inset: 4px auto 4px 4px;
+		width: calc(50% - 4px);
+		border-radius: 24px;
+		background: var(--paper) var(--site-panel);
+		background-blend-mode: overlay;
+		box-shadow: 0 1px 2px #36182126, 0 2px 5px #36182120;
+		transition: transform 220ms var(--site-ease);
+	}
+	.cycle:has([value=monthly]:checked)::before { transform: translateX(100%); }
+	.cycle span { display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border-radius: 24px; font-size: 15px; font-weight: 600; color: var(--site-muted); }
+	.cycle :checked + span { color: var(--link); }
+	.amounts { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+	legend { width: 100%; padding: 0; margin-bottom: 18px; font-size: 23px; font-weight: 660; letter-spacing: -.035em; }
+	legend span { float: right; color: var(--site-muted); font: 550 13px/36px var(--site-mono); letter-spacing: 0; }
+	label { position: relative; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+	[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+	.amounts [type="radio"] + span, .custom {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 58px;
+		border-radius: 12px;
+		background: var(--site-fill);
+		box-shadow: inset 0 0 0 1px var(--site-line-strong);
+		font-weight: 630;
+		letter-spacing: -.02em;
+		font-size: 19px;
+		font-variant-numeric: tabular-nums;
+		transition: background-color 160ms, box-shadow 160ms, transform 160ms var(--site-ease);
+	}
+	[type="radio"]:active + span { transform: scale(.96); }
+	:focus-visible + span { outline: 2px solid var(--site-focus); outline-offset: 3px; }
+	.amounts :checked + span { background: var(--paper) #ffbf6d; background-blend-mode: overlay; color: #381d13; box-shadow: inset 0 0 0 2px #b4511a, 0 2px #a24619; }
+	.custom { grid-column: 1 / -1; gap: 10px; padding-inline: 18px; font-size: 17px; cursor: text; }
+	.custom input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; }
+	.custom span, .custom input::placeholder { color: var(--site-faint); font-weight: 470; opacity: 1; }
+	.custom:focus-within, .custom:has(input:not(:placeholder-shown)) { box-shadow: inset 0 0 0 2px var(--link); }
+	.plans { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 8px; }
+	.plans [type="radio"] + span { flex-direction: column; gap: 3px; height: 90px; font-size: clamp(13px, 4vw, 15px); line-height: 1.15; }
+	.plans label span::before {
+		content: "";
+		width: 36px;
+		height: 30px;
+		background: url("/orbit/support.svg") var(--icon-x, left) center / 300% 100% no-repeat;
+		filter: drop-shadow(0 1px 1px #64271070);
+	}
+	.supporter { --icon-x: center; }
+	.champion { --icon-x: right; }
+	.plans strong { font-size: 20px; letter-spacing: -.035em; }
+	.plans small { margin-left: 2px; font-size: 12px; font-weight: 500; letter-spacing: 0; }
+	.renewal { grid-column: 1 / -1; margin: 0; padding: 5px 8px; border-radius: 9px; background: var(--paper) light-dark(#e1f0db, #243934); background-blend-mode: overlay; color: var(--site-body); text-align: center; text-wrap: balance; font-size: 14px; line-height: 20px; }
+	.payment .s-btn { width: 100%; min-height: 54px; height: auto; margin-top: 24px; padding: 12px; border-radius: 28px; font-size: 17px; line-height: 1.2; letter-spacing: -.018em; white-space: normal; }
+	button.s-btn svg { width: 20px; height: 20px; color: light-dark(#ff967e, #822813); }
+	button.s-btn:disabled { background: var(--site-fill-2); color: var(--site-muted); box-shadow: none; cursor: default; }
+	button:disabled svg { display: none; }
+	.note { min-height: 3em; max-width: 40ch; margin: 16px auto 0; text-align: center; text-wrap: balance; font-size: 14px; line-height: 1.5; color: var(--site-muted); }
+	@media (hover: hover) and (pointer: fine) {
+		.cycle label:hover span { color: var(--link); }
+		.amounts label:hover [type="radio"]:not(:checked) + span { background-color: var(--site-fill-2); }
+	}
+	@media (max-width: 860px) {
+		.support { --pad: clamp(18px, 5vw, 32px); grid-template-columns: minmax(0, 1fr); }
+		.why { padding-top: 30px; border-radius: 12px 12px 0 0; }
+		.why p { font-size: 16px; }
+		.cycle { margin-bottom: 14px; }
+		.amounts { gap: 9px; }
+		legend { font-size: 20px; margin-bottom: 12px; }
+		.once [type="radio"] + span, .custom { height: 52px; font-size: 17px; }
+		.payment .s-btn { margin-top: 16px; padding-inline: 8px; font-size: 16px; }
+	}
+</style>

@@ -25,13 +25,14 @@ const (
 // Read is the preview of the file at full, named rel in its tree, decided
 // from its stat first as preview.rs classify does. Text over max is cut at a
 // character boundary and marked truncated; text over hostop.ReadMax and images
-// over ImageMax are tooLarge. SVG goes as text with its image mime.
-func Read(full, rel string, max int) proto.FsRead {
+// over ImageMax are tooLarge. SVG goes as text with its image mime. With whole,
+// a binary file goes with its bytes too, up to ImageMax.
+func Read(full, rel string, max int, whole bool) proto.FsRead {
 	info, _ := os.Stat(full)
-	return read(full, rel, max, info)
+	return read(full, rel, max, info, whole)
 }
 
-func read(full, rel string, max int, info os.FileInfo) proto.FsRead {
+func read(full, rel string, max int, info os.FileInfo, whole bool) proto.FsRead {
 	r := proto.FsRead{Path: rel}
 	if info == nil || !info.Mode().IsRegular() {
 		r.Kind = "unreadable"
@@ -40,7 +41,7 @@ func read(full, rel string, max int, info os.FileInfo) proto.FsRead {
 	r.Size, r.Mtime = info.Size(), info.ModTime().UnixMilli()
 	mime, image := imageMime(rel)
 	limit := int64(hostop.ReadMax)
-	if image {
+	if image || whole {
 		limit = ImageMax
 	}
 	if r.Size > limit {
@@ -75,8 +76,22 @@ func read(full, rel string, max int, info os.FileInfo) proto.FsRead {
 	}
 	truncated := r.Size > int64(len(data))
 	text, ok := decode(data, truncated)
-	if !ok {
+	// A PDF can hold no byte that isn't text, and is still a document.
+	ok = ok && !bytes.HasPrefix(data, []byte("%PDF-"))
+	switch {
+	case !ok && whole:
+		rest, err := io.ReadAll(io.LimitReader(f, limit-int64(len(data))))
+		if err != nil {
+			r.Kind = "unreadable"
+			return r
+		}
+		r.Kind, r.Data = "binary", append(data, rest...)
+		return r
+	case !ok:
 		r.Kind = "binary"
+		return r
+	case r.Size > hostop.ReadMax:
+		r.Kind = "tooLarge"
 		return r
 	}
 	r.Kind, r.Text, r.Truncated, r.Language = "text", &text, truncated, Language(rel)
@@ -86,17 +101,25 @@ func read(full, rel string, max int, info os.FileInfo) proto.FsRead {
 	return r
 }
 
-// ReadPage reads only the HTML document a chat showed. A link replacing the
-// document must not turn its path into permission to read a different file.
+// ReadPage reads only the HTML document a chat showed.
 func ReadPage(full string, max int) (proto.FsRead, error) {
-	if !filepath.IsAbs(full) || Language(full) != "html" {
+	if Language(full) != "html" {
+		return proto.FsRead{}, errOutsideTree
+	}
+	return ReadLinked(full, max, false)
+}
+
+// ReadLinked is the preview of the file at the absolute path full, wherever it is; the caller has checked a session's
+// reply links it. A link replacing the file must not turn its path into permission to read a different one.
+func ReadLinked(full string, max int, whole bool) (proto.FsRead, error) {
+	if !filepath.IsAbs(full) {
 		return proto.FsRead{}, errOutsideTree
 	}
 	info, _ := os.Lstat(full)
 	if info != nil && !info.Mode().IsRegular() {
 		return proto.FsRead{}, errOutsideTree
 	}
-	return read(full, full, max, info), nil
+	return read(full, full, max, info, whole), nil
 }
 
 // ReadImage is the preview of the image at the absolute path full, wherever it is; the caller has checked a session's
@@ -105,7 +128,7 @@ func ReadImage(full string) (proto.FsRead, error) {
 	if _, image := imageMime(full); !image || !filepath.IsAbs(full) {
 		return proto.FsRead{}, errOutsideTree
 	}
-	return Read(full, full, 0), nil
+	return Read(full, full, 0, false), nil
 }
 
 // decode is text unless the first 8 KiB hold a NUL or the bytes aren't UTF-8

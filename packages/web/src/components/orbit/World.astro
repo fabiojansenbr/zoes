@@ -13,9 +13,8 @@ const crew = [
 	<picture>
 		<source media="(max-width: 480px) and (max-aspect-ratio: 4/5) and (max-resolution: 2x)" srcset="/orbit/mission-mobile-828.webp" width="1254" height="1254">
 		<source media="(max-aspect-ratio: 4/5)" srcset="/orbit/mission-mobile.webp" width="1254" height="1254">
-		<img src="/orbit/mission.webp" width="1839" height="855" fetchpriority="high" alt="">
+		<img src="/orbit/mission.webp" width="1838" height="856" fetchpriority="high" alt="">
 	</picture>
-	<span class="aurora"></span>
 	<svg class="steam" viewBox="0 0 24 52" fill="none" stroke="white" stroke-linecap="round" aria-hidden="true">
 		<path d="M10 49C22 31-5 28 9 8" />
 		<path d="M15 42C3 27 26 24 16 5" />
@@ -36,6 +35,11 @@ const crew = [
 <script>
 	const bridge = document.querySelector<HTMLElement>(".bridge")!;
 	const hero = bridge.closest<HTMLElement>(".hero")!;
+	const shift = hero.querySelector<HTMLButtonElement>("#shift")!;
+	const prepareNight = () => bridge.classList.add("night-ready");
+	shift.addEventListener("pointerenter", prepareNight, { once: true });
+	shift.addEventListener("focus", prepareNight, { once: true });
+
 	const agents = Array.from(bridge.querySelectorAll("button"));
 	const follow = matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
 	const eyes = agents.map(button => button.querySelector<HTMLElement>(".eyes")!);
@@ -83,23 +87,32 @@ const crew = [
 
 <style>
 	.bridge {
-		--unit: calc(100cqw / 1839);
+		--unit: calc(100cqw / 1838);
 		--art: url("/orbit/mission.webp");
+		--evening: url("/orbit/paper/evening.webp");
 		position: relative;
 		flex: none;
 		width: 100%;
 		container-type: inline-size;
-		margin-top: max(-15%, 46px - 18%);
+		margin-top: max(-14%, 48px - 16%);
 	}
-	picture { display: block; mask-image: linear-gradient(transparent, black 30%); }
+	picture { display: block; position: relative; mask-image: linear-gradient(transparent, black 14%); }
+	picture::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		opacity: var(--dusk, 0);
+		transition: opacity 500ms ease;
+	}
+	:global(.night) picture::after, .night-ready picture::after { background: var(--evening) center / 100% 100%; }
 	img { width: 100%; height: auto; }
 
 	/* Eye center, hit radius and antenna center in the original artwork. */
-	.research { --x: 319; --y: 584; --r: 108; --ax: 315; --ay: 470; }
-	.plan { --x: 571; --y: 501; --r: 105; --ax: 595; --ay: 390; }
-	.zoes { --x: 952; --y: 528; --r: 200; --ax: 1013; --ay: 343; }
-	.build { --x: 1264; --y: 468; --r: 104; --ax: 1289; --ay: 374; }
-	.write { --x: 1516; --y: 599; --r: 109; --ax: 1587; --ay: 487; }
+	.research { --x: 318; --y: 554; --r: 112; --ax: 309; --ay: 442; }
+	.plan { --x: 569; --y: 471; --r: 110; --ax: 593; --ay: 360; }
+	.zoes { --x: 951; --y: 497; --r: 200; --ax: 1009; --ay: 312; }
+	.build { --x: 1267; --y: 440; --r: 104; --ax: 1297; --ay: 344; }
+	.write { --x: 1516; --y: 565; --r: 113; --ax: 1598; --ay: 455; }
 	button {
 		position: absolute;
 		left: calc((var(--x) - var(--r)) * var(--unit));
@@ -133,18 +146,19 @@ const crew = [
 		border-radius: 16px;
 		padding: 10px 15px;
 		color: var(--ink);
-		background: var(--color);
+		background: var(--paper) var(--color);
+		background-blend-mode: overlay;
 		font: 570 clamp(13px, 1.05vw, 17px)/1.25 Geist, sans-serif;
 		white-space: nowrap;
 		letter-spacing: -.02em;
-		box-shadow: 0 4px 14px #06021f38;
+		box-shadow: 1px 2px 0 #ffeed4, 3px 6px 10px #60250747;
 		opacity: 0;
 		transition: opacity 160ms ease;
 	}
 	.reply::after {
 		content: "";
 		position: absolute;
-		background: inherit;
+		background: var(--color);
 		width: 12px;
 		height: 12px;
 		bottom: -4px;
@@ -159,29 +173,34 @@ const crew = [
 		button:hover .signal { opacity: 1; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
-		.research { --fur: linear-gradient(225deg, #7297de 33%, #2a5091 49%, #193769 62%); --eye: 15.5% 22.4%; --tilt: -8deg; --delay: 4.6s; }
-		.plan { --fur: linear-gradient(205deg, #d85d19 41%, #a03c0c 61%); --eye: 12.2% 6.8%; --tilt: 4deg; --delay: 3.6s; --closed: .42; }
-		.zoes { --fur: linear-gradient(#241a28 42%, #211827 54%, #513a74 71%); --eye: 13.5% 22%; --tilt: 11deg; --delay: 1.2s; }
-		.build { --fur: linear-gradient(165deg, #078e74 32%, #025342 67%); --eye: 12% 19.5%; --tilt: -6deg; --delay: 2.4s; }
-		.write { --fur: linear-gradient(135deg, #bd5fb0 31%, #763581 47%, #572461 63%); --eye: 16% 22.8%; --tilt: 9deg; --delay: 5.5s; }
+		.research { --face: #385d97; --eye: 15.5% 22.4%; --tilt: -8deg; --delay: 4.6s; }
+		.plan { --face: #ee5c10; --eye: 13.5% 7.5%; --tilt: 2deg; --delay: 3.6s; --closed: .42; }
+		.zoes { --face: #482b39; --eye: 13.5% 22%; --tilt: 10deg; --delay: 1.2s; }
+		.build { --face: #196b60; --eye: 12% 19.5%; --tilt: -5deg; --delay: 2.4s; }
+		.write { --face: #903e76; --eye: 16% 22.8%; --tilt: 9deg; --delay: 5.5s; }
+		:global(.night) .research { --face: linear-gradient(#192b56 38%, #6f5964 63%); }
+		:global(.night) .plan { --face: #bc4106; }
+		:global(.night) .zoes { --face: linear-gradient(#321326 42%, #81372b 64%); }
+		:global(.night) .build { --face: #093a39; }
+		:global(.night) .write { --face: linear-gradient(#702148 40%, #a34a58 66%); }
+		:global(.night) .eyes { --art: var(--evening); }
 		button::before, .eyes::after {
 			content: "";
 			position: absolute;
 			inset: 0;
+			--offset: calc(11% * tan(var(--tilt)));
+			mask-image:
+				radial-gradient(ellipse var(--eye) at 39% calc(50% - var(--offset)), black 84%, transparent),
+				radial-gradient(ellipse var(--eye) at 61% calc(50% + var(--offset)), black 84%, transparent);
 		}
 		/* Hide the eyes printed on the scene beneath the independently moving pair. */
 		button::before {
-			background: url("/orbit/fur.webp") center / 130%, var(--fur);
+			background: var(--paper), var(--face);
 			background-blend-mode: overlay;
-			mask-image: radial-gradient(ellipse 32% 23%, black 85%, transparent);
 		}
 		.eyes { inset: 0; transition: transform 160ms var(--ease-out); }
 		.eyes::after {
-			--offset: calc(11% * tan(var(--tilt)));
 			background: var(--art) calc((var(--r) - var(--x)) * var(--unit)) calc((var(--r) - var(--y)) * var(--unit)) / 100cqw auto no-repeat;
-			mask-image:
-				radial-gradient(ellipse var(--eye) at 39% calc(50% - var(--offset)), black 78%, transparent),
-				radial-gradient(ellipse var(--eye) at 61% calc(50% + var(--offset)), black 78%, transparent);
 			transform-origin: 50% 52%;
 			animation: blink var(--cycle, 12s) var(--move) var(--delay) infinite;
 		}
@@ -191,20 +210,11 @@ const crew = [
 			transition: opacity 160ms ease, transform 200ms var(--ease-out);
 		}
 		[aria-pressed="true"] .reply { transform: none; }
-		.aurora, .typing, .steam { position: absolute; pointer-events: none; }
-		.aurora {
-			width: 22%;
-			height: 8%;
-			left: 4%;
-			top: 31%;
-			rotate: -10deg;
-			background: radial-gradient(ellipse, #6bf8d566, transparent 66%);
-			animation: shimmer 9s var(--move) infinite alternate;
-		}
+		.typing, .steam { position: absolute; pointer-events: none; }
 		.typing {
-			left: 23.9%;
-			top: 58.5%;
-			width: 13.25%;
+			left: 24.8%;
+			top: 56.2%;
+			width: 11.6%;
 			aspect-ratio: 3;
 		}
 		.typing::before, .typing::after {
@@ -228,7 +238,7 @@ const crew = [
 		.steam {
 			display: block;
 			left: 63.4%;
-			bottom: 16.8%;
+			bottom: 20.8%;
 			width: 1.3%;
 			overflow: visible;
 			filter: blur(1px);
@@ -239,10 +249,6 @@ const crew = [
 	@keyframes blink {
 		0%, 1.8%, 44%, 45.8%, 100% { transform: none; }
 		.7%, .9%, 44.7%, 44.9% { transform: rotate(var(--tilt)) scaleY(var(--closed, .18)) rotate(calc(-1 * var(--tilt))); }
-	}
-	@keyframes shimmer {
-		from { opacity: .1; transform: translateX(-14%); }
-		to { opacity: .85; transform: translateX(10%); }
 	}
 	@keyframes type {
 		0%, 6%, 13%, 19%, 25%, 43%, 49%, 55%, 63%, 100% { transform: translateY(2%) rotate(-4deg); }
@@ -258,16 +264,16 @@ const crew = [
 		.bridge {
 			--unit: calc(100cqw / 1254);
 			--art: url("/orbit/mission-mobile.webp");
+			--evening: url("/orbit/paper/evening-mobile.webp");
 			margin-top: -33%;
 		}
 		picture { mask-image: linear-gradient(transparent, black 25%); }
-		.research { --x: 225; --y: 912; --r: 120; --ax: 205; --ay: 787; }
-		.plan { --x: 377; --y: 749; --r: 99; --ax: 391; --ay: 637; }
-		.zoes { --x: 650; --y: 874; --r: 182; --ax: 687; --ay: 692; }
-		.build { --x: 887; --y: 732; --r: 95; --ax: 919; --ay: 637; }
-		.write { --x: 1039; --y: 917; --r: 120; --ax: 1113; --ay: 794; }
-		.aurora { top: 42%; left: 7%; width: 29%; }
-		.typing { left: 20.3%; top: 59.9%; width: 17.7%; }
+		.research { --x: 232; --y: 909; --r: 120; --ax: 203; --ay: 790; }
+		.plan { --x: 374; --y: 760; --r: 99; --ax: 395; --ay: 650; }
+		.zoes { --x: 650; --y: 882; --r: 182; --ax: 682; --ay: 696; }
+		.build { --x: 877; --y: 745; --r: 95; --ax: 916; --ay: 654; }
+		.write { --x: 1033; --y: 918; --r: 120; --ax: 1113; --ay: 800; }
+		.typing { left: 21.5%; top: 61.5%; width: 15.4%; }
 		.steam { left: 63.3%; bottom: 16.5%; width: 2.4%; }
 		.reply { bottom: calc(100% + 20px); padding: 8px 10px; }
 		:is(.research, .write) .reply { top: calc(100% + 10px); bottom: auto; transform-origin: top; }

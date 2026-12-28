@@ -35,10 +35,24 @@ fn naming(written: &str, paths: Vec<String>) -> Vec<String> {
     paths.into_iter().filter(|p| p == written || p.ends_with(&tail)).collect()
 }
 
-/// The files a chip naming `written` may mean: the latest the agent touched, else each in the repo under `cwd`.
+/// Only search the transcript and repo for links within this session's directory on the same machine.
+fn relative_name(path: &str, cwd: &str) -> Option<String> {
+    let (host, path) = hosts::split(path);
+    let (root_host, root) = hosts::split(cwd);
+    if host != root_host {
+        return None;
+    }
+    Path::new(path).strip_prefix(root).ok().map(|p| p.to_string_lossy().into_owned())
+}
+
+/// The files a chip naming `written` may mean: the latest the agent touched, else each in the repo under `cwd`. The
+/// agent names a file by its path on its own machine, so one in a session on a host is placed there.
 fn candidates(written: &str, cwd: &str, touched: Vec<String>, repo: impl FnOnce() -> Vec<String>) -> Vec<String> {
     if let Some(latest) = naming(written, touched).into_iter().next() {
-        return vec![latest];
+        return vec![match hosts::split(cwd) {
+            (Some(host), _) if latest.starts_with('/') || hosts::on_windows(&latest) => hosts::place(host, &latest),
+            _ => crate::util::join(cwd, &latest),
+        }];
     }
     naming(written, repo()).into_iter().map(|p| crate::util::join(cwd, &p)).collect()
 }
@@ -84,19 +98,18 @@ impl Located {
 impl Desktop {
     /// Opens a chat link, looking up a missing name among the files the agent touched and then in the repo.
     pub(super) fn chat_open_file(&mut self, agent: &str, path: String, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let local = hosts::split(cwd).0.is_none() && hosts::split(&path).0.is_none();
-        let written = Path::new(&path).strip_prefix(cwd).ok().filter(|_| local).map(|w| w.to_string_lossy().into_owned());
+        let written = relative_name(&path, cwd);
         let touched = written.as_ref().and_then(|_| self.chats.views.get(agent)).map(|v| touched(&v.read(cx).transcript())).unwrap_or_default();
         let (cwd, runner) = (cwd.to_string(), hosts::runner_for(cwd));
         let task = cx.background_executor().spawn(async move {
             let mut path = path;
             if let Some(written) = written
-                && !Path::new(&path).exists()
+                && !crate::fs::fs_for(&path).exists(Path::new(&path))
             {
                 let mut found = candidates(&written, &cwd, touched, || git::ls_files(&runner, &cwd));
                 match found.len() {
                     0 => {}
-                    1 => path = crate::util::join(&cwd, &found.remove(0)),
+                    1 => path = found.remove(0),
                     _ => return Located::Choices(found),
                 }
             }
@@ -161,7 +174,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Located, candidates, linked_page, touched};
+    use super::{Located, candidates, linked_page, relative_name, touched};
     use chat::{Block, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
 
     #[test]
@@ -200,6 +213,24 @@ mod tests {
         assert!(matches!(Located::exact(path.into(), "/other"), Located::Folder(p) if p == path));
         assert!(matches!(Located::exact("//box/repo/docs/".into(), "//box/repo"), Located::Folder(_)));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_link_is_only_looked_up_in_its_own_project() {
+        let cwd = "//box/home/dev/app";
+        assert_eq!(relative_name("//box/home/dev/app/report.pdf", cwd).as_deref(), Some("report.pdf"));
+        assert_eq!(relative_name("//box/home/dev/app-old/report.pdf", cwd), None);
+        assert_eq!(relative_name("//other/home/dev/app/report.pdf", cwd), None);
+        assert_eq!(relative_name("/box/home/dev/app/report.pdf", cwd), None);
+        assert_eq!(candidates("notes.md", "/repo", vec!["docs/notes.md".into()], Vec::new), ["/repo/docs/notes.md"]);
+    }
+
+    #[test]
+    fn a_file_named_in_a_session_on_a_host_is_found_on_that_host() {
+        let cwd = "//box/home/dev/app";
+        assert_eq!(candidates("report.pdf", cwd, vec!["/home/dev/out/report.pdf".into()], Vec::new), ["//box/home/dev/out/report.pdf"]);
+        assert_eq!(candidates("report.pdf", cwd, vec!["out/report.pdf".into()], Vec::new), ["//box/home/dev/app/out/report.pdf"]);
+        assert_eq!(candidates("report.pdf", cwd, vec![], || vec!["docs/report.pdf".into()]), ["//box/home/dev/app/docs/report.pdf"]);
     }
 
     #[test]

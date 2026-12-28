@@ -1,5 +1,6 @@
 ---
 import { icon, metaDiff, providerIcon, toggle, button } from "../../lib/ui.js";
+import CloudMachines from "../CloudMachines.astro";
 import { delegated, hosts, automation, mobile } from "./examples.js";
 ---
 <section class="tools" aria-label="Workspace features">
@@ -12,27 +13,35 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 		<div class="flow" aria-hidden="true">
 			<svg viewBox="0 0 248 300" fill="none">
 				{[45, 150, 255].map((y, i) => (
-					<g stroke="#d3b5fc75">
+					<g stroke-linecap="round">
 						<path id={`wire-${i}`} d={`M42 ${y}C116 ${y} 76 150 151 150H248`}/>
-						<use href={`#wire-${i}`} stroke={["#8fcaff", "#97edc9", "#d3b5fc"][i]} stroke-width="3" stroke-dasharray="32 250"/>
+						<use href={`#wire-${i}`} stroke={["#2285b8", "#178063", "#9355b4"][i]} stroke-width="3" stroke-dasharray="32 250"/>
 					</g>
 				))}
 			</svg>
 			{["research", "build", "write", "plan"].map(name => (
-				<img loading="lazy" width="100" height="100" alt="" src={`/orbit/${name}-200.webp`} srcset={`/orbit/${name}-200.webp 2x, /orbit/${name}.webp 4x`}>
+				<img loading="lazy" width="100" height="100" alt="" src={`/orbit/paper/${name}.webp`}>
 			))}
 			<div class="window" set:html={delegated} />
 		</div>
 	</div>
+	<div id="sandboxes">
+		<div class="copy">
+			<h2>Cloud <span>Sandboxes</span></h2>
+			<p>Run Claude Code or Codex on Instabox while your laptop sleeps. Let Zoes pick a Linux machine, or choose Linux with a GPU, macOS, or Windows.</p>
+			<a href="/docs/sandboxes">Set up a sandbox <Fragment set:html={icon("arrow-right")} /></a>
+		</div>
+		<CloudMachines />
+	</div>
 	<div class="grid">
-		<article id="hosts" style="--accent:#a5d7ff">
-			<h3><a href="/docs/hosts">Remote agents <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
-			<p>Connect a Mac, Linux box, or Windows PC over SSH. Start builds there and follow them from your laptop.</p>
+		<article id="hosts" style="--scene:left top">
+			<h3 id="machines"><a href="/docs/hosts">Machines over SSH <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
+			<p>Connect a Mac, Linux server, or Windows PC. Run builds there or <a href="/docs/move">move a session</a> with its chat, branch, and uncommitted changes.</p>
 			<div class="visual" aria-hidden="true">
 				<div class="window" set:html={hosts} />
 			</div>
 		</article>
-		<article id="accounts" style="--accent:#97edc9">
+		<article id="accounts" style="--scene:right top">
 			<h3><a href="/docs/agents#install-and-sign-in">Auto-switch accounts <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
 			<p>When Claude Code or Codex hits a usage limit, Zoes can continue the turn on another account for that agent.</p>
 			<div class="visual" aria-hidden="true">
@@ -49,7 +58,7 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 				</div>
 			</div>
 		</article>
-		<article id="checkpoints" style="--accent:#d3b5fc">
+		<article id="checkpoints" style="--scene:left bottom">
 			<h3><a href="/docs/checkpoints">Checkpoints <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
 			<p>Inspect what changed after a prompt. Go back to that point in the chat and choose whether to restore the files too.</p>
 			<div class="visual" aria-hidden="true">
@@ -61,7 +70,7 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 				</div>
 			</div>
 		</article>
-		<article id="automations" style="--accent:#ffc889">
+		<article id="automations" style="--scene:right bottom">
 			<h3><a href="/docs/automations">Automations <Fragment set:html={icon("arrow-right", 22)} /></a></h3>
 			<p>Run the session restore tests every morning. Each run gets its own session, even with the app closed.</p>
 			<div class="visual" aria-hidden="true">
@@ -72,15 +81,15 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 </section>
 <section id="mobile">
 	<div class="copy">
-		<h2>Zoes Mobile</h2>
+		<h2>Zoes <span>Mobile</span></h2>
 		<p>Get a push notification when an agent needs you. Read the diff, approve a command, or reply from your iPhone.</p>
 		<a class="app-store" href="/download/ios"><Fragment set:html={icon("apple", 19)} />Get on the App Store</a>
 		<a href="/phone">Explore the app <Fragment set:html={icon("arrow-right")} /></a>
 	</div>
 	<div class="mobile-art" aria-hidden="true">
 		<div class="phone" set:html={mobile} />
-		<img src="/orbit/research.webp" loading="lazy" width="172" height="172" alt="">
-		<img src="/orbit/write.webp" loading="lazy" width="222" height="222" alt="">
+		<img src="/orbit/paper/research.webp" loading="lazy" width="172" height="172" alt="">
+		<img src="/orbit/paper/write.webp" loading="lazy" width="172" height="172" alt="">
 	</div>
 </section>
 
@@ -91,51 +100,66 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 		--z-sans: Geist, sans-serif;
 	}
 	.tools {
-		padding-block: clamp(70px, 9vw, 156px);
-		background: radial-gradient(ellipse 64% 21% at 68% 12%, #241436, transparent), #0c0913;
+		padding-block: clamp(84px, 9vw, 156px);
+		background: var(--paper) #ffefd7;
+		background-blend-mode: overlay;
+		--site-focus: var(--ink);
 	}
-	.orchestrator, #mobile { display: grid; grid-template-columns: 42% 54%; align-items: center; gap: 4%; }
-	h2, h3 { margin: 0; font-weight: 570; line-height: 1.05; letter-spacing: -.045em; }
-	h2 { font-size: clamp(48px, 5.5vw, 76px); }
-	h2 span { color: var(--lilac); display: block; }
-	p { color: #d0cad9; font-size: 18px; line-height: 1.55; letter-spacing: -.014em; margin: 20px 0 28px; text-wrap: pretty; }
-	a { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; font-weight: 550; }
-	.copy a { color: var(--lilac); }
+	:global(.night) .tools { background-color: #211925; --site-focus: #ffca7f; }
+	:global(.night) .flow svg { stroke: #cc936c; }
+	:global(.night) #mobile .app-store { color: var(--ink); }
+	.orchestrator, #sandboxes, #mobile { display: grid; grid-template-columns: 42% 54%; align-items: center; gap: 4%; }
+	#sandboxes { grid-template-columns: 54% 42%; margin-top: 110px; }
+	#sandboxes :global(.cloud-machines) {
+		--site-focus: #fff4e1;
+		order: -1;
+		margin: 0;
+	}
+	#sandboxes :global(.form) { width: min(368px, 100% - 32px); margin: 44px 0; }
+	h2, h3 { margin: 0; font-weight: 700; line-height: 1.05; letter-spacing: -.045em; }
+	h2 { font-size: clamp(46px, 5.5vw, 76px); text-shadow: var(--type-shadow); }
+	.tools h2 span { display: block; color: var(--rust); }
+	.tools .copy a { color: var(--link); }
+	p { color: var(--copy); font-size: 18px; line-height: 1.55; letter-spacing: -.014em; margin: 20px 0 28px; text-wrap: pretty; }
+	a { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; font-weight: 600; }
 	.flow { position: relative; aspect-ratio: 2; }
-	.flow svg { position: absolute; width: 41.33%; inset: 0 auto 0 0; }
-	.flow img { position: absolute; left: -1.5%; width: 16%; height: auto; translate: 0 -54%; }
+	.flow svg { position: absolute; width: 41.33%; inset: 0 auto 0 0; stroke: #a96f48; stroke-width: 1.5; stroke-dasharray: 4 6; }
+	.flow img { position: absolute; left: 0; width: 14%; height: auto; translate: 0 -54%; filter: drop-shadow(2px 4px 2px #6d310f40); }
 	.flow img:nth-of-type(1) { top: 15%; }
 	.flow img:nth-of-type(2) { top: 50%; }
 	.flow img:nth-of-type(3) { top: 85%; }
-	.flow img:nth-of-type(4) { top: 50%; left: 16%; width: 21%; }
+	.flow img:nth-of-type(4) { top: 50%; left: 18%; width: 18%; }
 	.flow .window { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 59%; }
-	.window {
+	.window, #sandboxes :global(.form) {
 		background: #1a171ff7;
-		box-shadow: 0 0 0 1px #ffffff21, inset 0 1px #ffffff10, 0 20px 48px -8px #0007;
+		box-shadow: 0 0 0 4px #fffbef, 0 2px 0 4px #dac8b2, 3px 10px 20px #3c131c47;
 		border-radius: 14px;
-		pointer-events: none;
 	}
+	.window { pointer-events: none; }
 	.grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 72px 36px; margin-top: 110px; }
 	article { display: flex; flex-direction: column; }
 	h3 { font-size: clamp(27px, 2.7vw, 36px); }
-	h3 a { display: flex; justify-content: space-between; }
-	h3 :global(.z-icon) { color: var(--accent); transform: rotate(-45deg); }
+	h3 a { display: flex; justify-content: space-between; font-weight: 680; }
+	h3 :global(.z-icon) { color: var(--rust); transform: rotate(-45deg); }
 	article p { font-size: 17px; margin: 14px 0 24px; max-width: 29em; }
+	article p a { display: inline; color: var(--link); text-decoration: underline; }
+	.visual, #sandboxes :global(.cloud-machines) {
+		border-radius: 7px;
+		box-shadow: 0 0 0 6px #fffaf0, 0 2px 0 6px #d7bca0, 3px 8px 16px #64361730;
+	}
 	.visual {
 		position: relative;
 		margin-top: auto;
 		display: grid;
 		place-items: center;
-		min-height: 334px;
-		padding: 26px 5%;
-		border-radius: 26px;
-		background: radial-gradient(#ffffff17 .9px, transparent 1px) center / 20px 20px,
-			radial-gradient(ellipse 66% 83% at 50% 94%, color-mix(in srgb, var(--accent) 48%, transparent), transparent),
-			color-mix(in srgb, var(--accent) 9%, #0d0915);
+		min-height: clamp(312px, 30vw, 354px);
+		padding: 34px 8%;
+		background: url("/orbit/paper/landscapes.webp") var(--scene) / 200.5% 200.5% no-repeat;
 	}
 	.visual .window { width: min(100%, 336px); }
 	.visual strong { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 	.accounts, .rewind { padding: 18px; }
+	.accounts { --accent: #97edc9; }
 	.accounts strong { justify-content: space-between; }
 	.usage { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; margin-top: 18px; }
 	.usage span, .stats, .usage small { font-size: 12px; color: var(--z-text-3); }
@@ -147,25 +171,25 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 	.rewind strong { padding-bottom: 18px; }
 	.stats { display: flex; gap: 6px; margin: 7px 0 20px; }
 	.rewind :global(.z-button) { width: 100%; margin-top: 6px; }
-	#mobile { background: var(--lilac); color: var(--ink); overflow: clip; }
-	#mobile p { color: #30233f; }
-	#mobile a { color: inherit; }
-	#mobile .app-store { padding: 12px 20px; color: white; background: var(--ink); border-radius: 36px; margin-right: 18px; }
-	#mobile .copy { padding-block: 70px; }
-	#mobile a:focus-visible { outline-color: var(--ink); }
-	.mobile-art { position: relative; height: 512px; }
-	.mobile-art::before {
-		content: "";
-		position: absolute;
-		inset: 33% -4% 14%;
-		border: 1px solid #6e489788;
-		border-radius: 50%;
-		transform: rotate(-22deg);
+	#mobile { background: #40112f url("/orbit/paper/night.webp") right bottom / max(100%, 1568px) 100% no-repeat; color: #fff5dd; overflow: clip; }
+	#mobile h2 { text-shadow: none; }
+	#mobile h2 span { color: #ffbc68; }
+	#mobile p { color: #fce5d5; }
+	#mobile .app-store {
+		padding: 14px 20px;
+		color: var(--ink);
+		background: var(--paper) #fff0d5;
+		background-blend-mode: overlay;
+		box-shadow: 0 2px #d5ac83, 3px 6px 10px #1f071973;
+		border-radius: 36px;
+		margin-right: 18px;
 	}
-	.phone { position: absolute; width: 393px; top: 12%; left: 50%; translate: -50%; transform: scale(.86) rotate(6deg); transform-origin: top; pointer-events: none; }
-	.mobile-art img { position: absolute; width: 30%; height: auto; filter: drop-shadow(0 12px 12px #4b246141); }
-	.mobile-art img:first-of-type { top: 47%; left: -8%; }
-	.mobile-art img:last-of-type { top: 4%; right: -7%; width: 38%; }
+	#mobile .copy { padding-block: 84px 114px; }
+	.mobile-art { position: relative; height: 560px; }
+	.phone { position: absolute; width: 393px; top: 15%; left: 50%; translate: -50%; transform: scale(.86) rotate(6deg); transform-origin: top; pointer-events: none; }
+	.mobile-art img { position: absolute; width: clamp(100px, 50% - 144px, 158px); height: auto; filter: drop-shadow(3px 6px 3px #18051666); }
+	.mobile-art img:first-of-type { top: 56%; left: -3%; rotate: -10deg; }
+	.mobile-art img:last-of-type { top: 26%; right: -1%; rotate: 9deg; }
 	@media (prefers-reduced-motion: no-preference) {
 		.flow use { animation: signal 2.6s linear infinite; }
 		.flow g:nth-child(2) use { animation-delay: -.7s; }
@@ -175,24 +199,32 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 	@keyframes signal { to { stroke-dashoffset: -282; } }
 	@media (hover: hover) and (pointer: fine) {
 		a:not(.app-store):hover :global(.z-icon) { translate: 4px; }
-		h3 a:hover { color: var(--accent); }
-		.app-store:hover { background: #291939; }
+		h3 a:hover { color: var(--rust); }
+		#mobile .app-store:hover { background-color: white; }
+	}
+	@media (min-width: 961px) and (max-width: 1100px) {
+		#mobile .app-store { display: flex; width: fit-content; margin-bottom: 18px; }
 	}
 	@media (max-width: 960px) {
-		.orchestrator, #mobile { grid-template-columns: 1fr; gap: 0; }
+		.orchestrator, #sandboxes, #mobile { grid-template-columns: 1fr; gap: 0; }
 		.copy { text-align: center; max-width: 540px; margin: auto; }
-		h2 span { display: inline; }
+		.tools h2 span { display: inline; }
+		#sandboxes { max-width: 600px; margin: 84px auto 0; }
+		#sandboxes :global(.cloud-machines) { order: 0; margin-top: 36px; }
 		.flow, .mobile-art { width: min(100%, 600px); margin: 54px auto 0; }
-		.grid { gap: 54px 20px; }
+		.grid { gap: 54px 32px; }
+		#mobile { background-position: center bottom; }
 		#mobile .copy { padding-bottom: 0; }
 		.mobile-art { margin-top: 0; }
 	}
 	@media (max-width: 760px) {
 		.grid { grid-template-columns: 1fr; max-width: 520px; margin: 64px auto 0; }
 		p { font-size: 17px; }
-		.visual { min-height: 278px; border-radius: 20px; }
+		.visual { min-height: 300px; }
 	}
 	@media (max-width: 540px) {
+		h2 { font-size: min(12vw, 46px); }
+		#sandboxes :global(.form) { margin: 32px 0; }
 		.flow { aspect-ratio: auto; padding-top: 45%; }
 		.flow svg { width: 55%; left: 22.5%; rotate: 90deg; translate: 0 -23%; }
 		.flow img:nth-of-type(-n+3) { top: 1%; width: 23%; }
@@ -204,5 +236,8 @@ import { delegated, hosts, automation, mobile } from "./examples.js";
 		#mobile .app-store { display: flex; width: fit-content; margin: 0 auto 18px; }
 		.phone { transform: scale(.69) rotate(6deg); }
 		.mobile-art { height: 400px; }
+		.mobile-art img { width: 21%; }
+		.mobile-art img:first-of-type { top: 7%; }
+		.mobile-art img:last-of-type { top: 54%; }
 	}
 </style>

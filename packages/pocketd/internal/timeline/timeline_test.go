@@ -843,6 +843,72 @@ func TestRenderedPageUsesOnlyTheResultEvenInOlderTranscripts(t *testing.T) {
 	}
 }
 
+func TestAFileIsSentByALinkOrItsPathInCodeInTheAgentsReply(t *testing.T) {
+	const file = "/home/me/out/Q3 report.pdf"
+	for _, c := range []struct {
+		name, kind, text string
+		want             bool
+	}{
+		{"a link", "assistant", "Here it is: [Q3 report](/home/me/out/Q3%20report.pdf)", true},
+		{"a link in angle brackets", "assistant", "[Q3 report](</home/me/out/Q3 report.pdf>)", true},
+		{"a file URL in angle brackets", "assistant", "<file:///home/me/out/Q3%20report.pdf>", true},
+		{"its path in code", "assistant", "Saved to `/home/me/out/Q3 report.pdf`.", true},
+		{"an image", "assistant", "![Q3 report](/home/me/out/Q3%20report.pdf)", false},
+		{"a fenced example", "assistant", "```md\n[Q3 report](/home/me/out/Q3%20report.pdf)\n```", false},
+		{"plain text", "assistant", "Saved to /home/me/out/Q3 report.pdf", false},
+		{"a link to its folder", "assistant", "[out](/home/me/out/)", false},
+		{"the user's link", "user", "[Q3 report](/home/me/out/Q3%20report.pdf)", false},
+	} {
+		if got := LinksFile([]proto.Item{{Kind: c.kind, Text: c.text}}, file, ""); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestAPathAloneInCodeSendsItsFile(t *testing.T) {
+	const file = "/home/me/out/report.pdf"
+	for _, c := range []struct {
+		name, kind, text string
+		want             bool
+	}{
+		{"its path", "assistant", "Saved to `/home/me/out/report.pdf`.", true},
+		{"its path and line", "assistant", "See `/home/me/out/report.pdf:12`.", true},
+		{"a path from the session's folder", "assistant", "See `../out/report.pdf`.", true},
+		{"a command", "assistant", "Run `cat /home/me/out/report.pdf`.", false},
+		{"a command that climbs out of its own words", "assistant", "Run `cat ../../../out/report.pdf`.", false},
+		{"a flag that climbs out of its own name", "assistant", "Pass `--out=../../../out/report.pdf`.", false},
+		{"a path that climbs after naming a folder", "assistant", "See `src/../../out/report.pdf`.", false},
+		{"code in an image's alt text", "assistant", "![`/home/me/out/report.pdf`](/home/me/out/shot.png)", false},
+		{"a code block", "assistant", "```\n/home/me/out/report.pdf\n```", false},
+		{"the user's code", "user", "`/home/me/out/report.pdf`", false},
+	} {
+		if got := LinksFile([]proto.Item{{Kind: c.kind, Text: c.text}}, file, "/home/me/app"); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestARelativeLinkSendsTheFileItNamesFromTheSessionsFolder(t *testing.T) {
+	reply := []proto.Item{{Kind: "assistant", Text: "[report](out/report.pdf), `out/data.csv` and [notes](../notes.txt)"}}
+	for path, want := range map[string]bool{
+		"/home/me/app/out/report.pdf": true,
+		"/home/me/app/out/data.csv":   true,
+		"/home/me/notes.txt":          true,
+		"/home/me/out/report.pdf":     false,
+	} {
+		if got := LinksFile(reply, path, "/home/me/app"); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+	if LinksFile(reply, "/home/me/app/out/report.pdf", "") {
+		t.Error("a session with no folder resolved a relative link")
+	}
+	web := []proto.Item{{Kind: "assistant", Text: "[docs](https://x.dev/../../../secret.txt)"}}
+	if LinksFile(web, "/home/me/secret.txt", "/home/me/app") {
+		t.Error("a web address sent a file")
+	}
+}
+
 func TestAPageIsOfferedOnlyByALinkOrCodeSpanInTheAgentsReply(t *testing.T) {
 	const page = "/home/me/Downloads/my page(1).html"
 	for _, c := range []struct {

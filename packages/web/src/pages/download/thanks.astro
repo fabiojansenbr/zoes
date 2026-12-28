@@ -1,0 +1,80 @@
+---
+import Sponsor from "../../layouts/Sponsor.astro";
+
+type Step = { title: string; text: string; href?: string };
+const session = { title: "Start your first session", text: "Open a project and pick an agent.", href: "/docs/" };
+const platforms: { os: string; file: string; steps: Step[] }[] = [
+	{ os: "mac", file: "Zoes.dmg", steps: [
+		{ title: "Open Zoes.dmg", text: "It’s in your Downloads folder." },
+		{ title: "Drag it to Applications", text: "Then open Zoes from there." },
+		{ title: "Pair your iPhone", text: "Answer your agents away from the desk.", href: "/phone#pair" },
+	] },
+	{ os: "windows", file: "Zoes-windows-amd64-setup.exe", steps: [
+		{ title: "Run the installer", text: "If SmartScreen stops it, click More info, then Run anyway." },
+		{ title: "Open Zoes", text: "It’s in the Start menu." },
+		session,
+	] },
+	{ os: "linux", file: "Zoes-linux-amd64.tar.gz", steps: [
+		{ title: "Unpack the archive", text: "You’ll get a Zoes folder." },
+		{ title: "Run pocket-desktop", text: "Zoes adds itself to your app menu." },
+		session,
+	] },
+];
+---
+<Sponsor title="Your download has started – Zoes" description="Install Zoes on macOS, Windows or Linux." path="/download/thanks" os="mac">
+	<meta name="robots" content="noindex" slot="head">
+	<script is:inline slot="head">
+		{
+			const asked = new URLSearchParams(location.search).get("os");
+			document.documentElement.dataset.os = ["mac", "windows", "linux"].includes(asked) ? asked
+				: /Windows/.test(navigator.userAgent) ? "windows" : /Linux x86_64/.test(navigator.userAgent) ? "linux" : "mac";
+		}
+	</script>
+	<Fragment slot="headline">Your download has started.</Fragment>
+	<Fragment slot="retry">
+		{platforms.map(({ os, file }) => (
+			<p data-for={os}>Nothing yet? <a href={`https://dl.zoes.dev/latest/${file}`} data-file>Download {file} again</a></p>
+		))}
+	</Fragment>
+	{platforms.map(({ os, steps }) => (
+		<ol class="facts" data-for={os} aria-label="Next steps">
+			{steps.map(({ title, text, href }) => (
+				<li><strong>{href ? <a href={href}>{title}</a> : title}</strong>{text}</li>
+			))}
+		</ol>
+	))}
+</Sponsor>
+
+<script>
+	const [visit] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+	// A reload or Back must not download the file a second time.
+	const os = document.documentElement.dataset.os;
+	if (visit?.type === "navigate" && new URLSearchParams(location.search).get("os") === os) {
+		const file = document.querySelector<HTMLAnchorElement>(`[data-for="${os}"] [data-file]`)!.href;
+		// Navigating to the file any earlier stops the page's own loading.
+		addEventListener("load", () => { location.href = file; });
+	}
+</script>
+
+<style>
+	:global(html[data-os="mac"]) [data-for]:not([data-for="mac"]),
+	:global(html[data-os="windows"]) [data-for]:not([data-for="windows"]),
+	:global(html[data-os="linux"]) [data-for]:not([data-for="linux"]) { display: none; }
+	p { margin: 14px 0 0; font-size: 17px; letter-spacing: -.015em; overflow-wrap: anywhere; }
+	p a { color: var(--link); font-weight: 600; }
+	ol { counter-reset: step; }
+	li { counter-increment: step; }
+	li::before {
+		content: counter(step);
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: 34px;
+		border-radius: 50%;
+		background: var(--paper) #ffc36c;
+		background-blend-mode: overlay;
+		color: #672d15;
+		font: 650 16px/34px var(--site-font);
+		text-align: center;
+	}
+</style>

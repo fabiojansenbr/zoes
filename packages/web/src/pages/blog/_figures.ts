@@ -163,7 +163,7 @@ const native: Figure = {
 
 const handoff: Figure = {
 	html: shot({
-		src: "/assets/handoff/provider-switch.webp",
+		src: "/blog/art/handoff.webp",
 		width: 1734,
 		height: 907,
 		alt: "Zoes carries a chat by cable car between peaks flying the Claude and OpenAI flags at sunset.",

@@ -1,0 +1,43 @@
+---
+import Support from "../components/Support.astro";
+import Sponsor from "../layouts/Sponsor.astro";
+import { icon } from "../lib/ui.js";
+---
+<Sponsor title="Support Zoes" description="Help keep Zoes free with a one-time contribution or a monthly sponsorship." path="/sponsor">
+	<Fragment slot="headline">Zoes is free. <br />You can <span>help it along.</span></Fragment>
+	<Support />
+	<ul class="facts">
+		<li><Fragment set:html={icon("sparkle", 20, "#672d15")} /><strong>Nothing is locked</strong>Zoes works the same whether you pay or not.</li>
+		<li><Fragment set:html={icon("circle-check", 20, "#174539")} /><strong>One-time support</strong>Choose a preset or enter your own amount, starting at $5.</li>
+		<li><Fragment set:html={icon("reload", 20, "#4a2b60")} /><strong>Monthly support</strong>Pick a fixed amount to contribute each month until you cancel.</li>
+	</ul>
+</Sponsor>
+
+<style>
+	@media (min-width: 861px) { br { display: none; } }
+	span { position: relative; white-space: nowrap; color: var(--link); }
+	span::after {
+		content: "";
+		position: absolute;
+		inset: auto 0 -.1em;
+		height: .12em;
+		background: url("/orbit/paper/ribbon.webp") center / 100% 100%;
+		rotate: -1.5deg;
+	}
+	li :global(.z-icon) {
+		position: absolute;
+		top: 0;
+		left: 0;
+		justify-content: center;
+		align-items: center;
+		width: 34px;
+		height: 34px;
+		padding: 7px;
+		border-radius: 50%;
+		background: var(--paper) #ffc36c;
+		background-blend-mode: overlay;
+		box-shadow: 0 2px 0 #69311d33;
+	}
+	li:nth-child(2) :global(.z-icon) { background-color: #9ddebf; }
+	li:nth-child(3) :global(.z-icon) { background-color: #e8c9ff; }
+</style>

@@ -37,6 +37,7 @@
 // screen, its localhost:5173 being a page only devbox serves, behind a SOCKS port as pocketd's; each answer goes to stdout.
 // FIXTURE_HOST_LOCALS=1 (with FIXTURE_HOST_AGENTS) has devbox's pocketd keep Locals (locals.v1): it lists them and makes, renames and deletes them.
 // FIXTURE_CHAT=host-images (with FIXTURE_ONE_SIDEBAR and FIXTURE_MOVE=moved) gives the session on devbox a chat whose images are only there.
+// FIXTURE_CHAT=host-files (with the same) gives it a chat whose reply links a PDF that is only there.
 // FIXTURE_HOST_WRITE_FAILS=1 refuses each file written to devbox's attachments folder.
 // FIXTURE_HOST_GH=1 (with FIXTURE_HOST_FILES) gives devbox's app-ios a worktree, app-ios-login on fix/login, whose PR #42 only devbox's
 // `gh` account `work` can see, and app-ios has `work` chosen; its active account, `me`, can't see acme/app-ios.
@@ -1310,10 +1311,11 @@ createServer((c) =>
 ).listen(join(pocket, "pocketd.sock"));
 
 // devbox's folders, by path: a folder holds its names (a trailing / marks one), a file its text.
-// devbox's /home/dev/shots holds the app's pixel icons, the images FIXTURE_CHAT=host-images shows.
-const hostImage = (path = "") => {
+// devbox's /home/dev/shots holds the app's pixel icons, the images FIXTURE_CHAT=host-images shows, and its /home/dev/out
+// the PDF FIXTURE_CHAT=host-files links.
+const hostFile = (path = "") => {
   const name = path.match(/^\/home\/dev\/shots\/(\w+\.png)$/)?.[1];
-  const file = name && join(import.meta.dir, "../../packages/desktop/crates/theme/assets/pixel", name);
+  const file = path === "/home/dev/out/Q3 report.pdf" ? join(import.meta.dir, "files/q3-report.pdf") : name && join(import.meta.dir, "../../packages/desktop/crates/theme/assets/pixel", name);
   return file && statSync(file, { throwIfNoEntry: false }) ? readFileSync(file) : undefined;
 };
 const HOST_FILES: Record<string, string[] | string> = {
@@ -1361,8 +1363,10 @@ if (process.env.FIXTURE_HOST_GH) Object.assign(HOST_FILES, { [HOST_LOGIN]: [".gi
 if (ONE_SIDEBAR) {
   HOST_FILES["/home/dev/code/app-android"] = [".git/", "README.md"];
   HOST_FILES["/home/dev/code/app-android/.git"] = [];
-  HOST_FILES["/home/dev/code/app-android-search"] = [".git/", "README.md"];
+  HOST_FILES["/home/dev/code/app-android-search"] = [".git/", "docs/", "README.md"];
   HOST_FILES["/home/dev/code/app-android-search/.git"] = [];
+  HOST_FILES["/home/dev/code/app-android-search/docs"] = ["release-notes.md"];
+  HOST_FILES["/home/dev/code/app-android-search/docs/release-notes.md"] = "# Release notes\n\nQ3: revenue up 12%, churn down 3%, NPS 61.\n";
 }
 const hostEntryOf = (dir: string, name: string) => {
   const folder = name.endsWith("/");
@@ -1376,6 +1380,7 @@ const hostGit = ([, , dir, ...args]: string[]) => {
   const run = args.join(" ");
   const at = Math.floor(now / 1000);
   const login = process.env.FIXTURE_HOST_GH && dir.startsWith("/home/dev/code/app-ios") ? `worktree ${HOST_LOGIN}\nHEAD ${"1".repeat(40)}\nbranch refs/heads/fix/login\n\n` : "";
+  if (run === "ls-files --cached --others --exclude-standard" && dir === "/home/dev/code/app-android-search") return "README.md\ndocs/release-notes.md\n";
   if (ONE_SIDEBAR && run.startsWith("worktree list") && dir.startsWith("/home/dev/code/app-android")) return `worktree /home/dev/code/app-android\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\nworktree /home/dev/code/app-android-search\nHEAD ${"1".repeat(40)}\nbranch refs/heads/${process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all"}\n\n${stageTree()}`;
   if (run.startsWith("worktree list")) return `worktree ${dir === HOST_LOGIN ? "/home/dev/code/app-ios" : dir}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\n${login}`;
   if (run === "rev-parse --abbrev-ref HEAD") return dir === HOST_LOGIN ? "fix/login\n" : "main\n";
@@ -1547,14 +1552,14 @@ if (process.env.FIXTURE_HOST_FILES) {
         const reply = (msg: object) => (process.env.FIXTURE_HOST_DELAY_MS ? setTimeout(() => send(msg), Number(process.env.FIXTURE_HOST_DELAY_MS)) : send(msg));
         if (process.env.FIXTURE_HANDOFF && handoffOp(op, reply)) continue;
         const body = HOST_FILES[op.path];
-        const image = hostImage(op.path);
+        const file = hostFile(op.path);
         let gh: ReturnType<typeof hostGh> = null;
         if (op.op === "status" && statusFails > 0) statusFails--, reply({ ev: "error", error: "pocketd is starting" });
         else if (op.op === "status") reply({ ev: "status", status: { hostId: "devbox", os: "linux", arch: "arm64", userHome: "/home/dev", shell: "/bin/bash", name: "devbox", caps: ["exec.v1", "fs.v1", ...(process.env.FIXTURE_STATS_OLD ? [] : ["stats.v1"])] } });
         else if (op.op === "stats") reply({ ev: "stats", stats: statsReading("devbox", !!op.procs) });
         else if (op.op === "fs.list" && Array.isArray(body)) reply({ entries: body.map((n) => hostEntryOf(op.path, n)) });
-        else if (op.op === "fs.read" && image) reply({ data: image.toString("base64"), size: image.length });
-        else if (op.op === "fs.stat" && image) reply({ exists: true, dir: false, size: image.length });
+        else if (op.op === "fs.read" && file) reply({ data: file.toString("base64"), size: file.length });
+        else if (op.op === "fs.stat" && file) reply({ exists: true, dir: false, size: file.length });
         else if (op.op === "fs.read" && typeof body === "string") reply({ data: Buffer.from(body).toString("base64") });
         else if (op.op === "fs.stat") reply({ exists: body !== undefined, dir: Array.isArray(body), size: typeof body === "string" ? body.length : 0 });
         else if (op.op === "fs.mkdir") (HOST_FILES[op.path] ??= []), reply({});

@@ -60,6 +60,8 @@ pub(crate) enum PanelsEvent {
     /// A + menu row dropped on a strip or a pane's edge.
     Place(workspace::Panel, workspace::tree::Target),
     Ask(String),
+    /// Asks for the host's file at this key to be saved here.
+    Download(String),
     Shown,
     Changed,
 }

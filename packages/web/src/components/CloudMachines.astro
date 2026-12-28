@@ -1,19 +1,21 @@
 ---
-import { icon, repoTile, spinner } from "../lib/ui.js";
+import { icon, spinner } from "../lib/ui.js";
+import instabox from "../../../desktop/crates/theme/assets/icons/instabox.svg?raw";
 import linux from "../../../desktop/crates/theme/assets/icons/linux.svg?raw";
 import nvidia from "../../../desktop/crates/theme/assets/icons/nvidia.svg?raw";
 import windows from "../../../desktop/crates/theme/assets/icons/windows.svg?raw";
 
-const glyph = (svg: string) => `<span class="z-icon" style="--s:14px;color:var(--z-text-2)" aria-hidden="true">${svg}</span>`;
-const cloud = icon("cloud", 14, "text-2");
+const size = 18;
+const color = "var(--tint)";
+const glyph = (svg: string) => `<span class="z-icon" style="--s:${size}px;color:${color}" aria-hidden="true">${svg}</span>`;
 const joins = (name: string, working: number, seats: number) => `Joins ${name}, ${working} of ${seats} agents working.`;
 
 const machines = [
-	{ name: "Automatic", chip: "Instabox", about: "joins zoes-1", glyph: cloud, line: joins("zoes-1", 3, 8) },
-	{ name: "zoes-1", about: "4 vCPU, 8 GB", glyph: glyph(linux), working: 3, seats: 8, line: joins("zoes-1", 3, 8) },
-	{ name: "zoes-2", about: "L4", glyph: glyph(nvidia), working: 1, seats: 4, line: joins("zoes-2", 1, 4) },
-	{ name: "zoes-3", about: "macOS", glyph: icon("apple", 14, "text-2"), working: 2, seats: 8, line: joins("zoes-3", 2, 8) },
-	{ name: "zoes-4", about: "Windows", glyph: glyph(windows), starting: true, line: "Starting zoes-4, you can send now." },
+	{ name: "Automatic", chip: "Instabox", about: "joins zoes-1", tint: "#c2adff", glyph: icon("cloud", size, color), line: joins("zoes-1", 3, 8) },
+	{ name: "zoes-1", about: "4 vCPU, 8 GB", tint: "#ffcf70", glyph: glyph(linux), working: 3, seats: 8, line: joins("zoes-1", 3, 8) },
+	{ name: "zoes-2", about: "L4", tint: "#a6df60", glyph: glyph(nvidia), working: 1, seats: 4, line: joins("zoes-2", 1, 4) },
+	{ name: "zoes-3", about: "macOS", tint: "#ffb8cc", glyph: icon("apple", size, color), working: 2, seats: 8, line: joins("zoes-3", 2, 8) },
+	{ name: "zoes-4", about: "Windows", tint: "#75c9ff", glyph: glyph(windows), starting: true, line: "Starting zoes-4, you can send now." },
 ];
 ---
 <div class="cloud-machines z-ui" role="group" aria-label="Try picking a cloud machine">
@@ -23,24 +25,24 @@ const machines = [
 			<span class="send" set:html={icon("arrow-up", 16)} />
 		</div>
 		<div class="chips">
-			{machines.map(({ name, chip = name, glyph }, i) => (
-				<span class="chip" data-machine={i} hidden={i !== 0}><Fragment set:html={glyph} />{chip}<Fragment set:html={icon("chevron-down", 12, "text-4")} /></span>
+			{machines.map(({ name, chip = name, glyph, tint }, i) => (
+				<span class="chip" style={`--tint:${tint}`} data-machine={i} hidden={i !== 0}><Fragment set:html={glyph} />{chip}<Fragment set:html={icon("chevron-down", 12, "text-4")} /></span>
 			))}
-			<span class="chip"><Fragment set:html={repoTile("Zoes", 16)} />Zoes</span>
+			<span class="chip"><img src="/orbit/paper/zoes.webp" width="20" height="20" alt="">Zoes</span>
 		</div>
 		<div class="line" aria-live="polite">
-			<Fragment set:html={icon("cloud", 15, "text-3")} />
+			<Fragment set:html={icon("bolt", 15, "#ffcf70")} />
 			{machines.map(({ line }, i) => <span data-machine={i} hidden={i !== 0}>{line}</span>)}
 		</div>
 		<div class="z-menu z-pop" role="group" aria-label="Instabox machines">
-			<div class="z-menu-label">Instabox</div>
-			{machines.map(({ name, about, glyph, working = 0, seats = 0, starting }, i) => (
-				<button type="button" class="z-menu-row" aria-pressed={i === 0}>
-					<span class="lead" set:html={starting ? spinner(14, "text-3") : glyph} />
+			<div class="z-menu-label"><span class="z-icon" style="--s:16px" aria-hidden="true" set:html={instabox} />Instabox</div>
+			{machines.map(({ name, about, glyph, tint, working = 0, seats = 0, starting }, i) => (
+				<button type="button" class="z-menu-row" style={`--tint:${tint}`} aria-pressed={i === 0}>
+					<span class="lead" set:html={glyph} />
 					<span class="z-grow z-truncate">{name} <small>{about}</small></span>
-					{starting && <small>Starting</small>}
+					{starting && <small class="starting"><Fragment set:html={spinner(14, "currentColor")} />Starting</small>}
 					{seats > 0 && <span class="seats" aria-hidden="true">{Array.from({ length: seats }, (_, seat) => <i class:list={{ taken: seat < working, yours: seat === working }} />)}</span>}
-					<Fragment set:html={icon("check", 13, "text-2", "check")} />
+					<Fragment set:html={icon("circle-check", 16, color, "check")} />
 				</button>
 			))}
 		</div>
@@ -64,8 +66,7 @@ const machines = [
 		overflow: hidden;
 		display: flex;
 		justify-content: center;
-		background: var(--site-grain), url("/orbit/moon.webp") center bottom / 100% auto no-repeat,
-			radial-gradient(ellipse at 90% 90%, #ffce98, transparent 58%), linear-gradient(150deg, #7f9bef, #c9b5ff 50%, #ffb1bc);
+		background: #c8c8ff url("/orbit/paper/sandboxes.webp") center / 100% 100%;
 	}
 	.form {
 		width: min(440px, 100% - 32px);
@@ -77,26 +78,53 @@ const machines = [
 	}
 	.prompt { display: flex; align-items: flex-end; gap: 12px; min-height: 84px; padding: 14px 12px 12px 16px; border: 1px solid var(--z-separator-strong); border-radius: 16px; background: var(--z-composer); }
 	.prompt p { flex: 1; align-self: flex-start; margin: 0; font-size: 14.5px; line-height: 22px; letter-spacing: 0; color: var(--z-text); }
-	.send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--z-text); color: var(--z-on-text); }
+	.send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #ffbc75; color: var(--z-on-text); }
 	.chips { display: flex; gap: 6px; margin-top: 10px; }
 	.chip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--z-fill-2); font-size: 13px; font-weight: 500; color: var(--z-text); }
-	.line { display: flex; align-items: center; gap: 8px; margin: 10px 4px 12px; font-size: 12.5px; line-height: 18px; color: var(--z-text-3); }
+	.line { display: flex; align-items: center; gap: 8px; margin: 10px 4px 12px; font-size: 12.5px; line-height: 18px; color: var(--z-text-2); }
 	[hidden] { display: none; }
 	.z-menu { background: #231f2afa; box-shadow: 0 10px 24px #230e4299, inset 0 0 0 1px #ffffff30; }
 	button { width: 100%; border: 0; background: none; text-align: left; font-family: inherit; cursor: pointer; }
-	.z-menu-row { height: 36px; }
+	.z-menu-row { height: 42px; }
 	button:hover { background: var(--z-fill-2); }
-	button[aria-pressed="true"] { background: var(--z-fill-4); }
 	button[aria-pressed="false"] :global(.check) { visibility: hidden; }
-	.lead { flex: none; display: flex; justify-content: center; width: 14px; }
 	small { font-size: 12px; color: var(--z-text-3); }
 	.z-grow small { margin-left: 4px; }
 	.seats { display: flex; gap: 2px; }
 	.seats i { width: 4px; height: 11px; border-radius: 1.5px; background: var(--z-fill-4); }
-	.seats .taken { background: var(--z-text-3); }
-	button[aria-pressed="true"] .yours { background: var(--z-indigo); }
+	.z-menu-label { display: flex; align-items: center; gap: 6px; color: var(--z-text-2); fill: #c2adff; }
+	.lead {
+		display: flex;
+		flex: none;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		align-items: center;
+		border-radius: 8px;
+		background: color-mix(in srgb, var(--tint) 12%, transparent);
+	}
+	button[aria-pressed="true"] {
+		background: color-mix(in srgb, var(--tint) 14%, transparent);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 40%, transparent);
+	}
+	.seats .taken { background: var(--tint); }
+	button[aria-pressed="true"] .yours { background: #fff; }
+	.starting {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		color: #ffcf82;
+		background: #ffb5541a;
+		padding: 4px 7px;
+		border-radius: 12px;
+	}
 	@media (max-width: 540px) {
+		.cloud-machines { background-size: cover; }
+		.form { padding: 10px; }
 		.z-menu-row { gap: 7px; padding-inline: 8px; }
 		.seats { gap: 1px; }
+	}
+	@media (max-width: 400px) {
+		.z-grow small { display: block; margin-left: 0; }
 	}
 </style>

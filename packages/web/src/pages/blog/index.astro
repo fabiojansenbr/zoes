@@ -1,4 +1,5 @@
 ---
+import PaperHeading from "../../components/orbit/PaperHeading.astro";
 import Blog from "../../layouts/Blog.astro";
 import { FIGURES } from "./_figures";
 import { CATEGORIES, POSTS, formatDate } from "./_posts";
@@ -46,18 +47,14 @@ const used = CATEGORIES.filter((c) => rest.some((p) => p.category === c));
 }
 	</script>
 	<main id="main" class="b-index">
+		<PaperHeading title="The Zoes blog" art="writer">Guides and fair comparisons for running Claude Code, Codex and other coding agents in parallel, from the people who build Zoes.</PaperHeading>
 		<div class="s-container">
-			<header class="b-index-head">
-				<h1 class="b-index-title">The Zoes blog</h1>
-				<p class="s-lede">Guides and fair comparisons for running Claude Code, Codex and other coding agents in parallel, from the people who build Zoes.</p>
-			</header>
 			<a class="b-feature" href={`/blog/${latest.slug}`}>
-				{figure && <div class="b-stage"><Fragment set:html={figure.html} /></div>}
+				{figure && <div class="b-stage z-example"><Fragment set:html={figure.html} /></div>}
 				<div class="b-feature-text">
-					<span class="b-feature-label">Latest</span>
+					<span class="b-meta"><span class="b-feature-label">Latest</span><span class="b-cat">{latest.category}</span><time datetime={latest.date}>{formatDate(latest.date)}</time><span>{latest.minutes} min read</span></span>
 					<h2 class="b-feature-title">{latest.title}</h2>
 					<p class="b-feature-blurb">{latest.blurb}</p>
-					<span class="b-meta"><span class="b-cat">{latest.category}</span><time datetime={latest.date}>{formatDate(latest.date)}</time><span>{latest.minutes} min read</span></span>
 					<span class="b-more">Read the post <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
 				</div>
 			</a>
@@ -77,6 +74,7 @@ const used = CATEGORIES.filter((c) => rest.some((p) => p.category === c));
 				{rest.map((p) => (
 					<li data-post data-cat={p.category} data-text={[p.title, p.blurb, p.category, ...p.tags].join(" ").toLowerCase()}>
 						<a class="b-card" href={`/blog/${p.slug}`}>
+							<img loading="lazy" src={`/blog/art/${p.thumbnail}.webp`} width="504" height="248" alt="">
 							<span class="b-meta"><span class="b-cat">{p.category}</span><time datetime={p.date}>{formatDate(p.date)}</time></span>
 							<h3 class="b-card-title">{p.title}</h3>
 							<p class="b-card-blurb">{p.blurb}</p>
