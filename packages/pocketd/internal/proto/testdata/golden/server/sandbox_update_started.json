@@ -1,0 +1,24 @@
+{
+  "type": "sandbox.update",
+  "sandbox": {
+    "requestId": "r1",
+    "state": "started",
+    "hostId": "zoes-1",
+    "machine": "zoes-1",
+    "agentId": "zoes-1/a1",
+    "project": "/Users/me/code/zoes",
+    "folder": "/home/me/code/zoes",
+    "worktree": "/home/me/.zoes/worktrees/zoes/fix-login",
+    "branch": "fix-login",
+    "provider": "claude",
+    "prompt": "Fix the login",
+    "vcpus": 4,
+    "memMiB": 8192,
+    "hourly": 0.034,
+    "since": 1766000000000,
+    "work": {
+      "files": 2,
+      "commits": 1
+    }
+  }
+}

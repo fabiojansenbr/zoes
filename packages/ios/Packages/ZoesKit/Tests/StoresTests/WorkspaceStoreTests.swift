@@ -225,10 +225,11 @@ struct WorkspaceStoreTests {
         #expect(WorkspaceStore.unpushedCommits(refused) == 2)
         #expect(WorkspaceStore.unpushedCommits(DaemonError.server(ServerError(message: "x", code: .gitFailed))) == nil)
         #expect(WorkspaceStore.unpushedCommits(DaemonError.timedOut) == nil)
-        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: true, force: false) == .worktreeDelete(.init(path: "/w", deleteBranch: true)))
-        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: true, force: true)
-            == .worktreeDelete(.init(path: "/w", deleteBranch: true, force: true)))
-        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: false, force: false) == .worktreeDelete(.init(path: "/w")))
+        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: true, branch: "fix", force: false)
+            == .worktreeDelete(.init(path: "/w", deleteBranch: true, branch: "fix")), "pocketd keeps the branch if the worktree has left it")
+        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: true, branch: "fix", force: true)
+            == .worktreeDelete(.init(path: "/w", deleteBranch: true, force: true, branch: "fix")))
+        #expect(WorkspaceStore.deletion(path: "/w", deleteBranch: false, branch: "fix", force: false) == .worktreeDelete(.init(path: "/w")))
     }
 
     @Test("a new Local a launch couldn't make leaves the list, and blank Local names change nothing")

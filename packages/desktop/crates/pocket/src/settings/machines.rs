@@ -33,7 +33,6 @@ pub(super) enum Glyph {
     Working,
     Needs,
     Failed,
-    /// A Boat machine asleep.
     Idle,
 }
 
@@ -309,12 +308,6 @@ pub(super) fn panel(here: Vec<Div>, others: Vec<Div>) -> Div {
     surface().children(here).child(group_head("Other machines")).children(empty).children(others)
 }
 
-/// A table of its own under the machines table, for one provider's machines.
-pub(super) fn provider_panel(rows: Vec<Div>, empty: &'static str) -> Div {
-    let empty = rows.is_empty().then(|| empty_note(empty));
-    surface().children(empty).children(rows)
-}
-
 type Pick = Box<dyn Fn(&mut Settings, &mut Context<Settings>)>;
 
 /// One of a ⋯ menu's rows.
@@ -369,7 +362,7 @@ pub(super) fn more(i: usize, owner: String, name: &str, items: Vec<Item>, s: &Se
             .into_iter()
             .enumerate()
             .flat_map(|(n, item)| {
-                let rule = item.danger.then(|| div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(SEPARATOR).into_any_element());
+                let rule = (item.danger && n > 0).then(|| div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(SEPARATOR).into_any_element());
                 let on = item.on;
                 let row = div()
                     .id(("machine-menu-row", i * 16 + n))
@@ -481,8 +474,7 @@ impl Settings {
             .into_any_element()
     }
 
-    /// The Machines page: the table, Boat's group in it while pocketd makes Boat machines, then the picked machine's
-    /// readings.
+    /// The Machines page: the table, then the picked machine's readings.
     pub(super) fn machines_page(&mut self, cx: &mut Context<Self>) -> Div {
         let table = self.machines_table(cx).mt(px(16.));
         div()

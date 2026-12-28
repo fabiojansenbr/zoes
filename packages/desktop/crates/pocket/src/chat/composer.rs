@@ -10,6 +10,7 @@ pub(crate) mod host_chip;
 pub(crate) mod model_pill;
 pub(crate) mod prompt_box;
 pub(crate) mod queue;
+mod sandbox_chip;
 pub(crate) mod send_button;
 pub(crate) mod suggest;
 mod switch_agent;
@@ -197,6 +198,7 @@ pub(crate) enum ChatBoxEvent {
     Drop { agent: String, paths: ExternalPaths },
     Move { agent: String, to: host_chip::Move },
     Machine { host: String, action: crate::machine_notice::Action },
+    Sandbox(crate::sandbox::Act),
 }
 
 impl EventEmitter<ChatBoxEvent> for ComposerState {}
@@ -458,6 +460,8 @@ pub(crate) struct Frame {
     project: Option<String>,
     branch: Option<Div>,
     host: Option<host_chip::HostChip>,
+    sandbox: Option<sandbox_chip::SandboxChip>,
+    sandbox_tray: Option<crate::sandbox::tray::Tray>,
     moving: Option<agents::moves::Move>,
     move_tray: Option<Div>,
     settled: Option<String>,
@@ -485,6 +489,8 @@ impl ComposerState {
             project,
             branch,
             host,
+            sandbox,
+            sandbox_tray,
             settled,
             offline,
             moving,
@@ -567,6 +573,14 @@ impl ComposerState {
                 None => chip,
             }
         });
+        let host = sandbox.map(|s| self.sandbox_chip(&s, window, cx)).or(host);
+        let sandbox_tray = sandbox_tray.map(|t| {
+            let this = cx.entity().downgrade();
+            let on = move |act: &crate::sandbox::Act, _: &mut Window, cx: &mut App| {
+                this.update(cx, |_, cx| cx.emit(ChatBoxEvent::Sandbox(act.clone()))).ok();
+            };
+            crate::sandbox::tray::view(&t, false, |_, _, _| {}, on)
+        });
         let hint = hint(mode, busy, stopping);
         let in_well = prompting && (project.is_some() || branch.is_some() || host.is_some() || chip.is_some());
         let account = chip.map(|chip| self.account_chip(&chip, in_well, cx));
@@ -606,7 +620,8 @@ impl ComposerState {
             .children(background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), round_top(t))))
             .children(tray.map(|t| fade_in(id(format!("chat-queue:{terminal}")), round_top(t))))
             .children(context.map(&mut round_top))
-            .children(move_tray.map(round_top))
+            .children(move_tray.map(&mut round_top))
+            .children(sandbox_tray.map(round_top))
             .child(body)
             .children(footer)
             .children(machine_note)
@@ -783,6 +798,7 @@ impl Desktop {
             ChatBoxEvent::Account(ask) => self.on_account_ask(ask, window, cx),
             ChatBoxEvent::Move { agent, to } => self.on_move(agent, to, window, cx),
             ChatBoxEvent::Machine { host, action } => self.machine_action(host, *action, window, cx),
+            ChatBoxEvent::Sandbox(act) => self.on_sandbox_act(act, window, cx),
             ChatBoxEvent::RefreshContext(agent) => self.refresh_context(agent, cx),
             ChatBoxEvent::Model(ev) => self.on_model(ev, window, cx),
             ChatBoxEvent::Press { terminal, action } => self.chat_press(terminal, *action, window, cx),
@@ -1222,7 +1238,7 @@ impl Desktop {
         let open = composer.read(cx).account_open(&agent.id);
         let chip = (mode != Mode::ViewOnly && !self.chats.sidechat.is(&agent.id)).then(|| self.chat_account_chip(agent, open)).flatten();
         let notice = self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone());
-        let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string())).or_else(|| self.asleep_said(&agent.id));
+        let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string()));
         let reduce_motion = cx.reduce_motion();
         let side = self.chats.sidechat.is(&agent.id);
         let project = (!side).then(|| self.agent_project(agent, &agent.cwd, &self.projects(cx)).map(|p| self.repo_name(p))).flatten();
@@ -1238,6 +1254,9 @@ impl Desktop {
                 )),
             )
         });
+        let shown = mode != Mode::ViewOnly && !side;
+        let sandbox = shown.then(|| self.chat_sandbox_chip(agent)).flatten();
+        let sandbox_tray = self.sandbox_of(&agent.id).filter(|_| shown).and_then(|s| self.sandbox_tray(s, true));
         let frame = Frame {
             terminal: terminal.to_string(),
             agent: agent.clone(),
@@ -1256,7 +1275,9 @@ impl Desktop {
             said,
             project,
             branch,
-            host: ((mode != Mode::ViewOnly || mark.is_some()) && !side).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            host: ((mode != Mode::ViewOnly || mark.is_some()) && !side && sandbox.is_none()).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            sandbox,
+            sandbox_tray,
             offline: self.offline_note(hosts::split(&agent.cwd).0),
             moving: self.move_of(&agent.id).cloned(),
             move_tray: self.move_panel(&agent.id, cx),

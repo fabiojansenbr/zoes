@@ -6,6 +6,7 @@
       "id": "p1a2b3c4d5e6f7a8",
       "path": "/Users/me/dev/pocket",
       "name": "pocket",
+      "repo": "https://github.com/me/pocket",
       "worktrees": [
         {
           "name": "pocket",

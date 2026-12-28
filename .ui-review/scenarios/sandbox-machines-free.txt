@@ -1,0 +1,17 @@
+# New Instabox machine on the Free plan: Linux only, and none at all while the account has its one.
+fixture sessions
+env FIXTURE_SANDBOX=on FIXTURE_SANDBOX_FREE=1
+key cmd-n
+wait 1200
+hand-click #form-machine
+wait 500
+shot menu
+hand-click #machine-instabox-new
+wait 500
+shot dialog
+click #machine-make
+wait 1200
+shot made
+hand-click #form-machine
+wait 500
+shot has-one

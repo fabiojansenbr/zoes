@@ -58,7 +58,11 @@ pub(super) fn tiled_row(tile: impl IntoElement, title: impl IntoElement, line: i
 }
 
 pub(super) fn icon_tile(name: &str) -> Div {
-    div().size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).bg(FILL_2).child(icon(name, 14., TEXT_2))
+    tile(icon(name, 14., TEXT_2))
+}
+
+pub(super) fn tile(mark: impl IntoElement) -> Div {
+    div().size(px(28.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).bg(FILL_2).child(mark)
 }
 
 /// A status dot before its words.

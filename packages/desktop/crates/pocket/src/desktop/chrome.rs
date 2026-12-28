@@ -62,8 +62,8 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
-    Boat,
     AddTo,
+    NewMachine,
     /// The preview of an HTML page the agent left.
     Preview,
     /// A file linked in chat, with the focus to restore on dismissal.
@@ -134,11 +134,10 @@ pub enum Confirm {
         name: String,
         uninstall: bool,
     },
-    /// Removing a Boat machine deletes its sandbox and what's on it.
-    DeleteBoatHost {
-        id: String,
-        name: String,
-    },
+    /// The session this start made on a shared machine, which goes too when it is the last there.
+    CloseSandbox(String),
+    /// An Instabox machine no session is on, by name.
+    DeleteMachine(String),
     /// Windows' pocketd restarts to update, closing its terminals.
     UpdateHost {
         id: String,
@@ -178,6 +177,7 @@ pub enum RowMenu {
     Tree {
         project: String,
         tree: String,
+        sandbox: bool,
     },
     /// The project's own Local, by its main worktree's path, or one the user added, by its id.
     Local {

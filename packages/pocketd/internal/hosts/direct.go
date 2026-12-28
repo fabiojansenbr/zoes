@@ -17,7 +17,7 @@ func (m *Manager) DirectDestination(ctx context.Context, id string) (*proto.Dire
 			host = h.Host
 		}
 	}
-	if host.ID == "" || host.Windows || host.Boat != "" {
+	if host.ID == "" || host.Windows || host.Sandbox != (Sandbox{}) {
 		return nil, errors.New("Direct links need an SSH host")
 	}
 	args := []string{"-G"}

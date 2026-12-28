@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strings"
 	"time"
 
 	"pocketd/internal/agent"
@@ -120,7 +121,7 @@ func (e *Engine) settleChild(c TurnChange) {
 	case c.Failed:
 		p.Status, p.Error = TaskFailed, c.Error
 	}
-	if c.To == "closed" || c.Failed {
+	if c.To == "closed" || c.Failed && c.Error != "" {
 		p.Summary = e.store.LatestReply(c.Session)
 		e.settleTask(t, p)
 		return
@@ -132,6 +133,10 @@ func (e *Engine) settleChild(c TurnChange) {
 		// The child can go idle before its interrupted result reaches the timeline.
 		e.awaitTurnEnd(c.Session, c.Turn)
 		p.Summary, p.Turn = e.store.reply(c.Session, c.Turn), c.Turn
+		if c.Failed {
+			// An agent can say a turn failed before it says why.
+			p.Error = e.store.turnError(c.Session, c.Turn)
+		}
 		if e.PR != nil && t.Isolation == "worktree" && t.Environment == "" {
 			p.PR = e.PR(c.Session)
 		}
@@ -140,6 +145,11 @@ func (e *Engine) settleChild(c TurnChange) {
 }
 
 func (e *Engine) settleTask(t Delegation, p TaskPayload) {
+	// A child's end can be heard twice, from its turn and as its launch returns.
+	if _, twice := e.settling.LoadOrStore(t.TaskID, true); twice {
+		return
+	}
+	defer e.settling.Delete(t.TaskID)
 	if e.Diff != nil && t.Isolation == "worktree" && t.Environment == "" {
 		p.Diff = e.Diff(t.ChildID)
 	}
@@ -147,7 +157,10 @@ func (e *Engine) settleTask(t Delegation, p TaskPayload) {
 		branch, err := e.FinishTask(e.ctx, t)
 		p.ResultBranch = branch
 		if err != nil {
-			p.Status, p.Error = TaskFailed, err.Error()
+			if p.Status != TaskFailed || p.Error == "" {
+				p.Error = err.Error()
+			}
+			p.Status = TaskFailed
 		}
 	}
 	e.dispatch(NewCommand("", CmdDelegateSettle, t.ParentID, p))
@@ -315,6 +328,16 @@ func (s *Store) reply(session string, turn int64) string {
 	var text string
 	s.db.QueryRow(`SELECT text FROM items WHERE session_id = ? AND kind = 'assistant' AND parent_tool = '' AND seq > ? AND seq < ? ORDER BY seq DESC LIMIT 1`, session, after, until).Scan(&text)
 	return text
+}
+
+// turnError is the first line of the error in the result that ended the session's turn.
+func (s *Store) turnError(session string, turn int64) string {
+	_, before := s.turn(session, turn)
+	var text string
+	s.db.QueryRow(`SELECT COALESCE(json_extract(body, '$.error'), '') FROM items
+		WHERE session_id = ? AND kind = 'result' AND parent_tool = '' ORDER BY seq LIMIT 1 OFFSET ?`, session, before).Scan(&text)
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return line
 }
 
 func (e *Engine) dispatch(cmd Command) {

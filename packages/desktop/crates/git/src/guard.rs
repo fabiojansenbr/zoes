@@ -289,7 +289,8 @@ mod tests {
 
     #[test]
     fn the_folder_is_the_cwd_moved_by_each_dash_c() {
-        assert_eq!(dir_of("/a", &["-C", "b", "-c", "x=y", "-C", "c"]), "/a/b/c");
+        let moved: std::path::PathBuf = ["/a", "b", "c"].iter().collect();
+        assert_eq!(dir_of("/a", &["-C", "b", "-c", "x=y", "-C", "c"]), moved.to_str().unwrap());
         assert_eq!(dir_of("/a", &["-C", "/z"]), "/z");
         assert_eq!(dir_of("", &["-C", "/r"]), "/r");
     }

@@ -239,9 +239,12 @@ impl Desktop {
         if let Some(host) = host_providers {
             self.host_agents_found(host);
         }
-        // The hello's caps say whether pocketd makes Boat machines, so this waits for them.
+        // The hello's caps say whether pocketd makes sandboxes, so this waits for them.
         if connected && host.is_none() {
-            self.boat_status();
+            for request in self.fleet.sandboxes.state.reconnected() {
+                self.retry_sandbox(&request);
+            }
+            self.sandbox_status();
         }
         if let (Some(before), Some(project)) = (&listed, &self.project)
             && turn_changed(before, &self.agents.list, |cwd| self.project_of(cwd, &self.projects(cx)) == Some(project))
@@ -306,6 +309,7 @@ impl Desktop {
         }
         self.activity_changed(cx);
         self.sync_alerts(cx);
+        self.follow_pushes();
         if !self.capturing {
             self.alerts.badge.show(&self.agents.list, self.store.notifications.badge, &quiet_done(&self.agents));
             self.chime(connected, cx);
@@ -318,7 +322,7 @@ impl Desktop {
         match ev {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
-            Event::Boat(reply) => self.on_boat(reply, window, cx),
+            Event::Sandbox(reply) => self.on_sandbox(reply, window, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }

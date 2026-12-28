@@ -82,7 +82,8 @@ pub(super) fn markdown_pane(md: &Entity<TextViewState>, diagrams: &Entity<Diagra
         Some(dir) => text.image_base(dir),
         None => text,
     };
-    frame().bg(MD_PAGE).child(
+    // Text shows its own text cursor, but the few points between two list items would flash an arrow as the pointer crosses them.
+    frame().bg(MD_PAGE).cursor_text().child(
         text.markdown_extensions(extensions(diagrams))
             .shared_code_block_highlighter(code_highlighter())
             .selectable(true)

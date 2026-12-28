@@ -149,6 +149,26 @@ jobs:
           mbx clippy -p web --features cef --all-targets -- -D warnings
           mbx test -p web --features cef --no-run
 
+  # Only the built lib: the desktop itself builds cold on Windows, as its cache wouldn't fit in GitHub's 10 GB.
+  ghostty-windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Runs even when Ghostty is cached, so main keeps the Zig download that ci.yml restores.
+      - uses: ./.github/actions/setup-zig
+
+      # Key and path must match ci.yml's desktop-windows.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/ghostty/zig-out-windows-amd64
+          key: ghostty-windows-amd64-${{ hashFiles('scripts/build-ghostty.sh') }}
+
+      - name: Ghostty
+        shell: bash
+        run: scripts/build-ghostty.sh windows-amd64
+
   # Every push saves about 2 GB of incremental state and only the newest is ever restored. Left alone, the old ones
   # would push the other caches out of GitHub's 10 GB.
   prune:

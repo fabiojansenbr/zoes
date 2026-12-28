@@ -68,7 +68,7 @@ pub(crate) fn reach(space: &Space, link: Option<&Link>) -> Reach {
 
 impl Desktop {
     pub(crate) fn space_order(&self) -> Vec<Space> {
-        order(arranged(self.fleet.hosts.list.iter().filter(|h| h.boat.is_none()).map(|h| h.id.as_str()), &self.store.host_order))
+        order(arranged(self.fleet.hosts.list.iter().filter(|h| h.sandbox.is_none()).map(|h| h.id.as_str()), &self.store.host_order))
     }
 
     /// `space`'s name: This Mac, or the host's.

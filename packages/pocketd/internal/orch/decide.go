@@ -225,11 +225,6 @@ type (
 
 // decide is pure: it reads st and cmd and returns what the command does.
 func decide(st State, cmd Command) (Decision, error) {
-	if cmd.AccessCeiling != "" && st.Session != nil && Broader(st.Session.Access, cmd.AccessCeiling) {
-		parent := *st.Session
-		parent.Access = cmd.AccessCeiling
-		st.Session = &parent
-	}
 	ids := idSeq{base: cmd.ID}
 	switch cmd.Kind {
 	case CmdMessageSend:
@@ -303,7 +298,7 @@ func decide(st State, cmd Command) (Decision, error) {
 			return Decision{}, err
 		}
 		if st.Session != nil {
-			access, stepped, err := Access(st.Session.Access, st.Target)
+			access, stepped, _, err := accessOnMachine(st.Session.Access, cmd.AccessCeiling, st.Target)
 			if err != nil {
 				return Decision{}, err
 			}
@@ -810,6 +805,17 @@ func Access(parent string, target AgentInfo) (access, steppedDown string, err er
 	return best, best, nil
 }
 
+func accessOnMachine(parent, ceiling string, target AgentInfo) (access, steppedDown string, byMachine bool, err error) {
+	access, steppedDown, err = Access(parent, target)
+	if err != nil || ceiling == "" || !Broader(access, ceiling) {
+		return access, steppedDown, false, err
+	}
+	if access, _, err = Access(ceiling, target); err != nil {
+		return "", "", false, refuse(CodeForbidden, "That machine gives tasks at most "+ceiling+" access (Settings › Machines › Highest access for their tasks), and that agent needs more")
+	}
+	return access, access, true, nil
+}
+
 func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, error) {
 	if err := live(st); err != nil {
 		return Decision{}, err
@@ -833,7 +839,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if parent.Depth+1 > st.Limits.Depth {
 		return Decision{}, refuse(CodeDepthExceeded, fmt.Sprintf("Delegation goes at most %d levels below a session you opened", st.Limits.Depth))
 	}
-	access, stepped, err := Access(parent.Access, st.Target)
+	access, stepped, byMachine, err := accessOnMachine(parent.Access, cmd.AccessCeiling, st.Target)
 	if err != nil {
 		return Decision{}, err
 	}
@@ -867,7 +873,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 		title = firstWords(p.Brief, 8)
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
-		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, CompletionWake: wake, Delivery: DeliverNone,
+		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, SteppedDownByMachine: byMachine, CompletionWake: wake, Delivery: DeliverNone,
 		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), RequiresOS: p.RequiresOS, CreatedAt: st.Now}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
@@ -930,9 +936,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			return Decision{Lineage: lineage, Effects: []Effect{effect(p.ChildID, EffClose, nil)}}, nil
 		}
 		t.ChildID, t.Status = p.ChildID, TaskWorking
-		if p.Access != "" {
-			t.Access = p.Access
-		}
+		t.takeLaunchAccess(p.Access, st.Parent)
 		if p.MachineName != "" {
 			t.Environment, t.MachineName = p.Environment, p.MachineName
 		}
@@ -956,9 +960,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		if p.MachineName != "" {
 			t.Environment, t.MachineName = p.Environment, p.MachineName
 		}
-		if p.Access != "" {
-			t.Access = p.Access
-		}
+		t.takeLaunchAccess(p.Access, st.Parent)
 		t.ResultBranch, t.Diff = p.ResultBranch, p.Diff
 		return settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
 	case CmdDelegateFollow:

@@ -44,10 +44,20 @@ public enum SessionsGallery {
             scene("d2.14") { home($0, scope: .threads) },
             scene("d2.15") { host in
                 let view = HomeView(host: host, mac: Sample.mac, open: { _ in })
-                let ferry = host.homeList().sections[0]
+                let ferry = HomeProject.merge(view.sources)[0].checkouts[0]
                 return home(host, scope: .project(HomeSample.ferry)).overlay(alignment: .topTrailing) {
                     MenuCard([MenuSection(items: view.projectChoices(ferry).map(\.item)), MenuSection(items: view.treesChoices(ferry).map(\.item))], width: 260)
                         .padding(.top, 160).padding(.trailing, Space.l)
+                }
+            },
+            scene("home-all-machines", height: 1205) { allMachines($0) },
+            scene("home-all-machines-projects") { host in
+                let view = HomeView(host: host, mac: host.mac, open: { _ in }, machines: [host, HomeSample.studio()])
+                return allMachines(host).overlay(alignment: .topTrailing) {
+                    MenuCard([MenuSection(items: view.scopeChoices(view.sources).map { choice in
+                        MenuItem(choice.name, hint: choice.detail, checked: choice.scope == .all) {}
+                    })], width: 260)
+                        .padding(.top, 100).padding(.trailing, Space.l)
                 }
             },
             scene("trees") { phone(TreesView(host: $0, mac: Sample.mac, project: HomeSample.ferry, open: { _ in })) },
@@ -71,6 +81,14 @@ public enum SessionsGallery {
 
     @MainActor static func home(_ host: HostModel, scope: Scope = .all, query: String = "", saved: Bool = false) -> some View {
         phone(HomeView(host: host, mac: Sample.mac, open: { _ in }, scope: scope, query: query, showsSaved: saved)).environment(\.macSwitch, sampleMacs)
+    }
+
+    @MainActor static func allMachines(_ host: HostModel) -> some View {
+        let grouped = UserDefaults(suiteName: "zoes-gallery")!
+        grouped.set(HomeGrouping.project.rawValue, forKey: "sessions.grouping")
+        return phone(HomeView(host: host, mac: host.mac, open: { _ in }, showsSaved: true, machines: [host, HomeSample.studio()]))
+            .defaultAppStorage(grouped)
+            .environment(\.macSwitch, MacSwitch(othersWaiting: false, macs: [], allMachines: true, selectAll: {}, select: { _ in }, pair: {}))
     }
 
     /// The design's three Macs (2.4), the first one's.

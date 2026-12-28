@@ -1,4 +1,4 @@
-use crate::caps::{BOAT_CAP, CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
+use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP, SANDBOX_CAP};
 use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
@@ -90,7 +90,7 @@ pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
         caps.push(CLOUD_CAP);
     }
     if peer == Peer::ThisMac {
-        caps.push(BOAT_CAP);
+        caps.push(SANDBOX_CAP);
     }
     if peer == Peer::Cloud {
         caps.push(crate::workspace::TERMINAL_CAP);
@@ -283,7 +283,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| crate::ports::decode(&f.kind, &raw))
             .or_else(|| crate::sim::decode(&f.kind, &raw))
             .or_else(|| crate::setup::decode(&f.kind, &raw))
-            .or_else(|| crate::boat::decode(&f.kind, &raw))
+            .or_else(|| crate::sandbox::decode(&f.kind, &raw))
             .or_else(|| hosts::decode(&f.kind, &raw))
             .or_else(|| cloud::decode(&f.kind, &raw))
             .or_else(|| delegation_event(&f.kind, &raw))
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn browser_requests_come_from_this_mac_and_hosts_and_require_an_in_app_browser() {
         let mut local = CAPS.to_vec();
-        local.extend(["cloud.v1", "boat.v1"]);
+        local.extend(["cloud.v1", "sandbox.v1"]);
         if cfg!(any(feature = "browser", target_os = "windows", target_os = "macos")) {
             local.push("browser.v1");
         }
@@ -570,8 +570,8 @@ mod tests {
     }
 
     #[test]
-    fn only_this_macs_pocketd_is_asked_for_the_boat_account() {
-        let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == BOAT_CAP);
+    fn only_this_macs_pocketd_is_asked_for_sandboxes() {
+        let speaks = |peer| hello(None, peer)["caps"].as_array().unwrap().iter().any(|c| c == SANDBOX_CAP);
         assert!(speaks(Peer::ThisMac));
         assert!(!speaks(Peer::Host));
         assert!(!speaks(Peer::Cloud));

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestBoatCopiesOnlyItsCopySetAndNeverOverwritesOrFollowsEscapingLinks(t *testing.T) {
+func TestASandboxCopiesOnlyItsCopySetAndNeverOverwritesOrFollowsEscapingLinks(t *testing.T) {
 	src, from, dst, project := repos(t)
 	write(t, from+"/.env", "KEY=1")
 	write(t, from+"/.env.local", "KEY=2")
@@ -33,7 +33,7 @@ func TestBoatCopiesOnlyItsCopySetAndNeverOverwritesOrFollowsEscapingLinks(t *tes
 		t.Fatal("overwritten")
 	}
 }
-func TestARefusedBoatCloneUsesTheWholeBranchHistory(t *testing.T) {
+func TestARefusedSandboxCloneUsesTheWholeBranchHistory(t *testing.T) {
 	src, from, dst, _ := repos(t)
 	into := dst.Home + "/code/fresh"
 	cloned, err := CloneProject(src, from, dst, "/missing/origin.git", into, "feat", "s1", false)
@@ -69,7 +69,7 @@ func TestTheReposSetupRunsInTheWorktreeAndFailureShowsItsOutput(t *testing.T) {
 	}
 }
 
-func TestABoatWithoutAnOriginStillGetsTheWholeHistory(t *testing.T) {
+func TestASandboxWithoutAnOriginStillGetsTheWholeHistory(t *testing.T) {
 	src, from, dst, _ := repos(t)
 	git(t, from, "remote", "remove", "origin")
 	into := dst.Home + "/fresh"
@@ -81,7 +81,7 @@ func TestABoatWithoutAnOriginStillGetsTheWholeHistory(t *testing.T) {
 		t.Fatal("history differs")
 	}
 }
-func TestBoatUsesLegacySetupOnlyWhenTheNewConfigHasNoneOfItsFiles(t *testing.T) {
+func TestASandboxUsesLegacySetupOnlyWhenTheNewConfigHasNoneOfItsFiles(t *testing.T) {
 	home := t.TempDir()
 	h := testHost(t, home)
 	write(t, home+"/.anywhere/setup.sh", "echo legacy > old.txt\n")

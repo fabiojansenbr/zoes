@@ -60,8 +60,8 @@ pub(super) fn auto_id() -> String {
     format!("{AUTO}{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-pub(super) fn boat_id() -> String {
-    format!("{}{}", crate::boat::BOAT, NEXT.fetch_add(1, Ordering::Relaxed))
+pub(super) fn sandbox_id() -> String {
+    format!("{}{}", crate::sandbox::SANDBOX, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 pub(super) fn host_id() -> String {

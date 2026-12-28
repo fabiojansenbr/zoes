@@ -11,7 +11,7 @@ pub(crate) struct HostChip {
     agent: String,
     current: String,
     machine: Machine,
-    machines: Vec<(Machine, bool)>,
+    machines: Vec<Machine>,
     working: bool,
     name: String,
 }
@@ -19,7 +19,6 @@ pub(crate) struct HostChip {
 #[derive(Clone)]
 pub(crate) enum Move {
     To(String),
-    ToBoat(String),
     Start(String, bool),
     AddHost,
 }
@@ -39,8 +38,7 @@ impl Desktop {
                     m.id = crate::handoff::THIS_MAC.into();
                 }
                 m.enabled = can_move && destinations.contains(&m.id) && m.reach == project::start::Reach::Online;
-                let boat = self.is_boat(&m.id);
-                (m, boat)
+                m
             })
             .collect();
         Some(HostChip {
@@ -59,7 +57,6 @@ impl Desktop {
             Move::Start(host, true) => self.open_handoff(agent, Some(host.clone()), window, cx),
             Move::Start(host, false) => self.begin_move(agent, host, false, None, cx),
             Move::To(host) if host != current => self.open_handoff(agent, Some(host.clone()), window, cx),
-            Move::ToBoat(host) if host != current => self.move_to_boat(agent, host, window, cx),
             Move::AddHost => self.show_hosts(window, cx),
             _ => {}
         }
@@ -106,7 +103,7 @@ impl ComposerState {
     }
 
     fn host_menu(&self, chip: &HostChip, cx: &mut Context<Self>) -> Div {
-        if let Some(target) = self.move_target.as_ref().and_then(|id| chip.machines.iter().find(|(m, _)| &m.id == id).map(|(m, _)| m)) {
+        if let Some(target) = self.move_target.as_ref().and_then(|id| chip.machines.iter().find(|m| &m.id == id)) {
             let mut rows = vec![
                 ui::menu_label(&format!("Move to {}", target.name)).into_any_element(),
                 div()
@@ -141,13 +138,13 @@ impl ComposerState {
             return self.move_popover(rows, cx);
         }
         let mut rows = vec![ui::menu_label("Move to").into_any_element()];
-        for (i, (m, boat)) in chip.machines.iter().enumerate() {
+        for (i, m) in chip.machines.iter().enumerate() {
             let current = m.id == chip.current;
             let row = if m.enabled {
                 let working = chip.working;
                 let machine = m.id.clone();
                 let agent = chip.agent.clone();
-                let to = if *boat { Move::ToBoat(m.id.clone()) } else { Move::To(m.id.clone()) };
+                let to = Move::To(m.id.clone());
                 ui::menu_pick(("chat-machine", i), m.lead(14.), &m.name, current).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     if working {
                         this.move_target = Some(machine.clone());
@@ -176,7 +173,7 @@ impl ComposerState {
         self.move_popover(rows, cx)
     }
 
-    fn move_popover(&self, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn move_popover(&self, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
         let pop = ui::pop(div().id("chat-host-menu"))
             .w(px(290.))
             .text_color(TEXT)

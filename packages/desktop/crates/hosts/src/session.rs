@@ -221,7 +221,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         Event::Workspace(_)
         | Event::Host(_)
         | Event::Cloud(_)
-        | Event::Boat(_)
+        | Event::Sandbox(_)
         | Event::Reach(_)
         | Event::PairCode { .. }
         | Event::Paired(_)

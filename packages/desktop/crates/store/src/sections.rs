@@ -77,7 +77,7 @@ pub struct Sections {
     pub lanes_folded: Vec<Lane>,
     /// Tree row keys in dragged order, by project path.
     pub trees: BTreeMap<String, Vec<String>>,
-    /// The trees a session moved to or from a Boat machine went to, by key, at the row of their project they took.
+    /// The trees a session moved to or from another machine went to, by key, at the row of their project they took.
     pub moved: BTreeMap<String, usize>,
 }
 
@@ -253,7 +253,7 @@ impl Sections {
         }
     }
 
-    /// `own` then `away`, a project's rows here and on Boat machines, each tree a moved session went to in the place
+    /// `own` then `away`, a project's rows here and on other machines, each tree a moved session went to in the place
     /// it took.
     pub fn stand_in<T>(&self, own: Vec<T>, away: Vec<T>, key: impl Fn(&T) -> &str) -> Vec<T> {
         let (mut placed, mut rows): (Vec<(usize, T)>, Vec<T>) = (Vec::new(), Vec::new());
@@ -604,11 +604,11 @@ mod tests {
     }
 
     #[test]
-    fn a_session_moved_to_boat_takes_the_place_of_the_tree_it_left() {
+    fn a_session_moved_to_a_machine_takes_the_place_of_the_tree_it_left() {
         let mut s = Sections::default();
-        assert_eq!(shown(&s, &["/p/a", "/p/b"], &["//boat/p/b"]), ["/p/a", "/p/b", "//boat/p/b"]);
-        s.move_session("/p/a", "//boat/p/a", 0);
-        assert_eq!(shown(&s, &["/p/b"], &["//boat/p/a"]), ["//boat/p/a", "/p/b"]);
+        assert_eq!(shown(&s, &["/p/a", "/p/b"], &["//box/p/b"]), ["/p/a", "/p/b", "//box/p/b"]);
+        s.move_session("/p/a", "//box/p/a", 0);
+        assert_eq!(shown(&s, &["/p/b"], &["//box/p/a"]), ["//box/p/a", "/p/b"]);
     }
 
     #[test]
@@ -625,16 +625,16 @@ mod tests {
     #[test]
     fn moving_back_to_this_mac_keeps_the_place() {
         let mut s = Sections::default();
-        s.move_session("/p/a", "//boat/p/a", 1);
-        s.move_session("//boat/p/a", "/p/a-2", 1);
+        s.move_session("/p/a", "//box/p/a", 1);
+        s.move_session("//box/p/a", "/p/a-2", 1);
         assert_eq!(shown(&s, &["/p/b", "/p/c", "/p/a-2"], &[]), ["/p/b", "/p/a-2", "/p/c"]);
     }
 
     #[test]
     fn a_place_past_the_end_puts_the_tree_last() {
         let mut s = Sections::default();
-        s.move_session("/p/a", "//boat/p/a", 5);
-        assert_eq!(shown(&s, &["/p/b"], &["//boat/p/a"]), ["/p/b", "//boat/p/a"]);
+        s.move_session("/p/a", "//box/p/a", 5);
+        assert_eq!(shown(&s, &["/p/b"], &["//box/p/a"]), ["/p/b", "//box/p/a"]);
     }
 
     #[test]

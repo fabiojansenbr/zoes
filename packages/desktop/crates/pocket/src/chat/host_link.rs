@@ -86,7 +86,7 @@ mod tests {
     use hosts::Host;
 
     fn host(id: &str, name: &str, target: Target) -> Host {
-        Host { id: id.into(), name: name.into(), target, windows: false, boat: None, socket: Default::default() }
+        Host { id: id.into(), name: name.into(), target, windows: false, sandbox: None, socket: Default::default() }
     }
 
     fn alias(name: &str) -> Target {

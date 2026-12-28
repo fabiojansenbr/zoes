@@ -339,3 +339,27 @@ func TestUnsetIsEveryLoginsKeysInProviderOrder(t *testing.T) {
 		t.Fatal(Unset)
 	}
 }
+
+func TestALoginSentToASandboxCountsAsTheBuiltInClaudeAccounts(t *testing.T) {
+	s := store(t)
+	s.ClaudeTokenFile = filepath.Join(s.Home, "claude.token")
+	signedIn := func() bool {
+		a, _ := find(s.List(none), BuiltIn)
+		return a.Provider == "claude" && a.SignedIn && !a.Expired
+	}
+	if signedIn() {
+		t.Fatal("signed in before a login was sent")
+	}
+	if err := os.WriteFile(s.ClaudeTokenFile, []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !signedIn() || s.SignedIn("claude", "another") || s.SignedIn("codex", BuiltIn) {
+		t.Fatalf("the login sent isn't the built-in Claude account's alone: %+v", s.List(none))
+	}
+	if err := os.Remove(s.ClaudeTokenFile); err != nil {
+		t.Fatal(err)
+	}
+	if signedIn() {
+		t.Fatal("still signed in once the login was taken away")
+	}
+}

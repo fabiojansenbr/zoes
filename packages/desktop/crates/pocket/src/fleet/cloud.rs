@@ -427,7 +427,7 @@ mod tests {
             name: "devbox".into(),
             target: Target::alias(target),
             windows: false,
-            boat: None,
+            sandbox: None,
             socket: String::new(),
             link: Link::Connecting,
             preview: None,

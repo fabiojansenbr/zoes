@@ -7,7 +7,7 @@ use workspace::tree::Edge;
 impl Desktop {
     /// The worktree whose panels a shortcut acts on; none behind a modal or the page of a worktree being created, while pocketd is unreachable.
     pub(super) fn panel_tree(&self, cx: &App) -> Option<String> {
-        self.session_tree(cx).filter(|_| self.overlay.is_none() && self.shown_create(cx).is_none())
+        self.session_tree(cx).filter(|_| self.overlay.is_none() && !self.making_page(cx))
     }
 
     pub(crate) fn split_right(&mut self, _: &SplitRight, _: &mut Window, cx: &mut Context<Self>) {

@@ -17,8 +17,8 @@ type Probe struct {
 }
 
 func (p Probe) Ready() bool { return p.Project != "" && len(p.Problems) == 0 }
-func (p Probe) ReadyFor(boat bool) bool {
-	if !boat {
+func (p Probe) ReadyFor(sandbox bool) bool {
+	if !sandbox {
 		return p.Ready()
 	}
 	for _, p := range p.Problems {

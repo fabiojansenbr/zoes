@@ -311,7 +311,8 @@ fn aside(b: &Block) -> bool {
     matches!(b, Block::Compacted { .. } | Block::Delivered(_))
 }
 
-fn compaction(turn: &Turn) -> bool {
+/// Whether `turn` is a compaction between replies, rather than part of one.
+pub fn compaction(turn: &Turn) -> bool {
     turn.prompt.is_none() && !turn.blocks.is_empty() && turn.blocks.iter().all(aside)
 }
 
@@ -764,6 +765,13 @@ mod tests {
 
         t.turns[0].end = Some(End::Failed { error: "failed".into(), duration_ms: 1 });
         assert_eq!(ids_of(&t), ["c#0", "c#end"]);
+    }
+
+    #[test]
+    fn a_compaction_right_after_a_prompt_is_already_part_of_its_reply() {
+        let compacted = || vec![Block::Compacted { id: "c".into(), auto: true }];
+        assert!(!compaction(&turn("u1", compacted(), None)));
+        assert!(compaction(&Turn { prompt: None, ..turn("c", compacted(), None) }));
     }
 
     #[test]

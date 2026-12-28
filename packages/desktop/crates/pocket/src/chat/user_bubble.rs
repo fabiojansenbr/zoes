@@ -20,6 +20,10 @@ use theme::*;
 
 const COLLAPSED_LINES: usize = 5;
 const LINE_HEIGHT: f32 = 22.;
+/// Between a prompt's words and its quotes.
+const PART_GAP: f32 = LINE_HEIGHT / 2.;
+/// How far up from its end a folded prompt fades.
+const FADE_HEIGHT: f32 = LINE_HEIGHT;
 pub(super) const TEXT_SIZE: f32 = 14.5;
 /// A bubble's widest, of the reading width.
 pub(super) const WIDTH: f32 = 0.78;
@@ -173,19 +177,16 @@ fn paint_pill(span: Bounds<Pixels>, line: Pixels, window: &mut Window, cx: &mut 
     window.paint_svg(glyph, "icons/book.svg".into(), None, TransformationMatrix::unit(), Hsla::from(COMMAND), cx).ok();
 }
 
-/// The lines `text` wraps to in a bubble at most `width * 0.78` wide.
-pub(super) fn lines(text: &str, width: f32, window: &Window) -> usize {
+/// The lines each part of `text` wraps to in a bubble at most `width * 0.78` wide.
+pub(super) fn part_lines(text: &str, width: f32, window: &Window) -> Vec<usize> {
     let width = width * WIDTH - 32.;
-    let parts = parts(split_attachments(text).text);
-    let rows: usize = parts
+    parts(split_attachments(text).text)
         .iter()
         .map(|p| match p {
             Part::Words(w) => text_lines(&shown(w).text, TEXT_SIZE, width, window),
             Part::Quote(q) => super::quote_card::rows(q, width, window),
         })
-        .sum();
-    let half_line_gaps = parts.len().saturating_sub(1).div_ceil(2);
-    rows + half_line_gaps
+        .collect()
 }
 
 /// The lines a prompt's `text` wraps to at `size` px in `width` px, as a bubble shows it.
@@ -203,8 +204,18 @@ pub(crate) fn text_lines(text: &str, size: f32, width: f32, window: &Window) -> 
         .map_or(1, |lines| lines.iter().map(|l| l.wrap_boundaries().len() + 1).sum())
 }
 
-pub(super) fn needs_collapse(lines: usize) -> bool {
-    lines > COLLAPSED_LINES
+/// How tall the first `limit` lines of a prompt's parts stand, with the gaps between them.
+fn height(parts: &[usize], limit: usize) -> f32 {
+    let (mut left, mut height) = (limit, 0.);
+    for (i, lines) in parts.iter().enumerate() {
+        if left == 0 {
+            break;
+        }
+        let taken = left.min(*lines);
+        height += taken as f32 * LINE_HEIGHT + if i > 0 { PART_GAP } else { 0. };
+        left -= taken;
+    }
+    height
 }
 
 /// The longest a height eases.
@@ -221,10 +232,20 @@ pub(super) fn grow(delta: f32) -> Animation {
     Animation::new(tween(delta)).with_easing(move |t| if delta > 500. { ease_in_out(t) } else { quint(t) })
 }
 
-/// A collapsible prompt's wrapped lines, and when it was last toggled if that's recent enough to still be moving.
+/// A collapsible prompt's height folded and in full, and when it was last toggled if that's recent enough to still be moving.
+#[derive(Debug, PartialEq)]
 pub(super) struct Fold {
-    pub(super) lines: usize,
-    pub(super) toggled: Option<Instant>,
+    folded: f32,
+    full: f32,
+    toggled: Option<Instant>,
+}
+
+impl Fold {
+    /// None when folding would hide under two lines, about what "Show more" takes up.
+    pub(super) fn of(parts: &[usize], toggled: Option<Instant>) -> Option<Self> {
+        let (folded, full) = (height(parts, COLLAPSED_LINES), height(parts, usize::MAX));
+        (full - folded >= 2. * LINE_HEIGHT).then_some(Self { folded, full, toggled })
+    }
 }
 
 /// Under a prompt: copy it, and when it was sent.
@@ -299,7 +320,7 @@ fn image_key(path: &str, files: &Files, here: &Path, window: &mut Window, cx: &m
 }
 
 /// A prompt, right-aligned in a wash rounded and ringed as the composer it was typed in, its images and files set apart
-/// above it; one over five lines clips to five with "Show more".
+/// above it; a long one fades out at its fifth line, over "Show more".
 /// `toggle` is set when the prompt collapses; `expanded` says which way it reads. Just after a toggle the height eases between the two.
 /// `lit` brightens its wash and ring, fading back, to show the prompt the timeline landed on.
 /// An image sent to a host shows from this Mac's copy of it in `here`, its attachments folder.
@@ -346,7 +367,7 @@ pub(super) fn bubble(
             }
         })
         .collect();
-    let content = div().flex().flex_col().gap(px(LINE_HEIGHT / 2.)).children(content);
+    let content = div().flex().flex_col().gap(px(PART_GAP)).children(content);
     let shown: Vec<String> = images.iter().map(|path| image_key(path, &pictures.files, here, window, cx)).collect();
     let (group, opens) = (SharedString::from(format!("{id}-images")), images::pictures(&shown));
     let attached = (!images.is_empty() || !files.is_empty() || !elements.is_empty()).then(|| {
@@ -367,27 +388,22 @@ pub(super) fn bubble(
             .children(files.into_iter().enumerate().map(card))
             .children(elements.into_iter().enumerate().map(element))
     });
-    let collapsed = toggle.is_some() && !expanded;
-    let clipped = LINE_HEIGHT * (COLLAPSED_LINES + 1) as f32;
-    let full = toggle.as_ref().map_or(0., |(fold, _)| fold.lines as f32 * LINE_HEIGHT);
-    let delta = full - clipped;
-    let moving = toggle.as_ref().and_then(|(fold, _)| fold.toggled).is_some_and(|at| at.elapsed() < tween(delta));
-    let body = if moving {
-        let (from, to) = if expanded { (clipped, full) } else { (full, clipped) };
-        div()
-            .overflow_hidden()
-            .child(content)
-            .with_animation(SharedString::from(format!("{id}-{expanded}")), grow(delta), move |d, t| d.h(px(from + (to - from) * t)))
-            .into_any_element()
-    } else if collapsed {
-        div()
-            .flex()
-            .flex_col()
-            .child(div().h(px(LINE_HEIGHT * COLLAPSED_LINES as f32)).overflow_hidden().child(content))
-            .child(div().h(px(LINE_HEIGHT)).child("..."))
-            .into_any_element()
-    } else {
-        div().whitespace_normal().child(content).into_any_element()
+    let body = match &toggle {
+        Some((Fold { folded, full, toggled }, _)) => {
+            let (folded, delta) = (*folded, full - folded);
+            let clip = move |d: Div, open: f32| d.h(px(folded + delta * open)).overflow_hidden().fade_bottom(px(FADE_HEIGHT * (1. - open)));
+            if toggled.is_some_and(|at| at.elapsed() < tween(delta)) {
+                div()
+                    .child(content)
+                    .with_animation(SharedString::from(format!("{id}-{expanded}")), grow(delta), move |d, t| clip(d, if expanded { t } else { 1. - t }))
+                    .into_any_element()
+            } else if expanded {
+                content.into_any_element()
+            } else {
+                clip(div().child(content), 0.).into_any_element()
+            }
+        }
+        None => content.into_any_element(),
     };
     let expander = toggle.map(|(_, on_click)| {
         div().mt(px(8.)).flex().items_start().child(
@@ -452,14 +468,22 @@ pub(super) fn bubble(
 
 #[cfg(test)]
 mod tests {
-    use super::{finds_in, needs_collapse, pill_bounds, shown, shown_text, tween};
+    use super::{Fold, finds_in, pill_bounds, shown, shown_text, tween};
     use gpui_kit::{point, px};
     use std::time::Duration;
 
     #[test]
-    fn a_prompt_over_five_wrapped_lines_collapses() {
-        assert!(!needs_collapse(5));
-        assert!(needs_collapse(6));
+    fn a_prompt_folds_only_when_that_hides_two_lines_or_more() {
+        assert_eq!(Fold::of(&[6], None), None);
+        assert_eq!(Fold::of(&[7], None), Some(Fold { folded: 110., full: 154., toggled: None }));
+        assert_eq!(Fold::of(&[3, 2], None), None);
+        assert_eq!(Fold::of(&[5, 1], None), None, "a gap and one line");
+    }
+
+    #[test]
+    fn a_folded_prompt_ends_on_a_whole_line_under_the_gaps_its_quotes_leave() {
+        assert_eq!(Fold::of(&[2, 9], None), Some(Fold { folded: 121., full: 253., toggled: None }));
+        assert_eq!(Fold::of(&[3, 2, 8], None), Some(Fold { folded: 121., full: 308., toggled: None }), "no gap past the last line shown");
     }
 
     #[test]

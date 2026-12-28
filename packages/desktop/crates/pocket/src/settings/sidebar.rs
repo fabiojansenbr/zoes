@@ -7,7 +7,7 @@ use store::Store;
 use store::prefs::sidebar::{Details, InboxSort, Pages, SessionSort};
 use theme::*;
 
-const SORTS: [SessionSort; 4] = [SessionSort::Newest, SessionSort::Status, SessionSort::Activity, SessionSort::Name];
+const SORTS: [SessionSort; 5] = [SessionSort::Manual, SessionSort::Newest, SessionSort::Status, SessionSort::Activity, SessionSort::Name];
 const PAGES: [Pages; 2] = [Pages::Rail, Pages::Bottom];
 const INBOX_SORTS: [InboxSort; 3] = [InboxSort::Urgent, InboxSort::Newest, InboxSort::Oldest];
 
@@ -37,12 +37,12 @@ pub(super) const ROWS: &[Setting] = &[
         "session-sort",
         "Session list",
         "Sort sessions by",
-        &["Newest", "Status", "Last activity", "Name"],
+        &["Manual", "Newest", "Status", "Last activity", "Name"],
         Look::Dropdown,
         |s| s.sidebar.sort as usize,
         |s, i| s.sidebar.sort = SORTS[i],
     )
-    .hint("Status puts Needs you and Failed first"),
+    .hint("Manual keeps the order you drag sessions into. Status puts Needs you and Failed first"),
     Setting::custom("session-details", "Session list", "Details on each row", |d, s, cx| d.details_row(s, cx))
         .resets(details, |s, d| s.sidebar.details = d.sidebar.details),
     Setting::switch(

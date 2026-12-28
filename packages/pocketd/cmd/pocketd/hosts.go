@@ -6,14 +6,13 @@ import (
 	"database/sql"
 	"errors"
 	"log"
-	"os"
 	"slices"
 
 	"pocketd/internal/agent"
-	"pocketd/internal/boat"
 	"pocketd/internal/config"
 	"pocketd/internal/hostlink"
 	"pocketd/internal/hosts"
+	"pocketd/internal/instabox"
 	"pocketd/internal/machinepolicy"
 	"pocketd/internal/mcp"
 	"pocketd/internal/orch"
@@ -21,28 +20,17 @@ import (
 	"pocketd/internal/timeline"
 )
 
-// openHosts links the hosts saved in db until ctx ends, keeping what runs on them in mirror and reaching Boat
-// machines with boat's client; nil serves none.
-func openHosts(db *sql.DB, home string, env func() []string, name string, mirror hosts.Mirror, boat func() *boat.Client) *hosts.Manager {
+// openHosts links the hosts saved in db until ctx ends, keeping what runs on them in mirror and reaching
+// sandboxes with client's; nil serves none.
+func openHosts(db *sql.DB, home string, env func() []string, name string, mirror hosts.Mirror, client func() *instabox.Client) *hosts.Manager {
 	m, err := hosts.Open(db, hosts.Paths{Home: home, RemoteDir: config.HomeName(), LegacyDirs: config.LegacyHomeNames()}, env, versionString(), name)
 	if err != nil {
 		log.Printf("hosts: %v; serving none", err)
 		return nil
 	}
-	m.Mirror, m.Boat = mirror, boat
+	m.Mirror, m.Instabox = mirror, client
 	return m
 }
-
-// boatAPI is Boat's API, or ZOES_BOAT_API's, which tests point at a fake.
-func boatAPI() string {
-	if api := os.Getenv("ZOES_BOAT_API"); api != "" {
-		return api
-	}
-	return boat.DefaultBase
-}
-
-// boatOAuth is Boat's OAuth endpoints, or ZOES_BOAT_OAUTH's, which tests point at a fake.
-func boatOAuth() boat.OAuth { return boat.NewOAuth(os.Getenv("ZOES_BOAT_OAUTH")) }
 
 // mirror keeps the sessions this Mac started on its hosts in the orchestrator's store, as its sink keeps local ones.
 type mirror struct {
@@ -151,8 +139,8 @@ func (e environments) AddProject(ctx context.Context, id, path string) error {
 }
 
 func (e environments) Remove(id string) error {
-	if slices.ContainsFunc(e.m.List(), func(h hosts.Entry) bool { return h.ID == id && h.Boat != "" }) {
-		return &orch.Failure{Code: orch.CodeUnsupported, Message: "Unlinking a Boat machine deletes it; the user does that in Settings › Machines"}
+	if slices.ContainsFunc(e.m.List(), func(h hosts.Entry) bool { return h.ID == id && h.Sandbox != (hosts.Sandbox{}) }) {
+		return &orch.Failure{Code: orch.CodeUnsupported, Message: "Unlinking a sandbox deletes it; the user does that in its session"}
 	}
 	err := e.m.Remove(id, false)
 	if errors.Is(err, hosts.ErrUnknown) {

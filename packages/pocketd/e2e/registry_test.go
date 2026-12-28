@@ -171,3 +171,28 @@ func TestSharedSettingsAnOwnerSendsSetANewSessionsAccessAndWhereItsWorktreeGoesB
 		t.Errorf("the new worktree isn't under the root: %s", out)
 	}
 }
+
+func TestTwoMachinesGiveAPhoneTheSameRepoForTheirClonesOfOneRepository(t *testing.T) {
+	repo := func(origin string) string {
+		h := Start(t, launchReady(""))
+		gitOut(t, h.Repo, "remote", "add", "origin", origin)
+		phone := h.Paired(proto.CapWorkspace)
+		var got string
+		phone.WaitFor("a project with a repo", func(m Message) bool {
+			var list proto.ProjectList
+			if m.Type != "project.list" || json.Unmarshal([]byte(m.Raw), &list) != nil || len(list.Projects) != 1 {
+				return false
+			}
+			if strings.Contains(m.Raw, "secret") {
+				t.Errorf("the phone was sent the origin's login: %s", m.Raw)
+			}
+			got = list.Projects[0].Repo
+			return got != ""
+		})
+		return got
+	}
+	ssh, https := repo("git@github.com:me/app.git"), repo("https://me:secret@github.com/me/app")
+	if ssh != https {
+		t.Fatalf("%q and %q", ssh, https)
+	}
+}

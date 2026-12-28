@@ -369,7 +369,7 @@ func (h *Host) launchOn(ctx context.Context, e orch.Effect, p orch.LaunchPayload
 	if err != nil {
 		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: err.Error()}
 	}
-	return map[string]any{"childId": child, "targetId": child}, nil
+	return map[string]any{"childId": child, "targetId": child, "access": access}, nil
 }
 
 func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, error) {

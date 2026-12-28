@@ -56,14 +56,20 @@ pub(super) fn error(id: &str, message: String, copied: bool, on_copy: impl Fn(&C
 /// One muted line: why the agent went on by itself, or an error it went on after.
 pub(super) fn note(text: &str, error: bool) -> Div {
     let glyph = if error { icon("warning", 14., Hsla::from(FAILED_TEXT).opacity(0.8)) } else { icon("redo", 14., TEXT_4) };
-    let line = text.lines().next().unwrap_or_default().to_string();
-    div().py(px(4.)).flex().items_center().gap(px(7.)).text_size(px(13.)).text_color(TEXT_3).child(glyph).child(div().flex_1().min_w_0().truncate().child(line))
+    muted_line(glyph, text.lines().next().unwrap_or_default().to_string())
 }
 
-/// A rule either side of "Context compacted".
-pub(super) fn compacted(auto: bool) -> Div {
-    let rule = || div().flex_1().h(px(1.)).bg(SEPARATOR_STRONG);
+fn muted_line(glyph: impl IntoElement, text: String) -> Div {
+    div().py(px(4.)).flex().items_center().gap(px(7.)).text_size(px(13.)).text_color(TEXT_3).child(glyph).child(div().flex_1().min_w_0().truncate().child(text))
+}
+
+/// "Context compacted": one muted line within a reply, else a rule across the chat.
+pub(super) fn compacted(auto: bool, in_reply: bool) -> Div {
     let label = if auto { "Context compacted automatically" } else { "Context compacted" };
+    if in_reply {
+        return muted_line(icon("fold", 14., TEXT_4), label.to_string());
+    }
+    let rule = || div().flex_1().h(px(1.)).bg(SEPARATOR_STRONG);
     div()
         .py(px(14.))
         .flex()

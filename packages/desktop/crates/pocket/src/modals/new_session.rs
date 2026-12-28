@@ -2,6 +2,7 @@ pub(crate) mod machine;
 mod page;
 pub(crate) mod picker;
 mod preparing;
+pub(crate) mod sandbox;
 pub(crate) mod side;
 
 use crate::chat::composer::suggest::{Prompt, Suggest};
@@ -88,6 +89,10 @@ pub(crate) enum NewFormEvent {
     OpenFolder,
     CloneProject,
     AddHost,
+    NewMachine,
+    /// Gives up this Instabox machine, which is still in line.
+    /// This machine, by id.
+    LeaveLine(String),
     Machine(String),
     Setup(bool),
     AddTo,
@@ -97,6 +102,7 @@ pub(crate) enum NewFormEvent {
     CheckAccounts,
     CancelAgent,
     HostAction(crate::machine_notice::Action),
+    SandboxSettings,
 }
 
 impl EventEmitter<NewFormEvent> for NewForm {}
@@ -133,6 +139,10 @@ struct Draft {
     taken: HashSet<String>,
     seed: usize,
     picked_checkout: Target,
+    /// The session runs on Instabox, on a new branch or the one picked; kept for the next session.
+    sandbox: bool,
+    /// The Instabox machine picked for it, by name; None for the one pocketd picks.
+    sandbox_on: Option<agents::sandbox::Picked>,
     /// The pocketds taking Locals, this Mac's as "" and a host's by its id; in a project on any other, every session gets a Worktree, whatever was picked.
     locals_offered: HashSet<String>,
     /// The Local an earlier send made, so a retry after a failed create starts there instead of making another.
@@ -165,6 +175,8 @@ impl Default for Draft {
             taken: HashSet::new(),
             seed: 0,
             picked_checkout: Target::NewLocal,
+            sandbox: false,
+            sandbox_on: None,
             locals_offered: HashSet::from([String::new()]),
             local: None,
             repo: None,
@@ -216,7 +228,7 @@ impl Draft {
 
     /// A pull request always gets its own worktree; the checkout picked returns once it is unlinked.
     fn in_worktree(&self) -> bool {
-        self.picked_checkout == Target::Worktree || !self.locals_here() || matches!(self.source, Source::Pr(_))
+        self.sandbox || self.picked_checkout == Target::Worktree || !self.locals_here() || matches!(self.source, Source::Pr(_))
     }
 
     /// Whether the pocketd holding the project, this Mac's with none picked, takes Locals.
@@ -742,6 +754,8 @@ impl Desktop {
             NewFormEvent::OpenFolder => self.open_folder(Opener::NewSession, window, cx),
             NewFormEvent::CloneProject => self.clone_project(window, cx),
             NewFormEvent::AddHost => self.add_host_from_sidebar(window, cx),
+            NewFormEvent::NewMachine => self.open_new_machine(window, cx),
+            NewFormEvent::LeaveLine(machine) => _ = self.outbox.local.sandbox_machine_leave(machine),
             NewFormEvent::Machine(machine) => self.pick_machine(machine.clone(), window, cx),
             NewFormEvent::Setup(copy) => self.setup_project(*copy, window, cx),
             NewFormEvent::AddTo => self.open_add_to(window, cx),
@@ -753,6 +767,7 @@ impl Desktop {
                 let host = self.new_form.read(cx).machine.clone();
                 self.machine_action(&host, *action, window, cx);
             }
+            NewFormEvent::SandboxSettings => self.show_sandbox_settings(window, cx),
             NewFormEvent::CancelAgent => {
                 let host = Some(self.new_form.read(cx).machine.clone()).filter(|m| !m.is_empty());
                 let provider = self.new_form_pick(cx).provider;
@@ -771,6 +786,8 @@ impl Desktop {
     pub fn reset_new_form(&mut self, prompt: Option<String>, worktree: bool, window: &mut Window, cx: &mut Context<Self>) {
         let worktree = worktree || self.store.agents.new_worktree;
         let locals = self.agents.locals_offered_by();
+        let machines = &self.fleet.sandboxes.state.machines;
+        self.new_form.update(cx, |f, _| _ = f.draft.sandbox_on.take_if(|m| machines.get(&m.id).is_none()));
         let (keep_project, none, repo) = self.new_form.update(cx, |f, cx| f.reopen(prompt, worktree, locals, window, cx));
         match reopen_project(keep_project, none, repo, self.project.clone()) {
             ReopenProject::Keep => {}
@@ -875,6 +892,9 @@ impl Desktop {
     }
 
     fn session_ready(&self, cx: &App) -> bool {
+        if let Some(sandbox) = self.new_sandbox_side(cx).filter(|s| s.on) {
+            return self.new_form.read(cx).ready() && sandbox.blocker.is_none();
+        }
         self.new_form.read(cx).ready()
             && self.draft_blocker(cx).is_none()
             && self.draft_preparation(cx).is_none_or(|p| matches!(p.phase, agents::setup::Phase::Ready(_)))
@@ -896,7 +916,8 @@ impl Desktop {
         if !self.new_form.read(cx).tickets.is_empty() {
             return self.start_form_tickets(window, cx);
         }
-        if self.new_form.read(cx).draft.scratch {
+        let sandbox = self.new_sandbox_side(cx).is_some_and(|s| s.on);
+        if self.new_form.read(cx).draft.scratch && !sandbox {
             return self.start_in_scratch(window, cx);
         }
         let Some(project) = self.new_form.read(cx).draft.repo.clone() else { return };
@@ -943,6 +964,12 @@ impl Desktop {
             self.store.collapsed.remove(&project);
         }
         self.store.save();
+        if sandbox {
+            let on = self.new_form.read(cx).draft.sandbox_on.clone();
+            self.start_sandbox(spec, on, cx);
+            self.clear_new_form(window, cx);
+            return self.leave_new_session(window, cx);
+        }
         let Some(request) = self.send_create(spec.clone(), cx) else { return cx.notify() };
         let create = match local {
             Some(local) => self.create_in_place(request, local, spec),
@@ -1188,6 +1215,7 @@ impl Desktop {
             f.prompt.update(cx, |s, cx| s.set_value(prompt, window, cx));
             f.composer.update(cx, |c, _| c.draft.choose(Some(project.clone()), pick));
             f.detached_plan = Some(plan);
+            f.draft.sandbox = false;
             f.draft.pick_checkout(if local { Target::NewLocal } else { Target::Worktree });
             if let Some(base) = base {
                 if let Some(position) = f.draft.branches.iter().position(|(branch, _)| *branch == base) {
@@ -1229,6 +1257,7 @@ impl Desktop {
     pub(crate) fn reopen_new_worktree(&mut self, c: &Create, window: &mut Window, cx: &mut Context<Self>) {
         self.new_session(Some(c.prompt().to_string()), true, window, cx);
         self.new_form.update(cx, |f, _| {
+            f.draft.sandbox = false;
             f.draft.pick_checkout(Target::Worktree);
             f.draft.want_base = Some(c.base().to_string());
             f.draft.source = Source::of(c.asked());
@@ -1256,15 +1285,18 @@ impl Desktop {
         let machines = if f.picker() == Some(Picker::Machine) { self.composer_machines(repo.as_deref()) } else { Vec::new() };
         let projects = if f.picker() == Some(Picker::Project) { self.aside.merges.projects().iter().map(|p| project(&p.id)).collect() } else { Vec::new() };
         let pick = self.new_form_pick(cx);
+        let sandbox = self.new_sandbox_side(cx);
+        let on_machine = !sandbox.as_ref().is_some_and(|s| s.on);
         Side {
+            sandbox,
             machine: self.composer_machine(host, repo.as_deref()),
-            preparation: self.draft_preparation(cx).cloned(),
-            offline: self.offline_note(host),
+            preparation: self.draft_preparation(cx).filter(|_| on_machine).cloned(),
+            offline: self.offline_note(host).filter(|_| on_machine),
             agent: pick.provider.clone(),
             signing_in: self.accounts.signins.iter().any(|s| s.on(&host.map(str::to_string), &pick.provider)),
             machines,
             host: host.map(|h| self.host_name(h)),
-            blocker: self.draft_blocker(cx),
+            blocker: self.draft_blocker(cx).filter(|_| on_machine),
             project: repo.as_deref().map(project),
             projects,
             opens: self.agents.opens(),

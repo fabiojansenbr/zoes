@@ -68,9 +68,9 @@ public struct HostLinkState: Codable, Hashable, Sendable {
         public static let online: Self = "online"
         public static let retrying: Self = "retrying"
         public static let failed: Self = "failed"
-        /// A Boat machine that is stopped.
+        /// A sandbox that is paused.
         public static let asleep: Self = "asleep"
-        /// A Boat machine that is starting.
+        /// A sandbox that is starting.
         public static let waking: Self = "waking"
     }
 
@@ -90,25 +90,34 @@ public struct HostLinkState: Codable, Hashable, Sendable {
     }
 }
 
+/// The provider a host was made at, and its id there.
+public struct HostSandbox: Codable, Hashable, Sendable {
+    public var provider: String
+    public var id: String
+    public init(provider: String, id: String) {
+        self.provider = provider
+        self.id = id
+    }
+}
+
 public struct Host: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var target: HostTarget
     public var windows: Bool?
-    /// The Boat sandbox id, for a Boat machine.
-    public var boat: String?
+    public var sandbox: HostSandbox?
     /// The local end of the tunnel to the host's pocketd.
     public var socket: String
     public var link: HostLinkState
     /// The loopback port of a SOCKS5 proxy to the host user's servers, set only while online. The phone ignores it.
     public var preview: Int?
 
-    public init(id: String, name: String, target: HostTarget, windows: Bool? = nil, boat: String? = nil, socket: String, link: HostLinkState, preview: Int? = nil) {
+    public init(id: String, name: String, target: HostTarget, windows: Bool? = nil, sandbox: HostSandbox? = nil, socket: String, link: HostLinkState, preview: Int? = nil) {
         self.id = id
         self.name = name
         self.target = target
         self.windows = windows
-        self.boat = boat
+        self.sandbox = sandbox
         self.socket = socket
         self.link = link
         self.preview = preview
@@ -222,16 +231,6 @@ extension ClientMessage {
         }
     }
 
-    /// `size` is small, default, large or xlarge; the bigger two need a bigger Boat plan.
-    public struct BoatCreate: Codable, Hashable, Sendable {
-        public var name: String
-        public var size: String?
-        public init(name: String, size: String? = nil) {
-            self.name = name
-            self.size = size
-        }
-    }
-
     public struct HostRemove: Codable, Hashable, Sendable {
         public var hostId: String
         public var uninstall: Bool?
@@ -260,29 +259,6 @@ extension ClientMessage {
             self.password = password
         }
     }
-}
-
-/// `boat.account`: the Boat account; `plan`, `balance` (dollars) and `account` (its name) are set while connected,
-/// and `trial` is Boat's free trial.
-public struct BoatAccount: Codable, Hashable, Sendable {
-    public var connected: Bool
-    public var plan: String?
-    public var balance: Double?
-    public var account: String?
-    public var trial: Bool?
-    public init(connected: Bool, plan: String? = nil, balance: Double? = nil, account: String? = nil, trial: Bool? = nil) {
-        self.connected = connected
-        self.plan = plan
-        self.balance = balance
-        self.account = account
-        self.trial = trial
-    }
-}
-
-/// `boat.signin`: the address to open in a browser to sign in with Boat.
-public struct BoatSignin: Codable, Hashable, Sendable {
-    public var url: String
-    public init(url: String) { self.url = url }
 }
 
 /// `host.agent_login`: the address that signs the provider in on the host.

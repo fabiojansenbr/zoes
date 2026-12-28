@@ -198,12 +198,17 @@ func parseProbe(stdout string, dirs []string) (Probe, bool) {
 
 // args puts app options first, because ssh keeps the first value it reads for an option.
 func args(host Host, knownHosts, key string, extra []string, command string) []string {
+	strict := "accept-new"
+	if host.Sandbox.ID != "" {
+		// Its provider names the authority that signs the gateway's key, so any other key is wrong.
+		strict = "yes"
+	}
 	out := options(
 		"BatchMode=yes",
 		"ConnectTimeout=10",
 		"ServerAliveInterval=5",
 		"ServerAliveCountMax=3",
-		"StrictHostKeyChecking=accept-new",
+		"StrictHostKeyChecking="+strict,
 		// Overrides a QUIET or ERROR in the user's config, which would hide the lines classify reads.
 		"LogLevel=INFO",
 		// A user's `ControlMaster auto` would hand the forward to a background master and exit at once.

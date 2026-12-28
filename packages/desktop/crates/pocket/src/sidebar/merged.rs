@@ -13,23 +13,27 @@ pub(crate) struct Merges {
     id_of: HashMap<String, usize>,
 }
 
-fn fingerprint(store: &Store) -> u64 {
+fn fingerprint(store: &Store, joins: &[(String, String)]) -> u64 {
     let mut h = DefaultHasher::new();
     for p in store.projects.iter().filter(|p| !store.is_scratch(p)) {
         (p, store.origins.get(p)).hash(&mut h);
     }
     store.project_merges.same.hash(&mut h);
     store.project_merges.separate.hash(&mut h);
+    joins.hash(&mut h);
     h.finish()
 }
 
 impl Merges {
-    pub(crate) fn refresh(&mut self, store: &mut Store) -> bool {
-        let now = fingerprint(store);
+    /// `joins` are the checkouts sandboxes hold, each with the project it was copied from.
+    pub(crate) fn refresh(&mut self, store: &mut Store, joins: &[(String, String)]) -> bool {
+        let now = fingerprint(store, joins);
         if self.seen == Some(now) {
             return false;
         }
-        self.list = merge(&store.checkouts(), &store.project_merges);
+        let mut overrides = store.project_merges.clone();
+        overrides.same.extend_from_slice(joins);
+        self.list = merge(&store.checkouts(), &overrides);
         self.id_of = self.list.iter().enumerate().flat_map(|(i, m)| m.checkouts.iter().map(move |c| (c.clone(), i))).collect();
         store.settle_merged(&self.list);
         self.seen = Some(now);
@@ -73,7 +77,7 @@ mod tests {
         let (mut m, mut s) = (Merges::default(), store());
         let pin = store::sections::Pin::Tree { project: "//devbox/app".into(), tree: "//devbox/app-wt".into() };
         s.sections.pin(pin.clone());
-        m.refresh(&mut s);
+        m.refresh(&mut s, &[]);
         let projects = m.projects().iter().map(|p| p.id.clone()).collect::<Vec<_>>();
         let arranged = m.arrange(&s.sections, &projects, |p| s.projects.iter().any(|c| c == p));
         assert_eq!(arranged.pinned, vec![pin]);
@@ -84,7 +88,7 @@ mod tests {
     #[test]
     fn checkouts_of_one_origin_are_one_project_and_each_resolves_to_the_first() {
         let (mut m, mut s) = (Merges::default(), store());
-        assert!(m.refresh(&mut s));
+        assert!(m.refresh(&mut s, &[]));
         assert_eq!(m.checkouts("/me/app"), ["/me/app", "//devbox/app"]);
         assert_eq!((m.id_of("//devbox/app"), m.id_of("//devbox/api"), m.id_of("/unknown")), ("/me/app", "//devbox/api", "/unknown"));
         assert_eq!(m.projects().len(), 2);
@@ -93,21 +97,31 @@ mod tests {
     #[test]
     fn it_merges_again_only_when_the_projects_or_their_origins_change() {
         let (mut m, mut s) = (Merges::default(), store());
-        assert!(m.refresh(&mut s));
-        assert!(!m.refresh(&mut s));
+        assert!(m.refresh(&mut s, &[]));
+        assert!(!m.refresh(&mut s, &[]));
         s.origins.remove("//devbox/app");
-        assert!(m.refresh(&mut s));
+        assert!(m.refresh(&mut s, &[]));
         assert_eq!(m.projects().len(), 3);
         s.projects.push("/me/new".into());
-        assert!(m.refresh(&mut s));
-        assert!(!m.refresh(&mut s));
+        assert!(m.refresh(&mut s, &[]));
+        assert!(!m.refresh(&mut s, &[]));
+    }
+
+    #[test]
+    fn a_sandboxs_copy_joins_the_project_it_came_from_without_an_origin() {
+        let (mut m, mut s) = (Merges::default(), store());
+        s.projects.extend(["/me/notes".into(), "//box/notes".into()]);
+        m.refresh(&mut s, &[]);
+        assert_eq!(m.id_of("//box/notes"), "//box/notes");
+        assert!(m.refresh(&mut s, &[("//box/notes".into(), "/me/notes".into())]));
+        assert_eq!(m.checkouts("/me/notes"), ["/me/notes", "//box/notes"]);
     }
 
     #[test]
     fn a_pin_on_a_checkout_that_joined_another_moves_to_it_once_they_merge() {
         let (mut m, mut s) = (Merges::default(), store());
         s.sections.pin(store::sections::Pin::Project("//devbox/app".into()));
-        m.refresh(&mut s);
+        m.refresh(&mut s, &[]);
         assert_eq!(s.sections.pinned, [store::sections::Pin::Project("/me/app".into())]);
     }
 }

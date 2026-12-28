@@ -202,11 +202,23 @@ type Delegation struct {
 	SettledAt       int64       `json:"settledAt,omitempty"`
 	PR              proto.PRRef `json:"pr,omitzero"`
 	// Diff is what the worker changed on its branch, once settled.
-	Diff proto.WorkDiff `json:"diff,omitzero"`
+	Diff                 proto.WorkDiff `json:"diff,omitzero"`
+	SteppedDownByMachine bool           `json:"steppedDownByMachine,omitempty"`
 }
 
 func (d Delegation) Terminal() bool {
 	return d.Status == TaskCompleted || d.Status == TaskFailed || d.Status == TaskCancelled
+}
+
+// takeLaunchAccess blames the machine only for access below parent's own, which the user may have lowered since the task was sent.
+func (d *Delegation) takeLaunchAccess(access string, parent *Session) {
+	if access == "" {
+		return
+	}
+	if Broader(d.Access, access) {
+		d.SteppedDown, d.SteppedDownByMachine = access, parent == nil || Broader(parent.Access, access)
+	}
+	d.Access = access
 }
 
 func (d Delegation) Running() bool { return d.Status == TaskStarting || d.Status == TaskWorking }

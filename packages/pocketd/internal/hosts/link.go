@@ -21,7 +21,7 @@ const (
 	StateOnline     LinkState = "online"
 	StateRetrying   LinkState = "retrying"
 	StateFailed     LinkState = "failed"
-	// StateAsleep is a Boat host whose sandbox is stopped; it waits for Wake.
+	// StateAsleep is a paused sandbox; it waits for Wake.
 	StateAsleep LinkState = "asleep"
 	StateWaking LinkState = "waking"
 )
@@ -35,6 +35,8 @@ type Link struct {
 	// Preview is the local port of the proxy to the host user's servers, 0 for none.
 	Preview    int
 	PreviewKey *[32]byte
+	// Queue is a waking sandbox's place in line for a GPU or a Mac, 0 for none.
+	Queue int
 }
 
 // Backoff counts failures in a row; a link that reached pocketd starts over, so a flapping host retries quickly.
@@ -120,9 +122,9 @@ const (
 	endUnpaired
 	// endExited is ssh exiting; its stderr says why.
 	endExited
-	// endAsleep is a Boat host's sandbox stopped with nobody asking it to wake.
+	// endAsleep is a sandbox paused with nobody asking it to wake.
 	endAsleep
-	// endReached is a Boat host's sandbox running, with its address saved; the connect goes on.
+	// endReached is a sandbox running, with its address saved; the connect goes on.
 	endReached
 )
 
@@ -223,10 +225,11 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 	if !ok {
 		return endStop, ""
 	}
-	if h.Boat != "" {
+	sandbox := h.Sandbox != (Sandbox{})
+	if sandbox {
 		var e end
 		var failure Failure
-		if h, e, failure = s.boatAwake(ctx, h); e != endReached {
+		if h, e, failure = s.sandboxAwake(ctx, h); e != endReached {
 			return e, failure
 		}
 	}
@@ -254,8 +257,8 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 		windows = true
 	}
 	if !found.Running {
-		if h.Boat != "" {
-			m.reinstallBoat(s.id)
+		if sandbox {
+			m.reinstall(s.id)
 		}
 		return endFailed, FailNotRunning
 	}
@@ -355,6 +358,11 @@ func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int
 			if st.OS == "windows" {
 				s.m.setWindows(s.id, true)
 			}
+			// A pocketd nobody has used since it started says nothing of when its machine was.
+			if st.IdleSecs < st.Uptime {
+				s.m.heardIdle(s.id, time.Duration(st.IdleSecs)*time.Second)
+			}
+			s.m.heardAgents(s.id, st.Agents["working"]+st.Agents["needsYou"])
 			port := pv.sync(ctx, st, socket, token)
 			s.m.report(s, Link{State: StateOnline, Version: st.Version, Uptime: uint64(max(st.Uptime, 0)), Preview: port, PreviewKey: pv.key})
 		case errors.Is(err, errClosed):

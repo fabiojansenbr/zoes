@@ -257,6 +257,7 @@ impl Page {
         #[cfg(target_os = "macos")]
         {
             let frame = macos::Frame::new(parent, parked)?;
+            let builder = builder.with_initialization_script(include_str!("page/video.js"));
             let builder = if reach.is_some() { builder } else { builder.with_url(url) };
             let view = builder.with_user_agent(macos::user_agent()).build_as_child(&frame)?;
             frame.fill(&view);

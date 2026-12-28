@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/hub"
@@ -76,6 +77,21 @@ func TestARelayedTaskReportsTheDestinationTurnsFailure(t *testing.T) {
 				t.Fatalf("failed destination reported as success: %+v", result)
 			}
 		})
+	}
+}
+
+func TestARelayedTaskWaitsForAFailedTurnToSayWhy(t *testing.T) {
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	agents := agent.NewRegistry(hub.New())
+	a := agents.Add("child", "/repo", "codex", nil)
+	a.Working()
+	a.TurnEnded(true)
+	time.AfterFunc(300*time.Millisecond, func() { a.Record(timeline.Event{Kind: "result", Error: "out of credits"}) })
+	h := &Host{Registry: agents, Tasks: sharework.New(db)}
+	var result proto.TaskResult
+	h.waitHostTask(t.Context(), "task", "child", &result)
+	if result.Error != "out of credits" {
+		t.Fatalf("result = %+v", result)
 	}
 }
 

@@ -47,7 +47,7 @@ pub fn install() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{bundled_pocketd, link_script};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     #[test]
     fn the_bundled_pocketd_sits_in_the_helper_app_whatever_the_app_folder_is_called() {
@@ -79,7 +79,7 @@ mod tests {
         let links = [zoes.to_str().unwrap(), anywhere.to_str().unwrap()];
         std::os::unix::fs::symlink(&pocketd, &anywhere).unwrap();
         let only_anywhere = super::links_to(&links, &pocketd);
-        std::os::unix::fs::symlink(PathBuf::from("/elsewhere/pocketd"), &zoes).unwrap();
+        std::os::unix::fs::symlink("/elsewhere/pocketd", &zoes).unwrap();
         let zoes_elsewhere = super::links_to(&links, &pocketd);
         std::fs::remove_file(&zoes).unwrap();
         std::os::unix::fs::symlink(&pocketd, &zoes).unwrap();

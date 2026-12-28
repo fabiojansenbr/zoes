@@ -9,16 +9,17 @@ enum RowAction: Identifiable, Hashable {
     case delete(HomeList.Tree)
     /// Deleting the worktree's branch was refused: `removal.unpushed` commits on it are nowhere else.
     case forceDelete(machine: String, Removal)
-    case close(machine: String, sessionId: String, title: String)
-    case newLocal(project: String)
+    /// `tree` is the worktree or Local to delete with it, when no session there would be left.
+    case close(machine: String, sessionId: String, title: String, tree: HomeList.Tree?)
+    case newLocal(machine: String, project: String)
 
     var id: String {
         switch self {
         case .rename(let t): "rename:" + t.id
         case .delete(let t): "delete:" + t.id
         case .forceDelete(let machine, let r): "force:\(machine):\(r.id)"
-        case .close(let machine, let id, _): "close:\(machine):\(id)"
-        case .newLocal(let project): "local:" + project
+        case .close(let machine, let id, _, _): "close:\(machine):\(id)"
+        case .newLocal(let machine, let project): "local:\(machine):\(project)"
         }
     }
 
@@ -57,11 +58,8 @@ struct RowActions: ViewModifier {
             }
             .confirmationDialog(title, isPresented: shown(\.confirms), titleVisibility: .visible, presenting: action) { action in
                 switch action {
-                case .delete(let tree) where tree.kind == .worktree:
-                    Button("Delete Worktree", role: .destructive) { delete(tree, branch: false) }
-                    if let branch = tree.branch { Button("Delete Worktree and \(branch)", role: .destructive) { delete(tree, branch: true) } }
                 case .delete(let tree):
-                    Button("Delete \(tree.label)", role: .destructive) { delete(tree, branch: false) }
+                    deleteButtons(tree) { delete(tree, branch: $0, on: host) }
                 case .forceDelete(let machine, let removal):
                     Button("Delete Anyway", role: .destructive) {
                         guard let owner = hosts.first(where: { $0.id == machine }) else { return }
@@ -69,10 +67,11 @@ struct RowActions: ViewModifier {
                         forced.force = true
                         remove(forced, on: owner)
                     }
-                case .close(let machine, let id, _):
+                case .close(_, _, _, let tree?):
+                    deleteButtons(tree) { branch in close(action) { delete(tree, branch: branch, on: $0) } }
+                case .close(_, let id, _, nil):
                     Button("Close Session", role: .destructive) {
-                        guard let owner = hosts.first(where: { $0.id == machine }) else { return }
-                        run(on: owner) { try await owner.sessions.close(id) }
+                        close(action) { owner in run(on: owner) { try await owner.sessions.close(id) } }
                     }
                 case .rename, .newLocal:
                     EmptyView()
@@ -82,7 +81,7 @@ struct RowActions: ViewModifier {
                 case .delete(let tree) where tree.kind == .worktree: Text("Its terminals close and its folder is removed.")
                 case .delete: Text("Its terminals close. The project's files stay.")
                 case .forceDelete(_, let removal): Text(Self.lostMessage(removal.unpushed ?? 0))
-                case .close: Text("The agent and its terminal end.")
+                case .close(_, _, _, let tree): Text(Self.closeMessage(with: tree))
                 case .rename, .newLocal: EmptyView()
                 }
             }
@@ -105,9 +104,10 @@ struct RowActions: ViewModifier {
                 case nil: notice()
                 case .rename(let tree)?:
                     name = tree.label
-                case .newLocal(let project)?:
+                case .newLocal(let machine, let project)?:
                     action = nil
-                    run { try await host.workspace.createLocal(project: project) }
+                    guard let owner = hosts.first(where: { $0.id == machine }) else { return }
+                    run(on: owner) { try await owner.workspace.createLocal(project: project) }
                 default:
                     break
                 }
@@ -118,7 +118,7 @@ struct RowActions: ViewModifier {
         switch action {
         case .delete(let tree)?: "Delete \(tree.label)?"
         case .forceDelete(_, let removal)?: Self.lostTitle(removal.unpushed ?? 0, branch: removal.branch ?? removal.label)
-        case .close(_, _, let title)?: "Close \(title)?"
+        case .close(_, _, let title, let tree)?: Self.closeTitle(title, with: tree)
         default: ""
         }
     }
@@ -131,6 +131,20 @@ struct RowActions: ViewModifier {
         count == 1
             ? "That commit is on no other branch, remote or tag, so it will be lost."
             : "Those \(count) commits are on no other branch, remote or tag, so they will be lost."
+    }
+
+    nonisolated static func closeTitle(_ title: String, with tree: HomeList.Tree?) -> String {
+        guard let tree else { return "Close \(title)?" }
+        return "Close \(title) and delete its \(tree.kind == .worktree ? "worktree" : "Local")?"
+    }
+
+    nonisolated static func closeMessage(with tree: HomeList.Tree?) -> String {
+        guard let tree else { return "The agent and its terminal end." }
+        let count = tree.sessions.count
+        let sessions = count > 1 ? "All \(count) sessions there share a terminal and close." : "It's the only session there."
+        return tree.kind == .worktree
+            ? "\(sessions) Its terminals close and its folder is removed, with any uncommitted changes."
+            : "\(sessions) Its terminals close. The project's files stay."
     }
 
     private func shown(_ matches: @escaping (RowAction) -> Bool) -> Binding<Bool> {
@@ -177,9 +191,34 @@ struct RowActions: ViewModifier {
         }
     }
 
-    private func delete(_ tree: HomeList.Tree, branch: Bool) {
+    @ViewBuilder
+    private func deleteButtons(_ tree: HomeList.Tree, _ choose: @escaping (_ branch: Bool) -> Void) -> some View {
+        if tree.kind == .worktree {
+            Button("Delete Worktree", role: .destructive) { choose(false) }
+            if let branch = tree.branch { Button("Delete Worktree and \(branch)", role: .destructive) { choose(true) } }
+        } else {
+            Button("Delete \(tree.label)", role: .destructive) { choose(false) }
+        }
+    }
+
+    /// Runs `confirmed`, unless what goes with the session changed while the dialog was up. A toast offers to ask again,
+    /// as a dialog can't open while another is closing.
+    private func close(_ asked: RowAction, _ confirmed: (HostModel) -> Void) {
+        guard case .close(let machine, let id, let title, let tree) = asked, let owner = hosts.first(where: { $0.id == machine }) else { return }
+        let now = owner.emptied(closing: id)
+        guard now?.id == tree?.id, Set(now?.sessions ?? []) == Set(tree?.sessions ?? []) else {
+            Haptics.warning()
+            toast = Toast("Not closed: sessions changed", lasts: .seconds(6), actionTitle: "Try Again") {
+                action = .close(machine: machine, sessionId: id, title: title, tree: owner.emptied(closing: id))
+            }
+            return
+        }
+        confirmed(owner)
+    }
+
+    private func delete(_ tree: HomeList.Tree, branch: Bool, on machine: HostModel) {
         deleting?()
-        remove(Removal(id: tree.id, label: tree.label, local: tree.kind == .local, branch: tree.branch, deleteBranch: branch), on: host)
+        remove(Removal(id: tree.id, label: tree.label, local: tree.kind == .local, branch: tree.branch, deleteBranch: branch), on: machine)
     }
 
     private func remove(_ removal: Removal, on machine: HostModel) {
@@ -210,7 +249,7 @@ extension View {
 
 @MainActor
 struct SessionActions: ViewModifier {
-    let machine: String
+    let host: HostModel
     let session: SessionModel
     @Binding var action: RowAction?
 
@@ -219,7 +258,9 @@ struct SessionActions: ViewModifier {
             // No long-press menu: holding a row before a drag would open it instead of scrolling the list.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 // Not the destructive role, which takes the row away before the dialog has asked.
-                Button { action = .close(machine: machine, sessionId: session.id, title: SessionText.title(session.summary)) } label: {
+                Button {
+                    action = .close(machine: host.id, sessionId: session.id, title: SessionText.title(session.summary), tree: host.emptied(closing: session.id))
+                } label: {
                     Image(systemName: "xmark").accessibilityLabel("Close")
                 }
                     .tint(Palette.redBar.color)

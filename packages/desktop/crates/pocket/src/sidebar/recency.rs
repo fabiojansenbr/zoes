@@ -108,6 +108,10 @@ fn note(seen: &mut HashMap<Key, Seen>, row: Key, now: Seen) {
     seen.entry(row).and_modify(|s| *s = s.and(now)).or_insert(now);
 }
 
+pub(super) fn made_ms(created: Option<SystemTime>) -> i64 {
+    created.and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
+}
+
 /// Places a tree no session ran in by when it was made, which moves its `project` too; the main one, as old as the
 /// project, only while nothing else tells when that moved. Called once every session is noted.
 fn note_made(seen: &mut HashMap<Key, Seen>, project: &Key, tree: git::Worktree) {
@@ -115,8 +119,7 @@ fn note_made(seen: &mut HashMap<Key, Seen>, project: &Key, tree: git::Worktree) 
     if seen.contains_key(&row) {
         return;
     }
-    let made = tree.created.and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
-    let made = Seen { at: made, ..Seen::default() };
+    let made = Seen { at: made_ms(tree.created), ..Seen::default() };
     seen.insert(row, made);
     if !tree.main || !seen.contains_key(project) {
         note(seen, project.clone(), made);

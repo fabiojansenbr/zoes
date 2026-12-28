@@ -167,6 +167,9 @@ pub(crate) fn dispose(aside: &Path, trash: bool) {
 impl Desktop {
     /// Asks first, offering to delete the tree's branch too and warning about the work that would go.
     pub(crate) fn ask_delete_worktree(&mut self, project: String, tree: String, cx: &mut Context<Self>) {
+        if let Some(request) = self.sandbox_on(&tree).map(|s| s.request.clone()) {
+            return self.ask_close_sandbox(&request, cx);
+        }
         self.inspect_worktree(Asked { project, tree, quiet: false }, cx);
     }
 

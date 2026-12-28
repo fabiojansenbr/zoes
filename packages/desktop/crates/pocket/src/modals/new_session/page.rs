@@ -135,11 +135,15 @@ impl Render for NewForm {
         }
         let Some(side) = &self.side else { return div() };
         let f = &self.draft;
+        let on_sandbox = side.sandbox.as_ref().filter(|s| s.on);
         let machine = self.machine_select(side, cx);
-        let notice = self.machine_notice(side, cx);
+        let notice = match on_sandbox {
+            Some(sandbox) => Some(self.sandbox_line(side, sandbox, cx)),
+            None => self.machine_notice(side, cx),
+        };
         let project = self.project_select(side, cx);
         let scratch = f.scratch;
-        let checkout = (!scratch).then(|| self.checkout_select(side, cx));
+        let checkout = (!scratch && on_sandbox.is_none()).then(|| self.checkout_select(side, cx));
         let pr = f.linked_pr();
         let branch = match pr {
             Some(n) => Some(
@@ -157,11 +161,14 @@ impl Render for NewForm {
             None => (!scratch && f.target() == Target::Worktree).then(|| self.branch_select(side, cx)),
         };
         let here = self.here.is_some();
-        let link = (!scratch && !here && pr.is_none() && side.opens).then(|| self.pr_select(cx));
+        let link = (!scratch && !here && on_sandbox.is_none() && pr.is_none() && side.opens).then(|| self.pr_select(cx));
         let prompt = &self.prompt;
         let empty = prompt.read(cx).value().trim().is_empty() && !self.composer.read(cx).draft.sends_without_text() && self.tickets.is_empty();
         let typing = !empty || prompt.read(cx).focus_handle(cx).is_focused(window);
-        let ready = self.ready() && side.blocker.is_none() && side.preparation.as_ref().is_none_or(|p| matches!(p.phase, agents::setup::Phase::Ready(_)));
+        let ready = self.ready()
+            && on_sandbox.is_none_or(|s| s.blocker.is_none())
+            && side.blocker.is_none()
+            && side.preparation.as_ref().is_none_or(|p| matches!(p.phase, agents::setup::Phase::Ready(_)));
         let dictating = side.composer.read(cx).voice.owns(&voice::Target::Prompt(prompt.clone()));
         let send = send_button("form-start".into(), Action::Send, empty, !ready || dictating)
             .when(ready && !empty && !dictating, |d| d.on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Start))));

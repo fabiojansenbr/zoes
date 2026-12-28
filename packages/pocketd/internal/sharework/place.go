@@ -20,6 +20,7 @@ type Machine struct {
 	Free                                             uint64
 	CPU                                              float64
 	Running, Reserved, Limit                         int
+	HighestAccess                                    string
 }
 
 func DefaultLimit(memory uint64) int { return int(max(1, min(32, memory/AgentMemory))) }
@@ -78,10 +79,16 @@ type MachineInfo struct {
 	Limit         int     `json:"limit"`
 	Eligible      bool    `json:"eligible"`
 	Yours         bool    `json:"yours,omitempty"`
+	// HighestAccess is the most a task gets there; "" on the caller's own Machine, which sets no limit.
+	HighestAccess string `json:"highestAccess,omitempty"`
 }
 
 func Info(m Machine, st sysstat.Stats, name string, yours bool) MachineInfo {
+	highest := m.HighestAccess
+	if yours {
+		highest = ""
+	}
 	return MachineInfo{EnvironmentID: m.ID, Name: name, System: st.System, OS: OS(st), Arch: st.Arch, Cores: st.Cores,
 		FreeMemoryGB: math.Round(float64(m.available())/(1<<30)*10) / 10, CPUPercent: int(math.Round(m.CPU * 100)), Running: m.Running, Limit: m.Limit,
-		Eligible: m.eligible(), Yours: yours}
+		Eligible: m.eligible(), Yours: yours, HighestAccess: highest}
 }

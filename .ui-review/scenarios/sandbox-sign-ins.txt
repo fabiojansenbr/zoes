@@ -1,0 +1,27 @@
+# Settings › Sandboxes set up from nothing: each sign-in's wait, its Open link button, and its marks once done.
+fixture sessions
+env FIXTURE_SANDBOX=off FIXTURE_SANDBOX_CHECK_MS=2500 FIXTURE_SANDBOX_PAGE_MS=2500
+dark
+settings
+settings-sandboxes
+shot start
+hand-click #sandbox-key
+type ibk_fixture
+click #sandbox-save
+shot key-checking
+wait 2600
+hand-click #sandbox-claude
+shot claude-opening
+wait 2600
+shot claude-link
+type code#state
+click #sandbox-save
+shot claude-checking
+wait 2600
+hand-click #sandbox-github
+shot github-link
+type github_pat_fixture
+click #sandbox-save
+shot github-checking
+wait 2600
+shot done

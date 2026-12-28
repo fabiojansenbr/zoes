@@ -1,0 +1,25 @@
+# Sent prompts around the fold: a quote and two lines, long ones that fold, then one opened with Show more and shut again.
+fixture chat
+env FIXTURE_CHAT=long-prompts
+chat
+dark
+wait 900
+shot long-prompts-bottom
+scroll 850 300 0 420
+wait 900
+shot long-prompts-middle
+scroll 850 300 0 2000
+scroll 850 300 0 2000
+scroll 850 300 0 2000
+scroll 850 300 0 2000
+wait 900
+shot long-prompts-top
+click #u2-expander
+wait 1200
+shot long-prompts-open
+click #u2-expander
+wait 1200
+shot long-prompts-shut
+scroll 850 300 0 -300
+wait 900
+shot long-prompts-code

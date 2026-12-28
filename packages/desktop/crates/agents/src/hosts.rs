@@ -42,9 +42,8 @@ pub struct Entry {
     /// Its pocketd is reached on its owner TCP port with a token, not on its socket.
     #[serde(default)]
     pub windows: bool,
-    /// The Boat sandbox behind a Boat machine.
     #[serde(default)]
-    pub boat: Option<String>,
+    pub sandbox: Option<Machine>,
     pub socket: String,
     pub link: Link,
     /// The SOCKS port here that reaches the host's loopback, while its link is up and its pocketd serves one.
@@ -55,14 +54,21 @@ pub struct Entry {
     pub preview_key: Option<[u8; 32]>,
 }
 
+/// The provider's machine behind a sandbox.
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Machine {
+    pub provider: String,
+    pub id: String,
+}
+
 /// A host's connection.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(from = "LinkWire")]
 pub enum Link {
     Connecting,
-    /// A Boat machine that is stopped; using it wakes it.
+    /// A sandbox that is stopped; using it wakes it.
     Asleep,
-    /// A Boat machine that is starting.
+    /// A sandbox that is starting.
     Waking,
     Online {
         version: String,
@@ -248,7 +254,7 @@ mod tests {
         let Some(Event::HostUpdate { request, host }) = event(golden_text!("server/host_update_failed.json")) else { panic!("no update") };
         assert_eq!((request.as_str(), host.windows, host.link, host.preview), ("", true, Link::Failed(Failure::Auth), None));
         let Some(Event::HostUpdate { host, .. }) = event(golden_text!("server/host_update_asleep.json")) else { panic!("no asleep") };
-        assert_eq!((host.boat.as_deref(), host.link), (Some("bx_k7m2p9qa"), Link::Asleep));
+        assert_eq!((host.sandbox, host.link), (Some(Machine { provider: "instabox".into(), id: "m_k7m2p9qa".into() }), Link::Asleep));
         let Some(Event::HostUpdate { host, .. }) = event(golden_text!("server/host_update_waking.json")) else { panic!("no waking") };
         assert_eq!(host.link, Link::Waking);
         let Some(Event::HostProgress { host, update, progress }) = event(golden_text!("server/host_progress_step.json")) else { panic!("no step") };

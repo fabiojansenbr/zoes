@@ -355,7 +355,7 @@ mod tests {
         let mut files = Vec::new();
         loop {
             let batch = search.next_batch();
-            files.extend(batch.files.iter().map(|f| f.path.strip_prefix(root).unwrap().to_string_lossy().to_string()));
+            files.extend(batch.files.iter().map(|f| f.path.strip_prefix(root).unwrap().to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")));
             if batch.done {
                 return (files, batch);
             }

@@ -8,12 +8,15 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"pocketd/internal/accounts"
+	"slices"
 	"sync"
 	"time"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/broker"
+	"pocketd/internal/envdir"
 	"pocketd/internal/ops"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
@@ -38,8 +41,6 @@ type Daemon struct {
 	// Relaunch is Resume whatever restore.resumeAgents says: a rewind restarts a running agent on its own
 	// conversation, which that setting doesn't cover.
 	Relaunch func(saved state.Terminal) (cmd string, args []string, reason string)
-	// AgentEnv, when set, gives the env a resumed provider's Agent starts with, from the login env it would start in.
-	AgentEnv func(provider string, env []string) []string
 	// OnRestore hears how each saved Agent came back.
 	OnRestore func(agentID string, ok bool, ms int64, outcome, reason string)
 	Registry  *registry.Registry // the Projects an agent is placed in
@@ -184,10 +185,22 @@ func (d *Daemon) retryCapture() {
 func (d *Daemon) LoginEnv() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.env == nil {
-		return os.Environ()
+	env := os.Environ()
+	if d.env != nil {
+		env = d.env.Env
 	}
-	return d.env.Env
+	return withClaudeToken(env, d.ClaudeTokenFile())
+}
+
+func (d *Daemon) ClaudeTokenFile() string { return filepath.Join(d.Home, "claude.token") }
+
+// withClaudeToken is env with the login in file, which a sandbox gets when it is made, unless env has one of its own.
+func withClaudeToken(env []string, file string) []string {
+	token, err := os.ReadFile(file)
+	if err != nil || slices.ContainsFunc([]string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}, func(k string) bool { return envdir.Value(env, k) != "" }) {
+		return env
+	}
+	return append(slices.Clone(env), "CLAUDE_CODE_OAUTH_TOKEN="+string(token))
 }
 
 // ShellEnv describes the capture in use for pocketd status.

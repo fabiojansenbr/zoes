@@ -558,7 +558,9 @@ mod tests {
         let r = repo.to_str().unwrap();
         add_worktree(r, side.to_str().unwrap(), "side", "HEAD").unwrap();
         let paths: Vec<String> = worktrees(&Runner::Local, r).into_iter().map(|w| w.path).collect();
-        assert_eq!(paths, [r, side.to_str().unwrap()]);
+        // git spells out the 8.3 short names a temp folder can have (`RUNNER~1`); so does `canonicalize`.
+        let long = |p: &std::path::Path| p.canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\").to_string();
+        assert_eq!(paths, [long(&repo), long(&side)]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

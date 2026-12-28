@@ -22,7 +22,7 @@ const (
 	LinkOnline     = "online"
 	LinkRetrying   = "retrying"
 	LinkFailed     = "failed"
-	// LinkAsleep is a Boat machine that is stopped, and LinkWaking one starting.
+	// LinkAsleep is a sandbox that is paused, and LinkWaking one starting.
 	LinkAsleep = "asleep"
 	LinkWaking = "waking"
 )
@@ -72,13 +72,18 @@ func (l HostLinkState) MarshalJSON() ([]byte, error) {
 	return nil, errors.New("proto: unknown host link state " + l.State)
 }
 
+// HostSandbox is the provider a host was made at, and its id there.
+type HostSandbox struct {
+	Provider string `json:"provider"`
+	ID       string `json:"id"`
+}
+
 type Host struct {
-	ID      string     `json:"id"`
-	Name    string     `json:"name"`
-	Target  HostTarget `json:"target"`
-	Windows bool       `json:"windows,omitempty"`
-	// Boat is the Boat sandbox id of a host that is a Boat machine.
-	Boat string `json:"boat,omitempty"`
+	ID      string      `json:"id"`
+	Name    string      `json:"name"`
+	Target  HostTarget  `json:"target"`
+	Windows bool        `json:"windows,omitempty"`
+	Sandbox HostSandbox `json:"sandbox,omitzero"`
 	// Socket is the local end of the tunnel to the host's pocketd.
 	Socket string        `json:"socket"`
 	Link   HostLinkState `json:"link"`

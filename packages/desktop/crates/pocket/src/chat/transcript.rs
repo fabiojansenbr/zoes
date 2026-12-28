@@ -657,15 +657,20 @@ fn answer(t: &Transcript, turns: Range<usize>) -> String {
     texts.collect::<Vec<_>>().join("\n\n")
 }
 
-/// Whether `row` hangs off its fold's rail: a phase, or the text between phases while the fold is open. The live tail's
-/// fold shows no header, its line having moved to the bottom, so nothing hangs off it.
+/// Whether `row` hangs off its fold's rail: a phase, or the text and compactions amid the work while the fold is open.
+/// The live tail's fold shows no header, its line having moved to the bottom, so nothing hangs off it.
 fn in_fold(t: &Transcript, live_tail: Option<usize>, row: &Row, fold_open: bool) -> bool {
     let headed = row.turn().and_then(|turn| chat::fold_of(t, turn)).is_some_and(|fold| live_tail != Some(fold));
-    headed && (matches!(row, Row::Phase { .. }) || (fold_open && narration(t, row)))
+    headed && (matches!(row, Row::Phase { .. }) || (fold_open && (narration(t, row) || compacts_amid_work(t, row))))
 }
 
 fn narration(t: &Transcript, row: &Row) -> bool {
     matches!(row, Row::Text { turn, block, .. } if chat::narrates(&t.turns[*turn], *block))
+}
+
+/// Whether `row` is a compaction its turn worked on after.
+fn compacts_amid_work(t: &Transcript, row: &Row) -> bool {
+    matches!(row, Row::Compacted { turn, block } if t.turns[*turn].blocks[*block..].iter().any(chat::is_work))
 }
 
 /// Whether `a` and `b` are markdown blocks of one message.
@@ -752,11 +757,10 @@ fn prompt_bubble(
     window: &mut Window,
     cx: &mut Context<View>,
 ) -> Div {
-    let lines = user_bubble::lines(text, width, window);
-    let toggle = user_bubble::needs_collapse(lines).then(|| {
-        let toggled = view.toggled.as_ref().filter(|(row, _)| row == id).map(|(_, at)| *at);
+    let toggled = view.toggled.as_ref().filter(|(row, _)| row == id).map(|(_, at)| *at);
+    let toggle = user_bubble::Fold::of(&user_bubble::part_lines(text, width, window), toggled).map(|fold| {
         let row = id.to_string();
-        (user_bubble::Fold { lines, toggled }, cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_expanded(&row, cx)))
+        (fold, cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_expanded(&row, cx)))
     });
     let open = {
         let this = cx.weak_entity();
@@ -1400,7 +1404,7 @@ impl View {
                 _ => div(),
             },
             Row::Compacted { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
-                Some(Block::Compacted { auto, .. }) => end_row::compacted(*auto),
+                Some(Block::Compacted { auto, .. }) => end_row::compacted(*auto, !chat::compaction(&t.turns[*turn])),
                 _ => div(),
             },
             Row::End { turn } => match t.turns.get(*turn).and_then(|t| t.end.as_ref()) {
@@ -1726,6 +1730,17 @@ mod tests {
         assert!(shown(&t, &text(0), false) && shown(&t, &text(2), false));
         assert!(in_fold(&t, None, &text(0), true) && !in_fold(&t, None, &text(0), false), "it hangs off the rail only while the work shows");
         assert!(!in_fold(&t, None, &text(2), true));
+    }
+
+    #[test]
+    fn a_compaction_hangs_off_the_rail_only_while_a_step_follows_it() {
+        let compacted = |id: &str| Block::Compacted { id: id.into(), auto: true };
+        let row = |block| Row::Compacted { turn: 0, block };
+        let blocks = vec![compacted("first"), shell(1), compacted("mid"), shell(2), compacted("last"), Block::Text(msg("All good.", 3))];
+        let t = turn(blocks, Some(End::Done { duration_ms: 1, usage: None }));
+        assert!(in_fold(&t, None, &row(0), true) && in_fold(&t, None, &row(2), true));
+        assert!(!in_fold(&t, None, &row(2), false), "it hangs off the rail only while the work shows");
+        assert!(!in_fold(&t, None, &row(4), true));
     }
 
     #[test]

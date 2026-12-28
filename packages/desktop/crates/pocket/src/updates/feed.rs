@@ -28,6 +28,7 @@ pub struct Feed {
     commands: mpsc::Sender<Command>,
     staged: Arc<Mutex<Option<Staged>>>,
     /// The app's folder: the executable's, captured before a swap moves it.
+    #[cfg_attr(windows, expect(dead_code, reason = "Windows installs through its setup, never at exit"))]
     install: PathBuf,
     /// "Restart to update" was pressed, so the swap at exit happens even with automatic installs off.
     #[cfg_attr(windows, expect(dead_code, reason = "Windows installs through its setup, never at exit"))]

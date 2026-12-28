@@ -170,10 +170,10 @@ func TestOnlyTheOwnerMaySendHostVerbs(t *testing.T) {
 	}
 }
 
-func TestOnlyTheOwnerMaySendBoatVerbs(t *testing.T) {
+func TestOnlyTheOwnerMaySendSandboxVerbs(t *testing.T) {
 	phone := FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes})
 	pty := Principal{Kind: PTY, Pid: 2, Terminal: "t1", Scopes: PTYScopes}
-	for _, verb := range proto.BoatVerbs() {
+	for _, verb := range proto.SandboxVerbs() {
 		if got := code(OwnerOf(1).Check("ws:"+verb, "", "")); got != "" {
 			t.Errorf("owner %s: %q", verb, got)
 		}

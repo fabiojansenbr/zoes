@@ -655,6 +655,7 @@ impl Desktop {
                 f.want_base(base);
             }
             f.tickets = tickets;
+            f.run_here();
             cx.notify();
         });
         self.load_models_of(&provider, cx);

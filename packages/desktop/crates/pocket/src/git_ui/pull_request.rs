@@ -346,7 +346,6 @@ pub(crate) enum PrView {
 #[derive(Default)]
 pub(crate) struct Track {
     sent: HashMap<String, Sent>,
-    kept: HashSet<String>,
     pub(crate) method: Method,
     pub(crate) view: PrView,
     /// The Checks row is unfolded to every run.
@@ -436,14 +435,6 @@ impl Track {
 
     pub(crate) fn thread_sent(&self, tree: &str, pr: &Pr, thread: &str) -> bool {
         self.fixing(tree, pr).is_some_and(|s| s.threads.contains(thread))
-    }
-
-    pub(crate) fn keep(&mut self, tree: &str) {
-        self.kept.insert(tree.to_string());
-    }
-
-    pub(crate) fn kept(&self, tree: &str) -> bool {
-        self.kept.contains(tree)
     }
 
     pub(crate) fn toggle_expanded(&mut self, thread: &str) {

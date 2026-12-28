@@ -300,7 +300,7 @@ func (r *threadRuntime) Host(_ context.Context, machine string) (*Host, error) {
 	return r.src, nil
 }
 func (r *threadRuntime) Name(string) (string, bool)                                  { return "Host", true }
-func (r *threadRuntime) Boat(string) bool                                            { return false }
+func (r *threadRuntime) Sandbox(string) bool                                         { return false }
 func (r *threadRuntime) Busy(context.Context, string) (bool, error)                  { return false, nil }
 func (r *threadRuntime) Interrupt(context.Context, string) error                     { return nil }
 func (r *threadRuntime) Configure(context.Context, string, proto.AgentSummary) error { return nil }

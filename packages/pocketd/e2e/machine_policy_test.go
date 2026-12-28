@@ -79,6 +79,39 @@ func TestAFullCallerCannotLaunchAboveTheMachineHighestAccess(t *testing.T) {
 		t.Fatalf("machine access exceeded: %+v", a)
 	}
 }
+func TestATaskBelowTheCallersAccessNamesTheMachineSettingThatLimitsIt(t *testing.T) {
+	for name, ownerStays := range map[string]bool{"with the owner's app open": true, "with it closed": false} {
+		t.Run(name, func(t *testing.T) {
+			mac, _ := linkedHost(t)
+			owner := mac.Owner(proto.CapMachinePolicy)
+			setMachinePolicy(owner, "run", "ask")
+			if !ownerStays {
+				owner.ws.CloseNow()
+			}
+			phone, parent := chatOn(t, mac, mac.Owner(proto.CapLaunch, proto.CapOrchestrator), map[string]any{"chat": true, "access": "full"})
+			limited := saysAbout(parent, `"access":"ask"`, `"accessSteppedDownTo":"ask"`, "Settings › Machines › devbox", "Highest access for their tasks")
+			phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"devbox"}}`)
+			phone.WaitFor("delegate_task says the machine limits the task", func(m Message) bool { return limited(m) && saysAbout(parent, `"status":"starting"`)(m) })
+			hostTask(mac, phone, parent, 1, "working")
+			phone.Prompt(parent, `mcp task_status {}`)
+			phone.WaitFor("task_status says it too", func(m Message) bool { return limited(m) && saysAbout(parent, `"status":"running"`)(m) })
+		})
+	}
+}
+func TestAnAutoTaskSaysItsMachineLimitedItOnceItIsPlaced(t *testing.T) {
+	mac, _ := linkedHost(t, signedForTasks)
+	owner := mac.Owner(proto.CapMachinePolicy)
+	setMachinePolicy(owner, "run", "ask")
+	phone, parent := chatOn(t, mac, mac.Owner(proto.CapLaunch, proto.CapOrchestrator), map[string]any{"chat": true, "access": "full"})
+	phone.Prompt(parent, `mcp orchestrator_capabilities {}`)
+	phone.WaitFor("the machine's highest access", saysAbout(parent, `"environmentId":"devbox"`, `"highestAccess":"ask"`))
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"}}`)
+	if task := hostTask(mac, phone, parent, 1, "working"); task.EnvironmentID != "devbox" {
+		t.Fatalf("placed on %q", task.EnvironmentID)
+	}
+	phone.Prompt(parent, `mcp task_status {}`)
+	phone.WaitFor("task_status names the limit", saysAbout(parent, `"status":"running"`, `"accessSteppedDownTo":"ask"`, "Settings › Machines › devbox", "Highest access for their tasks"))
+}
 func TestUnlinkCannotRemoveAMachineWithoutItsOwnCard(t *testing.T) {
 	mac, _ := linkedHost(t)
 	owner := mac.Owner(proto.CapMachinePolicy)

@@ -39,7 +39,7 @@ jobs:
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
           echo "ios=$(touched '^(packages/ios/Packages|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           # Desktop tests read pocketd's golden frames and the chat fixture.
-          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture|\.github/actions/setup-mbx)/')" >> "$GITHUB_OUTPUT"
+          echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture|\.github/actions/setup-(mbx|zig))/')" >> "$GITHUB_OUTPUT"
           echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
   go:
@@ -345,3 +345,43 @@ jobs:
         run: |
           mbx clippy -p web --features cef --all-targets -- -D warnings
           mbx test -p web --features cef
+
+  # Same runner, target and linker as the Windows release in release-desktop.yml, but the dev profile.
+  desktop-windows:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-zig
+
+      - name: Rust target
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo install --locked cargo-zigbuild
+
+      # Saved by cache-mac.yml.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/ghostty/zig-out-windows-amd64
+          key: ghostty-windows-amd64-${{ hashFiles('scripts/build-ghostty.sh') }}
+
+      - name: Ghostty
+        run: scripts/build-ghostty.sh windows-amd64
+
+      - name: Build
+        working-directory: packages/desktop
+        run: cargo zigbuild --workspace --target x86_64-pc-windows-gnu
+
+      - name: Clippy
+        working-directory: packages/desktop
+        run: cargo-zigbuild clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
+      - name: Test
+        working-directory: packages/desktop
+        run: cargo-zigbuild test --workspace --target x86_64-pc-windows-gnu

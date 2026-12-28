@@ -285,13 +285,13 @@ public final class WorkspaceStore: HostStore {
     }
 
     /// Deletes a worktree, and its branch when asked. Without `force`, a branch with commits nowhere else is refused:
-    /// `unpushedCommits(error)` says how many.
-    public func deleteWorktree(path: String, deleteBranch: Bool, force: Bool = false) async throws {
-        _ = try await request(Self.deletion(path: path, deleteBranch: deleteBranch, force: force), timeout: .seconds(600))
+    /// `unpushedCommits(error)` says how many. pocketd keeps the branch when the worktree is no longer on `branch`.
+    public func deleteWorktree(path: String, deleteBranch: Bool, branch: String? = nil, force: Bool = false) async throws {
+        _ = try await request(Self.deletion(path: path, deleteBranch: deleteBranch, branch: branch, force: force), timeout: .seconds(600))
     }
 
-    nonisolated static func deletion(path: String, deleteBranch: Bool, force: Bool) -> ClientMessage {
-        .worktreeDelete(.init(path: path, deleteBranch: deleteBranch ? true : nil, force: force ? true : nil))
+    nonisolated static func deletion(path: String, deleteBranch: Bool, branch: String?, force: Bool) -> ClientMessage {
+        .worktreeDelete(.init(path: path, deleteBranch: deleteBranch ? true : nil, force: force ? true : nil, branch: deleteBranch ? branch : nil))
     }
 
     /// How many commits a forced delete would lose, when `error` is the refusal that says so.
@@ -474,7 +474,7 @@ public final class WorkspaceStore: HostStore {
             if removal.local {
                 try await deleteLocal(id: removal.id)
             } else {
-                try await deleteWorktree(path: removal.id, deleteBranch: removal.deleteBranch, force: removal.force)
+                try await deleteWorktree(path: removal.id, deleteBranch: removal.deleteBranch, branch: removal.branch, force: removal.force)
                 // pocketd's next list drops it; until then it would come back.
                 for i in projects.indices { projects[i].worktrees.removeAll { $0.path == removal.id } }
             }

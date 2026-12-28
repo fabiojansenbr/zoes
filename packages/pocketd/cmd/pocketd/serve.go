@@ -28,7 +28,6 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
-	"pocketd/internal/boat"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/cloud"
@@ -45,6 +44,7 @@ import (
 	"pocketd/internal/host"
 	"pocketd/internal/hostlink"
 	"pocketd/internal/hub"
+	"pocketd/internal/instabox"
 	"pocketd/internal/launch"
 	"pocketd/internal/launchagent"
 	"pocketd/internal/locals"
@@ -65,6 +65,7 @@ import (
 	"pocketd/internal/push"
 	"pocketd/internal/reach"
 	"pocketd/internal/registry"
+	"pocketd/internal/sandbox"
 	"pocketd/internal/service"
 	"pocketd/internal/sharework"
 	"pocketd/internal/shellenv"
@@ -250,7 +251,11 @@ func serve(sock, handed string) error {
 	d.Broker.OnClose = func(req proto.PermissionRequest) {
 		o.engine.AskClosed(req.AgentID, req.RequestID)
 	}
+	var meter idleMeter
+	sims := sim.New(filepath.Join(home, "sim"), d.LoginEnv)
 	d.Agents.OnStatus = func(id, provider, from, to string) {
+		meter.used()
+		sims.Used()
 		evs.Emit(events.Event{Kind: "status", Agent: id, Provider: provider, From: from, To: to})
 		notifier.Kick(id, from, to)
 		select {
@@ -267,9 +272,9 @@ func serve(sock, handed string) error {
 	if err := d.WritePlugin(); err != nil {
 		return err
 	}
-	used := watchIdle(ctx, home, func() bool { return d.Agents.Busy() || d.Commanding() }, d.LoginEnv)
 	d.Terminals.OnInput = func(id string, b []byte) {
-		used()
+		meter.used()
+		sims.Used()
 		d.Input(id, b)
 	}
 	d.Terminals.OnReport = d.Report
@@ -278,7 +283,7 @@ func serve(sock, handed string) error {
 		return err
 	}
 	userHome, _ := os.UserHomeDir()
-	d.Accounts = &accounts.Store{Root: config.AccountsDir(), Home: userHome}
+	d.Accounts = &accounts.Store{Root: config.AccountsDir(), Home: userHome, ClaudeTokenFile: d.ClaudeTokenFile()}
 	if runtime.GOOS == "darwin" {
 		d.Accounts.Secret = accounts.Keychain
 	}
@@ -340,7 +345,6 @@ func serve(sock, handed string) error {
 	resume := o.asking(db, l.ResumeCmd)
 	if settings.ResumeAgents() {
 		d.Resume = resume
-		d.AgentEnv = func(provider string, env []string) []string { return launch.BoatEnv(env, provider) }
 	}
 	d.Relaunch = resume
 	d.AgentTab = l.AgentTab
@@ -421,18 +425,19 @@ func serve(sock, handed string) error {
 		}
 		return sessionmove.Ignored(sessionmove.Local(user, config.SharedHome(), d.LoginEnv), tree)
 	}
-	ws.Sim, ws.SimPort = sim.New(filepath.Join(home, "sim"), d.LoginEnv), func() int { return live.Load().Port() }
+	ws.Sim, ws.SimPort = sims, func() int { return live.Load().Port() }
 	defer ws.Sim.Close()
 	if err := ws.Sim.Keep(db); err != nil {
 		return err
 	}
 	o.tools.Add(ws.Sim.Tools()...)
+	go ws.Sim.TurnOffIdle(ctx, func() bool { return mayUseDevice(d.Agents, d.Terminals.List()) })
 	go ws.Ports.Run(ctx)
 	direct.Handler = ws.DirectHandler()
 	lan.Handler = ws
 	ws.LAN = lan.Bound
 	ws.Pin = lanPin
-	ws.Boat = wsserver.NewBoat(boat.NewStore(db), boatAPI(), boatOAuth())
+	sandboxAccount := sandbox.NewStore(db)
 	ws.Tasks = sharework.New(db)
 	if err := ws.Tasks.ReconcileRelays(); err != nil {
 		return err
@@ -444,7 +449,7 @@ func serve(sock, handed string) error {
 	o.host.TaskRuntime = taskRuntime{moveRuntime: moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint}, accounts: d.Accounts}
 	o.engine.FinishTask = o.host.FinishTask
 	o.engine.RecoverLaunch = ws.Tasks.Waiting
-	if hm := openHosts(db, home, d.LoginEnv, ws.MacName, mirror{o}, ws.Boat.Client); hm != nil {
+	if hm := openHosts(db, home, d.LoginEnv, ws.MacName, mirror{o}, func() *instabox.Client { return sandboxAccount.Client(instaboxAPI()) }); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		hm.DirectLinks = ws.HostLinks.Merge
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry, policy, ws.HostLinks}
@@ -474,12 +479,21 @@ func serve(sock, handed string) error {
 		}()
 		hm.Start(ctx)
 	}
-	sessionMoves, err := sessionmove.Open(db, moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint})
+	rt := moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint}
+	sessionMoves, err := sessionmove.Open(db, rt)
 	if err != nil {
 		return err
 	}
 	ws.Moves = sessionMoves
 	o.host.Moves = sessionMoves
+	if hm := ws.Hosts; hm != nil {
+		ws.Sandboxes, err = sandbox.Open(db, machines{hm.Manager, rt}, instaboxAPI(), config.HomeName(), d.LoginEnv)
+		if err != nil {
+			return err
+		}
+		ws.Sandboxes.GitHub = githubAPI()
+		go ws.Sandboxes.Run(ctx)
+	}
 	o.engine.Route = func(cmd orch.Command) (*orch.Receipt, error) {
 		if err := o.host.CheckTaskFollowUp(cmd); err != nil {
 			return nil, err
@@ -655,8 +669,12 @@ func serve(sock, handed string) error {
 		if st, err := cloudSvc.Status(); err == nil {
 			cloudInfo = statusCloud(st)
 		}
-		return ops.Status{Cloud: cloudInfo, PID: os.Getpid(), Version: versionString(), Home: home, SharedHome: config.SharedHome(), Sock: sock, Log: logPath,
-			Uptime: int64(time.Since(started).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),
+		if d.Agents.Busy() {
+			meter.used()
+		}
+		return ops.Status{Cloud: cloudInfo, IdleSecs: int64(meter.idle(started).Seconds()), PID: os.Getpid(), Version: versionString(), Home: home, SharedHome: config.SharedHome(), Sock: sock, Log: logPath,
+			// Wall time, as the meter keeps: the two together say whether anything was used since the start.
+			Uptime: int64(time.Now().Round(0).Sub(started.Round(0)).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),
 			Agents: agents, KeepingAwake: h.KeepingAwake, Tailnet: h.Tailnet, ShellEnv: d.ShellEnv(), Service: service,
 			Config: settings.Values(), Providers: l.Paths(),
 			HostID: hostID, OS: runtime.GOOS, Arch: runtime.GOARCH, UserHome: userHome, Shell: shellenv.LoginShell(), Name: ws.MacName, Caps: ops.HostCaps}

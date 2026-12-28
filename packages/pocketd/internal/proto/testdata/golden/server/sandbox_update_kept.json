@@ -1,0 +1,22 @@
+{
+  "type": "sandbox.update",
+  "sandbox": {
+    "requestId": "r1",
+    "state": "started",
+    "hostId": "zoes-1",
+    "machine": "zoes-1",
+    "agentId": "zoes-1/a1",
+    "project": "/Users/me/code/zoes",
+    "branch": "fix-login",
+    "provider": "claude",
+    "prompt": "Fix the login",
+    "vcpus": 4,
+    "memMiB": 8192,
+    "hourly": 0.034,
+    "work": {
+      "files": 0,
+      "commits": 1
+    },
+    "kept": true
+  }
+}

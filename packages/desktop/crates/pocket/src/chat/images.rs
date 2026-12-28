@@ -243,18 +243,24 @@ impl View {
 mod tests {
     use super::{Files, local_image, reply_pictures, width_within};
     use gpui_kit::base::text::markdown_ast::{Image, Node, Paragraph, Text};
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
+
+    fn absolute(path: &str) -> String {
+        if cfg!(windows) { format!("C:{}", path.replace('/', "\\")) } else { path.into() }
+    }
 
     #[test]
     fn a_replys_image_is_a_file_under_the_chats_folder_unless_absolute_and_never_a_web_address() {
-        let cwd = Path::new("/r");
-        assert_eq!(local_image("shots/a.png", cwd), Some(PathBuf::from("/r/shots/a.png")));
-        assert_eq!(local_image("/tmp/b.JPG", cwd), Some(PathBuf::from("/tmp/b.JPG")));
-        assert_eq!(local_image("file:///tmp/c.webp", cwd), Some(PathBuf::from("/tmp/c.webp")));
+        let cwd = &PathBuf::from(absolute("/r"));
+        let at = |path| Some(PathBuf::from(absolute(path)));
+        let file_url = |path| format!("file:///{}", absolute(path).trim_start_matches('/'));
+        assert_eq!(local_image("shots/a.png", cwd), at("/r/shots/a.png"));
+        assert_eq!(local_image("/tmp/b.JPG", cwd), at("/tmp/b.JPG"));
+        assert_eq!(local_image(&file_url("/tmp/c.webp"), cwd), at("/tmp/c.webp"));
         assert_eq!(local_image("https://x.dev/a.png", cwd), None);
         assert_eq!(local_image("data:image/png;base64,AAAA", cwd), None);
-        assert_eq!(local_image("my%20shot.png", cwd), Some(PathBuf::from("/r/my shot.png")));
-        assert_eq!(local_image("file:///tmp/a%20b.png", cwd), Some(PathBuf::from("/tmp/a b.png")));
+        assert_eq!(local_image("my%20shot.png", cwd), at("/r/my shot.png"));
+        assert_eq!(local_image(&file_url("/tmp/a%20b.png"), cwd), at("/tmp/a b.png"));
         assert_eq!(local_image("notes.md", cwd), None, "only images open in the preview");
     }
 
@@ -279,10 +285,10 @@ mod tests {
 
     #[test]
     fn a_paragraph_of_only_file_images_becomes_pictures_and_any_words_or_web_image_keep_it_text() {
-        let cwd = "/r";
+        let cwd = &absolute("/r");
         let files = Files::of(cwd, PathBuf::new());
         let urls = |n: &Node| reply_pictures(n, cwd, &files).map(|ps| ps.into_iter().map(|p| p.url).collect::<Vec<_>>());
-        assert_eq!(urls(&paragraph(vec![image("a.png"), text(" "), image("/b.jpg")])), Some(vec!["/r/a.png".into(), "/b.jpg".into()]));
+        assert_eq!(urls(&paragraph(vec![image("a.png"), text(" "), image("/b.jpg")])), Some(vec![absolute("/r/a.png"), absolute("/b.jpg")]));
         assert_eq!(urls(&paragraph(vec![text("see "), image("a.png")])), None);
         assert_eq!(urls(&paragraph(vec![image("a.png"), image("https://x.dev/b.png")])), None);
         assert_eq!(urls(&paragraph(vec![text(" ")])), None);

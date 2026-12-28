@@ -2,7 +2,6 @@ pub(crate) mod accounts;
 mod agents;
 mod appearance;
 mod automations;
-mod boat;
 mod browser;
 pub(crate) mod catalog;
 mod cloud;
@@ -26,6 +25,7 @@ mod privacy;
 pub(crate) mod projects;
 pub(crate) mod provider;
 mod related;
+mod sandboxes;
 mod search;
 mod side;
 mod sidebar;
@@ -73,6 +73,7 @@ pub enum Section {
     Cloud,
     Phone,
     Hosts,
+    Sandboxes,
     Projects,
     Sidebar,
     Terminal,
@@ -85,7 +86,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 18] = [
+    pub const ALL: [Section; 19] = [
         Section::General,
         Section::Appearance,
         Section::Notifications,
@@ -96,6 +97,7 @@ impl Section {
         Section::Automations,
         Section::Cloud,
         Section::Hosts,
+        Section::Sandboxes,
         Section::Phone,
         Section::Projects,
         Section::Terminal,
@@ -126,6 +128,7 @@ impl Section {
             Section::Cloud => "Zoes Cloud",
             Section::Phone => "Phone & Remote",
             Section::Hosts => "Machines",
+            Section::Sandboxes => "Sandboxes",
             Section::Projects => "Projects",
             Section::Sidebar => "Sidebar & Inbox",
             Section::Terminal => "Terminal",
@@ -151,6 +154,7 @@ impl Section {
             Section::Cloud => "cloud",
             Section::Phone => "phone",
             Section::Hosts => "hosts",
+            Section::Sandboxes => "sandboxes",
             Section::Projects => "projects",
             Section::Sidebar => "sidebar",
             Section::Terminal => "terminal",
@@ -166,7 +170,7 @@ impl Section {
         match self {
             Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy => "App",
             Section::Agents | Section::Accounts | Section::Automations | Section::Provider(_) => "Agents",
-            Section::Cloud | Section::Hosts | Section::Phone => "Machines",
+            Section::Cloud | Section::Hosts | Section::Sandboxes | Section::Phone => "Machines",
             Section::Projects | Section::Terminal | Section::Files | Section::Browser | Section::Sidebar => "Projects",
             Section::Git | Section::Diff => "Git",
         }
@@ -187,6 +191,7 @@ impl Section {
             Section::Cloud => "An optional account that lets your machines and phones find each other.",
             Section::Phone => "Phones that can follow your sessions and answer for you.",
             Section::Hosts => "Machines your agents run on, signed in or over SSH. Each one is a space in the sidebar.",
+            Section::Sandboxes => "Cloud machines for your sessions, made when you need one.",
             Section::Projects => "Where code lives on disk, per-project setup, and what happens when a worktree is deleted.",
             Section::Sidebar => "How sessions are listed in the sidebar, the right panel and the Inbox.",
             Section::Terminal => "The terminal that every shell and agent runs in.",
@@ -211,6 +216,7 @@ impl Section {
             Section::Cloud => "cloud",
             Section::Phone => "phone",
             Section::Hosts => "server",
+            Section::Sandboxes => "package",
             Section::Projects => "folder",
             Section::Sidebar => "sidebar",
             Section::Terminal => "terminal",
@@ -234,6 +240,7 @@ impl Section {
             Section::Cloud => cloud::ROWS,
             Section::Phone => phone::ROWS,
             Section::Hosts => ssh_hosts::ROWS,
+            Section::Sandboxes => sandboxes::ROWS,
             Section::Projects => projects::ROWS,
             Section::Sidebar => sidebar::ROWS,
             Section::Terminal => terminal::ROWS,
@@ -326,6 +333,7 @@ pub(crate) enum SettingsEvent {
     RemoveTheme(String),
     ChooseBackground(&'static Setting),
     Hosts(HostsAct),
+    Sandbox(SandboxAct),
     Accounts(AccountsAct),
     Cloud(::agents::cloud::Verb),
     /// Signs a phone out of the account.
@@ -363,10 +371,24 @@ pub(crate) enum HostsAct {
     OpenEdit(String),
     CloseEdit,
     SaveEdit,
-    Wake(String),
-    Sleep(String),
-    OpenBoat,
-    BoatDisconnect,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum SandboxAct {
+    /// Opens a part's field; Claude's also opens its page in the browser.
+    Open(crate::sandbox::Part),
+    Save,
+    Cancel,
+    Forget(crate::sandbox::Part),
+    Size {
+        vcpus: u32,
+        mem_mib: u32,
+    },
+    NewMachine,
+    /// Asks before deleting this machine.
+    DeleteMachine(String),
+    /// Goes to New session with Instabox picked.
+    Use,
 }
 
 pub(crate) enum AccountsAct {
@@ -1027,7 +1049,7 @@ fn dropdown_menu(
             this.choose(setting, i, cx);
         }))
     });
-    let menu = ui::pop(div()).min_w(px(160.)).p(px(4.)).flex().flex_col().children(rows);
+    let menu = ui::pop(div()).min_w(px(160.)).p(px(4.)).flex().flex_col().occlude().children(rows);
     ui::menu_in(SharedString::from(format!("{}-menu-in", setting.id)), dropdown::shuts(menu, setting.id, cx))
 }
 
@@ -1344,6 +1366,7 @@ impl Settings {
             Section::Provider(i) => self.provider_actions(i, cx),
             Section::Hosts if !self.side.hosts.read_only => vec![self.add_machine_button(cx)],
             Section::Accounts => self.accounts_actions(cx),
+            Section::Sandboxes => self.sandbox_progress().into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -1412,6 +1435,7 @@ impl Settings {
                 Section::Accounts => self.accounts_settings(cx),
                 Section::Provider(i) => self.provider_page(i, cx),
                 Section::Hosts => self.machines_page(cx),
+                Section::Sandboxes => self.sandboxes_page(cx),
                 Section::Cloud => self.cloud_page(cx),
                 Section::Phone => self.phone_page(cx),
                 _ => div().flex().flex_col().gap(px(22.)).children(self.setting_groups(section, cx)),
@@ -1579,6 +1603,7 @@ impl Desktop {
             self.check_gh(cx);
         }
         self.models.retry();
+        self.fleet.sandboxes.state.just_ready = false;
         match section {
             // Agents counts every installed agent's models.
             Section::Agents => self.load_models(cx),
@@ -1699,6 +1724,7 @@ impl Desktop {
                 cx.notify();
             }
             SettingsEvent::Hosts(act) => self.on_hosts_act(act, window, cx),
+            SettingsEvent::Sandbox(act) => self.on_sandbox_settings(act, window, cx),
             SettingsEvent::Accounts(act) => self.on_accounts_act(act, window, cx),
             SettingsEvent::Cloud(verb) => self.cloud_ask(*verb, cx),
             SettingsEvent::CloudRevoke(device) => self.cloud_revoke(device, cx),
@@ -1743,10 +1769,6 @@ impl Desktop {
             HostsAct::OpenEdit(id) => self.open_edit_host(id, window, cx),
             HostsAct::CloseEdit => self.close_edit_host(cx),
             HostsAct::SaveEdit => self.save_edit_host(window, cx),
-            HostsAct::Wake(id) => self.wake_host(id),
-            HostsAct::Sleep(id) => self.sleep_host(id),
-            HostsAct::OpenBoat => self.open_boat(None, window, cx),
-            HostsAct::BoatDisconnect => self.boat_disconnect(cx),
         }
     }
 
@@ -1840,6 +1862,7 @@ mod tests {
         "Graphite",
         "Grok Build",
         "Hermes Agent",
+        "Instabox",
         "Kagi",
         "Kimi Code CLI",
         "Mistral Vibe",
@@ -1875,13 +1898,13 @@ mod tests {
     #[test]
     fn sections_follow_the_spec_order() {
         assert_eq!(Section::ALL.map(Section::label)[..6], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Privacy", "Agents"]);
-        assert_eq!(Section::ALL.len(), 18);
+        assert_eq!(Section::ALL.len(), 19);
     }
 
     #[test]
     fn the_nav_groups_sections_by_what_they_set() {
         let groups: Vec<_> = nav_groups().into_iter().map(|(g, s)| (g, s.len())).collect();
-        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 3), ("Projects", 5), ("Git", 2)]);
+        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 4), ("Projects", 5), ("Git", 2)]);
         let workspace = nav_groups().into_iter().find(|(g, _)| *g == "Projects").map(|(_, s)| s.into_iter().map(Section::label).collect::<Vec<_>>());
         assert_eq!(workspace.unwrap(), ["Projects", "Terminal", "Files & Editor", "Browser", "Sidebar & Inbox"]);
     }

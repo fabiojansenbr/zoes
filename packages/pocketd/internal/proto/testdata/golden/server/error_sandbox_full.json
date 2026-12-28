@@ -1,0 +1,6 @@
+{
+  "type": "error",
+  "id": "m1",
+  "message": "Instabox has no room for the sandbox right now. Try again in a few minutes.",
+  "code": "sandbox_no_capacity"
+}

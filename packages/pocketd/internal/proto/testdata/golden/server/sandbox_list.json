@@ -1,0 +1,17 @@
+{
+  "type": "sandbox.list",
+  "sandboxes": [
+    {
+      "requestId": "r1",
+      "state": "starting",
+      "step": "creating",
+      "project": "/Users/me/code/zoes",
+      "branch": "fix-login",
+      "provider": "claude",
+      "prompt": "Fix the login",
+      "vcpus": 4,
+      "memMiB": 8192,
+      "hourly": 0.034
+    }
+  ]
+}

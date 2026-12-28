@@ -357,11 +357,14 @@ struct RetainedNode {
 /// the same size under every one of them would leave all of it — the node's
 /// cache and those above it — exactly as it is. Recording stops, and the log
 /// can no longer vouch for anything, once it has more entries than a node
-/// measured under steady constraints ever needs.
+/// measured under steady constraints ever needs, or once a node it vouched
+/// for is measured under new constraints: a node being resized would
+/// otherwise be measured again every frame at each width it had before.
 #[derive(Default)]
 pub(crate) struct MeasureLog {
     entries: RefCell<SmallVec<[MeasureLogEntry; 4]>>,
-    overflowed: Cell<bool>,
+    replayed: Cell<bool>,
+    stopped: Cell<bool>,
 }
 
 /// One measurement in a [`MeasureLog`]: the known dimensions and available
@@ -381,7 +384,7 @@ impl MeasureLog {
         available: Size<AvailableSpace>,
         size: Size<Pixels>,
     ) {
-        if self.overflowed.get() {
+        if self.stopped.get() {
             return;
         }
         let mut entries = self.entries.borrow_mut();
@@ -390,8 +393,8 @@ impl MeasureLog {
             .position(|(k, a, _)| *k == known && *a == available)
         {
             entries.remove(ix);
-        } else if entries.len() == MEASURE_LOG_CAPACITY {
-            self.overflowed.set(true);
+        } else if self.replayed.get() || entries.len() == MEASURE_LOG_CAPACITY {
+            self.stopped.set(true);
             entries.clear();
             return;
         }
@@ -414,21 +417,29 @@ impl MeasureLog {
         window: &mut Window,
         cx: &mut App,
     ) -> bool {
-        if self.overflowed.get() {
+        if self.stopped.get() {
             return false;
         }
         let entries = self.entries.borrow();
-        !entries.is_empty()
+        let stands = !entries.is_empty()
             && entries.iter().all(|(known, available, size)| {
                 stats.measure_calls += 1;
                 measure(*known, *available, window, cx) == *size
-            })
+            });
+        self.replayed.set(stands);
+        stands
+    }
+
+    /// Empties the log of a node being dirtied.
+    fn restart(&self) {
+        self.entries.borrow_mut().clear();
+        self.replayed.set(false);
     }
 
     /// Whether the log holds every size Taffy took from its node since the
     /// node was last dirtied: it has some, and did not give up recording.
     fn vouches(&self) -> bool {
-        !self.overflowed.get() && !self.entries.borrow().is_empty()
+        !self.stopped.get() && !self.entries.borrow().is_empty()
     }
 
     /// `measure`, boxed for a node, recording what it measures into `log`.
@@ -1321,6 +1332,7 @@ pub(crate) fn replay_pending_measures(
             (context.measure)(*known, *available, window, cx) == *size
         });
         if stands {
+            log.replayed.set(true);
             engine.retention.stats.measurements_replayed += 1;
             // What the element keeps is what the last measurement left; the
             // node is measured again at the width it is laid out at, should
@@ -1332,6 +1344,7 @@ pub(crate) fn replay_pending_measures(
                     .note((*id).into(), *known, *available);
             }
         } else {
+            log.restart();
             engine.retention.layout_changes += 1;
             engine.taffy.mark_dirty((*id).into()).expect(EXPECT_MESSAGE);
         }

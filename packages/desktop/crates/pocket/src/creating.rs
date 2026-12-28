@@ -9,7 +9,7 @@ use gpui_kit::*;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use theme::*;
 
 /// A create's steps in the order pocketd runs them.
@@ -140,7 +140,7 @@ impl Create {
     }
 
     fn worktree(&self) -> git::Worktree {
-        git::Worktree { path: self.path.clone(), branch: self.name(), main: false, made: true, created: None }
+        git::Worktree { path: self.path.clone(), branch: self.name(), main: false, made: true, created: SystemTime::now().checked_sub(self.started.elapsed()) }
     }
 
     /// The spec's `checkout.new`: what the sheet asked for.
@@ -923,6 +923,7 @@ mod tests {
         let paths = |t: Vec<git::Worktree>| t.into_iter().map(|w| (w.path, w.main)).collect::<Vec<_>>();
         assert_eq!(paths(creates.trees("/p", std::slice::from_ref(&main))), [("/p".to_string(), true), ("/w/fix".to_string(), false)]);
         assert_eq!(paths(creates.trees("/q", &[])), []);
+        assert!(creates.trees("/p", &[])[0].created.is_some(), "it sorts by when it was started");
         assert_eq!(creates.started("r1", "/private/w/fix".into(), &mut HashMap::new()), Some("/w/fix".to_string()));
         let listed = [main, git::Worktree { path: "/private/w/fix".into(), branch: "fix".into(), main: false, made: false, created: None }];
         assert_eq!(creates.trees("/p", &listed).len(), 2);

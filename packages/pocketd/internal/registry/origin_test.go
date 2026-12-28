@@ -122,6 +122,30 @@ func TestAFolderTurnedIntoARepoGetsItsOrigin(t *testing.T) {
 	}
 }
 
+func TestTwoClonesOfOneRepositoryShareAKeyThatHoldsNoLogin(t *testing.T) {
+	const app = "https://github.com/me/app"
+	for origin, want := range map[string]string{
+		"git@github.com:me/app.git":                          app,
+		"ssh://git@github.com/me/app/":                       app,
+		"https://github.com/Me/App.git/":                     app,
+		"https://me:secret@github.com/me/app.git":            app,
+		"https://github.com/me/api":                          "https://github.com/me/api",
+		"git@gitlab.com:me/app.git":                          "gitlab.com:me/app",
+		"secret@gitlab.com:me/app":                           "gitlab.com:me/app",
+		"https://gitlab.com/me/app.git?private_token=secret": "https://gitlab.com/me/app",
+		"/srv/app.git":                                       "",
+		"../app.git":                                         "",
+		"file:///srv/app.git":                                "",
+		`C:\src\app`:                                         "",
+		"https://me:se%zzcret@gitlab.com/me/app.git":         "",
+		"": "",
+	} {
+		if got := RepoKey(origin); got != want {
+			t.Errorf("RepoKey(%q) = %q, want %q", origin, got, want)
+		}
+	}
+}
+
 func TestOriginStaysOutOfTheJSONWhenThereIsNone(t *testing.T) {
 	r := open(t, newDB(t))
 	if err := r.AddProject(t.TempDir(), nil); err != nil {

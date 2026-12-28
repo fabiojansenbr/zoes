@@ -74,15 +74,12 @@ func CloneProject(src *Host, from string, dst *Host, origin, into, branch, id st
 	if err = dst.mkdir(into); err != nil {
 		return out, err
 	}
-	if _, err = dst.git(into, nil, "init", "-q"); err != nil {
+	// git fetches into no branch that is checked out, even one with no commit yet.
+	if _, err = dst.git(into, nil, "-c", "init.defaultBranch=zoes-empty", "init", "-q"); err != nil {
 		return out, err
 	}
 	if url != "" {
-		set := "add"
-		if _, err := dst.origin(into); err == nil {
-			set = "set-url"
-		}
-		if _, err = dst.git(into, nil, "remote", set, "origin", url); err != nil {
+		if err := pointAt(dst, into, url); err != nil {
 			return out, err
 		}
 	}
@@ -92,6 +89,16 @@ func CloneProject(src *Host, from string, dst *Host, origin, into, branch, id st
 	}
 	_, err = dst.git(into, nil, "checkout", "-q", "--detach", head)
 	return out, err
+}
+
+// pointAt makes url the clone's origin.
+func pointAt(dst *Host, into, url string) error {
+	set := "add"
+	if _, err := dst.origin(into); err == nil {
+		set = "set-url"
+	}
+	_, err := dst.git(into, nil, "remote", set, "origin", url)
+	return err
 }
 
 type Copied struct{ Copied, Skipped []string }
