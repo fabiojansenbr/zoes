@@ -363,3 +363,51 @@ func TestALoginSentToASandboxCountsAsTheBuiltInClaudeAccounts(t *testing.T) {
 		t.Fatal("still signed in once the login was taken away")
 	}
 }
+
+func TestAnAccountSentToASandboxShowsTheUsageClaudeReports(t *testing.T) {
+	s := store(t)
+	s.ClaudeTokenFile = filepath.Join(s.Home, "claude.token")
+	now := time.Now()
+	open, week := now.Add(time.Hour).UnixMilli(), now.Add(24*time.Hour).UnixMilli()
+	report := Usage{Session: &Window{41, open}, Week: &Window{16, week}, At: now.UnixMilli()}
+	usage := func() *Usage {
+		a, _ := find(s.List(none), BuiltIn)
+		return a.Usage
+	}
+	s.Report("claude", BuiltIn, report)
+	if u := usage(); u != nil {
+		t.Fatalf("a login that reads its own usage took a report: %+v", u)
+	}
+	if err := os.WriteFile(s.ClaudeTokenFile, []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Report("claude", "another", report)
+	s.Report("codex", BuiltIn, report)
+	if u := usage(); u != nil {
+		t.Fatalf("took another login's report: %+v", u)
+	}
+	s.Report("claude", BuiltIn, report)
+	s.Refresh(context.Background(), "")
+	if u := usage(); !reflect.DeepEqual(u, &report) {
+		t.Fatalf("after a refresh: %+v", u)
+	}
+	s.Report("claude", BuiltIn, Usage{Session: &Window{100, now.Add(-time.Minute).UnixMilli()}, Week: &Window{17, week}, At: now.UnixMilli()})
+	if u := usage(); u == nil || u.Session != nil || u.Week == nil || u.Week.Percent != 17 {
+		t.Fatalf("a window that has reset still shows: %+v", u)
+	}
+	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 18}, At: now.UnixMilli()})
+	if u := usage(); u == nil || u.Week == nil || u.Week.Percent != 18 {
+		t.Fatalf("a window with no reset time is gone: %+v", u)
+	}
+}
+
+func TestALoginThatReadsItsOwnUsageTakesNoReport(t *testing.T) {
+	s := store(t)
+	s.ClaudeTokenFile = filepath.Join(s.Home, "claude.token")
+	os.WriteFile(s.ClaudeTokenFile, []byte("tok"), 0o600)
+	signInClaude(t, s, BuiltIn, "me@example.com")
+	s.Report("claude", BuiltIn, Usage{Week: &Window{Percent: 3}})
+	if a, _ := find(s.List(none), BuiltIn); a.Usage != nil {
+		t.Fatalf("%+v", a.Usage)
+	}
+}

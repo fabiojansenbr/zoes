@@ -656,12 +656,12 @@ extension View {
     }
 }
 
-/// The sizer measures lines as tall as `PromptEditor` draws them.
+/// The sizer measures lines as tall as `PromptEditor` draws them. A `Text` leaves `lineHeight`'s leading out of its height.
 private struct EditorLines: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, macOS 26, *) {
             // The text view's margins narrow its lines, so it wraps sooner than a `Text` as wide.
-            content.lineHeight(.leading(increase: PromptStyle.lineSpacing)).padding(.horizontal, PromptEditor.lead)
+            content.lineSpacing(PromptStyle.lineSpacing).padding(.horizontal, PromptEditor.lead)
         } else {
             content
         }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/agent"
 	"pocketd/internal/claude"
 	"pocketd/internal/ops"
@@ -303,6 +304,25 @@ type streamLine struct {
 	} `json:"event"`
 	ThinkingDisplay string  `json:"thinking_display"`
 	ParentToolUseID *string `json:"parent_tool_use_id"`
+	RateLimitInfo   struct {
+		Windows struct {
+			FiveHour *rateWindow `json:"five_hour"`
+			SevenDay *rateWindow `json:"seven_day"`
+		} `json:"unifiedWindows"`
+	} `json:"rate_limit_info"`
+}
+
+// rateWindow is a limit as claude reports it with a reply: the part used, of 1, and when it resets in unix seconds.
+type rateWindow struct {
+	Utilization float64 `json:"utilization"`
+	ResetsAt    int64   `json:"resetsAt"`
+}
+
+func (w *rateWindow) window() *accounts.Window {
+	if w == nil {
+		return nil
+	}
+	return &accounts.Window{Percent: w.Utilization * 100, ResetsAt: w.ResetsAt * 1000}
 }
 
 type canUseTool struct {
@@ -340,6 +360,10 @@ func (d *Daemon) streamLine(pr *presence, text string) {
 	case l.Type == "stream_event" && l.ParentToolUseID == nil:
 		if e, ok := s.draft(l); ok {
 			pr.a.Record(e)
+		}
+	case l.Type == "rate_limit_event":
+		if w := l.RateLimitInfo.Windows; d.Accounts != nil && (w.FiveHour != nil || w.SevenDay != nil) {
+			d.Accounts.Report(pr.provider, storeAccount(pr.a.Summary().Account), accounts.Usage{Session: w.FiveHour.window(), Week: w.SevenDay.window(), At: time.Now().UnixMilli()})
 		}
 	case l.Type == "result":
 		// A stop already ended the turn it ends.

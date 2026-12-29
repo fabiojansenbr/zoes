@@ -1,5 +1,6 @@
 use super::catalog::{Look, Off, Setting};
 use super::{Settings, SettingsEvent, action, dropdown, row, themes};
+use crate::app_icon;
 use crate::desktop::Desktop;
 use crate::git_ui::diff::{code, code_text};
 use git::{Kind, Line};
@@ -39,6 +40,9 @@ pub(super) const ROWS: &[Setting] = &[
     themes::DAY,
     themes::NIGHT,
     themes::CUSTOM,
+    Setting::custom("app-icon", "Theme", "App icon", app_icon_row)
+        .resets(|s| app_icon::artwork(s.appearance.app_icon).name.into(), |s, d| s.appearance.app_icon = d.appearance.app_icon)
+        .effect(|d, _| app_icon::apply(d.store.appearance.app_icon)),
     Setting::custom("accent", "Theme", "Accent color", accent_row)
         .hint("Selection, focus rings and primary buttons")
         .resets(accent_name, |s, d| s.appearance.accent = d.appearance.accent)
@@ -308,6 +312,30 @@ fn background_row(d: &mut Settings, setting: &'static Setting, cx: &mut Context<
     row(t(setting.label), setting.hint, div().flex().items_center().gap(px(6.)).child(choose).children(remove))
 }
 
+fn app_icon_row(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Settings>) -> Div {
+    let choices = app_icon::ICONS.map(|icon| {
+        let selected = d.store.appearance.app_icon == icon;
+        ui::control(div().id(("app-icon", icon as usize)))
+            .flex()
+            .flex_col()
+            .items_center()
+            .w(px(58.))
+            .py(px(4.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .text_color(if selected { TEXT } else { TEXT_2 })
+            .border(px(1.5))
+            .border_color(transparent_black())
+            .when(selected, |d| d.bg(FILL_2).border_color(ACCENT_FILL))
+            .when(!selected, |d| d.hover(|s| s.bg(FILL_2)))
+            .child(app_icon::image(icon, 48.))
+            .child(app_icon::artwork(icon).name)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(setting, cx, move |s| s.appearance.app_icon = icon)))
+    });
+    row(t(setting.label), setting.hint, div().flex().gap(px(8.)).children(choices))
+}
+
 fn accent_name(s: &Store) -> String {
     s.appearance.accent.map_or(t("From theme").into(), |c| format!("#{c:06X}"))
 }
@@ -504,6 +532,16 @@ mod tests {
         assert_eq!(row.value(&store).as_deref(), Some("Added #8E4EC6, removed from theme"));
         super::super::catalog::reset(super::ROWS, &mut store);
         assert_eq!((store.appearance.added, store.appearance.removed), (None, None));
+    }
+
+    #[test]
+    fn resetting_the_app_icon_restores_peek() {
+        let row = super::ROWS.iter().find(|r| r.id == "app-icon").unwrap();
+        let mut store = store::Store::default();
+        store.appearance.app_icon = store::AppIcon::Cutout;
+        assert_eq!(row.value(&store).as_deref(), Some("Cutout"));
+        super::super::catalog::reset(super::ROWS, &mut store);
+        assert_eq!(row.value(&store).as_deref(), Some("Peek"));
     }
 
     #[test]

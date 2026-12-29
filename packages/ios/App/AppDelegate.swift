@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// Made here rather than in the App so notification actions and Live Activity buttons reach it when iOS launches the app in the background.
     let app = AppModel.restore(
         from: CredentialsStore(keychain: Keychain(service: CredentialsStore.service, accessGroup: Keychain.appGroup)),
-        cloud: CloudAccount(api: cloudAPI, store: KeychainCloudSession(api: cloudAPI)))
+        cloud: CloudAccount(api: cloudAPI, store: KeychainCloudSession(api: cloudAPI)), defaults: .standard)
 
     #if DEBUG || BENCH
         lazy var demo = GalleryIndex.demoApp()

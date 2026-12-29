@@ -3,6 +3,7 @@ import * as ui from "../../lib/ui.js";
 export const sessions = [
 	{
 		label: "Plan", avatar: "plan", color: "#ffc889", title: "Fix session restore", provider: "claude", state: "working",
+		model: "Opus 5.6",
 		items: [
 			{ kind: "user", text: "I restarted the app and all four chats opened in the same folder. Can you fix it?" },
 			{ kind: "text", md: "OpenCode found the bug. Codex is fixing it while Cursor writes a regression test." },
@@ -18,6 +19,7 @@ export const sessions = [
 	},
 	{
 		label: "Trace", avatar: "research", color: "#a5d7ff", title: "Trace the folder mix-up", provider: "opencode", state: "done",
+		model: "Sonnet 4.6", age: "8m",
 		items: [
 			{ kind: "user", text: "Where do the chats lose track of their folders?" },
 			{ kind: "phase", title: "Traced a restart with four worktrees", steps: [
@@ -28,6 +30,7 @@ export const sessions = [
 	},
 	{
 		label: "Fix", avatar: "build", color: "#97edc9", title: "Restore each worktree", provider: "codex", state: "done",
+		model: "GPT-6", age: "5m", added: 3, removed: 1,
 		items: [
 			{ kind: "user", text: "Reopen each chat in its saved worktree. Skip folders that no longer exist." },
 			{ kind: "phase", title: "Updated session restore", steps: [
@@ -38,6 +41,7 @@ export const sessions = [
 	},
 	{
 		label: "Test", avatar: "write", color: "#d3b5fc", title: "Test a missing worktree", provider: "cursor", state: "done",
+		model: "Grok Build", age: "3m", added: 6, removed: 0,
 		items: [
 			{ kind: "user", text: "Add a test for deleting a worktree while the app is closed." },
 			{ kind: "phase", title: "Added a regression test", steps: [
@@ -48,6 +52,7 @@ export const sessions = [
 	},
 	{
 		label: "Review", avatar: "zoes", color: "#ffb6ce", title: "Review session restore", provider: "codex", state: "done",
+		model: "GPT-6", age: "1m", added: 9, removed: 1,
 		items: [
 			{ kind: "user", text: "Review PR #482. Will each session reopen in its own worktree?" },
 			{ kind: "phase", title: "Reviewed two files", steps: [
@@ -59,9 +64,41 @@ export const sessions = [
 	},
 ];
 
-const rows = sessions.map(({ title, state }, i) => ({ title, state, selected: i === 0 }));
+const [pinned, ...work] = sessions.map(({ title, state, provider, model, age, added, removed }, i) =>
+	`<button type="button" class="${ui.cls("z-row z-wt", !i && "z-on", state === "done" && "z-done")}" aria-pressed="${!i}">
+		<span class="z-slot">${ui.statusGlyph(state)}</span>
+		<span class="z-grow">
+			<span class="z-truncate">${state === "working" ? ui.sweep(title) : ui.esc(title)}${i ? "" : " <small>Zoes</small>"}</span>
+			<small>${ui.providerIcon(provider, 11)} ${ui.esc(model)}</small>
+		</span>
+		${age ? `<small class="stats">${added != null ? ui.metaDiff(added, removed, 12) : ""}${age}</small>` : ""}
+	</button>`
+);
+const sidebar = `<aside class="z-side" style="--sw:284px">
+	<div class="z-side-top">
+		<span class="z-head-toggle">${ui.icon("sidebar-collapse", 17, "text-2")}</span>
+		<span class="z-machine-pill z-grow">All machines</span>
+		<span class="z-inbox">${ui.icon("inbox", 17, "text-2")}${ui.countBadge(2)}</span>
+	</div>
+	<div class="z-row new-session">${ui.icon("compose", 15, "text-3")}<span class="z-grow">New session</span><small>⌘N</small></div>
+	<div class="z-section-head"><span class="z-grow">Chats</span><span class="z-head-btn">${ui.icon("plus", 15)}</span></div>
+	<div class="z-section-head">
+		<span class="z-grow"><b>Active</b> ${sessions.length} &nbsp; All ${sessions.length}</span>
+		${["search", "arrow-down-wide-narrow", "folder-plus"].map(name => `<span class="z-head-btn">${ui.icon(name, 15)}</span>`).join("")}
+	</div>
+	<div class="chat-group">
+		<b class="z-row"><span class="z-slot">${ui.icon("pin", 14)}</span>Pinned</b>
+		${pinned}
+	</div>
+	<div class="chat-group">
+		<b class="z-row"><span class="z-slot">🚀</span>Work</b>
+		<div class="z-row z-proj"><span class="z-slot">🎨</span>Zoes ${ui.icon("chevron-down", 11, "text-4")}</div>
+		<div class="z-rows">${work.join("")}</div>
+	</div>
+	${ui.rail()}
+</aside>`;
 const strip = ui.tabStrip({ interactive: true, tools: false, tabs: [
-	{ title: rows[0].title, selected: true }, { glyph: "diff-multiple", title: "Diff" }, { glyph: "github-mark", title: "PR #482" },
+	{ title: sessions[0].title, selected: true }, { glyph: "diff-multiple", title: "Diff" }, { glyph: "github-mark", title: "PR #482" },
 ] });
 const diff = ui.diffView({
 	path: "src/sessions/restore.ts", added: 3, removed: 1, lines: [
@@ -99,11 +136,11 @@ const pr = `<div class="pr">
 </div>`;
 export const desktop = ui.appWindow({
 	interactive: true, label: "Session restore demo",
-	sidebar: ui.sidebar({ width: 290, projects: [{ name: "Zoes", rows }] }),
-	main: strip + sessions.map(({ state, label, provider, items }, i) =>
+	rail: false, sidebar,
+	main: strip + sessions.map(({ state, label, provider, model, items }, i) =>
 		`<div class="session" ${i ? "hidden" : ""}>
 			${ui.transcript(items)}
-			<div class="dock">${ui.composer({ provider, model: ui.BRANDS[provider].short, state: state === "working" ? "working" : "idle" })}
+			<div class="dock">${ui.composer({ provider, model, state: state === "working" ? "working" : "idle" })}
 			${ui.composerFooter({ branch: label === "Review" || label === "Fix" ? "fix/restore" : "restore/" + label.toLowerCase() })}</div>
 		</div>`
 	).join("") + `<div class="session review" hidden>${diff}</div><div class="session review" hidden>${pr}</div>`,

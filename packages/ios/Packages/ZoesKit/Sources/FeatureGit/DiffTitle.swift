@@ -1,5 +1,6 @@
 import DesignSystem
 import DiffModel
+import FileIcons
 import SwiftUI
 
 /// The bar's middle on a diff: the file, where it is and how much changed.
@@ -11,7 +12,7 @@ struct DiffTitle: View {
     var body: some View {
         let (name, dir) = GitText.split(path)
         HStack(spacing: 9) {
-            FileTile(path, size: 28)
+            MaterialIcon(path, size: GitMetrics.icon)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(TextStyle.callout.weight(.semibold).font).foregroundStyle(Palette.text.color).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 6) {

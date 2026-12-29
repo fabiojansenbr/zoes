@@ -18,6 +18,7 @@ public enum FilesGallery {
             let suffix = dark ? "-dark" : ""
             return [
                 GalleryScene("files-binary\(suffix)", dark: dark) { AnyView(preview("dist/app.zip")) },
+                GalleryScene("files-document\(suffix)", dark: dark) { AnyView(preview("docs/report.pdf")) },
                 GalleryScene("files-too-large\(suffix)", dark: dark) { AnyView(preview("logs/pocketd.log")) },
                 // No Mac in the gallery, so these reads fail as offline.
                 GalleryScene("files-failed\(suffix)", dark: dark) { AnyView(failedPreview()) },

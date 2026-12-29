@@ -251,6 +251,13 @@ impl Desktop {
         {
             self.git_refresh.cadence.wake();
         }
+        // A sandbox learns its account's usage from a turn, and the next read of it is minutes away.
+        if let (Some(before), Some(id)) = (&listed, host)
+            && self.is_sandbox(id)
+            && turn_changed(before, &self.agents.list, |cwd| hosts::split(cwd).0 == Some(id))
+        {
+            self.check_accounts(Some(id.into()), false, cx);
+        }
         self.chat_entries_steered(cx);
         if connected {
             self.registry_connected(host);

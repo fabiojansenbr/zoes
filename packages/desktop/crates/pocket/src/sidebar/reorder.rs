@@ -23,7 +23,7 @@ impl List {
     fn gap(&self) -> f32 {
         match self {
             List::Projects(Section::Pinned | Section::Group(_)) => 2.,
-            List::Trees(_) | List::Projects(Section::Other) | List::Threads => 1.,
+            List::Trees(_) | List::Projects(Section::Other | Section::Quiet) | List::Threads => 1.,
         }
     }
 
@@ -65,9 +65,10 @@ impl List {
                 })
                 .unwrap_or_default(),
             List::Projects(Section::Other) => paths(other()),
+            List::Projects(Section::Quiet) => vec![],
             List::Trees(project) => pinned()
                 .filter_map(|i| match i {
-                    PinnedItem::Project(b) => Some(b.as_ref()),
+                    PinnedItem::Project(b) => Some(&**b),
                     PinnedItem::Tree { .. } => None,
                 })
                 .chain(groups().flat_map(|g| match &g.body {
@@ -117,6 +118,7 @@ fn lay(s: Section, f: &AsideFrame) -> Lay {
             Tail::Other { blocks, .. } => Lay { rows: sizes(blocks), placeholder: 0. },
             _ => Lay::default(),
         },
+        Section::Quiet => Lay::default(),
     }
 }
 

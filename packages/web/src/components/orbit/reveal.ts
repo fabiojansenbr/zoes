@@ -21,7 +21,7 @@ function reveal(node: Element) {
 		enter(node.querySelector("svg")!, "none", 110);
 		enter(node.querySelector(".window")!, "translateX(18px)", 260);
 		stagger(node, ".z-drow", "translateX(-12px)", 350);
-	} else if (node.matches(".visual .window")) {
+	} else if (node.matches(".visual .window, .cloud-machines .form")) {
 		enter(node, "translateY(24px) scale(.95)");
 		stagger(node, ".z-menu-row, .rewind .z-button", "translateY(8px)", 160);
 		stagger(node, ".z-strip-bars i", "translateY(6px)", 350);
@@ -54,7 +54,7 @@ if (motion.matches && "IntersectionObserver" in window) {
 
 	const sections = document.querySelectorAll(`
 		#features > h2, #features > p, #features > a, .tasks, .desktop,
-		.tools .copy, .flow, .tools article > h3, .tools article > p, .visual .window,
+		.tools .copy, .flow, .cloud-machines .form, .tools article > h3, .tools article > p, .visual .window,
 		#mobile .copy, .mobile-art, #download > img, #download > div, .s-footer-grid
 	`);
 	sections.forEach(node => {

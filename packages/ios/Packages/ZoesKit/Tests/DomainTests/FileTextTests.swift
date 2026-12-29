@@ -39,8 +39,24 @@ struct FileTextTests {
     func joins() {
         #expect(FileText.absolute(tree: "/Users/me/app", "src/a.rs") == "/Users/me/app/src/a.rs")
         #expect(FileText.absolute(tree: "/Users/me/app", "") == "/Users/me/app")
+        #expect(FileText.absolute(tree: "/Users/me/app", "/tmp/a.pdf") == "/tmp/a.pdf")
+        #expect(FileText.absolute(tree: "C:/Users/me/app", "C:/Users/me/out/a.pdf") == "C:/Users/me/out/a.pdf")
+        #expect(FileText.isAbsolute(#"D:\out\a.pdf"#))
+        #expect(!FileText.isAbsolute("C:a.pdf"))
+        #expect(!FileText.isAbsolute("docs/a.pdf"))
         #expect(FileText.join("", "src") == "src")
         #expect(FileText.join("src", "a.rs") == "src/a.rs")
+    }
+
+    @Test("a name a chat wrote means the one file whose path ends in it, and none when two do")
+    func meant() {
+        let files = ["out/report.pdf", "docs/report.pdf", "src/out/data.csv", "notes.md"]
+        #expect(FileText.meant(by: "data.csv", among: files) == "src/out/data.csv")
+        #expect(FileText.meant(by: "out/data.csv", among: files) == "src/out/data.csv")
+        #expect(FileText.meant(by: "notes.md", among: files) == "notes.md")
+        #expect(FileText.meant(by: "report.pdf", among: files) == nil)
+        #expect(FileText.meant(by: "port.pdf", among: files) == nil)
+        #expect(FileText.meant(by: "missing.md", among: files) == nil)
     }
 
     @Test("a markdown file's link finds its file beside it, inside the tree or nowhere")
@@ -50,6 +66,7 @@ struct FileTextTests {
         #expect(FileText.linked("/w/src/a.rs", from: "docs/README.md", tree: "/w") == "src/a.rs")
         #expect(FileText.linked("../../etc/passwd", from: "docs/README.md", tree: "/w") == nil)
         #expect(FileText.linked("/etc/passwd", from: "README.md", tree: "/w") == nil)
+        #expect(FileText.linked("chart.png", from: "/tmp/report.md", tree: "/w") == nil)
     }
 
     @Test("an absolute or file:// path inside the tree loses its prefix, a relative one stays, one outside has none")

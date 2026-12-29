@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"pocketd/internal/atomicfile"
 	"pocketd/internal/envdir"
@@ -256,6 +257,9 @@ func (s *Store) list(running func(provider, id string) int, agy bool) []Account 
 				a.Same = rows[j].ID
 			}
 			if u, ok := s.usage[p+"/"+e.ID]; ok {
+				if s.sent(p, e.ID) {
+					u = u.open(time.Now().UnixMilli())
+				}
 				a.Usage = &u
 			}
 			if p == providers.Antigravity.ID {

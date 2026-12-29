@@ -23,6 +23,7 @@ public final class HostModel: Identifiable {
     @ObservationIgnored public let connection: DaemonConnection
     public private(set) var link = LinkState.connecting
     public private(set) var hello: HelloOk?
+    private var givenName: String?
     /// Tailscale and keep-awake on the Mac, from hello.ok and each `host.changed`.
     public private(set) var hostState: HostState?
     /// The machines the Mac is connected to, as of the last `loadMachines`.
@@ -90,8 +91,25 @@ public final class HostModel: Identifiable {
         return host
     }
 
-    /// The Mac's name: what it calls itself once it has said hello, else what pairing saved.
-    public var name: String { hello?.hostname ?? credentials.macName }
+    /// What the Mac calls itself once it has said hello, else what pairing saved.
+    public var ownName: String { hello?.hostname ?? credentials.macName }
+
+    public var name: String { givenName ?? ownName }
+
+    private var namedHello: HelloOk? {
+        guard var hello else { return nil }
+        hello.hostname = name
+        return hello
+    }
+
+    func give(name: String?) {
+        guard name != givenName else { return }
+        givenName = name
+        (git.macName, github.macName, files.macName) = (self.name, self.name, self.name)
+        for chat in chats.values { chat.macName = self.name }
+        workspace.hello?.hostname = self.name
+        push.hello?.hostname = self.name
+    }
 
     /// Starts the connection; its events reach the stores in batches of up to 16 ms.
     public func start() {
@@ -171,7 +189,7 @@ public final class HostModel: Identifiable {
     public func chat(_ agentId: String) -> ChatStore {
         if let chat = chats[agentId] { return chat }
         let chat = ChatStore(agentId: agentId, connection: connection, files: files, defaults: .standard, draftScope: id)
-        chat.seed(sessions.session(agentId)?.summary, requests: sessions.session(agentId)?.requests ?? [], hello: hello)
+        chat.seed(sessions.session(agentId)?.summary, requests: sessions.session(agentId)?.requests ?? [], hello: namedHello)
         chats[agentId] = chat
         return chat
     }
@@ -214,7 +232,7 @@ public final class HostModel: Identifiable {
                 link = .online
                 retrying = false
                 offlineSince = nil
-                for store in stores { store.connected(ok) }
+                if let namedHello { for store in stores { store.connected(namedHello) } }
                 if let view = sceneView(front: ok.has(Caps.front)) { Task { [connection] in _ = try? await connection.send(.agentView(view)) } }
             case .message(let message):
                 route(message)

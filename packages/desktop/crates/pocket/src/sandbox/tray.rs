@@ -61,7 +61,7 @@ fn steps(s: &Sandbox, link: Option<&Link>, names: &Names) -> Steps {
 }
 
 /// The tray over the composer of the session `s`, or of the page that stands in for one not `listed` yet; none while it
-/// just runs.
+/// just runs, and none while its machine only sleeps or wakes, which the context row says.
 pub(crate) fn tray(s: &Sandbox, link: Option<&Link>, names: &Names, listed: bool, wait: Option<Wait>) -> Option<Tray> {
     let request = || s.request.clone();
     let on = |title: &str| tf(title, &[&names.machine]);
@@ -107,7 +107,7 @@ pub(crate) fn tray(s: &Sandbox, link: Option<&Link>, names: &Names, listed: bool
                 s.reason.clone().unwrap_or_else(|| t("Idle for 12 hours, with nothing left to push").into()),
             )
         },
-        State::Started if link == Some(&Link::Waking) => plain(Mark::Spinner, on("Waking {}"), t("Your code is as you left it").into()),
+        State::Started if link == Some(&Link::Waking) => return None,
         State::Started if s.kept => {
             let work = s.work.and_then(work_line);
             let line = work.map_or_else(
@@ -120,12 +120,8 @@ pub(crate) fn tray(s: &Sandbox, link: Option<&Link>, names: &Names, listed: bool
             };
             Tray { buttons: vec![(t("Close").into(), Act::Close(request())), go], ..plain(Mark::Icon("moon"), on("{} is kept"), line) }
         }
-        State::Started if link == Some(&Link::Asleep) => Tray {
-            buttons: vec![(t("Wake now").into(), Act::Wake(host))],
-            ..plain(Mark::Icon("moon"), on("{} is paused"), if listed { t("Your next message wakes it").into() } else { String::new() })
-        },
-        State::Started if !listed => plain(Mark::Spinner, t("Opening the session").into(), on("Connecting to {}")),
-        State::Started => return None,
+        State::Started if listed || link == Some(&Link::Asleep) => return None,
+        State::Started => plain(Mark::Spinner, t("Opening the session").into(), on("Connecting to {}")),
     })
 }
 
@@ -258,11 +254,13 @@ mod tests {
     }
 
     #[test]
-    fn a_running_machine_has_no_tray_and_a_paused_one_offers_to_wake() {
-        assert_eq!(shown(&started(), Some(online())), None);
-        let t = shown(&started(), Some(Link::Asleep)).unwrap();
-        assert_eq!((t.title.as_str(), acts(&t)), ("zoes-1 is paused", vec![Act::Wake("h".into())]));
-        assert_eq!(shown(&started(), Some(Link::Waking)).unwrap().buttons, []);
+    fn a_paused_machine_has_no_tray_and_one_being_reached_has_one_until_its_session_is_listed() {
+        for link in [online(), Link::Asleep, Link::Waking] {
+            assert_eq!(shown(&started(), Some(link)), None);
+        }
+        let unlisted = |link| tray(&started(), Some(&link), &names(), false, None);
+        assert_eq!((unlisted(Link::Asleep), unlisted(Link::Waking)), (None, None));
+        assert_eq!(unlisted(online()).unwrap().title, "Opening the session");
     }
 
     #[test]
@@ -271,6 +269,7 @@ mod tests {
         let t = shown(&s, Some(Link::Asleep)).unwrap();
         assert_eq!((t.title.as_str(), t.line.as_str()), ("zoes-1 is kept", "2 commits and 1 changed file not pushed after 12 hours idle"));
         assert_eq!(acts(&t), [Act::Close("r1".into()), Act::Push("h/a1".into())]);
+        assert_eq!(shown(&s, Some(Link::Waking)), None, "its context row says it wakes");
         let unlisted = tray(&s, Some(&Link::Asleep), &names(), false, None).unwrap();
         assert_eq!(acts(&unlisted)[1], Act::Wake("h".into()), "its session can't take a message yet");
         assert!(shown(&Sandbox { work: None, ..s }, None).unwrap().line.contains("couldn\u{2019}t check"));

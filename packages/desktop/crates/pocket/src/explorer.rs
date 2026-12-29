@@ -1,4 +1,5 @@
 pub(crate) mod detail;
+mod download;
 pub(crate) mod edit;
 pub(crate) mod files;
 pub(crate) mod frontmatter;

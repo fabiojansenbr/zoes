@@ -121,6 +121,7 @@ type ClientMessage struct {
 	Dir          string
 	Query        string
 	Max          int
+	Bytes        bool
 	UploadID     string
 	Index        int
 	Last         bool

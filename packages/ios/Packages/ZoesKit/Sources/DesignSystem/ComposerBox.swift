@@ -42,6 +42,8 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
 
     private var height: CGFloat { lines.height(maxRows: maxRows) + (expanded ? headroom : 0) }
 
+    private var fits: Bool { lines.rows <= lines.fitting(height) }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             attached
@@ -54,12 +56,19 @@ public struct ComposerBox<Plus: View, Attached: View, Editor: View, Sizer: View,
                 .disabled(!plusEnabled)
                 .accessibilityLabel(plusLabel)
                 editor
-                    .lineLimit(lines.fitting(height), reservesSpace: expanded)
+                    // UIKit lays text out taller than `sizer` measures it, so a draft that fits would still scroll as it's
+                    // typed. A `TextField` needs a spare line to stop that, a `TextEditor` 4pt. Not `scrollDisabled`: a
+                    // `TextField` ignores it, and a `TextEditor` stops drawing new lines.
+                    .lineLimit(lines.fitting(height) + (fits ? 1 : 0), reservesSpace: true)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .frame(height: max(height, 1), alignment: .topLeading)
+                    .frame(height: max(height, 1) + (fits ? 4 : 0), alignment: .topLeading)
+                    // Room for a mark under the last line ("ệ").
+                    .frame(height: max(height, 1) + 2, alignment: .topLeading)
                     .clipped()
                     .padding(.top, 11)
-                    .padding(.bottom, stacked ? 2 : 11)
+                    .padding(.bottom, stacked ? 0 : 9)
+                    // `clipped` leaves the spare line taking taps from the buttons under it.
+                    .contentShape(Rectangle())
                 trailing.frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
                 // A trailing newline counts as a line only with something after it.
                 let draft = sizer(text + " ")

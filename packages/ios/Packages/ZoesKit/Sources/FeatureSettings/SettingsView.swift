@@ -50,6 +50,9 @@ public struct SettingsView: View {
                     ForEach(app.hosts) { MachinesSection(app: app, host: $0).id(ObjectIdentifier($0)) }
                     if let alerts { NotificationsSection(center: center, rows: alerts) } else { NotificationsSection(hosts: app.hosts) }
                     appearanceGroup
+                    #if os(iOS)
+                        AppIconPicker()
+                    #endif
                     about
                 }
                 .padding(.horizontal, Space.l)

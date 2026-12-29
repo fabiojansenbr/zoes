@@ -43,6 +43,8 @@ pub(crate) struct Chip {
     agent: Summary,
     host: Host,
     account: Account,
+    /// What the chip calls it, empty when its usage says enough.
+    who: String,
     switch: bool,
     checking: bool,
     machine: String,
@@ -63,7 +65,9 @@ impl Desktop {
             return None;
         }
         let host: Host = hosts::session::untag(&agent.id).0.map(str::to_string);
-        let (a, switch) = self.accounts.chip(&host, &agent.provider, agent.shown_account())?;
+        let sandbox = self.sandbox_of(&agent.id).is_some();
+        let (a, switch) = self.accounts.chip(&host, &agent.provider, agent.shown_account(), sandbox)?;
+        let unnamed = sandbox && a.label.is_empty() && a.usage.is_none();
         let list = self.accounts.list(&host);
         let more = accounts::choices(list, &agent.provider, &[]).filter(|x| x.id != a.id && x.signed_in).count();
         // The account it runs on stays listed while it switches away, as picking it calls the switch off.
@@ -73,6 +77,7 @@ impl Desktop {
             agent: agent.clone(),
             checking: self.accounts.checking.contains(&host),
             machine: self.machine_name(&host),
+            who: if unnamed { provider_name(&agent.provider).to_string() } else { a.label.clone() },
             account: a.clone(),
             host,
             switch,
@@ -119,7 +124,7 @@ impl ComposerState {
                 .hover(|d| d.bg(FILL_2))
                 .when(open, |d| d.bg(FILL_2))
                 .child(provider_icon(&agent.provider, 12., TEXT_2))
-                .when(!a.label.is_empty(), |d| d.child(div().max_w(px(140.)).truncate().text_color(TEXT_2).child(a.label.clone())))
+                .when(!chip.who.is_empty(), |d| d.child(div().max_w(px(140.)).truncate().text_color(TEXT_2).child(chip.who.clone())))
                 .children(meter),
             open,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {

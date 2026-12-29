@@ -37,6 +37,7 @@
 // screen, its localhost:5173 being a page only devbox serves, behind a SOCKS port as pocketd's; each answer goes to stdout.
 // FIXTURE_HOST_LOCALS=1 (with FIXTURE_HOST_AGENTS) has devbox's pocketd keep Locals (locals.v1): it lists them and makes, renames and deletes them.
 // FIXTURE_CHAT=host-images (with FIXTURE_ONE_SIDEBAR and FIXTURE_MOVE=moved) gives the session on devbox a chat whose images are only there.
+// FIXTURE_CHAT=host-files (with the same) gives it a chat whose reply links a PDF that is only there.
 // FIXTURE_HOST_WRITE_FAILS=1 refuses each file written to devbox's attachments folder.
 // FIXTURE_HOST_GH=1 (with FIXTURE_HOST_FILES) gives devbox's app-ios a worktree, app-ios-login on fix/login, whose PR #42 only devbox's
 // `gh` account `work` can see, and app-ios has `work` chosen; its active account, `me`, can't see acme/app-ios.
@@ -58,10 +59,9 @@
 // FIXTURE_SANDBOX=fleet has a machine of each kind and in each state. FIXTURE_SANDBOX_NONE_FREE=1 finds no GPU or Mac free unless asked to wait, and
 // FIXTURE_SANDBOX_MAKE_MS is how long sandbox.machine.create takes (400). FIXTURE_SANDBOX_UNREACHABLE=1 leaves the account without sizes, as when
 // Instabox can't be reached.
-// FIXTURE_SANDBOX_BESIDE=worst|one|none|<n> changes who the first of the four shares it with: the longest titles pocketd keeps, twins, other
-// scripts, one with no title and one still starting; a single session; nobody; or n of them.
 // sandbox.start walks its steps, FIXTURE_SANDBOX_STEP_MS apart (400), and lands its session on the machine named next.
 // A key starts with ibk_, a GitHub token with github_pat_, and Claude's code holds a #; each is refused otherwise.
+// FIXTURE_SANDBOX_PAUSES_MS=n pauses a machine n ms after the app has its sessions. FIXTURE_SANDBOX_WAKE_MS is how long waking takes (400).
 // FIXTURE_SANDBOX_CHECK_MS is how long checking one (300) or signing out (0) takes, and FIXTURE_SANDBOX_PAGE_MS how long Claude's page takes to come (0).
 // FIXTURE_SANDBOX_FREE=1 makes the account free; FIXTURE_SANDBOX_DELETE=fail refuses sandbox.delete, as pocketd does while Instabox can't delete it.
 // FIXTURE_MOVE_RUN=1 carries a session.move to devbox through packing, sending and opening to moved, as pocketd does: while it
@@ -85,6 +85,7 @@
 // FIXTURE_BACK_HOST=1 (with FIXTURE_ONE_SIDEBAR, FIXTURE_REGISTRY, FIXTURE_HOST_AGENTS) has devbox list the thread calm-river until project.remove,
 // and desktop.json hold it and devbox's worktree search-all as deleted while devbox was away.
 // FIXTURE_LOST_HOST=1 leaves desktop.json two threads, savvy-crane and calm-river, on a machine nothing lists any more.
+// The quiet scenarios (quiet.ts) fill the sidebar with sessions of every age, in groups and pinned, for its Active list.
 // FIXTURE_LOOSE=1 runs a Claude session in ~/Downloads and a shell in ~/notes, folders no project holds.
 // FIXTURE_EXPIRED=1 adds two Claude accounts whose login expired: one never read, one with stale usage.
 // FIXTURE_ONE_ACCOUNT=1 lists only the built-in Claude login.
@@ -111,16 +112,21 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { basename, dirname, join } from "node:path";
+import { QUIET } from "./quiet";
 
 // In the order every list shows them, as agents::providers::ALL holds them.
 const PROVIDER_IDS = ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"] as const;
 type Provider = (typeof PROVIDER_IDS)[number];
 type Agent = {
   id: string; title: string; provider: Provider; repo: string; branch?: string;
-  status: "running" | "idle"; ago: number; waiting?: string; failed?: boolean; model?: string; effort?: string; pinned?: boolean; activity?: string;
+  status: "running" | "idle"; ago: number; waiting?: string; failed?: boolean; done?: boolean; merged?: boolean; model?: string; effort?: string; pinned?: boolean; activity?: string;
   diff?: [string, number, number][]; children?: string[][]; term?: string; restore?: string; cwd?: string;
 };
-type Scenario = { repos: string[]; merged?: string[]; agents: Agent[] };
+/** `named` titles each worktree as its session. `merged` lists branches whose worktree holds no commit of its own. */
+type Scenario = {
+  repos: string[]; merged?: string[]; agents: Agent[]; named?: boolean;
+  groups?: { name: string; icon?: string; folded?: boolean; repos: string[] }[]; pinned?: { repo: string; row?: number | "own" }[]; collapsed?: string[];
+};
 
 const RESTORE: [string, number, number][] = [["hooks/use-restore-preview.ts", 28, 11], ["components/terminal-view.tsx", 11, 5], ["hooks/index.ts", 3, 1]];
 const OTA: [string, number, number][] = [["src/ota/resume.ts", 60, 36], ["src/ota/store.ts", 24, 15]];
@@ -195,6 +201,8 @@ const DOING: Record<string, string> = { split: "Editing src/hooks/use-restore.ts
 SCENARIOS.activity = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.map((a) => ({ ...a, ...(a.id === "fix" && { diff: ACTIVITY_DIFF }), ...(DOING[a.id] && { activity: DOING[a.id] }) })) };
 SCENARIOS.restored = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.map((a) => ({ ...a, restore: RESTORED[a.id] })) };
 
+Object.assign(SCENARIOS, QUIET);
+
 const [name, arg] = process.argv.slice(2);
 const ONE_SIDEBAR = !!process.env.FIXTURE_ONE_SIDEBAR;
 if (ONE_SIDEBAR) {
@@ -205,8 +213,9 @@ if (process.env.FIXTURE_HANDOFF) (process.env.FIXTURE_HOST_FILES = "1"), (proces
 const scenario = SCENARIOS[name];
 if (!scenario || !arg) throw new Error(`usage: bun fixture.ts <${Object.keys(SCENARIOS).join("|")}> <dir>`);
 // FIXTURE_SESSIONS=n adds n sessions, each on its own worktree, spread over the scenario's repos: a long day's sidebar.
+// FIXTURE_SESSION_GAP=m has each of them last moved m minutes before the one ahead of it (1).
 for (let i = 0; i < Number(process.env.FIXTURE_SESSIONS ?? 0); i++)
-  scenario.agents.push({ id: `load${i}`, title: `Load session ${i}`, provider: i % 2 ? "claude" : "codex", repo: scenario.repos[i % scenario.repos.length], branch: `load/s${i}`, status: i % 3 ? "idle" : "running", ago: i });
+  scenario.agents.push({ id: `load${i}`, title: `Load session ${i}`, provider: i % 2 ? "claude" : "codex", repo: scenario.repos[i % scenario.repos.length], branch: `load/s${i}`, status: i % 3 ? "idle" : "running", ago: i * Number(process.env.FIXTURE_SESSION_GAP ?? 1) });
 rmSync(arg, { recursive: true, force: true });
 mkdirSync(join(arg, "pocket"), { recursive: true });
 // git reports worktree paths resolved (/tmp → /private/tmp); agent cwds must match them.
@@ -353,19 +362,23 @@ if (process.env.FIXTURE_IDLE) for (const a of scenario.agents) a.status = "idle"
 
 // FIXTURE_GH_STUB=1 puts a `gh` on this Mac's login-shell PATH: one account, `pr view` always refused (so the PRs a capture step set stay), and
 // comment, create, merge, ready and graphql mutations succeed. Each call is appended to <home>/gh.log, argv then the working directory.
-if (process.env.FIXTURE_GH_STUB) {
+const mergedTrees = scenario.agents.filter((a) => a.merged).map((a) => treePath(a.repo, a.branch!));
+if (process.env.FIXTURE_GH_STUB || mergedTrees.length) {
   const script = `#!/bin/sh
 echo "$* (in $PWD)" >> "$HOME/gh.log"
 case "$1 $2" in
   "--version "*) echo "gh version 2.81.0 (2026-01-01)";;
   "auth status") printf 'github.com\\n  ✓ Logged in to github.com account me (keyring)\\n  - Active account: true\\n';;
   "auth token") echo stubtoken;;
+  "pr view") grep -qxF "$PWD" "$HOME/merged" 2> /dev/null || { echo "no pull requests found" >&2; exit 1; }
+    echo '{"number":7,"title":"Merged","url":"https://github.com/acme/app/pull/7","state":"MERGED","isDraft":false,"statusCheckRollup":[],"headRefOid":"1","baseRefName":"main"}';;
   "pr create") cat > /dev/null; echo "https://github.com/acme/app/pull/130";;
   "pr comment") cat > /dev/null; echo "https://github.com/acme/app/pull/128#issuecomment-9";;
   "pr merge"|"pr ready"|"api graphql") exit 0;;
   *) echo "stub: gh $*" >&2; exit 1;;
 esac
 `;
+  write(join(home, "merged"), mergedTrees.join("\n") + "\n");
   write(join(home, "bin", "gh"), script);
   Bun.spawnSync(["chmod", "+x", join(home, "bin", "gh")]);
   write(join(home, ".config", "fish", "config.fish"), "set -gx PATH $HOME/bin $PATH\n");
@@ -383,7 +396,7 @@ if (process.env.FIXTURE_THREAD) {
   scenario.agents.push({ id: "thread", title: "Find and remove unused dependencies", provider: "claude", repo: "", cwd: threadPath, status: "running", ago: 1 });
 }
 const cwd = (a: Agent) => a.cwd ?? (a.branch ? treePath(a.repo, a.branch) : repoPath(a.repo));
-const status = (a: Agent) => (a.waiting ? "needsYou" : a.failed ? "done" : a.status === "running" ? "working" : "idle");
+const status = (a: Agent) => (a.waiting ? "needsYou" : a.failed || a.done ? "done" : a.status === "running" ? "working" : "idle");
 const left: Record<Provider, number> = { claude: 62, codex: 41, cursor: 77, grok: 58, opencode: 49, pi: 83, omp: 91, fx: 66, hermes: 35, antigravity: 72, copilot: 54, kimi: 47, cline: 69, vibe: 58 };
 const summaries = scenario.agents.map((a) => ({
   id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: (!!conversation && a.id === CHAT_AGENT) || !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
@@ -487,9 +500,14 @@ const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbo
 const hostProjects = ONE_SIDEBAR ? ["//devbox/home/dev/code/app-android", "//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/code/app-android"] : process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
 if (ONE_SIDEBAR) tracked.push(...(process.env.FIXTURE_BACK_HOST ? [] : ["//devbox/home/dev/code/app-android-search"]), "//10-0-4-12/home/dev/code/app-android-holder");
 if (process.env.FIXTURE_HOST_GH) tracked.push("//devbox/home/dev/code/app-ios-login");
+const sections = () => scenario.groups && {
+  groups: scenario.groups.map((g, i) => ({ id: i + 1, name: g.name, icon: g.icon, folded: !!g.folded })),
+  members: Object.fromEntries(scenario.groups.flatMap((g, i) => g.repos.map((r) => [repoPath(r), i + 1]))),
+  pinned: scenario.pinned?.map(({ repo, row }) => row === undefined ? { project: repoPath(repo) } : { tree: { project: repoPath(repo), tree: row === "own" ? repoPath(repo) : treePath(repo, `${repo}/s${row}`) } }),
+};
 const BACK_THREAD = "/home/dev/.zoes/sessions/calm-river";
 const lostThreads = process.env.FIXTURE_LOST_HOST ? ["savvy-crane", "calm-river"].map((t) => `//5f0c1d9e7a3b2846/home/dev/.zoes/sessions/${t}`) : [];
-write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects, ...lostThreads], scratch: lostThreads, forgotten: process.env.FIXTURE_BACK_HOST ? { [`//devbox${BACK_THREAD}`]: "", "//devbox/home/dev/code/app-android-search": "//devbox/home/dev/code/app-android" } : {}, origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects, ...lostThreads], scratch: lostThreads, forgotten: process.env.FIXTURE_BACK_HOST ? { [`//devbox${BACK_THREAD}`]: "", "//devbox/home/dev/code/app-android-search": "//devbox/home/dev/code/app-android" } : {}, origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), sections: sections(), collapsed: scenario.collapsed?.map(repoPath), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
@@ -619,20 +637,6 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
 const SANDBOX = process.env.FIXTURE_SANDBOX;
 type Sandbox = { requestId: string; state: string; step?: string; reason?: string; hostId?: string; machine?: string; agentId?: string; folder?: string; worktree?: string; project: string; branch?: string; provider: Provider; prompt?: string; vcpus: number; memMiB: number; hourly: number; since?: number; work?: { files: number; commits: number }; kept?: boolean };
 type SandboxMachine = { id: string; name: string; work?: { files: number; commits: number }; fresh?: boolean; hostId?: string; vcpus: number; memMiB: number; hourly: number; seats: number; paused?: boolean; os?: string; gpu?: string; gpus?: number; starting?: boolean; failed?: boolean; queue?: number; stays?: boolean; tell: (session: Sandbox, status: string) => void; drop: (session: Sandbox) => void };
-const SANDBOX_BESIDE = process.env.FIXTURE_SANDBOX_BESIDE;
-const besideWorst = [
-  "Migrate every invoice, credit note and refund the billing service wrote before the March currency change, then check each against the ledger export",
-  "packages/billing/src/invoices/reconciliation/LegacyCurrencyConversionServiceImplementation.integration.test.ts",
-  "Fix the flaky login test",
-  "Fix the flaky login test",
-  "Sửa lỗi đăng nhập bằng Đặng Thị Ngọc Hân bị mất đường dẫn quay lại",
-  "إصلاح إعادة التوجيه بعد تسجيل الدخول",
-  "修复登录重定向丢失返回路径的问题",
-  "<script>alert(1)</script> &amp; **bold**",
-  "👩🏽‍💻 ok",
-  "",
-];
-const besideTitles = !SANDBOX_BESIDE || SANDBOX_BESIDE === "none" ? [] : SANDBOX_BESIDE === "worst" ? besideWorst : SANDBOX_BESIDE === "one" ? ["Jo"] : Array.from({ length: Number(SANDBOX_BESIDE) }, (_, i) => `Session ${i + 1} on the shared machine`);
 const sandboxLogins = { connected: SANDBOX !== "off", claude: SANDBOX !== "off", github: SANDBOX !== "off" };
 const SANDBOX_FREE = !!process.env.FIXTURE_SANDBOX_FREE;
 const sandboxSizes = [[2, 4096, 0.017], [4, 8192, 0.034], [8, 16384, 0.068]]
@@ -678,6 +682,9 @@ const SANDBOX_HOME = "/home/instabox";
 // A machine's host holds its sessions, which answer their prompts. The socket takes the daemon protocol and, as pocketd's does, a websocket.
 const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
   const conns = new Set<any>(), clients = new Set<any>();
+  let paused = false;
+  // The sent Claude login's usage is known only once a reply reports it.
+  let reported: ReturnType<typeof usage> | undefined;
   const id = (s: Sandbox) => s.agentId!.split("/")[1];
   const here = () => sandboxOn(m).filter((s) => s.agentId);
   const agent = (s: Sandbox) => ({ ...summaries[0], id: id(s), terminalId: id(s), title: s.prompt ?? "New session", cwd: s.worktree!, provider: s.provider, status: sandboxBusy.has(s) ? "working" : "idle", pinned: false, chatOnly: true, createdAt: now - 14 * 60_000, updatedAt: now - 2 * 60_000 });
@@ -712,6 +719,11 @@ const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
           clients.add(ws);
           send({ type: "hello.ok", id: f.id, serverId: m.hostId, hostname: m.name, protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "workspace.v1", "registry.v2"], protocol: { min: 3, max: 3 }, scopes: ["owner"] });
           lists(send);
+          const pauses = Number(process.env.FIXTURE_SANDBOX_PAUSES_MS);
+          if (pauses && !paused) {
+            paused = true;
+            setTimeout(() => hostsWs && setLink(hostsWs, m.hostId!, { state: "asleep" }), pauses);
+          }
         } else if (f.type === "agent.timeline" && s) send({ type: "agent.timeline", id: f.id, agentId: f.agentId, items: stamp(f.agentId, said(s)), hasOlder: false });
         else if (f.type === "agent.prompt" && s) {
           send({ type: "ack", id: f.id });
@@ -721,6 +733,7 @@ const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
             item(ws, f.agentId, { id: `a-${Date.now()}`, kind: "assistant", text: "Done. I pushed the branch." } as Item);
             item(ws, f.agentId, { id: `r-${Date.now()}`, kind: "result", ok: true, durationMs: 1200 });
             if (/push/i.test(f.text)) s.work = process.env.FIXTURE_SANDBOX_UNPUSHED ? { files: 1, commits: 0 } : { files: 0, commits: 0 };
+            reported = usage(41, 16);
             m.tell(s, "idle");
           }, Number(process.env.FIXTURE_SANDBOX_TURN_MS) || 1200);
         } else if (f.id) send({ type: "ack", id: f.id });
@@ -748,10 +761,11 @@ const sandboxHost = (m: SandboxMachine, link: Host["link"]) => {
         else if (op.op === "list") answer({ ev: "terminals", items: terminals() });
         else if (op.op === "attach") answer({ ev: "snapshot", cols: 140, rows: ROWS, data: "" });
         else if (op.op === "detach" || op.op === "resize") answer({});
+        else if (op.op === "exec" && h.link.state === "asleep") answer({ ev: "error", error: "asleep" });
         else if (op.op === "exec" && op.argv[3] === "worktree") {
           const listed = folders().flatMap(trees).map((t) => `worktree ${t.path}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/${t.branch}\n\n`).join("");
           answer({ ev: "exec", stdout: Buffer.from(listed).toString("base64") });
-        } else if (op.op === "accounts" || op.op === "accounts.usage") answer({ ev: "accounts", accounts: [] });
+        } else if (op.op === "accounts" || op.op === "accounts.usage") answer({ ev: "accounts", accounts: [{ id: "builtin", provider: "claude", signedIn: sandboxLogins.claude, default: true, usage: reported }], autoSwitch: true });
         else answer({ ev: "error", error: `${op.op} isn't in the fixture` });
       }
     });
@@ -787,15 +801,13 @@ if (SANDBOX && !["off", "on"].includes(SANDBOX)) {
   } else {
     m.hostId = m.name;
     const asleep = SANDBOX === "paused" || SANDBOX === "kept";
-    if (SANDBOX_BESIDE) besideTitles.forEach((title, i) => add(`beside${i}`, title, `beside-${i}`));
-    else if (!asleep) {
+    if (!asleep) {
       add("dark", "Dark mode for invoices", "invoice-dark-mode");
       add("rate", "Rate-limit the search API", "search-rate-limit");
       add("hook", "Retry webhooks on 502", "webhook-retry");
     }
     sandboxes.forEach((s) => sandboxPlace(s, m));
-    if (SANDBOX_BESIDE === "worst") sandboxes.push({ ...sandboxOf("starting", repoPath(scenario.repos[0]), "claude", "Still starting", "still-starting", m), step: "copying" });
-    if (!asleep) sandboxes.slice(SANDBOX === "full" ? 0 : 1, SANDBOX_BESIDE ? m.seats : undefined).forEach((s) => sandboxBusy.add(s));
+    if (!asleep) sandboxes.slice(SANDBOX === "full" ? 0 : 1).forEach((s) => sandboxBusy.add(s));
     held.work = SANDBOX === "paused" ? { files: 0, commits: 0 } : { files: 3, commits: 1 };
     Object.assign(held, { kept: SANDBOX === "kept", since: asleep ? undefined : now });
     m.paused = asleep || undefined;
@@ -924,7 +936,7 @@ const sandboxVerb = (ws: Ws, f: any) => {
       m.paused = undefined;
       setLink(ws, f.hostId, ONLINE);
       sandboxOn(m).forEach((s) => sandboxUpdate(ws, s, { since: Date.now(), kept: false }));
-    }, 400);
+    }, Number(process.env.FIXTURE_SANDBOX_WAKE_MS) || 400);
   }
 };
 let sandboxClaude = "";
@@ -1310,10 +1322,11 @@ createServer((c) =>
 ).listen(join(pocket, "pocketd.sock"));
 
 // devbox's folders, by path: a folder holds its names (a trailing / marks one), a file its text.
-// devbox's /home/dev/shots holds the app's pixel icons, the images FIXTURE_CHAT=host-images shows.
-const hostImage = (path = "") => {
+// devbox's /home/dev/shots holds the app's pixel icons, the images FIXTURE_CHAT=host-images shows, and its /home/dev/out
+// the PDF FIXTURE_CHAT=host-files links.
+const hostFile = (path = "") => {
   const name = path.match(/^\/home\/dev\/shots\/(\w+\.png)$/)?.[1];
-  const file = name && join(import.meta.dir, "../../packages/desktop/crates/theme/assets/pixel", name);
+  const file = path === "/home/dev/out/Q3 report.pdf" ? join(import.meta.dir, "files/q3-report.pdf") : name && join(import.meta.dir, "../../packages/desktop/crates/theme/assets/pixel", name);
   return file && statSync(file, { throwIfNoEntry: false }) ? readFileSync(file) : undefined;
 };
 const HOST_FILES: Record<string, string[] | string> = {
@@ -1361,8 +1374,10 @@ if (process.env.FIXTURE_HOST_GH) Object.assign(HOST_FILES, { [HOST_LOGIN]: [".gi
 if (ONE_SIDEBAR) {
   HOST_FILES["/home/dev/code/app-android"] = [".git/", "README.md"];
   HOST_FILES["/home/dev/code/app-android/.git"] = [];
-  HOST_FILES["/home/dev/code/app-android-search"] = [".git/", "README.md"];
+  HOST_FILES["/home/dev/code/app-android-search"] = [".git/", "docs/", "README.md"];
   HOST_FILES["/home/dev/code/app-android-search/.git"] = [];
+  HOST_FILES["/home/dev/code/app-android-search/docs"] = ["release-notes.md"];
+  HOST_FILES["/home/dev/code/app-android-search/docs/release-notes.md"] = "# Release notes\n\nQ3: revenue up 12%, churn down 3%, NPS 61.\n";
 }
 const hostEntryOf = (dir: string, name: string) => {
   const folder = name.endsWith("/");
@@ -1376,6 +1391,7 @@ const hostGit = ([, , dir, ...args]: string[]) => {
   const run = args.join(" ");
   const at = Math.floor(now / 1000);
   const login = process.env.FIXTURE_HOST_GH && dir.startsWith("/home/dev/code/app-ios") ? `worktree ${HOST_LOGIN}\nHEAD ${"1".repeat(40)}\nbranch refs/heads/fix/login\n\n` : "";
+  if (run === "ls-files --cached --others --exclude-standard" && dir === "/home/dev/code/app-android-search") return "README.md\ndocs/release-notes.md\n";
   if (ONE_SIDEBAR && run.startsWith("worktree list") && dir.startsWith("/home/dev/code/app-android")) return `worktree /home/dev/code/app-android\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\nworktree /home/dev/code/app-android-search\nHEAD ${"1".repeat(40)}\nbranch refs/heads/${process.env.FIXTURE_MOVE === "moved" ? "refactor/fold" : "search-all"}\n\n${stageTree()}`;
   if (run.startsWith("worktree list")) return `worktree ${dir === HOST_LOGIN ? "/home/dev/code/app-ios" : dir}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\n${login}`;
   if (run === "rev-parse --abbrev-ref HEAD") return dir === HOST_LOGIN ? "fix/login\n" : "main\n";
@@ -1547,14 +1563,14 @@ if (process.env.FIXTURE_HOST_FILES) {
         const reply = (msg: object) => (process.env.FIXTURE_HOST_DELAY_MS ? setTimeout(() => send(msg), Number(process.env.FIXTURE_HOST_DELAY_MS)) : send(msg));
         if (process.env.FIXTURE_HANDOFF && handoffOp(op, reply)) continue;
         const body = HOST_FILES[op.path];
-        const image = hostImage(op.path);
+        const file = hostFile(op.path);
         let gh: ReturnType<typeof hostGh> = null;
         if (op.op === "status" && statusFails > 0) statusFails--, reply({ ev: "error", error: "pocketd is starting" });
         else if (op.op === "status") reply({ ev: "status", status: { hostId: "devbox", os: "linux", arch: "arm64", userHome: "/home/dev", shell: "/bin/bash", name: "devbox", caps: ["exec.v1", "fs.v1", ...(process.env.FIXTURE_STATS_OLD ? [] : ["stats.v1"])] } });
         else if (op.op === "stats") reply({ ev: "stats", stats: statsReading("devbox", !!op.procs) });
         else if (op.op === "fs.list" && Array.isArray(body)) reply({ entries: body.map((n) => hostEntryOf(op.path, n)) });
-        else if (op.op === "fs.read" && image) reply({ data: image.toString("base64"), size: image.length });
-        else if (op.op === "fs.stat" && image) reply({ exists: true, dir: false, size: image.length });
+        else if (op.op === "fs.read" && file) reply({ data: file.toString("base64"), size: file.length });
+        else if (op.op === "fs.stat" && file) reply({ exists: true, dir: false, size: file.length });
         else if (op.op === "fs.read" && typeof body === "string") reply({ data: Buffer.from(body).toString("base64") });
         else if (op.op === "fs.stat") reply({ exists: body !== undefined, dir: Array.isArray(body), size: typeof body === "string" ? body.length : 0 });
         else if (op.op === "fs.mkdir") (HOST_FILES[op.path] ??= []), reply({});
@@ -2427,11 +2443,13 @@ Bun.serve({
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(SANDBOX && f.caps?.includes("sandbox.v1") ? ["sandbox.v1"] : []), ...(process.env.FIXTURE_SIM_URL && f.caps?.includes("sim.v1") ? ["sim.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : scenario.named ? ["names.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(SANDBOX && f.caps?.includes("sandbox.v1") ? ["sandbox.v1"] : []), ...(process.env.FIXTURE_SIM_URL && f.caps?.includes("sim.v1") ? ["sim.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
+        // Again for a while: capture forgets the names as its first screen starts.
+        if (scenario.named) for (let ms = 0; ms <= 15000; ms += 1500) setTimeout(() => ws.send(JSON.stringify({ type: "worktree.names", names: Object.fromEntries(scenario.agents.filter((a) => a.branch).map((a) => [cwd(a), a.title])) })), ms);
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : AUTOMATIONS, runs: none ? [] : RUNS }));
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);

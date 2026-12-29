@@ -90,6 +90,7 @@ pub(crate) enum MenuAction {
     Separate(String),
     Keep(String),
     Pin(Pin),
+    KeepActive(String),
     Import(String),
     SetGroup { project: String, group: Option<u32> },
     NewGroup(Option<String>),
@@ -343,6 +344,12 @@ impl Desktop {
             MenuAction::Pin(pin) => {
                 self.store.sections.toggle_pin(pin);
                 self.store.save();
+                self.settle_quiet(cx);
+            }
+            MenuAction::KeepActive(tree) => {
+                self.store.sections.toggle_kept(&tree);
+                self.store.save();
+                self.settle_quiet(cx);
             }
             MenuAction::Import(p) => return self.import_worktrees(&p, cx),
             MenuAction::SetGroup { project, group } => {
@@ -377,6 +384,13 @@ impl Desktop {
     fn pin_item(&self, pin: Pin) -> MenuItem {
         let label = if self.store.sections.is_pinned(&pin) { "Unpin" } else { "Pin to top" };
         row("aside-menu-pin", "pin", label, MenuAction::Pin(pin))
+    }
+
+    /// Keeps `tree`'s row in the Active list, or lets it leave again; none while the sidebar lists every row.
+    fn keep_item(&self, tree: &str) -> Option<MenuItem> {
+        let sections = &self.store.sections;
+        let label = if sections.kept.contains(tree) { "Let it go quiet" } else { "Keep active" };
+        sections.active_only.then(|| row("aside-menu-keep-active", "eye", label, MenuAction::KeepActive(tree.to_string())))
     }
 
     /// Names `tree` again from its latest session's conversation; none while it has no session or pocketd can't.
@@ -479,6 +493,7 @@ impl Desktop {
                 if self.store.projects.contains(&project) {
                     rows.push(self.pin_item(Pin::Tree { project: project.clone(), tree: tree.clone() }));
                 }
+                rows.extend(self.keep_item(&tree));
                 if self.agents.names_offered() {
                     rows.push(row("aside-menu-rename", "compose", "Rename…", MenuAction::Rename(tree.clone())));
                 }
@@ -494,6 +509,7 @@ impl Desktop {
                 if self.store.projects.contains(&project) {
                     rows.push(self.pin_item(Pin::Tree { project: project.clone(), tree: local.clone() }));
                 }
+                rows.extend(self.keep_item(&local));
                 if self.agents.renames_offered(&local) {
                     rows.push(row("aside-menu-rename", "compose", "Rename…", MenuAction::Rename(local.clone())));
                 }

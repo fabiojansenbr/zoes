@@ -1,0 +1,20 @@
+# The composer of a session whose machine is paused, woken by its button.
+fixture sessions
+env FIXTURE_SANDBOX=shared
+env FIXTURE_SANDBOX_PAUSES_MS=5000
+env FIXTURE_SANDBOX_WAKE_MS=1500
+wait 2500
+hand-click #aside-tree:*/held
+wait 5000
+shot paused
+dark
+wait 300
+shot paused-dark
+hand-click #chat-sandbox
+wait 600
+shot paused-menu
+key escape
+click #sandbox-wake
+shot waking
+wait 2500
+shot awake

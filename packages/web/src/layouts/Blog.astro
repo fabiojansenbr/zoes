@@ -20,26 +20,28 @@ const more = post ? related(post.slug) : [];
 <!doctype html>
 <html lang="en">
 <head>
-	<Head {...Astro.props} cover={figure?.cover} rss themeColor="#0a0a0a">
+	<Head {...Astro.props} cover={figure?.cover} rss paper themeColor={post ? "#fff7e8" : "#f4f1da"}>
 		<link rel="stylesheet" href="/ui/kit.css">
 		<link rel="stylesheet" href="/ui/examples.css">
 		<link rel="stylesheet" href="/site.css">
+		<link rel="stylesheet" href="/orbit/pages.css">
 		<link rel="stylesheet" href="/blog/blog.css">
 		<script is:inline type="module" src="/blog/blog.js"></script>
 		<slot name="head" />
 	</Head>
 </head>
 <body>
-	<SiteNav current="blog" />
+	<SiteNav current="blog">
+		{post && <div class="b-progress" aria-hidden="true"><i></i></div>}
+	</SiteNav>
 	{post && article ? (
 		<>
-			<div class="b-progress" aria-hidden="true"><i></i></div>
 			<main id="main" class="b-post">
 				<header class="b-head s-container">
 					<p class="b-crumbs"><a href="/blog/">Blog</a><span aria-hidden="true">/</span><span>{post.category}</span></p>
 					<h1 class="b-title">{post.title}</h1>
 					<p class="b-byline">
-						<span>By {article.author}</span>
+						<span><img src="/assets/icon-144.webp" alt="" width="30" height="30">By {article.author}</span>
 						<span>Published <time datetime={article.published}>{formatDate(article.published, true)}</time></span>
 						<span>Updated <time datetime={article.modified}>{formatDate(article.modified, true)}</time></span>
 						<span>{post.minutes} min read</span>
@@ -76,7 +78,7 @@ const more = post ? related(post.slug) : [];
 					<article class="b-article" data-article>
 						<slot />
 					</article>
-					<aside class="b-toc" aria-label="On this page" data-toc hidden><p class="b-toc-title">On this page</p></aside>
+					<aside class="b-toc paper-note" aria-label="On this page" data-toc hidden><p class="b-toc-title">On this page</p></aside>
 				</div>
 				<section class="b-end s-container" aria-label="Download Zoes">
 					<div class="b-cta">
@@ -95,7 +97,8 @@ const more = post ? related(post.slug) : [];
 							<ul>
 								{more.map((p) => (
 									<li>
-										<a href={`/blog/${p.slug}`}>
+										<a class="b-card" href={`/blog/${p.slug}`}>
+											<img loading="lazy" src={`/blog/art/${p.thumbnail}.webp`} width="504" height="248" alt="">
 											<span class="b-meta"><span class="b-cat" data-cat={p.category}>{p.category}</span><time datetime={p.date}>{formatDate(p.date)}</time></span>
 											<span class="b-related-name">{p.title}</span>
 										</a>
@@ -111,6 +114,6 @@ const more = post ? related(post.slug) : [];
 	) : (
 		<slot />
 	)}
-	<SiteFooter />
+	<SiteFooter paper />
 </body>
 </html>

@@ -133,7 +133,6 @@ h1 .grad, h2 .grad { color: var(--text-3); }
 .landing::before, .landing::after { content: none; }
 .landing .nav, .landing .nav.scrolled { width: 100%; height: 62px; margin: 0; padding: 0 max(24px, calc((100% - var(--max)) / 2)); border-radius: 0; border-bottom: 1px solid var(--sep); background: #100d14f5; box-shadow: none; }
 .landing .brand { font-size: 22px; letter-spacing: -.065em; }
-.landing img[src$="assets/icon.png"] { filter: url(#zoes-lavender); }
 .landing .brand img, .landing .nav .btn { box-shadow: none; }
 .landing .nav nav a.on::after { background: var(--brand-accent); box-shadow: none; }
 .landing .btn { border-radius: 6px; }

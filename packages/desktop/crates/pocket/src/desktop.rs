@@ -1005,6 +1005,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::toggle_panel))
                 .on_action(cx.listener(Self::toggle_sidebar))
                 .on_action(cx.listener(Self::toggle_focus))
+                .on_action(cx.listener(Self::toggle_active_sessions))
                 .on_action(cx.listener(Self::zoom_in))
                 .on_action(cx.listener(Self::zoom_out))
                 .on_action(cx.listener(Self::reset_zoom))

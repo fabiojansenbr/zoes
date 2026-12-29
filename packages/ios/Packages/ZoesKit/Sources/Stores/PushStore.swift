@@ -26,7 +26,7 @@ public final class PushStore: HostStore {
 
     @ObservationIgnored let connection: DaemonConnection?
     @ObservationIgnored let center: PushCenter
-    @ObservationIgnored private var hello: HelloOk?
+    @ObservationIgnored var hello: HelloOk?
     @ObservationIgnored private var agents: [String: AgentSummary] = [:]
     @ObservationIgnored private var titles: [String: ActivityTitles.Entry] = [:]
     @ObservationIgnored private var badge: Int?

@@ -1,0 +1,18 @@
+# A reply from devbox links a PDF that is only there: a click previews it in a tab, and the tab's menu downloads it.
+fixture chat
+env FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=moved FIXTURE_CHAT=host-files
+wait 1500
+click #aside-tree://devbox/home/dev/code/app-android-search
+wait 2500
+shot host-file-linked
+click #file-card:*.pdf
+wait 4000
+right-click #pane:1 #tab-0
+wait 1500
+shot host-file-tab-menu
+click #tab-download
+wait 1500
+shot host-file-downloaded
+click #path-release-notes.md
+wait 3000
+shot host-file-named

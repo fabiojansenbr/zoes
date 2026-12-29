@@ -28,6 +28,7 @@ public enum DesignSystemGallery {
             ("design-nav", 140, { AnyView(Nav()) }),
             ("design-chips", 300, { AnyView(Chips()) }),
             ("design-effort-slider", 440, { AnyView(Sliders()) }),
+            ("design-effort-slider-many", 640, { AnyView(ManyLevels()) }),
             ("design-model-picker", 560, { AnyView(Pickers()) }),
             ("design-access-menu", 380, {
                 AnyView(AccessMenu(choices: AccessPill.choices(launching: true), picked: "edits") { _ in }.padding(Space.l).frame(maxHeight: .infinity, alignment: .top))
@@ -317,6 +318,21 @@ private struct Sliders: View {
             }
             EffortSlider(levels: ["minimal", "low", "medium", "high"], selection: 1) { _ in }
         }
+        .padding(Space.l)
+    }
+}
+
+@MainActor
+private struct ManyLevels: View {
+    let levels = ["Default", "Low", "Medium", "High", "Extra high", "Max", "Ultra", "Persistent"]
+
+    var body: some View {
+        VStack(spacing: Space.xl) {
+            ForEach([0, 1, 3, 4, 6, 7], id: \.self) { level in
+                EffortSlider(levels: levels, selection: level, unsetFirst: true) { _ in }
+            }
+        }
+        .frame(width: 268)
         .padding(Space.l)
     }
 }

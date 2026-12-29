@@ -53,7 +53,7 @@ public struct FsRead: Codable, Hashable, Sendable {
     public var truncated: Bool?
     public var language: String?
     public var mime: String?
-    /// An image's bytes, up to 20 MB; base64 on the wire.
+    /// An image's bytes, or a binary file's when asked for with `bytes`, up to 20 MB; base64 on the wire.
     public var data: Data?
     public init(
         tree: String, path: String, kind: FileKind, size: Int, mtime: Int, text: String? = nil, truncated: Bool? = nil, language: String? = nil,
@@ -103,11 +103,13 @@ extension ClientMessage {
         public var path: String
         public var max: Int?
         public var agentId: String?
-        public init(tree: String, path: String, max: Int? = nil, agentId: String? = nil) {
+        public var bytes: Bool?
+        public init(tree: String, path: String, max: Int? = nil, agentId: String? = nil, bytes: Bool? = nil) {
             self.tree = tree
             self.path = path
             self.max = max
             self.agentId = agentId
+            self.bytes = bytes
         }
     }
 

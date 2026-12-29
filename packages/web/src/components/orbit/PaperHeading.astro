@@ -1,0 +1,91 @@
+---
+type Props = { title: string; art: "updates" | "writer" };
+const { title, art } = Astro.props;
+---
+<header class={art}>
+	<div class="s-container">
+		<div>
+			<h1>{title}</h1>
+			<p><slot /></p>
+		</div>
+		<img src={`/orbit/paper/${art}.webp`} width={art === "updates" ? 820 : 816} height={art === "updates" ? 496 : 516} alt="">
+	</div>
+</header>
+
+<style>
+	header {
+		position: relative;
+		margin-top: calc(-1 * var(--site-nav-h));
+		padding-top: var(--site-nav-h);
+		background: linear-gradient(#ffefd6, #ffcf9e), var(--paper) #ffe6cd;
+		background-blend-mode: overlay, normal;
+	}
+	.writer {
+		--horizon: #203c46;
+		background-image: linear-gradient(#f4f1da, #b9ded5), url("/orbit/paper.webp");
+	}
+	:global(.night) header { background: var(--paper), linear-gradient(#1e1726, var(--horizon, #462742)); }
+	:global(.night) header::before {
+		content: "";
+		position: absolute;
+		inset: var(--site-nav-h) 0 var(--edge);
+		pointer-events: none;
+		--star: url("/orbit/paper/star.webp");
+		background: var(--star) 4% 18% / 14px no-repeat, var(--star) 12% 88% / 9px no-repeat,
+			var(--star) 57% 12% / 15px no-repeat, var(--star) 89% 6% / 10px no-repeat,
+			var(--star) 96% 62% / 20px no-repeat, var(--star) 59% 86% / 11px no-repeat;
+	}
+	header::after {
+		content: "";
+		position: absolute;
+		inset: auto 0 -1px;
+		height: var(--edge);
+		background: var(--paper) var(--site-bg);
+		background-blend-mode: overlay;
+		mask: url("/orbit/paper/edge.webp") top / 100% 100%;
+	}
+	.s-container {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 5%;
+		padding-block: clamp(26px, 3vw, 46px) calc(var(--edge) + 32px);
+	}
+	h1 {
+		margin: 0;
+		font-size: clamp(48px, 6.5vw, 90px);
+		letter-spacing: -.055em;
+		font-weight: 740;
+		line-height: 1;
+		color: var(--site-ink);
+		text-shadow: var(--type-shadow);
+	}
+	p {
+		max-width: 31em;
+		margin: 20px 0 0;
+		font-size: clamp(17px, 1.55vw, 20px);
+		line-height: 1.5;
+		letter-spacing: -.018em;
+		text-wrap: pretty;
+	}
+	img {
+		width: 34%;
+		height: auto;
+		margin-right: 4%;
+		filter: drop-shadow(1px 2px 1px #75391042) drop-shadow(5px 9px 5px #75391038);
+	}
+	.updates img { rotate: -5deg; }
+	.writer img { width: 32%; rotate: 3deg; }
+	@media (max-width: 760px) {
+		img, .writer img { width: 35%; margin-right: 0; }
+		h1 { font-size: 7.6vw; }
+		p { margin-top: 14px; font-size: 16px; }
+	}
+	@media (max-width: 580px) {
+		.s-container { flex-direction: column; gap: 24px; padding-bottom: calc(var(--edge) + 22px); text-align: center; }
+		:global(.night) header::before { top: 58%; }
+		h1 { font-size: min(12vw, 58px); }
+		p { text-wrap: balance; }
+		img, .writer img { width: min(56%, 210px); }
+	}
+</style>

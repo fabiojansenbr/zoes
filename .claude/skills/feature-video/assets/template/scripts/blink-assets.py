@@ -8,13 +8,18 @@ PUB = Path(__file__).resolve().parent.parent / "public"
 im = Image.open(PUB / "AppIcon.png").convert("RGBA")
 W, H = im.size
 px = im.load()
-X0, X1, Y0, Y1, SPLIT = 400, 670, 370, 595, 536
-lum = lambda p: 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]
+X0, X1, Y0, Y1 = 292, 692, 438, 830
+
+
+def split(y):
+    # Peek's eyes tilt left and overlap on the x axis.
+    return 528 - (y - 540) // 3
+
 
 core = Image.new("L", im.size, 0)
 for y in range(Y0, Y1):
     for x in range(X0, X1):
-        if lum(px[x, y]) > 90 and max(px[x, y][:3]) - min(px[x, y][:3]) < 40:
+        if (x < split(y) or y >= 500) and min(px[x, y][:3]) > 150:
             core.putpixel((x, y), 255)
 mask = core.filter(ImageFilter.MaxFilter(9)).load()
 
@@ -30,19 +35,16 @@ for y in range(Y0 - 6, Y1 + 6):
 # Rows interpolated one by one leave streaks; a blur inside the hole smooths them.
 hole = core.filter(ImageFilter.MaxFilter(13))
 face.paste(face.filter(ImageFilter.GaussianBlur(8)), (0, 0), hole)
-fp = face.load()
 face.save(PUB / "AppIcon-face.png")
 
-white = sorted((px[x, y] for y in range(450, 520) for x in range(450, 480)), key=lum)[len(range(450, 520)) * 15][:3]
-for side, (a, b) in {"l": (X0 - 6, SPLIT), "r": (SPLIT, X1 + 6)}.items():
+for side in ("l", "r"):
     eye = Image.new("RGBA", im.size, (0, 0, 0, 0))
     ep = eye.load()
     for y in range(Y0 - 6, Y1 + 6):
-        for x in range(a, b):
+        columns = range(X0 - 6, split(y)) if side == "l" else range(split(y), X1 + 6)
+        for x in columns:
             if mask[x, y]:
-                body, l = lum(fp[x, y]), lum(px[x, y])
-                k = max(0.0, min(1.0, (l - body) / (lum(white) - body)))
-                ep[x, y] = (*white, round(255 * k))
+                ep[x, y] = px[x, y]
     eye.save(PUB / f"AppIcon-eye-{side}.png")
     bb = eye.getbbox()
     print(side, bb, "centre", ((bb[0] + bb[2]) / 2 / W, (bb[1] + bb[3]) / 2 / H))

@@ -2,6 +2,7 @@ export type Category = "Guide" | "Comparison" | "Explanation" | "Engineering";
 
 export type Post = {
 	slug: string;
+	thumbnail: string;
 	title: string;
 	category: Category;
 	date: string;
@@ -25,6 +26,7 @@ const minutesOf = (slug: string) => {
 const posts: Omit<Post, "minutes">[] = [
 	{
 		slug: "switch-claude-code-to-codex-same-chat",
+		thumbnail: "handoff-720",
 		title: "How to switch a chat from Claude Code to Codex without starting over",
 		category: "Guide",
 		date: "2026-12-16",
@@ -33,6 +35,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "move-claude-code-session-to-remote-server",
+		thumbnail: "satellite",
 		title: "How to move a Claude Code session to a remote server, conversation included",
 		category: "Guide",
 		date: "2026-11-23",
@@ -41,6 +44,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "vibe-kanban-alternative",
+		thumbnail: "board",
 		title: "Vibe Kanban alternative: a local Board for coding agents",
 		category: "Comparison",
 		date: "2026-11-21",
@@ -49,6 +53,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "clean-up-coding-agent-worktrees",
+		thumbnail: "branch",
 		title: "How to clean up the git worktrees your coding agents leave behind",
 		category: "Guide",
 		date: "2026-11-19",
@@ -57,6 +62,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "run-multiple-claude-code-agents-in-parallel",
+		thumbnail: "agents",
 		title: "How to run multiple Claude Code agents in parallel",
 		category: "Guide",
 		date: "2026-11-18",
@@ -65,6 +71,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "conductor-alternative",
+		thumbnail: "train",
 		title: "Source-available Conductor alternative: Zoes vs Conductor",
 		category: "Comparison",
 		date: "2026-11-18",
@@ -73,6 +80,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "t3-code-alternative",
+		thumbnail: "laptop",
 		title: "T3 Code alternative: Zoes vs T3 Code",
 		category: "Comparison",
 		date: "2026-11-18",
@@ -81,6 +89,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "crystal-alternative",
+		thumbnail: "crystal",
 		title: "Crystal is now Nimbalyst: options for parallel Claude Code and Codex sessions",
 		category: "Comparison",
 		date: "2026-11-18",
@@ -89,6 +98,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "best-tools-run-multiple-coding-agents",
+		thumbnail: "trophy",
 		title: "Best tools to run multiple coding agents in parallel on Mac (2026), compared fairly",
 		category: "Comparison",
 		date: "2026-11-18",
@@ -97,6 +107,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "coding-agents-keep-running-after-closing-window",
+		thumbnail: "moon",
 		title: "Keep coding agents running after you close the window",
 		category: "Explanation",
 		date: "2026-11-18",
@@ -105,6 +116,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "native-mac-app-coding-agents-rust-gpui",
+		thumbnail: "gears",
 		title: "Native, not Electron: a Rust/GPUI app for your coding agents",
 		category: "Engineering",
 		date: "2026-11-18",
@@ -113,6 +125,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "run-multiple-codex-agents-git-worktrees",
+		thumbnail: "folders",
 		title: "Run multiple Codex CLI agents in git worktrees",
 		category: "Guide",
 		date: "2026-11-18",
@@ -121,6 +134,7 @@ const posts: Omit<Post, "minutes">[] = [
 	},
 	{
 		slug: "script-claude-code-codex-from-cli",
+		thumbnail: "terminal",
 		title: "Script coding agents from your shell with zoes session wait",
 		category: "Guide",
 		date: "2026-11-18",

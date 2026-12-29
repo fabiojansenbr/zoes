@@ -36,7 +36,7 @@ Platforms `.iOS(.v18), .macOS(.v14)`, `swiftLanguageModes: [.v6]`. Dependencies:
 | `FeatureChat` | Stores, AttachUI, ChatModel, MarkdownView, CodeView, DesignSystem | the chat screen: every row view, composer, permission card, question wizard, trays, goal, btw, model/effort/access pills, account chip, context ring, jump pill, agent map sheet, the in-app browser that web links and HTML previews open in |
 | `FeatureSessions` | Stores, AttachUI, DesignSystem | projects → worktrees/Locals → sessions, Up next, new session (LaunchSpec), worktree create/delete, Locals, automations list |
 | `FeatureTerminal` | Stores, SwiftTerm, DesignSystem | terminal list, attach view (SwiftTerm `TerminalView` under `#if os(iOS)`), key bar (esc, tab, ctrl, arrows), fit-to-phone |
-| `FeatureGit` | Stores, CodeView, DiffModel, DesignSystem | changes (flat/tree, staged/unstaged, stage, discard, commit, push, pull), diff screen, commit graph, commit detail, branches |
+| `FeatureGit` | Stores, CodeView, DiffModel, DesignSystem, FileIcons | changes (flat/tree, staged/unstaged, stage, discard, commit, push, pull), diff screen, commit graph, commit detail, branches |
 | `FeatureGitHub` | Stores, ChatModel, MarkdownView, DesignSystem | PR card with gate, checks, reviews, threads (reply/resolve), create/merge/ready, PR list of a project |
 | `FeatureFiles` | Stores, CodeView, MarkdownView, Highlight, DesignSystem | file tree (lazy, git letters), fuzzy go-to-file, preview: code, markdown (rendered/source), image, binary/too-large states |
 | `FeaturePairing` | Stores, Client, DesignSystem | scan QR (iOS) / paste link / enter code, confirm, reconnect/revoked/update screens |

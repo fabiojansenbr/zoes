@@ -111,6 +111,8 @@ var phoneServerGolden = map[string]any{
 		Text: new("fn main() {\n    println!(\"hi\");\n}\n"), Language: "rust"}),
 	"fs_read_image": NewFsRead(FsRead{ID: "fr", Tree: "/Users/me/dev/pocket", Path: "logo.png", Kind: "image", Size: 8, Mtime: 1790000000000,
 		Mime: "image/png", Data: []byte("\x89PNG\r\n\x1a\n")}),
+	"fs_read_binary": NewFsRead(FsRead{ID: "fr", Tree: "/Users/me/dev/pocket", Path: "/tmp/report.pdf", Kind: "binary", Size: 9, Mtime: 1790000000000,
+		Data: []byte("%PDF-1.7\n")}),
 	"fs_read_too_large": NewFsRead(FsRead{ID: "fr", Tree: "/Users/me/dev/pocket", Path: "big.log", Kind: "tooLarge", Size: 900000000, Mtime: 1790000000000}),
 	"fs_search":         NewFsSearch("fs", []string{"src/main.rs", "src/main_test.rs"}),
 	"attach_done":       NewAttachDone("ap", "u1", "/Users/me/.anywhere/attachments/u1.png"),

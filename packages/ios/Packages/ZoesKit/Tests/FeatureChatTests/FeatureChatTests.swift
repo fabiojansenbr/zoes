@@ -355,3 +355,29 @@ private final class Reads {
     scroll.userMoves(false)
     #expect(!scroll.following)
 }
+
+@Suite("Sent files")
+struct SentFileTests {
+    @Test("a paragraph of file links sends each file with its name, type, folder and link")
+    func files() {
+        let files = SentFile.all(in: "[the report](/home/dev/out/Q3%20report.pdf)\n[log](logs/build.log:12)")
+        #expect(files?.map(\.name) == ["Q3 report.pdf", "build.log"])
+        #expect(files?.map(\.detail) == ["PDF · /home/dev/out", "LOG · logs"])
+        #expect(files?.map(\.link) == [.file(path: "/home/dev/out/Q3 report.pdf", line: nil), .file(path: "logs/build.log", line: 12)])
+    }
+
+    @Test("a file with no extension or no folder says only what it has")
+    func partial() {
+        #expect(SentFile.all(in: "[m](/w/Makefile) [e](/w/.env) [r](report.pdf) [n](notes) [t](/Makefile)")?.map(\.detail) == ["/w", "/w", "PDF", "", ""])
+    }
+
+    @Test("web addresses, sessions, folders and links amid other text stay links")
+    func stayLinks() {
+        for markdown in [
+            "[w](https://x.dev/a.pdf)", "[s](anywhere://session/a2)", "[m](mailto:a@x.dev)", "[d](/home/dev/out/)", "[h](#top)",
+            "[a](/a.pdf) [w](https://x.dev)", "See [a](/a.pdf)", "[a](/a.pdf) and [b](/b.pdf)", "- [a](/a.pdf)", "> [a](/a.pdf)", "    [a](/a.pdf)",
+        ] {
+            #expect(SentFile.all(in: markdown) == nil, "\(markdown)")
+        }
+    }
+}

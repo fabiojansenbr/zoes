@@ -2,12 +2,12 @@
 import { desktop, sessions } from "./launch.js";
 ---
 <section id="features" aria-labelledby="launch">
-	<h2 id="launch">Four agents. One fix.</h2>
+	<h2 id="launch">Four agents. <span>One fix.</span></h2>
 	<p>Give each agent its own Git worktree so they can edit the same repo without overwriting each other’s changes.</p>
 	<div class="tasks" role="group" aria-label="Preview a session">
 		{sessions.map(({ label, avatar, color, title }, i) => (
 			<button aria-pressed={i === 0} data-title={title} data-avatar={avatar} style={`--color:${color}`}>
-				<img width="46" height="46" src={`/orbit/${avatar}-200.webp`} alt="">{label}
+				<img loading="lazy" width="46" height="46" src={`/orbit/paper/${avatar}.webp`} alt="">{label}
 			</button>
 		))}
 	</div>
@@ -35,6 +35,7 @@ import { desktop, sessions } from "./launch.js";
 		tasks.forEach((button, i) => {
 			button.setAttribute("aria-pressed", String(i === task));
 			rows[i].classList.toggle("z-on", i === task);
+			rows[i].setAttribute("aria-pressed", String(i === task));
 		});
 		const visible = tab === 0 ? task : review + tab;
 		panels.forEach((panel, i) => panel.hidden = i !== visible);
@@ -52,44 +53,79 @@ import { desktop, sessions } from "./launch.js";
 <style>
 	section {
 		text-align: center;
-		background: #ffc889;
-		padding: clamp(60px, 7vw, 112px) 5%;
-		color: var(--ink);
+		background: linear-gradient(#fff7e46b, #fff7e4a6), var(--paper) #ffc889;
+		background-blend-mode: normal, overlay;
+		padding: clamp(76px, 8vw, 132px) 5%;
 		transition: background-color 250ms ease;
 	}
-	h2 { margin: 0; font-size: clamp(46px, 5vw, 84px); line-height: 1.02; font-weight: 580; letter-spacing: -.05em; text-wrap: balance; }
-	p { max-width: 590px; font-size: 19px; letter-spacing: -.015em; line-height: 1.5; margin: 22px auto 36px; text-wrap: balance; }
-	.tasks { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
+	:global(.night) section { background-image: linear-gradient(#221831e3, #29162bea), url("/orbit/paper.webp"); }
+	:global(.night) button { background-color: #49394d; }
+	:global(.night) button[aria-pressed="true"] { color: var(--ink); background-color: var(--color); }
+	:global(.night) :is(button, a):focus-visible { outline-color: #fff4e1; }
+	h2 { margin: 0; font-size: clamp(44px, 5vw, 80px); line-height: 1.02; font-weight: 700; letter-spacing: -.05em; text-wrap: balance; text-shadow: var(--type-shadow); }
+	h2 span { color: var(--rust); }
+	p { max-width: 590px; font-size: 19px; letter-spacing: -.015em; line-height: 1.5; margin: 22px auto 36px; text-wrap: balance; color: var(--copy); }
+	.tasks { display: flex; justify-content: center; gap: 12px; }
 	button {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		padding: 2px 20px 2px 10px;
-		gap: 4px;
-		background: transparent;
+		padding: 6px 22px 6px 10px;
+		gap: 9px;
+		background: var(--paper) #fff5e1;
+		background-blend-mode: overlay;
+		box-shadow: 0 2px #63341638, 2px 5px 8px #67300924;
 		color: inherit;
 		border: none;
 		cursor: pointer;
-		font: 550 19px/1 Geist, sans-serif;
+		font: 600 17px/1 Geist, sans-serif;
 		letter-spacing: -.025em;
 		border-radius: 32px;
 		transition: background-color 160ms ease;
 	}
+	button img { filter: drop-shadow(1px 2px 1px #63341638); }
 	button:focus-visible, a:focus-visible { outline-color: var(--ink); }
-	button[aria-pressed="true"] { background: var(--ink); color: white; }
-	button:last-child[aria-pressed="true"] { background: #fff9; color: var(--ink); }
-	a { display: inline-block; margin-top: 42px; text-decoration: none; font-weight: 550; }
-	.desktop { max-width: 1032px; margin: 36px auto 0; }
+	button[aria-pressed="true"] { background-color: var(--ink); color: #fffaef; }
+	a { display: inline-block; margin-top: 44px; text-decoration: none; font-weight: 600; }
+	.desktop { position: relative; max-width: 1032px; margin: 48px auto 0; }
+	.desktop::before, .desktop::after {
+		content: "";
+		position: absolute;
+		z-index: 1;
+		width: clamp(56px, 9vw, 116px);
+		aspect-ratio: 284 / 101;
+		background: url("/orbit/paper/tape.webp") center / contain no-repeat;
+		opacity: .85;
+		rotate: 32deg;
+		pointer-events: none;
+	}
+	.desktop::before { right: -2%; top: -12px; }
+	.desktop::after { left: -3%; bottom: -24px; }
 	.desktop :global(.z-window) {
 		--z-window: #161419f7;
 		--z-sans: Geist, sans-serif;
 		--z-mono: "Geist Mono", monospace;
 		width: 100%;
 		height: auto;
-		box-shadow: 0 26px 60px -26px #30104270, 0 3px 6px #30104226;
+		box-shadow: 0 0 0 7px #fff8e9, 0 3px 0 7px #caa884, 4px 18px 28px #602b1938;
 	}
-	.desktop :global(.z-search) { white-space: nowrap; }
-	.desktop :global(.z-wt) { cursor: pointer; }
+	.desktop :global(.z-side) { height: auto; padding-right: 4px; }
+	.desktop :global(.z-side-top) { padding-left: 76px; }
+	.desktop :global(.new-session) { margin-top: 8px; padding-right: 10px; }
+	.desktop :global(.z-section-head) { font-size: 12px; font-weight: 600; }
+	.desktop :global(.z-section-head + .z-section-head) { margin-top: -10px; }
+	.desktop :global(.z-section-head b) { color: var(--z-text); }
+	.desktop :global(.chat-group) { padding: 2px 4px; margin-bottom: 8px; border-radius: 10px; background: var(--z-fill-1); }
+	.desktop :global(.z-proj), .desktop :global(.z-rows) { margin-left: 16px; }
+	.desktop :global(.z-wt) { width: 100%; height: 44px; border: 0; font: inherit; text-align: left; cursor: pointer; }
+	.desktop :global(.chat-group > .z-wt) { padding-left: 6px; }
+	.desktop :global(.z-wt:not(.z-on)) { background: transparent; }
+	.desktop :global(.z-wt .z-truncate) { display: block; }
+	.desktop :global(.z-side small) { font: 400 11px/16px var(--z-sans); color: var(--z-text-3); }
+	.desktop :global(.z-side small .z-icon) { vertical-align: -1px; }
+	.desktop :global(.stats) { display: flex; flex-direction: column; align-items: end; }
+	.desktop :global(.z-rail) { flex-direction: row; width: 100%; margin-top: auto; padding: 10px 2px 0; gap: 5px; }
+	.desktop :global(.z-rail-foot) { margin: 0 0 0 auto; }
 	.desktop :global(.z-card) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
 	.desktop :global(.z-strip) { height: 46px; gap: 5px; }
 	.desktop :global(.z-tab) { border: none; background: transparent; font-family: inherit; cursor: pointer; height: 32px; min-width: 0; max-width: 280px; }
@@ -110,8 +146,9 @@ import { desktop, sessions } from "./launch.js";
 	.desktop :global(.pr div) { display: flex; align-items: center; gap: 8px; margin-block: 8px; }
 	.desktop :global(.verdict) { color: var(--z-success-text); font-weight: 600; }
 	@media (hover: hover) and (pointer: fine) {
-		button[aria-pressed="false"]:hover { background: #ffffff40; }
-		.desktop :global(.z-wt:hover), .desktop :global(.z-tab:not(.z-on):hover) { background: var(--z-fill-3); }
+		button[aria-pressed="false"]:hover { background-color: white; }
+		:global(.night) button[aria-pressed="false"]:hover { background-color: #5e4862; }
+		.desktop :global(.z-wt:not(.z-on):hover), .desktop :global(.z-tab:not(.z-on):hover) { background: var(--z-fill-3); }
 		a:hover { text-decoration: underline; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
@@ -123,16 +160,16 @@ import { desktop, sessions } from "./launch.js";
 	}
 	@media (max-width: 810px) {
 		p { font-size: 17px; }
-		.tasks { gap: 4px; }
-		button { font-size: 15px; padding-inline: 4px 12px; }
+		.tasks { gap: 8px; }
+		button { font-size: 15px; padding-inline: 7px 14px; gap: 6px; }
 		button img { width: 40px; height: 40px; }
 		.desktop :global(.z-cpill + .z-cpill), .desktop :global(.z-effort) { display: none; }
 		.desktop :global(.z-turn-row), .desktop :global(.dock) { padding-inline: 12px; }
 		.desktop :global(.z-bubble) { max-width: 95%; }
 	}
 	@media (max-width: 620px) {
-		.tasks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
-		button { flex-direction: column; padding: 3px 0 10px; border-radius: 16px; gap: 1px; font-size: clamp(11px, 3.2vw, 15px); }
+		.tasks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+		button { flex-direction: column; padding: 8px 0 10px; border-radius: 16px; gap: 6px; font-size: clamp(11px, 3.2vw, 15px); }
 		.desktop :global(.z-tab:first-child .z-truncate) { display: none; }
 		.desktop :global(.z-tab:first-child)::after { content: "Chat"; }
 		.desktop :global(.z-tab) { flex: auto; justify-content: center; padding-inline: 6px; }

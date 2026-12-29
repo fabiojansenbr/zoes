@@ -67,3 +67,88 @@ func TestAPairedPhoneBrowsesSearchesAndAttachesThroughARealPocketd(t *testing.T)
 		t.Fatal(err, got)
 	}
 }
+
+func TestAPairedPhoneReadsAFileTheAgentsReplyLinksOutsideItsProject(t *testing.T) {
+	h := Start(t, launchReady(""))
+	out := t.TempDir()
+	report, secret := filepath.Join(out, "Q3 report.pdf"), filepath.Join(out, "secret.bin")
+	pdf := []byte("%PDF-1.4\n\x00\xff the rest")
+	os.WriteFile(report, pdf, 0o644)
+	os.WriteFile(secret, []byte("\x00\x01"), 0o644)
+	p := h.Paired(proto.CapFiles, proto.CapLaunch)
+	create(p, "r1", inRepo(h, map[string]any{"provider": "hermes", "chat": true,
+		"prompt": "[Q3 report.pdf](<" + report + ">) and `cat " + secret + "`"}))
+	done := reply(p, "agent.created", "error")
+	if done.Type != "agent.created" {
+		t.Fatalf("got %s", done.Raw)
+	}
+	p.WaitStatus(done.AgentID, "done")
+	byID := func(id string) func(Message) bool { return func(m Message) bool { return m.ID == id } }
+	read := func(id, path string, bytes bool) {
+		p.Send(map[string]any{"type": "fs.read", "id": id, "tree": h.Repo, "agentId": done.AgentID, "path": path, "bytes": bytes})
+	}
+
+	read("b", report, true)
+	r := fsReply(t, p.WaitFor("fs.read", byID("b")))
+	data, _ := r["data"].(string)
+	if got, _ := base64.StdEncoding.DecodeString(data); r["kind"] != "binary" || string(got) != string(pdf) {
+		t.Fatalf("%v", r)
+	}
+
+	read("n", report, false)
+	if r := fsReply(t, p.WaitFor("fs.read", byID("n"))); r["kind"] != "binary" || r["data"] != nil {
+		t.Fatalf("%v", r)
+	}
+
+	read("s", secret, true)
+	if e := p.WaitFor("error", byID("s")); e.Code != proto.CodeOutsideTree {
+		t.Fatalf("%+v", e)
+	}
+}
+
+func TestAPhoneOnTheMacReadsAFileASessionOnAHostLinks(t *testing.T) {
+	mac, host := linkedHost(t)
+	report := filepath.Join(t.TempDir(), "report.pdf")
+	pdf := []byte("%PDF-1.4\n\x00\xff only on the host")
+	os.WriteFile(report, pdf, 0o644)
+	os.MkdirAll(filepath.Join(host.Repo, "out"), 0o755)
+	os.WriteFile(filepath.Join(host.Repo, "out", "made.pdf"), pdf, 0o644)
+	os.WriteFile(filepath.Join(host.Repo, "out", "named.pdf"), pdf, 0o644)
+	there := host.Owner()
+	create(there, "r1", inRepo(host, map[string]any{"provider": "hermes", "chat": true, "prompt": "[report.pdf](" + report + ") [made](out/made.pdf) `out/named.pdf`"}))
+	done := reply(there, "agent.created", "error")
+	if done.Type != "agent.created" {
+		t.Fatalf("got %s", done.Raw)
+	}
+	there.WaitStatus(done.AgentID, "done")
+	p := mac.Paired(proto.CapFiles)
+	byID := func(id string) func(Message) bool { return func(m Message) bool { return m.ID == id } }
+	read := func(id, path string) {
+		p.Send(map[string]any{"type": "fs.read", "id": id, "tree": mac.Repo, "agentId": "devbox/" + done.AgentID, "path": path, "bytes": true})
+	}
+
+	read("b", report)
+	r := fsReply(t, p.WaitFor("fs.read", byID("b")))
+	data, _ := r["data"].(string)
+	if got, _ := base64.StdEncoding.DecodeString(data); r["kind"] != "binary" || string(got) != string(pdf) || r["tree"] != mac.Repo {
+		t.Fatalf("%v", r)
+	}
+
+	for id, name := range map[string]string{"r": "made.pdf", "c": "named.pdf"} {
+		read(id, filepath.Join(host.Repo, "out", name))
+		if r := fsReply(t, p.WaitFor("fs.read", byID(id))); r["kind"] != "binary" || r["data"] == nil {
+			t.Fatalf("%s: %v", name, r)
+		}
+	}
+
+	read("s", filepath.Join(host.Home, "desktop.json"))
+	if e := p.WaitFor("error", byID("s")); e.Code != proto.CodeOutsideTree {
+		t.Fatalf("%+v", e)
+	}
+
+	os.WriteFile(filepath.Join(host.Repo, ".env"), []byte("TOKEN=1\n"), 0o644)
+	p.Send(map[string]any{"type": "fs.read", "id": "n", "tree": host.Repo, "agentId": "devbox/", "path": ".env"})
+	if e := p.WaitFor("a session-less read on the host refused", byID("n")); e.Type != "error" {
+		t.Fatalf("%s", e.Raw)
+	}
+}

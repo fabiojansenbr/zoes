@@ -77,7 +77,7 @@ struct ChangeLineView: View, Equatable {
 
     @ViewBuilder
     private var separator: some View {
-        if !line.first { RowSeparator(inset: inTree ? FlatRow.margin : FlatRow.textInset) }
+        if !line.first { RowSeparator(inset: inTree ? FlatRow.margin : GitMetrics.textInset) }
     }
 
     @ViewBuilder

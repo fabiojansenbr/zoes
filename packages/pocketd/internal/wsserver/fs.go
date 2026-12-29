@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"pocketd/internal/machine"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"pocketd/internal/fsview"
+	"pocketd/internal/hosts"
 	"pocketd/internal/proto"
 	"pocketd/internal/timeline"
 )
@@ -17,7 +19,7 @@ import (
 // FileService serves the fs.v1 verbs; fsview.Service is the real one.
 type FileService interface {
 	List(ctx context.Context, tree, dir string) ([]proto.FsEntry, error)
-	Read(tree, path string, max int) (proto.FsRead, error)
+	Read(tree, path string, max int, whole bool) (proto.FsRead, error)
 	Search(ctx context.Context, tree, query string, limit int) ([]string, error)
 	StartUpload(id, name string) (*fsview.Upload, error)
 }
@@ -143,9 +145,9 @@ func (c *conn) fsRead(m proto.ClientMessage) error {
 		var r proto.FsRead
 		var err error
 		if m.AgentID == "" {
-			r, err = c.s.Files.Read(m.Tree, m.Path, m.Max)
+			r, err = c.s.Files.Read(m.Tree, m.Path, m.Max, m.Bytes)
 		} else {
-			r, err = c.chatFile(m.AgentID, m.Path, m.Max)
+			r, err = c.chatFile(m.AgentID, m.Tree, m.Path, m.Max, m.Bytes)
 			r.Tree = m.Tree
 		}
 		r.ID = m.ID
@@ -153,32 +155,59 @@ func (c *conn) fsRead(m proto.ClientMessage) error {
 	})
 }
 
-// A chat can show files outside the project. A page needs an html_render call or a
-// link in the agent's reply; Markdown image syntax must never authorize a text read.
-func (c *conn) chatFile(agentID, path string, max int) (proto.FsRead, error) {
-	page := fsview.Language(path) == "html"
-	var shown bool
-	if a, err := c.s.Agents.Get(agentID); err == nil {
-		if page {
-			shown = a.Timeline.ShowsPage(path)
-		} else {
-			shown = a.Timeline.EmbedsImage(path)
+// A chat can show files outside the project. A page needs an html_render call, or a
+// link or its path in code in the agent's reply, and any other file one of those two;
+// Markdown image syntax must never authorize more than an image.
+func (c *conn) chatFile(agentID, tree, path string, max int, whole bool) (proto.FsRead, error) {
+	a, err := c.s.Agents.Get(agentID)
+	// A session that moved to a host still shows files left on this Mac, so a read the host can't answer falls back
+	// to this disk.
+	if host, theirs := hosts.Untag(agentID); err != nil && host != "" && theirs != "" && c.s.Hosts != nil {
+		if r, err := c.hostFile(host, theirs, tree, path, max, whole); err == nil {
+			return r, nil
 		}
+	}
+	var kept []proto.Item
+	var cwd string
+	if err == nil {
+		cwd = a.Summary().Cwd
 	} else if c.s.Orch != nil {
-		items, _ := c.s.Orch.Store().Items(agentID)
-		if page {
-			shown = timeline.ShowsPage(items, path)
-		} else {
-			shown = timeline.EmbedsImage(items, path)
+		kept, _ = c.s.Orch.Store().Items(agentID)
+		if s, _ := c.s.Orch.Store().Session(agentID); s != nil {
+			cwd = s.Cwd
 		}
 	}
-	if !shown {
-		return proto.FsRead{}, fsview.ErrNotShown
+	shows := func(live func(*timeline.Timeline, string) bool, stored func([]proto.Item, string) bool) bool {
+		if err == nil {
+			return live(a.Timeline, path)
+		}
+		return stored(kept, path)
 	}
-	if page {
-		return fsview.ReadPage(path, max)
+	switch {
+	case fsview.Language(path) == "html":
+		if shows((*timeline.Timeline).ShowsPage, timeline.ShowsPage) {
+			return fsview.ReadPage(path, max)
+		}
+	case err == nil && a.Timeline.LinksFile(path, cwd), err != nil && timeline.LinksFile(kept, path, cwd):
+		return fsview.ReadLinked(path, max, whole)
+	case shows((*timeline.Timeline).EmbedsImage, timeline.EmbedsImage):
+		return fsview.ReadImage(path)
 	}
-	return fsview.ReadImage(path)
+	return proto.FsRead{}, fsview.ErrNotShown
+}
+
+// hostFile is a file a session on a host shows, read by that host from its own disk.
+func (c *conn) hostFile(host, theirs, tree, path string, max int, whole bool) (proto.FsRead, error) {
+	msg := map[string]any{"type": "fs.read", "tree": tree, "agentId": theirs, "path": path, "bytes": whole}
+	if max > 0 {
+		msg["max"] = max
+	}
+	var r proto.FsRead
+	raw, err := c.s.Hosts.Call(c.ctx, host, "fs.read", msg)
+	if err == nil {
+		err = json.Unmarshal(raw, &r)
+	}
+	return r, err
 }
 
 func (c *conn) fsSearch(m proto.ClientMessage) error {

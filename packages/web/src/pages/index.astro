@@ -1,19 +1,19 @@
 ---
 import Head from "../components/Head.astro";
+import GitHubLink from "../components/GitHubLink.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import Sky from "../components/orbit/Sky.astro";
 import World from "../components/orbit/World.astro";
 import Launch from "../components/orbit/Launch.astro";
 import Features from "../components/orbit/Features.astro";
 import { icon } from "../lib/ui.js";
+import { repo } from "../data/github";
 
-const repo = "https://github.com/usezoes/zoes";
 const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 ---
 <!doctype html>
 <html lang="en">
 <head>
-	<Head title="Zoes – Run coding agents in parallel" path="/" themeColor="#090410" rss
+	<Head title="Zoes – Run coding agents in parallel" path="/" themeColor="#fff0d9" paper rss
 		description="Run Claude Code, Codex, and more in one desktop workspace. Give each coding agent a Git worktree, answer requests, and review changes alongside the chat.">
 		<link rel="stylesheet" href="/site.css">
 		{["base", "status", "window", "sidebar", "chat", "composer", "changes", "delegated", "automations", "phone"].map(name => (
@@ -25,9 +25,8 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 	<a class="s-skip" href="#main">Skip to content</a>
 	<main>
 		<section class="hero" aria-labelledby="title">
-			<Sky />
 			<header>
-				<a class="logo" href="/"><img src="/orbit/mark.svg" width="36" height="36" alt="">Zoes</a>
+				<a class="logo" href="/"><img src="/assets/icon-144.webp" width="39" height="39" alt="">Zoes</a>
 				<nav aria-label="Main">
 					<a href="#features">Features</a>
 					<a href="#download">Download</a>
@@ -35,20 +34,19 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 					<a href="/blog/">Blog</a>
 					<a href="/changelog">Changelog</a>
 				</nav>
-				<a class="pill github" href={repo}>
-					<Fragment set:html={icon("github-mark", 18)} />GitHub
-					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-						<path d="M3 13 13 3M4 3h9v9"/>
-					</svg>
-				</a>
+				<GitHubLink class="pill github" />
 			</header>
 			<div class="intro" id="main">
-				<h1 id="title">
-					Your agents.
-					<span>One workspace.<svg viewBox="560 852 968 56" fill="none" aria-hidden="true">
-						<path d="M567 882Q1054 844 1518 881Q1368 881 1248 899" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
-					</svg></span>
-				</h1>
+				<div class="sky">
+					<button id="shift" type="button" aria-label="Dark mode" aria-pressed="false" title="Switch between day and night">
+						<img src="/orbit/sun.webp" srcset="/orbit/sun-224.webp 224w, /orbit/sun.webp 416w" sizes="(max-width: 760px) 18vw, 220px" width="416" height="416" fetchpriority="low" alt="">
+					</button>
+					<svg viewBox="0 0 164 168" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="5 8" aria-hidden="true">
+						<path d="M5 164C58 151 139 93 119 64C101 35 61 61 78 82C94 103 144 24 160 3"/>
+					</svg>
+					<img class="shuttle" src="/orbit/paper-shuttle.webp" srcset="/orbit/paper-shuttle-224.webp 224w, /orbit/paper-shuttle.webp 420w" sizes="(max-width: 760px) 18vw, 220px" width="420" height="218" fetchpriority="low" alt="">
+				</div>
+				<h1 id="title">Your agents. <span>One workspace.</span></h1>
 				<p>Run Claude Code, Codex, and more coding agents in parallel.</p>
 				<div class="actions">
 					<a class="pill primary" id="get" href="#download">
@@ -65,9 +63,8 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 		<Launch />
 		<Features />
 		<section id="download">
-			<img src="/orbit/keyboard.webp" loading="lazy" width="1920" height="1080" alt="">
 			<div>
-				<h2>Get Zoes.</h2>
+				<h2>Get <span>Zoes.</span></h2>
 				<p>Free for personal and internal business use under the <a href={`${repo}/blob/main/LICENSE`}>Sustainable Use License</a>.</p>
 				<div class="actions">
 					<a class="pill primary" href="/download/mac"><Fragment set:html={icon("apple", 20)} />macOS</a>
@@ -76,6 +73,7 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 				</div>
 				<a href="/docs/install">Installation guide →</a>
 			</div>
+			<img src="/orbit/paper/departure.webp" loading="lazy" width="1184" height="719" alt="">
 		</section>
 	</main>
 	<SiteFooter />
@@ -109,24 +107,58 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 
 <style>
 	html {
-		--ink: #0c0913;
-		--lilac: #d3b5fc;
+		--ink: #2e2127;
+		--rust: #bf4317;
+		--link: #a53710;
+		--copy: #503c31;
+		--paper: url("/orbit/paper.webp") center / 420px;
+		--edge: clamp(22px, 3.2vw, 54px);
+		--type-shadow: 0 .012em #fff6df, .025em .05em .055em #6d310f30;
 		--ease-out: cubic-bezier(.23, 1, .32, 1);
 		--move: cubic-bezier(.77, 0, .175, 1);
-		background: #090410;
+		color-scheme: light;
+		background: var(--ink);
 		scroll-padding-top: 0;
 		scrollbar-width: thin;
 	}
-	main { color: #fffdfb; }
+	main { color: var(--ink); }
+	main > :global(section + section) {
+		position: relative;
+		margin-top: calc(-1 * var(--edge));
+		mask: url("/orbit/paper/edge.webp") top / 100% var(--edge) no-repeat,
+			linear-gradient(black, black) bottom / 100% calc(100% - var(--edge) + 1px) no-repeat;
+	}
 	.hero {
 		display: flex;
 		flex-direction: column;
 		position: relative;
 		overflow: clip;
 		min-height: min(100svh, 1180px);
-		background: radial-gradient(ellipse 74% 55% at 50% 69%, #201f54, transparent),
-			radial-gradient(ellipse 55% 55% at 50% 22%, #1a1232, transparent), #080615;
+		background: linear-gradient(#ffefd6, #ffd4a6 66%), var(--paper) #ffe2bd;
+		background-blend-mode: overlay, normal;
 	}
+	.hero, #download { --site-focus: var(--ink); --site-underline: #8c4f3880; }
+	.hero::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: var(--paper) #100b23;
+		background-blend-mode: overlay;
+		opacity: var(--dusk, 0);
+		transition: opacity 500ms ease;
+	}
+	html.night {
+		color-scheme: dark;
+		--paper: url("/orbit/paper.webp") center / 208px;
+		--dusk: 1;
+		--copy: #f4e1d1;
+		--link: #ffca7f;
+		--rust: #ffa06e;
+		--site-focus: #fff4e1;
+		--type-shadow: 2px 4px 6px #0d072955;
+	}
+	.night main { color: #fff4e1; }
+	.night :is(.hero, #download) { --site-focus: #fff4e1; --site-underline: #ffd49a80; }
 	header, nav, .logo, .actions, .pill { display: flex; align-items: center; }
 	header {
 		position: relative;
@@ -137,8 +169,9 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 		margin-inline: auto;
 	}
 	header a { text-decoration: none; }
-	.logo { gap: 9px; font-size: 30px; font-weight: 620; letter-spacing: -.055em; }
-	nav { gap: clamp(24px, 3vw, 48px); font-size: 15px; font-weight: 500; color: #e4dfea; }
+	.logo { gap: 7px; font-size: 30px; font-weight: 620; letter-spacing: -.055em; }
+	.logo img { filter: drop-shadow(1px 2px 1px #3612233c); }
+	nav { gap: clamp(24px, 3vw, 48px); font-size: 15px; font-weight: 550; }
 	@media (min-width: 761px) {
 		nav { position: absolute; left: 50%; translate: -50%; }
 	}
@@ -150,12 +183,99 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 		text-align: center;
 		padding: 2svh 4% 3svh;
 	}
-	h1, h2 { margin: 0; font-size: clamp(72px, min(7.45vw, 11.2svh), 128px); font-weight: 570; letter-spacing: -.049em; line-height: 1; }
-	h1 { font-size: clamp(68px, min(7.45vw, 9.8svh), 120px); }
-	h1 span { position: relative; display: block; width: fit-content; margin: auto; color: var(--lilac); }
-	h1 svg { position: absolute; width: 67%; right: 0; top: 102%; }
-	p { font-size: clamp(17px, 1.4vw, 21px); line-height: 1.45; letter-spacing: -.02em; color: #d7d0e0; text-wrap: balance; }
-	.intro p { margin: clamp(34px, 4.2svh, 52px) 0 0; }
+	.sky {
+		--size: min(11.75vw, 19svh, 220px);
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+	}
+	#shift, .shuttle, .sky::before, .sky::after {
+		position: absolute;
+		width: var(--size);
+		height: auto;
+		filter: drop-shadow(1px 2px 1px #75391042) drop-shadow(4px 8px 5px #75391038);
+	}
+	#shift {
+		left: 7%;
+		top: 10%;
+		padding: 0;
+		border: none;
+		border-radius: 50%;
+		background: none;
+		pointer-events: auto;
+		cursor: pointer;
+		transition: transform 320ms var(--ease-out);
+	}
+	#shift img { width: 100%; height: auto; }
+	#shift::after {
+		content: "";
+		position: absolute;
+		inset: 18% -46% auto auto;
+		width: 40%;
+		aspect-ratio: 390 / 180;
+		background: url("/orbit/paper/birds.webp") center / contain no-repeat;
+		pointer-events: none;
+	}
+	.shuttle { right: 6.5%; top: 16%; rotate: -26deg; }
+	.sky svg {
+		position: absolute;
+		width: calc(.89 * var(--size));
+		right: calc(6.5% + .76 * var(--size));
+		top: calc(16% + .44 * var(--size));
+		color: #ac5529;
+	}
+	.sky::before, .sky::after {
+		content: "";
+		width: calc(1.9 * var(--size));
+		aspect-ratio: 800 / 189;
+		background: url("/orbit/clouds.webp") center / contain no-repeat;
+	}
+	.sky::before { right: -9%; top: calc(16% + .8 * var(--size)); }
+	.sky::after { left: -8%; top: calc(10% + .62 * var(--size)); }
+	.night #shift { background: url("/orbit/paper/moon.webp") center / 70% auto no-repeat; filter: drop-shadow(0 0 16px #ffbb4644); }
+	.night #shift img { opacity: 0; }
+	.night #shift::after, .night .sky::after { display: none; }
+	.night .sky svg { color: #ffcf87; }
+	.night .sky::before {
+		--star: url("/orbit/paper/star.webp");
+		inset: 0;
+		width: auto;
+		aspect-ratio: auto;
+		filter: none;
+		background:
+			var(--star) 4% 55% / 1.9% no-repeat, var(--star) 8% 11% / .9% no-repeat,
+			var(--star) 16% 68% / 1.2% no-repeat, var(--star) 19% 5% / 1.5% no-repeat,
+			var(--star) 21% 33% / 2.1% no-repeat, var(--star) 25% 15% / 1% no-repeat,
+			var(--star) 76% 9% / 1.8% no-repeat, var(--star) 97% 12% / 2% no-repeat,
+			var(--star) 95% 53% / 1.7% no-repeat, var(--star) 88% 69% / .9% no-repeat;
+	}
+	h1, h2 { margin: 0; font-size: clamp(64px, 7.45vw, 108px); font-weight: 700; letter-spacing: -.049em; line-height: 1; text-shadow: var(--type-shadow); }
+	h1 { font-size: clamp(56px, min(7.55vw, 10.3svh), 126px); font-weight: 740; }
+	h2 span { color: var(--rust); }
+	h1 span {
+		position: relative;
+		display: block;
+		width: fit-content;
+		margin: .32em auto 0;
+		font-size: .86em;
+		font-weight: 700;
+		line-height: 1.1;
+		rotate: -1.8deg;
+		color: #fff7e3;
+		text-shadow: 1px 2px 2px #6d310f50;
+	}
+	h1 span::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		inset: -.17em -.61em -.23em;
+		background: url("/orbit/paper/ribbon.webp") center / 100% 100% no-repeat;
+		filter: drop-shadow(.03em .07em .065em #70321042);
+	}
+	.night h1 span { color: #312039; text-shadow: none; }
+	.night h1 span::before { background-image: url("/orbit/paper/ivory.webp"); }
+	p { font-size: clamp(17px, 1.4vw, 21px); line-height: 1.45; letter-spacing: -.02em; color: var(--copy); text-wrap: balance; }
+	.intro p { margin: clamp(31px, 4svh, 50px) 0 0; }
 	.actions { justify-content: center; gap: 14px; margin-top: clamp(22px, 2.8svh, 34px); }
 	.pill {
 		gap: 9px;
@@ -168,81 +288,102 @@ const film = "https://dl.zoes.dev/media/zoes-orbit-b8175923.mp4";
 		text-decoration: none;
 		color: inherit;
 		cursor: pointer;
-		background: #ffffff0c;
-		border: 1px solid #ffffff36;
 		transition: background-color 160ms ease, transform 160ms var(--ease-out);
+		background: var(--paper) #fff0d5;
+		background-blend-mode: overlay;
+		border: 1px solid #fff9e8;
+		box-shadow: 0 2px 0 #d5ac83, 0 2px 4px #67300933, 3px 6px 10px #67300926;
 	}
-	.primary { color: var(--ink); background: var(--lilac); border: 0; }
+	.primary {
+		color: #fffaef;
+		background-color: var(--ink);
+		border-color: #493338;
+		box-shadow: 0 2px 0 #190f16, 3px 6px 10px #5223014d;
+	}
 	#get[href="/download/mac"] > svg, #get:not([href="/download/mac"]) :global(.z-icon) { display: none; }
 	.github { font-size: 15px; height: 41px; padding-inline: 16px; gap: 8px; }
-	.github svg { opacity: .7; }
+	.night .pill { background-color: #372a43; border-color: #846275; box-shadow: 0 3px 6px #09031488; }
+	.night .primary { color: var(--ink); background-color: #ffb35c; border-color: #ffd291; box-shadow: 0 2px #df8940; }
 	#download {
-		position: relative;
-		isolation: isolate;
-		overflow: clip;
-		padding: clamp(80px, 9vw, 160px) max(7%, (100vw - 1160px) / 2);
-		background: var(--ink);
+		display: grid;
+		grid-template-columns: 46% 50%;
+		align-items: center;
+		gap: 4%;
+		padding: clamp(90px, 10vw, 156px) max(5%, (100vw - 1160px) / 2);
+		background: var(--paper) #ffdfb9;
+		background-blend-mode: overlay;
 	}
-	#download img {
-		position: absolute;
-		inset: 0 0 0 auto;
-		width: 62%;
-		height: 100%;
-		object-fit: cover;
-		z-index: -1;
-		mask-image: linear-gradient(to right, transparent, black 40%);
-	}
-	#download .actions { justify-content: start; flex-wrap: wrap; margin: 28px 0 20px; }
-	#download .pill { height: 46px; font-size: 16px; }
-	#download div > a:not(.pill) { color: var(--lilac); text-decoration: none; }
+	.night #download { background-color: #3a2131; }
+	#download img { width: 100%; height: auto; filter: drop-shadow(5px 10px 6px #6d310f44); }
+	#download p { max-width: 25em; }
+	#download .actions { justify-content: start; flex-wrap: wrap; gap: 10px; margin: 28px 0 20px; }
+	#download .pill { height: 48px; font-size: 16px; padding-inline: clamp(12px, 1.4vw, 22px); }
+	#download > div > a { color: var(--link); font-weight: 600; text-decoration: none; }
 	html:has(dialog[open]) { overflow: hidden; }
 	dialog { overflow: visible; background: transparent; color: white; border: none; padding: 0; width: min(90vw, 144svh, 1200px); }
 	dialog::backdrop { background: #080511e6; backdrop-filter: blur(16px); }
-	dialog .pill { position: absolute; bottom: calc(100% + 12px); right: 0; width: 42px; height: 42px; padding: 0; }
+	dialog .pill { position: absolute; bottom: calc(100% + 12px); right: 0; width: 42px; height: 42px; padding: 0; color: var(--ink); }
 	video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; background: var(--ink); }
 	@media (hover: hover) and (pointer: fine) {
-		nav a:hover { color: var(--lilac); }
-		.pill:hover { background: #ffffff20; }
-		.primary:hover { background: #e2ceff; }
+		nav a:hover { color: var(--link); }
+		.pill:hover { background-color: #fffaf0; }
+		.primary:hover { background-color: #45313b; }
+		.night .pill:hover { background-color: #51405d; }
+		.night .primary:hover { background-color: #ffcb80; }
+		#shift:hover { transform: scale(1.08) rotate(12deg); }
+		#download > div > a:hover { text-decoration: underline; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		:global([data-waiting]:not(:focus-within)) { opacity: 0; }
 		html { scroll-behavior: smooth; }
 		.pill:active { transform: scale(.97); }
-		h1 svg { animation: draw 520ms 240ms var(--ease-out) backwards; }
+		.shuttle { animation: float 5s ease-in-out infinite alternate; }
+		.sky svg { animation: draw 900ms 180ms var(--ease-out) backwards; }
 		h1, .intro p, .intro .actions { animation: enter 600ms var(--ease-out) backwards; }
 		.intro p { animation-delay: 70ms; }
 		.intro .actions { animation-delay: 140ms; }
 	}
-	@keyframes draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+	@keyframes draw { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+	@keyframes float { to { transform: translate(4%, -8%) rotate(4deg); } }
 	@keyframes enter { from { opacity: 0; transform: translateY(12px); } }
 	@media (min-aspect-ratio: 5/3) {
 		header { height: clamp(68px, 9svh, 98px); }
 		.intro { padding-block: 1svh 2svh; }
 	}
-	@media (max-width: 820px) {
-		#download { padding: 68px 16px 48vw; text-align: center; }
-		#download img { width: 100%; top: auto; height: 50vw; mask-image: linear-gradient(transparent, black 33%); }
+	@media (max-width: 960px) {
+		#download { grid-template-columns: 1fr; justify-items: center; gap: 32px; padding: 80px 16px 64px; text-align: center; }
+		#download img { max-width: 500px; }
+		#download p { margin-inline: auto; }
 		#download .actions { justify-content: center; gap: 8px; }
-		#download .pill { font-size: 15px; padding-inline: clamp(10px, 4vw, 16px); }
+		#download .pill { font-size: 15px; padding-inline: clamp(10px, 4vw, 16px); gap: 6px; }
 		#download h2 { font-size: min(17vw, 72px); }
 	}
 	@media (max-width: 760px) {
 		header { height: 78px; }
 		.logo { font-size: 25px; gap: 6px; }
-		.logo img { width: 30px; height: 30px; }
+		.logo img { width: 33px; height: 33px; }
 		nav { margin-left: auto; margin-right: 20px; }
 		nav a:not([href="/docs/"]) { display: none; }
 		.github { height: 38px; padding-inline: 13px; }
-		.github svg { display: none; }
-		h1 { font-size: 12.15vw; }
-		.intro { padding-block: 4svh; }
-		.intro p { max-width: 23em; margin-inline: auto; margin-top: max(30px, .46em + 4vw); }
+		h1 { font-size: 12vw; }
+		.intro { padding-block: 3svh 23vw; }
+		.sky { --size: 18vw; inset: auto 0 2vw; height: 18vw; }
+		#shift { top: 0; }
+		.shuttle { top: 8%; }
+		.sky svg { top: 52%; }
+		.sky::before { right: -12%; }
+		.sky::after { left: -13%; }
+		.intro p { max-width: 23em; margin-inline: auto; margin-top: max(26px, 6vw); }
 		.intro .actions { gap: 10px; }
 		.intro .pill { height: 49px; padding-inline: 18px; font-size: 15px; gap: 6px; }
 	}
 	@media (max-width: 480px) {
 		.intro .actions { flex-direction: column; }
 		.intro .pill { min-width: 218px; font-size: 16px; }
+	}
+	@media (max-width: 480px) and (max-resolution: 2x) {
+		.sky::before, .sky::after { background-image: url("/orbit/clouds-424.webp"); }
+		h1 span::before { background-image: url("/orbit/paper/ribbon-720.webp"); }
+		.night h1 span::before { background-image: url("/orbit/paper/ivory-720.webp"); }
 	}
 </style>

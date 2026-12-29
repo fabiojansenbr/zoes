@@ -1,5 +1,8 @@
+import ChatModel
 import Client
 import Fixtures
+import Foundation
+import Loopback
 import Testing
 import Wire
 @testable import Stores
@@ -216,5 +219,94 @@ struct GitHubStoreTests {
     func methods() {
         #expect(MergeMethod.allCases.map(\.label) == ["Squash and merge", "Create a merge commit", "Rebase and merge"])
         #expect(MergeMethod.allCases.map(\.rawValue) == ["squash", "merge", "rebase"])
+    }
+}
+
+@Suite("A PR link tapped in a chat", .serialized)
+@MainActor
+struct TappedPrLinkTests {
+    private let own = PrLink(Sample.pullRequest.url)!
+    private let other = PrLink("https://github.com/mingo023/zoes/pull/7")!
+
+    /// A store on a Mac whose gh takes `delay` to answer `pr`, and how often it was asked.
+    private func online(
+        pr: PullRequest?, delay: Duration = .zero, _ body: @MainActor (GitHubStore, _ asked: @Sendable () -> Int) async throws -> Void
+    ) async throws {
+        let server = try await TestServer { peer, frame in
+            switch frame.message {
+            case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+            case .ghPr(let ask):
+                Task {
+                    try? await Task.sleep(for: delay)
+                    peer.send(ServerFrame(id: frame.id, .ghPr(GhPr(tree: ask.tree, pr: pr))))
+                }
+            default: break
+            }
+        }
+        defer { server.stop() }
+        let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+        await connection.start()
+        defer { Task { await connection.stop() } }
+        for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+        try await body(GitHubStore(connection: connection)) {
+            server.received.count { if case .ghPr = $0.message { true } else { false } }
+        }
+    }
+
+    @Test("the tree's own PR, already held, is known without asking the Mac")
+    func held() async throws {
+        try await online(pr: Sample.pullRequest) { s, asked in
+            s.show(Sample.tree, GhPr(tree: Sample.tree, pr: Sample.pullRequest))
+            #expect(await s.owns(Sample.tree, own))
+            #expect(asked() == 0)
+            #expect(await !s.owns(Sample.tree, other))
+        }
+    }
+
+    @Test("a tap while the chat's ask is under way takes its answer instead of asking gh twice")
+    func shares() async throws {
+        try await online(pr: Sample.pullRequest, delay: .milliseconds(200)) { s, asked in
+            s.ask(Sample.tree)
+            #expect(await s.owns(Sample.tree, own))
+            #expect(asked() == 1)
+        }
+    }
+
+    @Test("a PR opened since gh said there was none is found")
+    func openedSince() async throws {
+        try await online(pr: Sample.pullRequest) { s, _ in
+            s.show(Sample.tree, GhPr(tree: Sample.tree))
+            #expect(await s.owns(Sample.tree, own))
+        }
+    }
+
+    @Test("the PR of a branch switched to since the held one is found")
+    func switchedSince() async throws {
+        try await online(pr: Sample.pullRequest { $0.number = 7; $0.url = "https://github.com/mingo023/zoes/pull/7" }) { s, _ in
+            s.show(Sample.tree, GhPr(tree: Sample.tree, pr: Sample.pullRequest))
+            #expect(await s.owns(Sample.tree, other))
+        }
+    }
+
+    @Test("the own PR is found after gh failed when the chat asked")
+    func failedBefore() async throws {
+        try await online(pr: Sample.pullRequest) { s, _ in
+            s.show(Sample.tree, GhPr(tree: Sample.tree, problem: .failed))
+            #expect(await s.owns(Sample.tree, own))
+        }
+    }
+
+    @Test("a tree that can have no PR isn't asked about again")
+    func noRemote() async throws {
+        try await online(pr: nil) { s, asked in
+            s.show(Sample.tree, GhPr(tree: Sample.tree, problem: .noRemote))
+            #expect(await !s.owns(Sample.tree, own))
+            #expect(asked() == 0)
+        }
+    }
+
+    @Test("with the Mac out of reach the link isn't the tree's")
+    func offline() async {
+        #expect(await !GitHubStore().owns(Sample.tree, own))
     }
 }

@@ -1,3 +1,4 @@
+use super::file_card;
 use super::files::Files;
 use super::fold::{self, Live};
 use super::images::{self, Images, Opener};
@@ -1324,6 +1325,7 @@ impl View {
                                 markdown::block(TextView::new(doc), open.clone()).plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() });
                             // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
                             let reply = if files.local() { reply.image_base(Path::new(&side.agent.cwd)) } else { reply };
+                            let reply = reply.plugin(file_card::FileCards { cwd: side.agent.cwd.clone(), open: open.clone() });
                             reply.plugin(images::ReplyImages {
                                 cwd: side.agent.cwd.clone(),
                                 files: files.clone(),

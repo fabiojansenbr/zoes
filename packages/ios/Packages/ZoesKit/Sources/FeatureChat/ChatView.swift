@@ -86,6 +86,9 @@ private struct HostedChat: View {
             let made = host.git.changes(cwd)
             // Setting what `body` already shows would lay the whole chat out again, mid-push.
             if made !== shown { changes = made }
+            // A tap on the PR's link shouldn't wait on gh. Before hello, `connected` asks for the entry made here.
+            _ = host.github.pullRequest(cwd)
+            if host.hello?.has(Caps.gh) == true { host.github.ask(cwd) }
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
             host.git.hide(cwd)
         }
@@ -178,10 +181,8 @@ private struct HostedChat: View {
             open(.file(mac: mac, tree: cwd, path: FileText.linked(path, from: "", tree: cwd) ?? path, line: line, chat: agentId))
         case .web(let url):
             guard let pr = PrLink(url.absoluteString), host.hello?.has(Caps.gh) == true else { return openURL(url) }
-            let tree = host.github.pullRequest(cwd)
             Task {
-                if !tree.loaded { await host.github.refresh(cwd) }
-                if let own = tree.pr.flatMap({ PrLink($0.url) }), own.same(pr) {
+                if await host.github.owns(cwd, pr) {
                     open(.pullRequest(mac: mac, tree: cwd, chat: agentId))
                 } else {
                     openURL(url)

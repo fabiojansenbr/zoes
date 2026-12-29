@@ -1,3 +1,4 @@
+import ChatModel
 import Client
 import Foundation
 import Observation
@@ -73,11 +74,12 @@ public final class GitHubStore: HostStore {
     /// Why gh isn't keeping a project's list fresh, by project path.
     public private(set) var listProblems: [String: GhState] = [:]
     @ObservationIgnored private var trees: [String: TreePullRequest] = [:]
+    @ObservationIgnored private var asks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var notices = 0
     /// How long a notice with Undo stays, as the desktop's.
     @ObservationIgnored var noticeFor: Duration = .seconds(4)
-    /// The Mac's name, as errors say it; its hostname once it has said hello.
-    @ObservationIgnored public private(set) var macName: String
+    /// The Mac's name, as errors say it.
+    @ObservationIgnored public internal(set) var macName: String
 
     public init(connection: DaemonConnection? = nil, macName: String = ErrorText.unnamedMac) {
         self.connection = connection
@@ -123,7 +125,7 @@ public final class GitHubStore: HostStore {
         macName = hello.hostname
         guard hello.has(Caps.gh) else { return }
         Task { await checkStatus() }
-        for tree in trees.keys { Task { await refresh(tree) } }
+        for tree in trees.keys { ask(tree) }
     }
 
     /// Asks the Mac for the tree's PR; it answers from its cache while that is fresh.
@@ -135,6 +137,29 @@ public final class GitHubStore: HostStore {
         } catch {
             if !t.loaded { t.error = describe(error) }
         }
+    }
+
+    /// Asks for the tree's PR as `refresh` does; an ask already under way is shared, as gh takes seconds.
+    @discardableResult
+    public func ask(_ tree: String) -> Task<Void, Never> {
+        if let asking = asks[tree] { return asking }
+        let ask = Task {
+            await refresh(tree)
+            asks[tree] = nil
+        }
+        asks[tree] = ask
+        return ask
+    }
+
+    /// Whether `link` is the tree's own PR: yes at once when that PR is held.
+    public func owns(_ tree: String, _ link: PrLink) async -> Bool {
+        let t = pullRequest(tree)
+        func matches() -> Bool { t.pr.flatMap { PrLink($0.url) }?.same(link) == true }
+        if matches() { return true }
+        if t.problem == .noRemote { return false }
+        // The Mac pushes no gh.changed for a main checkout, so what is held may be old.
+        await ask(tree).value
+        return matches()
     }
 
     /// Retry and Check again: a missing or signed-out gh is checked first, as a ready one clears that at once.

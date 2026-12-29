@@ -1,8 +1,11 @@
 # The bottom bar keeps every project's place while focus changes which sessions it shows.
 fixture sessions
 env FIXTURE_ONE_SIDEBAR=1
-shot sidebar-focus
+wait 500
 click #aside-focus
+wait 400
+shot sidebar-focus
+click #aside-all
 wait 400
 shot sidebar-all
 click #aside-focus

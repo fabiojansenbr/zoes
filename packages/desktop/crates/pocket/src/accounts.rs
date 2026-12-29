@@ -152,12 +152,13 @@ impl Accounts {
     }
 
     /// The account an agent's composer shows, and whether it can switch to another; none until it has usage to show or another to switch to.
-    pub(crate) fn chip(&self, host: &Host, provider: &str, account: &str) -> Option<(&Account, bool)> {
+    /// In a `sandbox` usage comes only with a reply, so there a signed-in one shows without it.
+    pub(crate) fn chip(&self, host: &Host, provider: &str, account: &str, sandbox: bool) -> Option<(&Account, bool)> {
         let list = self.list(host);
         let a = in_use(list, provider, account)?;
         // A pocketd that names no switching at a limit is too old to switch by hand either.
         let switch = shared(list, provider) && self.auto_switch.contains_key(host);
-        (switch || a.usage.is_some()).then_some((a, switch))
+        (switch || a.usage.is_some() || sandbox && a.signed_in).then_some((a, switch))
     }
 
     /// Drops a create's account unless its machine lists it: an older pocketd refuses keys it doesn't know.
@@ -843,15 +844,25 @@ mod tests {
         let read = Account { usage: Some(Usage { session: window(12., NOW), ..Default::default() }), ..account("claude", BUILT_IN) };
         accounts.lists.insert(None, vec![read.clone()]);
         accounts.auto_switch.insert(None, true);
-        assert_eq!(accounts.chip(&None, "claude", "").map(|(a, switch)| (a.id.as_str(), switch)), Some((BUILT_IN, false)));
+        assert_eq!(accounts.chip(&None, "claude", "", false).map(|(a, switch)| (a.id.as_str(), switch)), Some((BUILT_IN, false)));
         accounts.lists.insert(None, vec![account("claude", BUILT_IN)]);
-        assert!(accounts.chip(&None, "claude", "").is_none());
+        assert!(accounts.chip(&None, "claude", "", false).is_none());
         accounts.lists.insert(None, vec![account("claude", BUILT_IN), account("claude", "work")]);
-        assert_eq!(accounts.chip(&None, "claude", "work").map(|(_, switch)| switch), Some(true));
+        assert_eq!(accounts.chip(&None, "claude", "work", false).map(|(_, switch)| switch), Some(true));
         accounts.auto_switch.clear();
-        assert!(accounts.chip(&None, "claude", "work").is_none());
+        assert!(accounts.chip(&None, "claude", "work", false).is_none());
         accounts.lists.insert(None, vec![read, account("claude", "work")]);
-        assert_eq!(accounts.chip(&None, "claude", "").map(|(_, switch)| switch), Some(false));
+        assert_eq!(accounts.chip(&None, "claude", "", false).map(|(_, switch)| switch), Some(false));
+    }
+
+    #[test]
+    fn a_sandboxs_account_shows_while_signed_in_even_before_its_usage_is_known() {
+        let host = Some("zoes-1".to_string());
+        let mut accounts = Accounts::default();
+        accounts.lists.insert(host.clone(), vec![account("claude", BUILT_IN)]);
+        assert_eq!(accounts.chip(&host, "claude", "", true).map(|(a, switch)| (a.id.as_str(), switch)), Some((BUILT_IN, false)));
+        accounts.lists.insert(host.clone(), vec![Account { signed_in: false, ..account("claude", BUILT_IN) }]);
+        assert!(accounts.chip(&host, "claude", "", true).is_none());
     }
 
     #[test]

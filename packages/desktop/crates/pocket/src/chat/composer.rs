@@ -530,6 +530,8 @@ impl ComposerState {
             format!("This goes to {}", m.machine_name)
         } else if ghost.is_some() {
             String::new()
+        } else if let Some(wakes) = sandbox.as_ref().and_then(|s| s.power.placeholder()) {
+            wakes
         } else {
             placeholder(busy, stopping, can_queue).into()
         };
@@ -573,7 +575,7 @@ impl ComposerState {
                 None => chip,
             }
         });
-        let host = sandbox.map(|s| self.sandbox_chip(&s, window, cx)).or(host);
+        let host = sandbox.map(|s| self.sandbox_chip(&s, cx)).or(host);
         let sandbox_tray = sandbox_tray.map(|t| {
             let this = cx.entity().downgrade();
             let on = move |act: &crate::sandbox::Act, _: &mut Window, cx: &mut App| {
@@ -1241,14 +1243,18 @@ impl Desktop {
         let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string()));
         let reduce_motion = cx.reduce_motion();
         let side = self.chats.sidechat.is(&agent.id);
+        // A paused machine may not have listed the session's project or worktree here.
+        let started = self.sandbox_of(&agent.id).filter(|_| !side);
         let project = (!side).then(|| self.agent_project(agent, &agent.cwd, &self.projects(cx)).map(|p| self.repo_name(p))).flatten();
-        let branch = self.worktree_of(&agent.cwd).filter(|t| !t.branch.is_empty() && !side).map(|t| {
+        let project = project.or_else(|| started.filter(|s| !self.store.is_scratch(&s.project)).map(|s| self.repo_name(&s.project)));
+        let listed = self.worktree_of(&agent.cwd).filter(|t| !t.branch.is_empty() && !side).map(|t| (&t.path, &t.branch));
+        let branch = listed.or_else(|| Some((&agent.cwd, started?.branch.as_ref()?))).map(|(path, branch)| {
             div().min_w_0().flex().items_center().gap(px(6.)).child(icon("branch", 13., TEXT_3)).child(
                 div().min_w_0().truncate().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_2).child(renames::branch_label(
                     &self.renames,
                     "composer-branch",
-                    &t.path,
-                    &t.branch,
+                    path,
+                    branch,
                     TEXT_2,
                     reduce_motion,
                 )),

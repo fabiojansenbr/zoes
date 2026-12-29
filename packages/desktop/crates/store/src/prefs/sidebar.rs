@@ -88,7 +88,7 @@ impl Default for Sidebar {
     fn default() -> Self {
         Self {
             pages: Pages::default(),
-            focus_projects: true,
+            focus_projects: false,
             sort: SessionSort::default(),
             details: Details::default(),
             jump_hints: true,

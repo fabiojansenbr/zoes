@@ -357,6 +357,7 @@ impl Desktop {
                 self.show_placed(window, cx);
             }
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),
+            PanelsEvent::Download(key) => self.download_file(key.clone(), cx),
             PanelsEvent::Shown => self.show_placed(window, cx),
             PanelsEvent::Changed => {
                 self.save_soon(cx);

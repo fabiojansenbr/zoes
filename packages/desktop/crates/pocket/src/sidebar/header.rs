@@ -1,9 +1,10 @@
 use super::filter::{FIELD_H, Filter};
 use super::sections::section_head;
+use crate::terminal_view::context::thousands;
 use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use store::sections::{GroupBy, Sort};
+use store::sections::{GroupBy, QuietAfter, Sort};
 use theme::*;
 use ui::{self, icon_button_sized};
 
@@ -23,6 +24,7 @@ enum OrganizeMenu {
     Main,
     GroupBy,
     Sort,
+    QuietAfter,
 }
 
 #[derive(Clone, Copy)]
@@ -79,6 +81,34 @@ impl OrganizeState {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SessionView {
+    Active,
+    All,
+    Focus,
+}
+
+impl SessionView {
+    pub(super) fn offers_focus(store: &store::Store) -> bool {
+        store.sidebar.pages == store::prefs::sidebar::Pages::Bottom && store.sections.group_by == GroupBy::Project
+    }
+
+    pub(super) fn selected(store: &store::Store) -> Self {
+        if store.sections.active_only {
+            Self::Active
+        } else if store.sidebar.focus_projects && Self::offers_focus(store) {
+            Self::Focus
+        } else {
+            Self::All
+        }
+    }
+
+    pub(super) fn apply(self, store: &mut store::Store) {
+        store.sections.active_only = self == Self::Active;
+        store.sidebar.focus_projects = self == Self::Focus;
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum HeaderEvent {
     Menu(HeaderMenu),
@@ -89,6 +119,8 @@ pub(crate) enum HeaderEvent {
     NewGroup,
     Sort(Sort),
     GroupBy(GroupBy),
+    View(SessionView),
+    QuietAfter(QuietAfter),
     FoldAll(bool),
     OpenFolder,
     CloneProject,
@@ -99,8 +131,12 @@ impl EventEmitter<HeaderEvent> for ProjectsHeader {}
 #[derive(PartialEq)]
 pub(crate) struct HeaderFrame {
     pub(crate) sort: Sort,
-    pub(crate) bottom: bool,
+    pub(crate) offers_focus: bool,
+    pub(crate) show_counts: bool,
     pub(crate) group_by: GroupBy,
+    pub(crate) view: SessionView,
+    pub(crate) quiet_after: QuietAfter,
+    pub(crate) tally: (usize, usize),
     pub(crate) host: Option<String>,
 }
 
@@ -130,10 +166,6 @@ impl ProjectsHeader {
             self.frame = Some(frame);
             crate::region::notify_after_draw(cx);
         }
-    }
-
-    pub(super) fn grouped_by_project(&self) -> bool {
-        self.frame.as_ref().is_some_and(|f| f.group_by == GroupBy::Project)
     }
 
     pub(crate) fn menu_open(&self) -> bool {
@@ -273,7 +305,7 @@ impl ProjectsHeader {
             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(HeaderEvent::Menu(HeaderMenu::Organize))),
         );
         div().relative().child(button).when_some(self.organize_menu.as_ref().map(|m| m.shown), |d, open| {
-            let (sort, group_by) = self.frame.as_ref().map(|f| (f.sort, f.group_by)).unwrap_or_default();
+            let (sort, group_by, quiet_after) = self.frame.as_ref().map(|f| (f.sort, f.group_by, f.quiet_after)).unwrap_or_default();
             let by_project = group_by == GroupBy::Project;
             let hover = |spot| cx.listener(move |this, on: &bool, _, cx| this.point_organize(spot, *on, cx));
             let submenu = |id: &'static str, glyph: &str, label: &str, to| {
@@ -307,6 +339,7 @@ impl ProjectsHeader {
                 .on_hover(hover(Spot::Menu))
                 .child(submenu("aside-group-by", "metric-layers", "Group by", OrganizeMenu::GroupBy))
                 .child(submenu("aside-sort", "arrow-down-wide-narrow", if by_project { "Sort projects" } else { "Sort sessions" }, OrganizeMenu::Sort))
+                .child(submenu("aside-quiet-after", "moon", "Quiet after", OrganizeMenu::QuietAfter))
                 .when(by_project, |d| {
                     d.child(ui::menu_divider())
                         .child(action("aside-new-group", "folder-plus", "New group", HeaderEvent::NewGroup))
@@ -338,6 +371,14 @@ impl ProjectsHeader {
                             ui::menu_pick_text(format!("aside-sort-{label}"), i18n::t(label), s == sort).on_click(pick(HeaderEvent::Sort(s)))
                         })))
                     }
+                    OrganizeMenu::QuietAfter => {
+                        let limits =
+                            [(QuietAfter::FourHours, "4 hours"), (QuietAfter::Day, "1 day"), (QuietAfter::ThreeDays, "3 days"), (QuietAfter::Week, "1 week")];
+                        Some(panel.mt(px(64.)).children(limits.map(|(after, label)| {
+                            ui::menu_pick_text(format!("aside-quiet-after-{label}"), i18n::t(label), after == quiet_after)
+                                .on_click(pick(HeaderEvent::QuietAfter(after)))
+                        })))
+                    }
                 };
             let body = div()
                 .id("aside-organize-box")
@@ -353,6 +394,53 @@ impl ProjectsHeader {
     }
 }
 
+impl ProjectsHeader {
+    /// Active filters whole rows. Focus picks individual conversations within each project.
+    fn title(&self, cx: &mut Context<Self>) -> Div {
+        const PAD: f32 = 6.;
+        let title = div().flex_1().min_w_0();
+        let Some(f) = self.frame.as_ref() else { return title };
+        let projects = f.offers_focus;
+        if f.tally.1 == 0 {
+            return title.child(ui::section_label(i18n::t(if projects { "Projects" } else { "Sessions" })));
+        }
+        let side = |id: &'static str, label: &'static str, count: Option<usize>, view: SessionView| {
+            let on = f.view == view;
+            div()
+                .id(id)
+                .h(px(22.))
+                .px(px(PAD))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(5.))
+                .rounded(px(6.))
+                .whitespace_nowrap()
+                .text_size(px(ui::SIDEBAR_META_TEXT))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if on { TEXT } else { TEXT_4 })
+                .cursor_pointer()
+                .hover(|s| s.text_color(TEXT))
+                .child(i18n::t(label))
+                .children(
+                    count
+                        .filter(|_| f.show_counts)
+                        .map(|n| div().font_weight(FontWeight::MEDIUM).when(on, |d| d.text_color(TEXT_3)).child(thousands(n as u64))),
+                )
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(HeaderEvent::View(view))))
+        };
+        title
+            .ml(px(-PAD))
+            .flex()
+            .items_center()
+            .child(side("aside-active", "Active", Some(f.tally.0), SessionView::Active))
+            .child(side("aside-all", "All", Some(f.tally.1), SessionView::All))
+            .when(projects, |d| {
+                d.child(super::rail::tipped(side("aside-focus", "Focus", None, SessionView::Focus), "Show current session, requests and new replies"))
+            })
+    }
+}
+
 impl Render for ProjectsHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let header = if self.filter.open {
@@ -361,8 +449,7 @@ impl Render for ProjectsHeader {
             let search = icon_button_sized("aside-filter", "search", 22., TEXT_3)
                 .rounded(px(6.))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HeaderEvent::OpenFilter)));
-            let title = if self.frame.as_ref().is_some_and(|f| f.bottom && f.group_by == GroupBy::Project) { "Projects" } else { "Sessions" };
-            section_head().pl(px(6.)).child(ui::section_label(i18n::t(title)).flex_1()).child(search)
+            section_head().pl(px(6.)).child(self.title(cx)).child(search)
         };
         header.child(self.organize_menu(cx)).child(self.add_menu(cx))
     }
@@ -370,7 +457,40 @@ impl Render for ProjectsHeader {
 
 #[cfg(test)]
 mod tests {
-    use super::{OrganizeMenu, OrganizeState, Spot};
+    use super::{OrganizeMenu, OrganizeState, SessionView, Spot};
+    use store::prefs::sidebar::Pages;
+    use store::sections::{GroupBy, Sort};
+
+    #[test]
+    fn focus_and_active_never_filter_each_other_or_change_manual_folds_and_sort() {
+        let mut store = store::Store::default();
+        store.sections.sort = Sort::Name;
+        store.collapsed.insert("project".into());
+        assert_eq!(SessionView::selected(&store), SessionView::All);
+        for view in [SessionView::Active, SessionView::Focus, SessionView::Active, SessionView::All] {
+            view.apply(&mut store);
+            assert_eq!(SessionView::selected(&store), view);
+            assert_eq!(store.sections.active_only, view == SessionView::Active);
+            assert_eq!(store.sidebar.focus_projects, view == SessionView::Focus);
+            assert!(store.collapsed.contains("project"));
+            assert_eq!(store.sections.sort, Sort::Name);
+        }
+    }
+
+    #[test]
+    fn focus_only_applies_to_projects_in_the_bottom_layout() {
+        let mut store = store::Store::default();
+        SessionView::Focus.apply(&mut store);
+        store.sidebar.pages = Pages::Rail;
+        assert_eq!(SessionView::selected(&store), SessionView::All);
+        store.sidebar.pages = Pages::Bottom;
+        store.sections.group_by = GroupBy::Status;
+        assert_eq!(SessionView::selected(&store), SessionView::All);
+        store.sections.group_by = GroupBy::Project;
+        assert_eq!(SessionView::selected(&store), SessionView::Focus);
+        store.sections.active_only = true;
+        assert_eq!(SessionView::selected(&store), SessionView::Active);
+    }
 
     fn group_by_open() -> OrganizeState {
         let mut menu = OrganizeState::default();

@@ -48,6 +48,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("An agent exited with an error", "智能体因错误而退出"),
     ("An optional account that lets your machines and phones find each other.", "可选账户，让你的机器和手机互相发现。"),
     ("App", "应用"),
+    ("App icon", "应用图标"),
     ("App language", "应用语言"),
     ("Appearance", "外观"),
     ("Arguments", "参数"),

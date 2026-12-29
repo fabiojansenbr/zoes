@@ -43,19 +43,12 @@ func (claude) identity(s *Store, id string) (email, plan string) {
 
 func (claude) status(s *Store, id string) (bool, bool) {
 	t := s.claudeToken(id)
-	if t.AccessToken == "" && id == BuiltIn {
-		_, err := os.Stat(s.ClaudeTokenFile)
-		return err == nil, false
-	}
-	return t.AccessToken != "", t.expired(time.Now())
+	return t.AccessToken != "" || s.sent(providers.Claude.ID, id), t.expired(time.Now())
 }
 
 func (claude) usage(ctx context.Context, s *Store, id string) (Usage, error) {
 	now := time.Now()
 	t := s.claudeToken(id)
-	if t.AccessToken == "" {
-		return Usage{}, fmt.Errorf("a login sent to a sandbox can't read usage")
-	}
 	if t.expired(now) {
 		return Usage{}, fmt.Errorf("token expired")
 	}
@@ -99,6 +92,15 @@ type claudeOAuth struct {
 
 func (t claudeOAuth) expired(now time.Time) bool {
 	return t.ExpiresAt > 0 && t.ExpiresAt < now.UnixMilli()
+}
+
+// sent is whether id runs on the login sent to a sandbox, whose token can't read usage.
+func (s *Store) sent(provider, id string) bool {
+	if provider != providers.Claude.ID || id != BuiltIn {
+		return false
+	}
+	_, err := os.Stat(s.ClaudeTokenFile)
+	return err == nil && s.claudeToken(id).AccessToken == ""
 }
 
 // claudeToken is Claude Code's OAuth token for account id: in the Keychain

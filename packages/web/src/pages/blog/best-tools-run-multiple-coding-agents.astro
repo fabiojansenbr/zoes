@@ -148,6 +148,13 @@ import Blog from "../../layouts/Blog.astro";
 		<li><strong>You work on Windows or Linux first.</strong> Synara, Orca, Zeron, MonoCode, or T3 Code.</li>
 		<li><strong>You want it native, with no account, and sessions a daemon keeps alive.</strong> Zoes. Automations, SSH hosts, and the CLI are included. See also <a href="/blog/native-mac-app-coding-agents-rust-gpui">why the window is native</a>.</li>
 	</ul>
+	<h3 id="who-starts-the-work">Choose by who starts the work</h3>
+	<p>Once you use Zoes, pick a workflow by who assigns each task and who starts it.</p>
+	<ul>
+		<li><strong>You start each task.</strong> For independent tasks, <a href="/docs/worktrees#start-a-session-in-a-new-worktree">start a session in a new worktree</a> for each one, so every agent has its own Git checkout.</li>
+		<li><strong>A lead chat splits the task.</strong> When you want the workers' reports back in one chat, ask that chat to <a href="/docs/delegation">delegate the parts to other sessions</a>. Claude Code and Codex chats can delegate. Sessions in a terminal can't.</li>
+		<li><strong>The Board starts tasks you already wrote.</strong> Write tickets on <a href="/docs/board">the Board</a> and start them. A started ticket waits in Queued for a free slot, then gets its own worktree and session.</li>
+	</ul>
 	<p>If you are leaving a tool, <a href="/blog/conductor-alternative">Zoes vs Conductor</a>, <a href="/blog/t3-code-alternative">Zoes vs T3 Code</a>, and <a href="/blog/crystal-alternative">Crystal is now Nimbalyst</a> cover the move. Zoes's agent list is on the <a href="/docs/agents">supported agents</a> page.</p>
 
 	<h3 id="shared-team-workspace">Working with a team</h3>

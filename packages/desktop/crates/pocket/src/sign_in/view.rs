@@ -173,7 +173,7 @@ impl Desktop {
                     .flex_col()
                     .items_center()
                     .text_center()
-                    .child(crate::mascot::app_icon(64.))
+                    .child(crate::app_icon::image(self.store.appearance.app_icon, 64.))
                     .child(
                         div().mt(px(24.)).text_size(px(30.)).line_height(px(36.)).font_weight(FontWeight::BOLD).text_color(ink(INK)).child("Sign in to Zoes"),
                     )

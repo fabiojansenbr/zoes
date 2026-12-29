@@ -414,7 +414,7 @@ impl Desktop {
             .chain(self.worktrees.values().flatten().filter(|w| !w.main).map(|w| w.path.clone()))
             .collect();
         let known = project::reads(known, due, |t| on_host(t)).read;
-        let (untracked, options) = (self.store.git.untracked, self.diff.options);
+        let (untracked, options, copies) = (self.store.git.untracked, self.diff.options, self.pdf_copies());
         let diffs: Vec<_> = self
             .diff
             .views(cx)
@@ -446,7 +446,7 @@ impl Desktop {
                     (p, w)
                 })
                 .collect();
-            let files: Vec<_> = files.into_iter().map(|(p, f, changed, known)| (p, preview::load(&f, changed, known))).collect();
+            let files: Vec<_> = files.into_iter().map(|(p, f, changed, known)| (p, preview::load(&f, changed, known, &copies))).collect();
             let gone = project::vanished(known, &worktrees, |t| fs_for(t).exists(Path::new(t)));
             (repos, diffs, tree, worktrees, unread, files, gone)
         });

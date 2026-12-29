@@ -1,0 +1,26 @@
+# A sandbox session's composer: its machine chip's menu, and its Claude account before and after a reply reports usage.
+fixture sessions
+env FIXTURE_SANDBOX=shared
+wait 2500
+hand-click #aside-tree:*/held
+wait 1200
+shot signed-in
+hand-click #chat-account
+wait 600
+shot signed-in-menu
+key escape
+hand-click #chat-sandbox
+wait 600
+shot machine
+key escape
+click #pane:0 #input-state
+type Run the tests again
+key enter
+wait 2500
+shot usage
+hand-click #chat-account
+wait 600
+shot usage-menu
+dark
+wait 300
+shot usage-menu-dark

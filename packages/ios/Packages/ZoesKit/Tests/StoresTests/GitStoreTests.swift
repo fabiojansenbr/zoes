@@ -1,6 +1,8 @@
 import Client
 import DiffModel
 import Fixtures
+import Loopback
+import os
 import Testing
 import Wire
 @testable import Stores
@@ -237,4 +239,108 @@ struct GitStoreTests {
         #expect(await store.pull("/t") == false)
         #expect(store.changes("/t").error == "Not connected to Studio")
     }
+
+    @Test("a read the link dropped says so only while there is no list, and the next good read clears it", arguments: [false, true])
+    func readDropped(listed: Bool) async throws {
+        let (store, connection, server) = try await linked { reads, peer, _ in
+            if reads == 1 { peer.cut() }
+            return reads == 1
+        }
+        defer { server.stop() }
+        let t = store.changes(Sample.tree)
+        if listed { store.take(Sample.gitStatus(files: 3)) }
+        await store.refresh(Sample.tree)
+        #expect(t.error == (listed ? nil : "The connection to Studio dropped"))
+        try await online(connection)
+        await store.refresh(Sample.tree)
+        #expect(t.error == nil && t.files.count == 4)
+        await connection.stop()
+    }
+
+    @Test("a read that failed on the Mac says so over the list until a read goes through")
+    func readFailed() async throws {
+        let (store, connection, server) = try await linked { reads, peer, id in
+            if reads == 1 { peer.send(ServerFrame(id: id, .error(ServerError(message: "index locked")))) }
+            return reads == 1
+        }
+        defer { server.stop() }
+        let t = store.changes(Sample.tree)
+        store.take(Sample.gitStatus(files: 3))
+        await store.refresh(Sample.tree)
+        #expect(t.error == "index locked")
+        await store.refresh(Sample.tree)
+        #expect(t.error == nil)
+        await connection.stop()
+    }
+
+    @Test("a push the Mac refused stays said through later reads, good or failed")
+    func pushRefused() async throws {
+        let (store, connection, server) = try await linked { reads, peer, id in
+            if reads == 2 { peer.send(ServerFrame(id: id, .error(ServerError(message: "index locked")))) }
+            return reads == 2
+        }
+        defer { server.stop() }
+        #expect(await store.push(Sample.tree) == false)
+        for _ in 0..<2 {
+            #expect(store.changes(Sample.tree).error == "rejected")
+            await store.refresh(Sample.tree)
+        }
+        #expect(store.changes(Sample.tree).error == "rejected")
+        await connection.stop()
+    }
+
+    @Test("a push the link dropped says so until the changes are read again")
+    func pushDropped() async throws {
+        let (store, connection, server) = try await linked(push: { $0.cut() }) { _, _, _ in false }
+        defer { server.stop() }
+        store.take(Sample.gitStatus(files: 3))
+        #expect(await store.push(Sample.tree) == false)
+        #expect(store.changes(Sample.tree).error == "The connection to Studio dropped")
+        try await online(connection)
+        await store.refresh(Sample.tree)
+        #expect(store.changes(Sample.tree).error == nil)
+        await connection.stop()
+    }
+
+    @Test("a good read of history clears why the last one failed")
+    func historyError() {
+        let store = GitStore()
+        let h = store.history(Sample.tree)
+        let log = Sample.log(commits: 10)
+        store.take(log, tree: Sample.tree)
+        h.error = "The connection to Studio dropped"
+        h.takeFirst(log)
+        #expect(h.error == nil)
+        h.error = "The connection to Studio dropped"
+        h.take(log, skip: 0)
+        #expect(h.error == nil)
+    }
+}
+
+/// A store linked to a pocketd stand-in. `read` returns whether it answered the nth status read itself.
+@MainActor
+private func linked(
+    push: (@Sendable (TestServer.Peer) -> Void)? = nil, read: @escaping @Sendable (Int, TestServer.Peer, String?) -> Bool
+) async throws -> (GitStore, DaemonConnection, TestServer) {
+    let reads = OSAllocatedUnfairLock(initialState: 0)
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .gitStatus:
+            let n = reads.withLock { $0 += 1; return $0 }
+            if !read(n, peer, frame.id) { peer.send(ServerFrame(id: frame.id, .gitStatus(Sample.gitStatus(files: 4)))) }
+        case .gitPush:
+            if let push { push(peer) } else { peer.send(ServerFrame(id: frame.id, .error(ServerError(message: "rejected")))) }
+        default: break
+        }
+    }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    try await online(connection)
+    return (GitStore(connection: connection, macName: "Studio"), connection, server)
+}
+
+private func online(_ connection: DaemonConnection) async throws {
+    for _ in 0..<1000 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(await connection.isOnline)
 }

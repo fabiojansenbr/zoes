@@ -36,6 +36,37 @@ struct PreviewBodyTests {
         #expect(PreviewBody.of(.folder, path: "docs", source: false) == .folder)
     }
 
+    @Test("a binary file with its bytes is a document, its size in the subtitle, and without them a note")
+    func document() {
+        let bytes = Data("%PDF".utf8)
+        let pdf = read(.binary, size: 2048, data: bytes)
+        #expect(PreviewBody.of(pdf, path: "report.pdf", source: false) == .document(bytes))
+        #expect(PreviewBody.subtitle(pdf, path: "/tmp/report.pdf") == "/tmp/ · 2 KB")
+        #expect(PreviewBody.of(read(.binary, size: 2048), path: "report.pdf", source: false) == .note("Binary file · 2 KB", systemImage: "doc.zipper"))
+    }
+
+    @Test("a file outside the project previews only when a chat named it, by its whole path")
+    @MainActor func outside() {
+        #expect(FilesView.previewed("/tmp/report.pdf", tree: "/project", chat: "a1") == "/tmp/report.pdf")
+        #expect(FilesView.previewed("/project/out/report.pdf", tree: "/project", chat: "a1") == "out/report.pdf")
+        #expect(FilesView.previewed("C:/Users/me/out/report.pdf", tree: "C:/Users/me/app", chat: "a1") == "C:/Users/me/out/report.pdf")
+        #expect(FilesView.previewed("/tmp/report.pdf", tree: "/project", chat: nil) == nil)
+        #expect(FilesView.previewed("../report.pdf", tree: "/project", chat: "a1") == nil)
+    }
+
+    @Test("a shared file goes as an image, a PDF or plain data, under its own name")
+    func shared() {
+        func types(_ name: String) -> [String] {
+            let provider = NSItemProvider()
+            provider.register(SharedFile(data: Data([0]), name: name))
+            return provider.registeredContentTypes.map(\.identifier)
+        }
+        #expect(types("shot.png") == ["public.image"])
+        #expect(types("report.PDF") == ["com.adobe.pdf"])
+        #expect(types("notes.docx") == ["public.data"])
+        #expect(types("blob") == ["public.data"])
+    }
+
     @Test("code highlights in the Mac's language, else the one its path names")
     func language() {
         #expect(PreviewBody.of(read(.text, text: "x", language: "html"), path: "a.htm", source: false) == .code("x", language: "html"))

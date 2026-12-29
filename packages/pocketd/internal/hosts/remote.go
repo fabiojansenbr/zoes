@@ -90,7 +90,7 @@ func (r *remote) open(ctx context.Context) {
 	socket, token, _ := r.m.Endpoint(r.host)
 	dial, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees, proto.CapFork, proto.CapDelivery, proto.CapRegistryV2, proto.CapShareWork, proto.CapHostLinks)
+	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees, proto.CapFork, proto.CapDelivery, proto.CapRegistryV2, proto.CapShareWork, proto.CapHostLinks, proto.CapFiles)
 	if err != nil {
 		r.inherit()
 		r.m.drop(r)

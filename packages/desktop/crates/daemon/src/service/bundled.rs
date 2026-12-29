@@ -102,15 +102,20 @@ pub fn open_at_login(on: bool) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
+type MenuIcon = i32;
+#[cfg(not(windows))]
+type MenuIcon = &'static [u8];
+
 /// Points the app-menu entry at this binary; runs every launch so a moved folder is picked up.
-pub fn add_to_app_menu() {
-    if let Err(e) = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| app_menu_entry(&exe)) {
+pub fn add_to_app_menu(icon: MenuIcon) {
+    if let Err(e) = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| app_menu_entry(&exe, icon)) {
         eprintln!("app menu entry: {e}");
     }
 }
 
 #[cfg(not(windows))]
-fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
+fn app_menu_entry(exe: &std::path::Path, icon: MenuIcon) -> Result<(), String> {
     let id = channel::bundle_id();
     let data = xdg_dir("XDG_DATA_HOME", ".local/share")?;
     // hicolor has no 1024x1024 folder; a 1024px icon is the doubled 512.
@@ -119,7 +124,6 @@ fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
     for dir in [&icons, &apps] {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let icon: &[u8] = include_bytes!("../../../../assets/AppIcon.png");
     let icon_path = icons.join(format!("{id}.png"));
     if std::fs::read(&icon_path).ok().as_deref() != Some(icon) {
         std::fs::write(icon_path, icon).map_err(|e| e.to_string())?;
@@ -135,11 +139,11 @@ fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
 
 /// Start menu shortcut with the process's AppUserModelID, so the taskbar groups the window and pins under it.
 #[cfg(windows)]
-fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
+fn app_menu_entry(exe: &std::path::Path, icon: MenuIcon) -> Result<(), String> {
     use std::mem::ManuallyDrop;
     use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
     use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile};
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile};
     use windows::Win32::System::Variant::VT_LPWSTR;
     use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
     use windows::Win32::UI::Shell::{IShellLinkW, SHStrDupW, ShellLink};
@@ -148,9 +152,9 @@ fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
     let programs = std::env::var_os("APPDATA").map(PathBuf::from).ok_or("APPDATA isn't set")?.join(r"Microsoft\Windows\Start Menu\Programs");
     let shortcut = || -> windows::core::Result<()> {
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             link.SetPath(&HSTRING::from(exe.as_os_str()))?;
+            link.SetIconLocation(&HSTRING::from(exe.as_os_str()), icon)?;
             // The ID must be a VT_LPWSTR, which windows-rs has no constructor for; PropVariantClear on drop frees the copy.
             let id = PROPVARIANT {
                 Anonymous: PROPVARIANT_0 {
@@ -167,7 +171,10 @@ fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
             link.cast::<IPersistFile>()?.Save(&HSTRING::from(programs.join("Zoes.lnk").as_os_str()), true)
         }
     };
-    shortcut().map_err(|e| e.to_string())
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok().map_err(|e| e.to_string())?;
+    let result = shortcut();
+    unsafe { CoUninitialize() };
+    result.map_err(|e| e.to_string())
 }
 
 #[cfg(not(windows))]

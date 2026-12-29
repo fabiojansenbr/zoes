@@ -206,10 +206,80 @@ func TestAPhoneReadsAnImageOutsideItsTreesOnlyWhenTheReplyEmbedsIt(t *testing.T)
 			t.Errorf("%s: %v", name, m)
 		}
 	}
-	for _, refused := range [][2]string{{"other.png", "a1"}, {"notes.txt", "a1"}, {"linked.png", "a1"}, {"sunset.png", "nobody"}} {
+	for _, refused := range [][2]string{{"other.png", "a1"}, {"sunset.png", "nobody"}} {
 		if m := read(filepath.Join(dir, refused[0]), refused[1]); m["type"] != "error" || m["code"] != proto.CodeOutsideTree {
 			t.Errorf("%v: %v", refused, m)
 		}
+	}
+}
+
+func TestAPhoneReadsAFileOutsideItsTreesOnlyWhenTheReplyLinksOrNamesIt(t *testing.T) {
+	files, root, _ := withFiles(t)
+	dir := t.TempDir()
+	pdf, png := []byte("%PDF-1.7\n\x00the rest"), []byte("\x89PNG\r\n\x1a\nshot")
+	write := func(name string, data []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	linked, spaced, notes, shot := write("report.pdf", pdf), write("Q3 report.pdf", pdf), write("notes.txt", []byte("plain")), write("shot.png", png)
+	named, embedded, prompted, printed, other := write("named.pdf", pdf), write("embedded.pdf", pdf), write("prompted.pdf", pdf), write("printed.pdf", pdf), write("other.pdf", pdf)
+	reg, _, p := local(t, peer.FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes}), files)
+	helloWith(p, proto.CapFiles)
+	a, _ := reg.Get("a1")
+	a.Timeline.Apply(timeline.Event{Kind: "user", Text: "Send [this](" + prompted + ")"}, 1)
+	out := "[printed](" + printed + ")"
+	a.Timeline.Apply(timeline.Event{Kind: "tool_start", Name: "Bash", ToolUseID: "t1", Input: json.RawMessage(`{"command":"ls"}`)}, 2)
+	a.Timeline.Apply(timeline.Event{Kind: "tool_end", ToolUseID: "t1", OK: true, Output: &out}, 3)
+	a.Timeline.Apply(timeline.Event{Kind: "assistant_text", Text: "Here: [report](" + linked + "), [Q3](" + strings.ReplaceAll(spaced, " ", "%20") + "), [notes](" + notes +
+		") and [shot](" + shot + ").\n\nAlso `" + named + "`.\n\n![cover](" + embedded + ")"}, 4)
+
+	read := func(tree, path, agent string, bytes bool) map[string]any {
+		m := map[string]any{"type": "fs.read", "id": "r", "tree": tree, "path": path, "bytes": bytes}
+		if agent != "" {
+			m["agentId"] = agent
+		}
+		b, _ := json.Marshal(m)
+		p.send(string(b))
+		return p.recv()
+	}
+	sent := base64.StdEncoding.EncodeToString(pdf)
+	for _, path := range []string{linked, spaced, named} {
+		if m := read(root, path, "a1", true); m["type"] != "fs.read" || m["path"] != path || m["kind"] != "binary" || m["data"] != sent || m["tree"] != root {
+			t.Errorf("%s: %v", path, m)
+		}
+	}
+	if m := read(root, linked, "a1", false); m["kind"] != "binary" || m["data"] != nil {
+		t.Errorf("bytes nobody asked for: %v", m)
+	}
+	if m := read(root, notes, "a1", true); m["kind"] != "text" || m["text"] != "plain" {
+		t.Errorf("%v", m)
+	}
+	if m := read(root, shot, "a1", false); m["kind"] != "image" || m["data"] != base64.StdEncoding.EncodeToString(png) {
+		t.Errorf("%v", m)
+	}
+	for _, refused := range [][2]string{{linked, "nobody"}, {embedded, "a1"}, {prompted, "a1"}, {printed, "a1"}, {other, "a1"}} {
+		if m := read(root, refused[0], refused[1], true); m["type"] != "error" || m["code"] != proto.CodeOutsideTree {
+			t.Errorf("unexpected access for %v: %v", refused, m)
+		}
+	}
+	if err := os.Remove(linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, linked); err == nil {
+		if m := read(root, linked, "a1", true); m["code"] != proto.CodeOutsideTree {
+			t.Errorf("replaced with symlink: %v", m)
+		}
+	}
+
+	os.WriteFile(filepath.Join(root, "src", "report.pdf"), pdf, 0o644)
+	if m := read(root, "src/report.pdf", "", true); m["kind"] != "binary" || m["data"] != sent {
+		t.Errorf("in the tree: %v", m)
+	}
+	if m := read(root, "src/report.pdf", "", false); m["kind"] != "binary" || m["data"] != nil {
+		t.Errorf("in the tree, bytes nobody asked for: %v", m)
 	}
 }
 
@@ -306,7 +376,7 @@ func TestAPhoneReadsAPageOutsideTheTreeWhenTheReplyLinksIt(t *testing.T) {
 			t.Errorf("%s: %v", path, m)
 		}
 	}
-	for _, refused := range [][2]string{{linked, "nobody"}, {prompted, "a1"}, {printed, "a1"}, {notes, "a1"}, {write("neighbor.html"), "a1"}} {
+	for _, refused := range [][2]string{{linked, "nobody"}, {prompted, "a1"}, {printed, "a1"}, {write("neighbor.html"), "a1"}} {
 		if m := read(refused[0], refused[1]); m["type"] != "error" || m["code"] != proto.CodeOutsideTree {
 			t.Errorf("unexpected access for %v: %v", refused, m)
 		}

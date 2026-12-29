@@ -1,0 +1,63 @@
+# The Active list with the longest and oddest of everything, in groups and pinned, at the narrowest sidebar; then by status and by nothing.
+fixture quiet-worst
+wait 6000
+click #aside-active
+move 900 400
+wait 600
+shot worst
+pan 346 600 -106 0
+move 900 400
+wait 500
+shot worst-narrow
+scroll #aside-repos 0 -520
+wait 450
+click #aside-more-quiet:*ingestion-service
+wait 600
+move 900 400
+wait 500
+shot worst-quiet-open
+click #aside-more-quiet:*ingestion-service
+wait 600
+scroll #aside-repos 0 -4000
+move 900 400
+wait 500
+shot worst-end
+click #aside-shelf
+wait 600
+scroll #aside-repos 0 -4000
+click #aside-repo-4
+wait 600
+move 900 400
+wait 500
+shot worst-shelf
+click #aside-shelf
+click #aside-group-2
+wait 600
+scroll #aside-repos 0 -4000
+wait 600
+# Opened, so its pull request is asked about at once; it leaves once another is.
+click #aside-tree:*legacy-monolith-s1
+wait 4000
+click #aside-tree:*q-s0
+move 900 400
+wait 3000
+shot worst-merged
+click #nav-settings
+wait 500
+click #settings-section-16
+click #Model
+click #settings-back
+scroll #aside-repos 0 4000
+move 900 400
+wait 600
+shot worst-model
+hand-click #aside-organize
+move #aside-group-by
+wait 400
+click #aside-group-by-Status
+move 900 400
+wait 600
+shot worst-status
+scroll #aside-repos 0 -9000
+wait 300
+shot worst-status-end

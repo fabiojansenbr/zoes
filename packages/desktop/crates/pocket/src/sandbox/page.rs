@@ -2,6 +2,7 @@
 
 use super::{Act, tray};
 use crate::chat::composer::MAX_WIDTH;
+use crate::composer::well;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use agents::sandbox::{Sandbox, State};
@@ -67,11 +68,13 @@ impl Desktop {
                 }
             });
         }
+        let this = cx.entity().downgrade();
+        let on = move |act: &Act, window: &mut Window, cx: &mut App| {
+            this.update(cx, |d, cx| d.on_sandbox_act(act, window, cx)).ok();
+        };
+        let power = self.sandbox_power(&s, self.names_of(&s).machine, false);
+        let wake = power.button(on.clone());
         let tray = self.sandbox_tray(&s, false).map(|t| {
-            let this = cx.entity().downgrade();
-            let on = move |act: &Act, window: &mut Window, cx: &mut App| {
-                this.update(cx, |d, cx| d.on_sandbox_act(act, window, cx)).ok();
-            };
             let fold = cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.fleet.sandboxes.steps_open ^= true;
                 cx.notify();
@@ -85,7 +88,13 @@ impl Desktop {
             .gap(px(6.))
             .child(icon("folder", 13., TEXT_3))
             .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(self.repo_name(&s.project)));
-        let machine = div().px(px(6.)).flex().items_center().gap(px(6.)).child(icon("cloud", 13., TEXT_3)).child(self.names_of(&s).machine);
+        let machine = div().px(px(6.)).flex().items_center().gap(px(6.)).child(power.glyph("cloud")).child(power.label());
+        let branch = s.branch.as_ref().map(|b| {
+            let name = div().min_w_0().truncate().font_family(code_font()).text_size(px(11.5)).child(b.clone());
+            div().min_w_0().px(px(6.)).flex().items_center().gap(px(6.)).child(icon("branch", 13., TEXT_3)).child(name)
+        });
+        let left = [Some(project.into_any_element()), branch.is_some().then(well::chevron), branch.map(IntoElement::into_any_element)];
+        let right = [Some(machine.into_any_element()), wake.map(IntoElement::into_any_element)];
         let input = div()
             .min_h(px(84.))
             .px(px(14.))
@@ -94,9 +103,9 @@ impl Desktop {
             .bg(SURFACE)
             .text_size(px(14.))
             .text_color(TEXT_4)
-            .child(waits_for(s.state, &self.names_of(&s).machine));
-        let context = crate::composer::well::context_row([project.into_any_element()], [machine.into_any_element()]);
-        let composer = crate::composer::well::well(context, input);
+            .child(waits_for(s.state, power.name()));
+        let context = well::context_row(left.into_iter().flatten(), right.into_iter().flatten());
+        let composer = well::well(context, input);
         let column = || div().w_full().max_w(px(MAX_WIDTH)).mx_auto();
         let body = div()
             .size_full()

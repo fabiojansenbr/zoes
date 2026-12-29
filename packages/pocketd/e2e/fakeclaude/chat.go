@@ -252,6 +252,13 @@ func (c *chatter) turn(text string) {
 		// Claude answers a command it doesn't know as a prompt.
 		c.s.write(map[string]any{"type": "attachment", "attachment": map[string]any{"type": "unknown_command_fallback", "commandName": strings.Fields(text)[0][1:]}})
 		c.reply(model, text)
+	case text == "report-usage":
+		reset := time.Now().Add(time.Hour).Unix()
+		c.send(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "allowed", "resetsAt": reset, "rateLimitType": "five_hour", "unifiedWindows": map[string]any{
+			"five_hour": map[string]any{"utilization": 0.41000000000000003, "resetsAt": reset, "status": "allowed"},
+			"seven_day": map[string]any{"utilization": 0.16, "resetsAt": reset, "status": "allowed"},
+		}}})
+		c.reply(model, text)
 	case text == "hang":
 		failed = c.hang()
 	case strings.HasPrefix(text, "mcp-hang "):

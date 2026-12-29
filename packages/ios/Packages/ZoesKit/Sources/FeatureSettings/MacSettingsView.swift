@@ -23,6 +23,7 @@ struct MacSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 header
+                MachineNameRow(name: host.name, own: host.ownName) { app.rename(host, to: $0) }
                 connection
                 grants
                 if !app.isCloud(host.id) { forget }

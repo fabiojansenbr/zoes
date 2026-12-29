@@ -1,0 +1,90 @@
+# The sidebar's Active list: switched on from the header, its counts and shelf opened, a row kept active, then the same by status.
+fixture quiet
+wait 5000
+# Opened first, so its pull request is asked about at once.
+scroll #aside-repos 0 -1000
+wait 400
+click #aside-tree:*storefront-s4
+wait 4000
+click #aside-tree:*storefront-s0
+scroll #aside-repos 0 2000
+move 900 400
+wait 500
+shot all
+click #aside-active
+move 900 400
+wait 600
+shot active
+click #aside-focus
+wait 600
+shot focused
+click #aside-active
+wait 600
+scroll #aside-repos 0 -450
+wait 400
+click #aside-more-quiet:*/storefront
+move 900 400
+wait 800
+shot quiet-open
+click #aside-more-quiet:*/storefront
+click #aside-more-working:*/storefront
+move 900 400
+wait 800
+shot working-open
+click #aside-more-working:*/storefront
+wait 700
+click #aside-shelf
+wait 500
+scroll #aside-repos 0 -2000
+move 900 400
+wait 800
+shot shelf
+hand-click #aside-organize
+move #aside-quiet-after
+wait 500
+shot quiet-after
+key escape
+scroll #aside-repos 0 2000
+wait 500
+click #aside-more-quiet:*/mobile
+wait 600
+right-click #aside-tree:*mobile-s2
+wait 300
+shot menu
+click #aside-menu-keep-active
+move 900 400
+wait 600
+shot kept
+# Unpinned, a row as old as this one folds at once, though the pointer is on the list.
+right-click #aside-tree:*infra-s1
+wait 300
+click #aside-menu-pin
+wait 600
+shot unpinned
+move 900 400
+click #aside-filter
+type module
+wait 600
+shot filtered
+key escape
+key escape
+hand-click #aside-organize
+move #aside-group-by
+wait 400
+click #aside-group-by-Status
+move 900 400
+wait 600
+shot by-status
+# The quiet shelf stays open across grouping changes.
+scroll #aside-repos 0 -4000
+move 900 400
+wait 800
+shot by-status-shelf
+hand-click #aside-organize
+move #aside-group-by
+wait 400
+click #aside-group-by-Project
+click #aside-all
+move 900 400
+wait 300
+shot all-again

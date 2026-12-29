@@ -618,3 +618,18 @@ func alert(_ block: MDBlock?) -> MDAlert? {
         #expect(Markdown.lineOffsets(text.utf8[...]) == [0, 2, 5, 7])
     }
 }
+
+@Suite struct LinkOnlyParagraphs {
+    @Test("a paragraph of nothing but links gives their destinations")
+    func links() {
+        #expect(paragraph("[a](/out/a.pdf)").onlyLinks == ["/out/a.pdf"])
+        #expect(paragraph("[a](/out/a.pdf)  \n[b](b.zip) [c](c.csv)\n[`d`](d.md)").onlyLinks == ["/out/a.pdf", "b.zip", "c.csv", "d.md"])
+    }
+
+    @Test("a paragraph holding anything besides links gives none")
+    func mixed() {
+        for markdown in ["See [a](/a.pdf)", "[a](/a.pdf).", "**[a](/a.pdf)**", "[![i](i.png)](/a.pdf)", "![i](i.png)", "`a.pdf`"] {
+            #expect(paragraph(markdown).onlyLinks == nil, "\(markdown)")
+        }
+    }
+}

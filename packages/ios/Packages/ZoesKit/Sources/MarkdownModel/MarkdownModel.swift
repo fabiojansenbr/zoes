@@ -181,6 +181,21 @@ extension MDInline {
 
 extension [MDInline] {
     public var text: String { map(\.text).joined() }
+
+    /// The destinations of a paragraph that holds only links, none around an image; nil when it holds anything else.
+    public var onlyLinks: [String]? {
+        var destinations: [String] = []
+        for inline in self {
+            switch inline {
+            case .softBreak, .hardBreak: continue
+            case .text(let s) where s.allSatisfy(\.isWhitespace): continue
+            case .link(let destination, _, let content) where !content.contains(where: { if case .image = $0 { true } else { false } }):
+                destinations.append(destination)
+            default: return nil
+            }
+        }
+        return destinations.isEmpty ? nil : destinations
+    }
 }
 
 extension MDBlock {

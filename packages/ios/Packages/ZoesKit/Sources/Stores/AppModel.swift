@@ -17,15 +17,23 @@ public final class AppModel {
     @ObservationIgnored public let cloud: CloudAccount?
     @ObservationIgnored private var cloudHosts: [String: CloudMachine] = [:]
 
-    public init(vault: (any CredentialVault)? = nil, cloud: CloudAccount? = nil) {
+    /// The names this phone gave machines, by hostId, else device id.
+    private var names: [String: String]
+    @ObservationIgnored private let defaults: UserDefaults?
+    private static let namesKey = "machines.names"
+
+    /// `defaults` keeps the names given to machines; nil keeps none.
+    public init(vault: (any CredentialVault)? = nil, cloud: CloudAccount? = nil, defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        names = defaults?.dictionary(forKey: Self.namesKey) as? [String: String] ?? [:]
         self.vault = vault
         self.cloud = cloud
         cloud?.onMachines = { [weak self] in self?.syncCloud($0) }
     }
 
     /// Every saved Mac, connecting; a Mac that revoked this phone waits for a new code instead.
-    public static func restore(from vault: any CredentialVault, cloud: CloudAccount? = nil) -> AppModel {
-        let app = AppModel(vault: vault, cloud: cloud)
+    public static func restore(from vault: any CredentialVault, cloud: CloudAccount? = nil, defaults: UserDefaults? = nil) -> AppModel {
+        let app = AppModel(vault: vault, cloud: cloud, defaults: defaults)
         if let cloud { Task { await cloud.refresh() } }
         for credentials in (try? vault.all()) ?? [] {
             app.saved[credentials.deviceId] = credentials
@@ -51,6 +59,7 @@ public final class AppModel {
     private func add(_ host: HostModel, at index: Int, start: Bool) -> HostModel {
         if let known = hosts.first(where: { $0.id == host.id }) { return known }
         hosts.insert(host, at: min(index, hosts.count))
+        showName(host)
         watch(host)
         if start { host.start() }
         return host
@@ -65,6 +74,13 @@ public final class AppModel {
     /// from one that isn't can no longer be opened, and the app drops them.
     public func forget(_ deviceId: String) {
         guard !isCloud(deviceId) else { return }
+        if let host = hosts.first(where: { $0.id == deviceId }) {
+            if let machine = cloud?.machines.first(where: { $0.hostId == hostId(host) }) {
+                rename(machine, to: givenName(host) ?? "")
+            } else {
+                rename(host, to: "")
+            }
+        }
         remove(deviceId)
         if let cloud { syncCloud(cloud.machines) }
     }
@@ -97,6 +113,7 @@ public final class AppModel {
         hosts[at].stop()
         let host = HostModel(credentials: credentials)
         hosts[at] = host
+        showName(host)
         watch(host)
         host.start()
     }
@@ -111,7 +128,13 @@ public final class AppModel {
             host: link.host, deviceToken: ok.token, deviceId: ok.deviceId, macName: link.name,
             clientId: earlier?.credentials.clientId ?? Credentials.newClientId(), serverId: earlier.flatMap { saved[$0.id]?.serverId },
             hostId: hostId, addedFrom: addedFrom ?? earlier.flatMap { saved[$0.id]?.addedFrom })
-        if let earlier { remove(earlier.id) }
+        if let earlier {
+            if let name = names.removeValue(forKey: earlier.id) {
+                names[ok.deviceId] = name
+                defaults?.set(names, forKey: Self.namesKey)
+            }
+            remove(earlier.id)
+        }
         save(credentials)
         if select { lastPaired = credentials.deviceId }
         return add(HostModel(credentials: credentials), at: place ?? hosts.count, start: true)
@@ -133,7 +156,7 @@ public final class AppModel {
     /// The machines `host` is connected to that this phone isn't paired with. One that's offline has no hostId to tell by, so where it was added from does, or its name.
     public func unpaired(on host: HostModel) -> [Machine] {
         let ids = Set(hosts.compactMap(hostId))
-        let names = Set(hosts.map(\.name))
+        let names = Set(hosts.map(\.ownName))
         let added = Set(hosts.compactMap { (saved[$0.id] ?? $0.credentials).addedFrom })
         return host.machines.filter { machine in
             machine.hostId.map { !ids.contains($0) } ?? (!names.contains(machine.name) && !added.contains(origin(of: machine, on: host)))
@@ -160,6 +183,8 @@ public final class AppModel {
             record.pin = hello.pin
         }
         save(record)
+        if let name = names[host.id], hostId(host) != nil { rename(host, to: name) }
+        showName(host)
         if named, let cloud { syncCloud(cloud.machines) }
     }
 
@@ -183,6 +208,39 @@ public final class AppModel {
             cloudHosts[id] = machine
             add(HostModel(credentials: credentials, connection: DaemonConnection(config: config)))
         }
+    }
+
+    /// An empty name brings back the machine's own.
+    public func rename(_ host: HostModel, to name: String) {
+        rename(nameKeys(host), to: name, own: host.ownName)
+    }
+
+    public func rename(_ machine: CloudMachine, to name: String) {
+        rename([machine.hostId] + (link(of: machine).map(nameKeys) ?? []), to: name, own: machine.name)
+    }
+
+    public func name(of machine: CloudMachine) -> String {
+        names[machine.hostId] ?? link(of: machine).flatMap(givenName) ?? machine.name
+    }
+
+    private func rename(_ keys: [String], to name: String, own: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        for key in keys { names[key] = nil }
+        if !name.isEmpty, name != own { names[keys[0]] = name }
+        defaults?.set(names, forKey: Self.namesKey)
+        for host in hosts { showName(host) }
+    }
+
+    private func nameKeys(_ host: HostModel) -> [String] {
+        [hostId(host), host.id].compactMap(\.self)
+    }
+
+    private func givenName(_ host: HostModel) -> String? {
+        nameKeys(host).lazy.compactMap { self.names[$0] }.first
+    }
+
+    private func showName(_ host: HostModel) {
+        host.give(name: givenName(host))
     }
 
     static func cloudId(_ hostId: String) -> String { "cloud:\(hostId)" }

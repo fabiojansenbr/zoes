@@ -19,8 +19,8 @@ public final class GitStore: HostStore {
     @ObservationIgnored private var diffs = DiffCache(capacity: 24)
     @ObservationIgnored private var commits: [String: CommitDetail] = [:]
     @ObservationIgnored private var compares: [CompareKey: TreeCompare] = [:]
-    /// The Mac's name, as errors say it; its hostname once it has said hello.
-    @ObservationIgnored public private(set) var macName: String
+    /// The Mac's name, as errors say it.
+    @ObservationIgnored public internal(set) var macName: String
 
     public init(connection: DaemonConnection? = nil, macName: String = ErrorText.unnamedMac) {
         self.connection = connection
@@ -109,7 +109,7 @@ public final class GitStore: HostStore {
         do {
             t.take(try await statusPages(tree, upTo: t.files.count), generation: generation)
         } catch {
-            t.error = describe(error)
+            t.readFailed(error, mac: macName)
         }
     }
 
@@ -121,7 +121,7 @@ public final class GitStore: HostStore {
         do {
             t.take(try await statusPages(tree, upTo: .max), generation: generation)
         } catch {
-            t.error = describe(error)
+            t.actionFailed(error, mac: macName)
             return false
         }
         if !t.complete { t.error = "The changes moved while they were read. Try again." }
@@ -138,7 +138,7 @@ public final class GitStore: HostStore {
         do {
             t.take(try await statusPage(tree, cursor: cursor), cursor: cursor, generation: generation)
         } catch {
-            t.error = describe(error)
+            t.readFailed(error, mac: macName)
         }
     }
 
@@ -367,13 +367,22 @@ public final class GitStore: HostStore {
             await refresh(tree)
             return true
         } catch {
-            t.error = describe(error)
+            t.actionFailed(error, mac: macName)
             await refresh(tree)
             return false
         }
     }
 
     private func describe(_ error: any Error) -> String? { ErrorText.describe(error, mac: macName) }
+}
+
+extension Error {
+    fileprivate var isLinkDown: Bool {
+        switch self as any Error {
+        case DaemonError.closed, DaemonError.offline: true
+        default: false
+        }
+    }
 }
 
 /// A tree's branch line: everything of a status but its files.
@@ -431,7 +440,12 @@ public final class TreeChanges {
     public internal(set) var busy: String?
     /// A Stage All or Unstage All under way.
     public internal(set) var bulk: BulkStage?
-    public var error: String?
+    public var error: String? {
+        get { failure?.text }
+        set { failure = newValue.map { ($0, false) } }
+    }
+    /// `lapses` when the next good read clears it.
+    private var failure: (text: String, lapses: Bool)?
     /// The Mac said the tree moved since the last read.
     public internal(set) var stale = false
     /// Bumped whenever `files` changes, so the list can keep its rows until it does.
@@ -451,6 +465,7 @@ public final class TreeChanges {
         files.append(contentsOf: page.files)
         revision += 1
         nextCursor = page.nextCursor
+        if failure?.lapses == true { failure = nil }
     }
 
     /// Takes in pages read from the first on, replacing everything at once.
@@ -462,6 +477,19 @@ public final class TreeChanges {
         reads += 1
         revision += 1
         nextCursor = pages.last?.nextCursor
+        if failure?.lapses == true { failure = nil }
+    }
+
+    /// A dropped link's error clears on the next good read, which shows what came of the action; others stay until dismissed.
+    func actionFailed(_ error: any Error, mac: String) {
+        failure = ErrorText.describe(error, mac: mac).map { ($0, error.isLinkDown) }
+    }
+
+    /// Over a list the stale strip reports a dropped link. An action's error outlasts a read's.
+    func readFailed(_ error: any Error, mac: String) {
+        if error.isLinkDown, head != nil { return }
+        if failure?.lapses == false { return }
+        failure = ErrorText.describe(error, mac: mac).map { ($0, true) }
     }
 
     /// Moves files between the sections at once, ahead of the write that stages them.
@@ -521,6 +549,7 @@ public final class TreeHistory {
 
     /// Takes in a page; one that doesn't start where the list ends, or whose tips moved, starts the graph over.
     func take(_ log: GitLog, skip: Int) {
+        error = nil
         if skip == 0 || log.tips != tips || skip != commits.count {
             tips = log.tips
             commits = []
@@ -537,6 +566,7 @@ public final class TreeHistory {
 
     /// Takes a fresh first page; while the tips hold, the pages already loaded stay.
     func takeFirst(_ log: GitLog) {
+        error = nil
         guard log.tips != tips || commits.isEmpty else { return }
         take(log, skip: 0)
     }

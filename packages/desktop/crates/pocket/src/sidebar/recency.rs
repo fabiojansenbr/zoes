@@ -2,7 +2,6 @@
 //! agent at work first, the one that began last on top, then the rest from the last one touched to the first.
 
 use crate::desktop::Desktop;
-use crate::sidebar::row_of;
 use crate::spaces::unadded;
 use crate::status::{Card, Status};
 use gpui_kit::*;
@@ -14,7 +13,7 @@ use store::sections::Sort;
 
 /// How long a row stays among the working ones after its agent stops: a turn can end moments before the next begins,
 /// and the row would drop down the list and jump back.
-const GRACE: Duration = Duration::from_secs(2);
+pub(super) const GRACE: Duration = Duration::from_secs(2);
 
 pub(super) fn orders(pages: Pages, sort: Sort) -> bool {
     pages == Pages::Bottom && sort == Sort::Recent
@@ -151,8 +150,7 @@ impl Desktop {
                 let listed = self.agents.projects.get(checkout).map(Vec::as_slice);
                 for card in self.cards(checkout, cx) {
                     let now = Seen::of(&card, offline);
-                    let tree =
-                        if card.local.is_empty() { row_of(self.tree_of(&card.cwd, cx), listed, || self.tree_of(checkout, cx)) } else { Some(card.local) };
+                    let tree = self.row_key(&card, checkout, listed, cx);
                     tree.into_iter().for_each(|tree| note(&mut seen, Key::Tree(tree), now));
                     note(&mut seen, id.clone(), now);
                 }
@@ -167,13 +165,17 @@ impl Desktop {
         }
         let waits = self.sidebar.update(cx, |s, _| s.recency.observe(seen, Instant::now()));
         if waits {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(GRACE + Duration::from_millis(50)).await;
-                this.update(cx, |_, cx| cx.notify()).ok();
-            })
-            .detach();
+            observe_again(cx);
         }
     }
+}
+
+pub(super) fn observe_again(cx: &mut Context<Desktop>) {
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(GRACE + Duration::from_millis(50)).await;
+        this.update(cx, |_, cx| cx.notify()).ok();
+    })
+    .detach();
 }
 
 #[cfg(test)]

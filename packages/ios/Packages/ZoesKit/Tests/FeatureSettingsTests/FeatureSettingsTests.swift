@@ -30,4 +30,11 @@ struct FeatureSettingsTests {
         #expect(Appearance.dark.colorScheme == .dark)
         #expect(Appearance(rawValue: "light")?.colorScheme == .light)
     }
+
+    @Test("Peek restores the primary icon and the other choices use the alternate asset names")
+    func appIcon() {
+        #expect(AppIcon.peek.alternateName == nil)
+        #expect(AppIcon.iris.alternateName == "Iris")
+        #expect(AppIcon.cutout.alternateName == "Cutout")
+    }
 }

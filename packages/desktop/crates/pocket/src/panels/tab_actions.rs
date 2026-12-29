@@ -70,20 +70,30 @@ impl Panels {
                     cx.emit(PanelsEvent::Ask(prompt.clone()));
                 })));
             }
-            let opened = path.clone();
-            files.push(ui::menu_row("tab-open", "external", "Open in Default App", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.actions = None;
-                cx.open_with_system(Path::new(&opened));
-                cx.notify();
-            })));
-            let revealed = path.clone();
-            files.push(ui::menu_row("tab-reveal", "folder", channel::reveal_in_file_manager!(), None).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
+            // A host's file has nothing here to open or reveal until it is downloaded.
+            if hosts::split(&path).0.is_some() {
+                let key = path.clone();
+                files.push(ui::menu_row("tab-download", "arrow-down", "Download", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.actions = None;
-                    cx.reveal_path(Path::new(&revealed));
+                    cx.emit(PanelsEvent::Download(key.clone()));
                     cx.notify();
-                },
-            )));
+                })));
+            } else {
+                let opened = path.clone();
+                files.push(ui::menu_row("tab-open", "external", "Open in Default App", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.actions = None;
+                    cx.open_with_system(Path::new(&opened));
+                    cx.notify();
+                })));
+                let revealed = path.clone();
+                files.push(ui::menu_row("tab-reveal", "folder", channel::reveal_in_file_manager!(), None).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.actions = None;
+                        cx.reveal_path(Path::new(&revealed));
+                        cx.notify();
+                    },
+                )));
+            }
             let name = basename(&path);
             for (id, label, text) in
                 [("tab-copy-path", "Copy Path", path), ("tab-copy-relative", "Copy Relative Path", rel), ("tab-copy-name", "Copy File Name", name)]

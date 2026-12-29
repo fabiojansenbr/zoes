@@ -2,6 +2,8 @@
 fixture sessions
 env FIXTURE_ONE_SIDEBAR=1 FIXTURE_SESSIONS=1
 wait 500
+click #aside-focus
+wait 400
 click #aside-repo-0
 wait 400
 shot project-expanded

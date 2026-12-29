@@ -62,6 +62,7 @@ pub(crate) struct RailFrame {
     pub(crate) rule: bool,
     pub(crate) screen: Screen,
     update_ready: Option<String>,
+    app_icon: store::AppIcon,
     /// Each page's name, icon and screen.
     pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
     /// Drawn as a bar under the sidebar's list, rather than as a column.
@@ -126,7 +127,7 @@ impl Rail {
     }
 
     /// The menu of the update button, hung beside the rail or above the bottom bar.
-    fn update_menu(&self, version: &str, bottom: bool, cx: &mut Context<Self>) -> Div {
+    fn update_menu(&self, version: &str, frame: &RailFrame, cx: &mut Context<Self>) -> Div {
         let title = div()
             .flex()
             .flex_col()
@@ -152,13 +153,13 @@ impl Rail {
             .gap(px(12.))
             .text_size(px(12.))
             .text_color(TEXT_2)
-            .child(div().flex().items_center().gap(px(10.)).child(crate::mascot::app_icon(30.)).child(title))
+            .child(div().flex().items_center().gap(px(10.)).child(crate::app_icon::image(frame.app_icon, 30.)).child(title))
             .child(i18n::t("Restart Zoes to install the update, or it will install when you quit."))
             .child(div().flex().justify_end().gap(px(6.)).child(later).child(restart))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.shut(cx)));
         div()
             .absolute()
-            .map(|d| if bottom { d.left_0().bottom(px(NAV_SLOT + 6.)) } else { d.left(px(RAIL)).bottom_0() })
+            .map(|d| if frame.bottom { d.left_0().bottom(px(NAV_SLOT + 6.)) } else { d.left(px(RAIL)).bottom_0() })
             .child(deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(1))
     }
 }
@@ -194,7 +195,7 @@ impl Rail {
         let (pages, settings) = self.buttons(f, side, cx);
         let update = f.update_ready.as_deref().map(|version| {
             let button = self.update_button(side, cx);
-            div().relative().child(button).when(self.update_open, |d| d.child(self.update_menu(version, true, cx)))
+            div().relative().child(button).when(self.update_open, |d| d.child(self.update_menu(version, f, cx)))
         });
         div()
             .relative()
@@ -229,7 +230,7 @@ impl Render for Rail {
             .flex_col()
             .gap(px(6.))
             .when_some(f.update_ready.as_deref(), |d, version| {
-                d.child(self.update_button(NAV_SLOT, cx)).when(self.update_open, |d| d.child(self.update_menu(version, false, cx)))
+                d.child(self.update_button(NAV_SLOT, cx)).when(self.update_open, |d| d.child(self.update_menu(version, f, cx)))
             })
             .child(settings);
         let fill = div().absolute().inset_0().bg(nav_fill());
@@ -270,6 +271,7 @@ impl Desktop {
         let frame = RailFrame {
             rule: rail_rule(HAS_LIGHTS, self.sidebar.read(cx).drawer.open),
             screen: self.screen,
+            app_icon: self.store.appearance.app_icon,
             update_ready: match &self.updates.update {
                 Update::Ready { version } => Some(version.clone()),
                 _ => None,

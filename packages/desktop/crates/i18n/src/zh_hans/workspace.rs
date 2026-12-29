@@ -1,5 +1,4 @@
 pub(super) const PHRASES: &[(&str, &str)] = &[
-    ("Show all sessions", "显示所有会话"),
     ("Show current session, requests and new replies", "显示当前会话、待处理请求和未读回复"),
     ("Connecting…", "正在连接…"),
     ("Waiting for gh auth login in {}'s terminal…", "正在等待在 {} 的终端中完成 gh auth login…"),

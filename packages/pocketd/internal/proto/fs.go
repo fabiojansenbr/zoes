@@ -17,7 +17,7 @@ var fsVerbs = map[string]verbDecoder{
 		return f.text("tree", &m.Tree) && f.get("dir", &m.Dir)
 	},
 	"fs.read": func(f fields, m *ClientMessage) bool {
-		return f.text("tree", &m.Tree) && f.text("path", &m.Path) && f.optionalInt("max", &m.Max, 1, maxCount) && f.optionalString("agentId", &m.AgentID)
+		return f.text("tree", &m.Tree) && f.text("path", &m.Path) && f.optionalInt("max", &m.Max, 1, maxCount) && f.optionalString("agentId", &m.AgentID) && f.optionalBool("bytes", &m.Bytes)
 	},
 	"fs.search": func(f fields, m *ClientMessage) bool {
 		return f.text("tree", &m.Tree) && f.get("query", &m.Query) && f.limit(m, FsSearchLimit)
@@ -54,7 +54,8 @@ func NewFsList(id, tree, dir string, entries []FsEntry) FsList {
 }
 
 // FsRead.Kind is text, image, binary, tooLarge or unreadable. Text is set
-// for text, Data (base64 on the wire) for an image.
+// for text, Data (base64 on the wire) for an image, and for a binary file
+// whose fs.read asked for bytes.
 type FsRead struct {
 	Type      string  `json:"type"`
 	ID        string  `json:"id"`

@@ -26,13 +26,14 @@ struct CloudMachineView: View {
     private func content(_ machine: CloudMachine) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
+                MachineNameRow(name: app.name(of: machine), own: machine.name) { app.rename(machine, to: $0) }
                 card(machine)
                 signOut
             }
             .padding(.horizontal, Space.l)
             .padding(.bottom, Space.xl)
         }
-        .inlineTitle(machine.name)
+        .inlineTitle(app.name(of: machine))
     }
 
     private func card(_ machine: CloudMachine) -> some View {

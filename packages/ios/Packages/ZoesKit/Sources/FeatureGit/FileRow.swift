@@ -1,4 +1,5 @@
 import DesignSystem
+import FileIcons
 import SwiftUI
 import Wire
 
@@ -15,7 +16,7 @@ struct FileRow: View, Equatable {
         let _ = BodyCount.hit("FileRow")
         let (name, dir) = GitText.split(path)
         HStack(spacing: 10) {
-            FileTypeIcon(path, size: 16)
+            MaterialIcon(path)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(oldPath.map { "\(GitText.split($0).name) → \(name)" } ?? name)
                     .font(Typography.body)
@@ -71,6 +72,8 @@ enum GitMetrics {
     static let fileRow: CGFloat = 48
     static let flatRow: CGFloat = 68
     static let treeRow: CGFloat = 52
+    static let icon: CGFloat = 24
+    static let textInset = FlatRow.margin + icon + FlatRow.gap
     /// The room a row's stage circle takes at its right.
     static let tick: CGFloat = 62
     /// How far each folder of the tree sets its rows in: past a folder row's chevron.

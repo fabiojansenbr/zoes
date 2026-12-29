@@ -25,18 +25,8 @@ public struct EffortSlider: View {
                 track(width: geometry.size.width)
             }
             .frame(height: 24)
-            StopLabels(count: levels.count) {
-                ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
-                    Button { choose(index) } label: {
-                        Text(level)
-                            .font(.system(size: 12, weight: index == shown ? .medium : .regular))
-                            .foregroundStyle((index == shown ? Palette.text : Palette.text3).color)
-                            .fixedSize()
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+            ViewThatFits(in: .horizontal) {
+                ForEach(Self.labelSets(shown: shown, count: levels.count), id: \.self) { labels(at: $0) }
             }
             .frame(height: 14)
             .padding(.top, 8)
@@ -52,6 +42,29 @@ public struct EffortSlider: View {
             case .increment: choose(min(selection + 1, levels.count - 1))
             case .decrement: choose(max(selection - 1, 0))
             @unknown default: break
+            }
+        }
+    }
+
+    private func labels(at stops: [Int]) -> some View {
+        StopLabels(stops: stops, count: levels.count) {
+            ForEach(stops, id: \.self) { index in
+                Button { choose(index) } label: {
+                    // As wide as when picked, so picking never changes which fit.
+                    Text(levels[index])
+                        .fontWeight(.medium)
+                        .hidden()
+                        .overlay {
+                            Text(levels[index])
+                                .fontWeight(index == shown ? .medium : .regular)
+                                .foregroundStyle((index == shown ? Palette.text : Palette.text3).color)
+                        }
+                        .font(.system(size: 12))
+                        .fixedSize()
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -110,14 +123,36 @@ public struct EffortSlider: View {
         pick(index)
     }
 
+    /// From the track's end to its first stop.
+    nonisolated static let inset: CGFloat = 12
+
     nonisolated static func thumbX(_ position: Double, count: Int, width: CGFloat) -> CGFloat {
-        guard count > 1 else { return 12 }
-        return 12 + CGFloat(position) * (width - 24) / CGFloat(count - 1)
+        guard count > 1 else { return inset }
+        return inset + CGFloat(position) * (width - inset * 2) / CGFloat(count - 1)
     }
 
     nonisolated static func position(atX x: CGFloat, count: Int, width: CGFloat) -> Double {
-        guard count > 1, width > 24 else { return 0 }
-        return min(max(Double((x - 12) / (width - 24)) * Double(count - 1), 0), Double(count - 1))
+        guard count > 1, width > inset * 2 else { return 0 }
+        return min(max(Double((x - inset) / (width - inset * 2)) * Double(count - 1), 0), Double(count - 1))
+    }
+
+    /// The stops to name, most first. `ViewThatFits` traps on two alike.
+    nonisolated static func labelSets(shown: Int, count: Int) -> [[Int]] {
+        let last = count - 1
+        let farEnd = shown * 2 > last ? 0 : last
+        return [Array(0..<count), [0, shown, last], [shown, farEnd], [shown]].map { Set($0).sorted() }
+            .reduce(into: []) { sets, stops in if !sets.contains(stops) { sets.append(stops) } }
+    }
+
+    nonisolated static func labelRoom(_ widths: [CGFloat], stops: [Int], count: Int) -> CGFloat {
+        let gap: CGFloat = 4
+        /// How far a label reaches from its stop; one at an end is held at the track's edge, so it reaches further in.
+        func reach(_ i: Int) -> CGFloat {
+            stops[i] == 0 || stops[i] == count - 1 ? max(widths[i] / 2, widths[i] - inset) : widths[i] / 2
+        }
+        return stops.indices.dropFirst().reduce(widths.max() ?? 0) { room, i in
+            max(room, inset * 2 + (reach(i - 1) + gap + reach(i)) * CGFloat(count - 1) / CGFloat(stops[i] - stops[i - 1]))
+        }
     }
 
     nonisolated static let scale: [(names: Set<String>, rgb: UInt32)] = [
@@ -152,16 +187,18 @@ public struct EffortSlider: View {
 }
 
 private struct StopLabels: Layout {
+    let stops: [Int]
     let count: Int
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.width ?? 0, height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        return CGSize(width: proposal.width ?? EffortSlider.labelRoom(sizes.map(\.width), stops: stops, count: count), height: sizes.map(\.height).max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (i, subview) in subviews.enumerated() {
+        for (stop, subview) in zip(stops, subviews) {
             let size = subview.sizeThatFits(.unspecified)
-            let centre = EffortSlider.thumbX(Double(i), count: count, width: bounds.width)
+            let centre = EffortSlider.thumbX(Double(stop), count: count, width: bounds.width)
             let x = min(max(centre - size.width / 2, 0), bounds.width - size.width)
             subview.place(at: CGPoint(x: bounds.minX + x, y: bounds.midY), anchor: .leading, proposal: .unspecified)
         }

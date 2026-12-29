@@ -120,9 +120,10 @@ fn save(key: &str, copies: &Path) -> io::Result<PathBuf> {
     keep(key, &bytes, copies)
 }
 
-fn keep(key: &str, bytes: &[u8], copies: &Path) -> io::Result<PathBuf> {
+/// Saves `bytes` as the copy here of the host's file at `key`, where only its owner reads.
+pub(crate) fn keep(key: &str, bytes: &[u8], copies: &Path) -> io::Result<PathBuf> {
     let copy = copy_path(key, copies);
-    // The chat and the preview may copy the same image at once, each into its own part.
+    // The chat and the preview may copy the same file at once, each into its own part.
     static PARTS: AtomicUsize = AtomicUsize::new(0);
     let part = copy.with_extension(format!("{}.part", PARTS.fetch_add(1, Ordering::Relaxed)));
     save_private(bytes, &part)?;

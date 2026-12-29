@@ -258,8 +258,8 @@ const Tagline: React.FC<{ b: number }> = ({ b }) => {
 
 // Eye centres in the icon, from scripts/blink-assets.py.
 const EYES = [
-  { src: "AppIcon-eye-l.png", origin: "44.97% 45.36%" },
-  { src: "AppIcon-eye-r.png", origin: "58.89% 48.34%" },
+  { src: "AppIcon-eye-l.png", origin: "39.45% 59.28%" },
+  { src: "AppIcon-eye-r.png", origin: "57.67% 64.40%" },
 ];
 const BLINK = TL.blink;
 

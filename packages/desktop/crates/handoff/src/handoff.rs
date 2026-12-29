@@ -56,15 +56,9 @@ impl Host for Client {
 
     // fs.read answers with at most `MAX_READ` bytes, so a bigger file comes over in parts.
     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        read_in_parts(
-            &|offset| {
-                if offset > 0 {
-                    portable(self)?;
-                }
-                self.read_at(path, offset, git::MAX_READ)
-            },
-            path,
-        )
+        let mut data = Vec::new();
+        copy(self, path, &mut data)?;
+        Ok(data)
     }
 
     fn write(&self, path: &str, data: &[u8]) -> io::Result<()> {
@@ -112,18 +106,33 @@ impl Host for Client {
     }
 }
 
-/// The file at `path`, read in parts by `read_at`, which gives what follows an offset and the file's whole size.
-fn read_in_parts(read_at: &dyn Fn(u64) -> io::Result<(Vec<u8>, u64)>, path: &str) -> io::Result<Vec<u8>> {
-    let (mut data, size) = read_at(0)?;
-    while (data.len() as u64) < size {
-        let (part, _) = read_at(data.len() as u64)?;
+/// Writes the host's file at `path` into `to` a part at a time, so a large one is never held whole.
+pub fn copy(c: &Client, path: &str, to: &mut dyn io::Write) -> io::Result<()> {
+    let read_at = |offset| {
+        if offset > 0 {
+            portable(c)?;
+        }
+        c.read_at(path, offset, git::MAX_READ)
+    };
+    copy_parts(&read_at, path, to)
+}
+
+/// The file at `path` written into `to`, read in parts by `read_at`, which gives what follows an offset and the file's
+/// whole size.
+fn copy_parts(read_at: &dyn Fn(u64) -> io::Result<(Vec<u8>, u64)>, path: &str, to: &mut dyn io::Write) -> io::Result<()> {
+    let (part, size) = read_at(0)?;
+    let mut done = part.len() as u64;
+    to.write_all(&part)?;
+    while done < size {
+        let (part, _) = read_at(done)?;
         // Nothing more before `size` is a file that shrank.
         if part.is_empty() {
-            return Err(io::Error::other(format!("{path} stopped at {} of {size} bytes", data.len())));
+            return Err(io::Error::other(format!("{path} stopped at {done} of {size} bytes")));
         }
-        data.extend_from_slice(&part);
+        to.write_all(&part)?;
+        done += part.len() as u64;
     }
-    Ok(data)
+    Ok(())
 }
 
 /// The `PATH` the user's login shell sets. An app opened from the Finder has only launchd's, which leaves out where

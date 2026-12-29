@@ -63,7 +63,8 @@ impl ComposerState {
             )
             .child(reload);
         let label = match (accounts::alias(a), a.email.is_empty()) {
-            (None, _) => "In use:".to_string(),
+            (None, true) => format!("In use: {}", provider_name(&agent.provider)),
+            (None, false) => "In use:".to_string(),
             (Some(who), true) => format!("In use: {who}"),
             (Some(who), false) => format!("In use: {who} \u{b7}"),
         };

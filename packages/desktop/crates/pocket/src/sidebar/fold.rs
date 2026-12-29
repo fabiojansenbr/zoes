@@ -10,7 +10,8 @@ pub(super) const BOUNCE: SpringConfig = SpringConfig { damping: SPRING.damping *
 /// Long enough for both springs to settle, so a fold's rows stay drawn until it has closed over them.
 pub(super) const SHUTTING: Duration = Duration::from_millis(500);
 
-/// A sidebar fold: a project's trees, a group's projects, Pinned, Chats, or a status lane.
+/// A sidebar fold: a project's trees, a group's projects, Pinned, Chats, or a status lane; and in the Active list a
+/// project's working or quiet rows, the shelf of what is quiet, or the trees of a project on it.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Fold {
     Project(String),
@@ -18,6 +19,10 @@ pub(crate) enum Fold {
     Pinned,
     Scratch,
     Lane(store::sections::Lane),
+    Working(String),
+    Quiet(String),
+    Shelf,
+    Shelved(String),
 }
 
 /// Folds shut a moment ago.

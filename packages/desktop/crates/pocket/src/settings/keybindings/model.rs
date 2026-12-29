@@ -42,6 +42,7 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "SearchInFiles" => ("Search in files", Navigation),
         "ToggleSidebar" => ("Toggle sidebar", Navigation),
         "ToggleFocus" => ("Focus mode", Navigation),
+        "ToggleActiveSessions" => ("Show active sessions only", Navigation),
         "ToggleSidePanel" => ("Toggle side panel", Navigation),
         "NewTab" => ("New tab", Panels),
         "CloseTab" => ("Close tab", Panels),

@@ -1527,7 +1527,7 @@ pub fn trigger_field(id: impl Into<ElementId>, icon_name: &str, label: &str, key
 }
 
 /// Holds a row's glyph in the project mark's column.
-fn mark_slot(glyph: impl IntoElement) -> Div {
+pub fn mark_slot(glyph: impl IntoElement) -> Div {
     div().w(px(ROW_MARK_SIZE)).flex().flex_none().justify_center().child(glyph)
 }
 

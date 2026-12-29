@@ -149,7 +149,7 @@ public final class WorkspaceStore: HostStore {
     /// Worktrees and Locals being deleted, or that couldn't be, by path or id.
     public private(set) var removals: [String: Removal] = [:]
     /// What the Mac lets this phone do, from hello.ok.
-    public private(set) var hello: HelloOk?
+    public internal(set) var hello: HelloOk?
 
     @ObservationIgnored let connection: DaemonConnection?
     /// Told of each launch as it starts.

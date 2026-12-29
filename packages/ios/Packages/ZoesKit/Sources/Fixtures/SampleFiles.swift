@@ -99,6 +99,12 @@ extension Sample {
         iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAADHElEQVR42u3cR09UURTA8Td+ENdjiS22wAwCGiyxxbKxIwQBAY0tWGKLLbbYYosttqjAMBRBEIHYgiW22L6NJs7G67wHb5g598aT/z8smLP9Ld85NxJdMRDxfv358/7+Z4T5k/l/Oo9EVwKsG3gVwLqBVwOsG3gNwLqB1wGsG7gUYN3A6wHWDVwGsG7gcoB1A1cArBt4A8C6gSsB1g1cBbBu4GqAdQPXAKwbuBZg3cB1AOsG3gSwbuDNAOsG3gKwbuCtAA9nvnb5Yy9ELQ3FroG3AZzZvHRZu5dhbY1F7oC3Axx2Xra01cuijqZCF8A7AA41L1+SlW6qzsQM68D1AA8xr1ic9HJaV7LAIvBOgAebVy7KsW6q7pa4LeBdAAfOqxY2e2I9bY1bAd4NcDDwAkngNjvAewD2n1fPF9RN1dMekwfeC7DPfOO8hGel3o6YMPA+gP2A59oC7pQG3g/wv/OaOU2exfqe5EsCHwA4DXi2XeAuUeCDABvz2hKruqn6u/PEgA8BbALPcgHcIwd8GGATeKYL4GdywEcANoGLXQD3ygEfBdgELnIB3CcHfAxgE7jQBXC/HPBxgE3gAhfAz+WATwBsAsddAL+QAz4JsAkccwH8Ug74FMAmcL4L4FdywKcBNoHzXAC/lgM+A7AJPN0F8IAc8FmATeBpLoDfyAGfAzjta9JUu1+T3op+TToPcBrwFLvA70SBLwDst9Ex2dZGx3vpjY6LAPsBT7IF/EEa+BLAAVuVE+W3Kj9a2Kq8DHDwXvQEyb3oT3b2oq8AHAw8XhL4sx3gqwAPeps0TuY26Yu126RrAA91XTg219eFX21eF14HONx98Jhc3Ad/s38ffAPg0Bf+o7O78P/u5ML/JsAZvtExKvM3On44fKPjFsDDemUnGu6VnZ/OX9m5DbDud7LuAKwb+C7AuoHvAawb+D7AuoEfAKwb+CHAuoEfAawbuAFg3cCNAOsGTgCsG7gZYN3ASYBVA4+sL/FIbwADTAATwAQwAUwAE8AAE8AEMAFMABPABDDABDABTAATwAQwAUwAA0wAE8Dkrt8f6W+sbnvPswAAAABJRU5ErkJggg==
         """, options: .ignoreUnknownCharacters)!
 
+    /// One page of text.
+    public static let pdf = Data(
+        base64Encoded: """
+            JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAyMDYgPj4Kc3RyZWFtCkJUCi9GMSAyOCBUZiAxIDAgMCAxIDcyIDcwMCBUbSAoUTMgcmVwb3J0KSBUagovRjEgMTMgVGYgMSAwIDAgMSA3MiA2NjQgVG0gKFNlbnQgZnJvbSBkZXZib3gsIHRoZSBtYWNoaW5lIHRoZSBhZ2VudCByYW4gb24uKSBUagovRjEgMTMgVGYgMSAwIDAgMSA3MiA2MzYgVG0gKFJldmVudWUgICsxMiUgICAgICBDaHVybiAgLTMlICAgICAgTlBTICA2MSkgVGoKRVQKZW5kc3RyZWFtCmVuZG9iago1IDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZldGljYSA+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDA0OTcgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo1NjcKJSVFT0YK
+            """, options: .ignoreUnknownCharacters)!
+
     public static func fileRead(_ path: String, tree: String = fileTree) -> FsRead {
         let at = now - 3_600_000
         switch path {
@@ -112,6 +118,8 @@ extension Sample {
             return FsRead(tree: tree, path: p, kind: .image, size: png.count, mtime: at, mime: "image/png", data: png)
         case let p where p.hasSuffix(".log"):
             return FsRead(tree: tree, path: p, kind: .tooLarge, size: 48 * 1024 * 1024, mtime: at)
+        case let p where p.hasSuffix(".pdf"):
+            return FsRead(tree: tree, path: p, kind: .binary, size: pdf.count, mtime: at, data: pdf)
         case let p where p.hasSuffix(".zip"):
             return FsRead(tree: tree, path: p, kind: .binary, size: 182_044, mtime: at)
         default:

@@ -49,21 +49,6 @@ pub(crate) fn waiting(t: f32) -> Look {
     Look { lid: 1. - 0.9 * (1. - (2. * blink - 1.).abs()), rings: [ring(0.), ring(RING_DELAY)], ..STILL }
 }
 
-pub(crate) fn app_icon(side: f32) -> Div {
-    div()
-        .size(px(side))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .overflow_hidden()
-        .rounded(px(side * 15. / 64.))
-        .border_1()
-        .border_color(rgba(0xffffff24))
-        .bg(linear_gradient(160., linear_color_stop(rgb(0x9684d6), 0.), linear_color_stop(rgb(0x6a52b0), 1.)))
-        .child(mascot(STILL, side * 52. / 64.))
-}
-
 fn eyes_icon(happy: bool) -> &'static str {
     if happy { "eyes-happy" } else { "eyes" }
 }

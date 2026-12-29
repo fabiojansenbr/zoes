@@ -34,7 +34,7 @@ func (s *Store) Refresh(ctx context.Context, id string) {
 	var wg sync.WaitGroup
 	// Antigravity's built-in row, and any sign-in agy refused, are known only from a probe.
 	for _, a := range s.list(func(string, string) int { return 0 }, true) {
-		if a.Pending || !a.SignedIn && a.Provider != providers.Antigravity.ID || id != "" && a.ID != id {
+		if a.Pending || !a.SignedIn && a.Provider != providers.Antigravity.ID || id != "" && a.ID != id || s.sent(a.Provider, a.ID) {
 			continue
 		}
 		wg.Go(func() {
@@ -56,6 +56,29 @@ func (s *Store) Refresh(ctx context.Context, id string) {
 		})
 	}
 	wg.Wait()
+}
+
+// Report keeps the usage a turn on account id gave, for a login that can't be asked for it.
+func (s *Store) Report(provider, id string, u Usage) {
+	if !s.sent(provider, id) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.usage == nil {
+		s.usage = map[string]Usage{}
+	}
+	s.usage[provider+"/"+id] = u
+}
+
+// open is u without the windows that have reset since, whose use nobody has reported.
+func (u Usage) open(now int64) Usage {
+	for _, w := range []**Window{&u.Session, &u.Week} {
+		if *w != nil && (*w).ResetsAt > 0 && (*w).ResetsAt < now {
+			*w = nil
+		}
+	}
+	return u
 }
 
 func (s *Store) fetch(ctx context.Context, provider, id string) (Usage, error) {

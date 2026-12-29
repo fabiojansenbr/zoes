@@ -39,6 +39,14 @@ struct ClientMessageTests {
         #expect(put["data"] == .string("AP8="))
     }
 
+    @Test("a read asks for a binary file's bytes only when it says so")
+    func readBytes() throws {
+        let plain = try json(ClientFrame(id: "r", .fsRead(.init(tree: "/p", path: "a.pdf"))))
+        #expect(plain == .object(["type": .string("fs.read"), "id": .string("r"), "tree": .string("/p"), "path": .string("a.pdf")]))
+        let asked = try json(ClientFrame(id: "r", .fsRead(.init(tree: "/p", path: "a.pdf", bytes: true))))
+        #expect(asked["bytes"] == .bool(true))
+    }
+
     @Test("a verb without fields encodes as just its type and id")
     func bare() throws {
         #expect(try json(ClientFrame(id: "l1", .agentList)) == .object(["type": .string("agent.list"), "id": .string("l1")]))

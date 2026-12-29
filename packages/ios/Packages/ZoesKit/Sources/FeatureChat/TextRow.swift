@@ -18,6 +18,8 @@ struct TextRow: View {
             }
             if text.revealing {
                 RevealText(text: text, reveal: reveal, onLink: onLink)
+            } else if let files = SentFile.all(in: text.text) {
+                ForEach(files.indices, id: \.self) { i in FileCard(file: files[i]) { onLink(files[i].link) } }
             } else {
                 MarkdownView(text.text, style: .chat, onLink: onLink)
             }

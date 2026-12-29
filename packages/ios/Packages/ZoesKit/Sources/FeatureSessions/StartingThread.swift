@@ -89,7 +89,7 @@ private struct StartingCard: View {
         HStack(spacing: 10) {
             Group {
                 switch row.mark {
-                case .done: Icon.check.image(size: 16).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.green.color)
+                case .done: Seal(size: 16)
                 case .running: StatusGlyph(.working)
                 case .failed: Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.red.color)
                 case .later: Circle().fill(Palette.text3.color).frame(width: 6, height: 6).opacity(0.5)

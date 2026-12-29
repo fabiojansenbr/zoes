@@ -13,6 +13,8 @@ enum PreviewBody: Equatable {
     case markdown(String)
     case svg(String)
     case image(Data)
+    /// A binary file with its bytes, for Quick Look.
+    case document(Data)
     case note(String, systemImage: String, detail: String? = nil)
     /// The read failed; the screen offers Try Again.
     case failed(String)
@@ -38,7 +40,9 @@ enum PreviewBody: Equatable {
         case .image:
             guard let data = read.data else { return .note(unreadable, systemImage: "photo") }
             return .image(data)
-        case .binary: return .note("Binary file · \(FileText.size(read.size))", systemImage: "doc.zipper")
+        case .binary:
+            guard let data = read.data else { return .note("Binary file · \(FileText.size(read.size))", systemImage: "doc.zipper") }
+            return .document(data)
         case .tooLarge: return .note("Too large to preview · \(FileText.size(read.size))", systemImage: "doc.badge.ellipsis")
         default: return .note(unreadable, systemImage: "eye.slash", detail: unreadableWhy)
         }

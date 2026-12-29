@@ -189,17 +189,20 @@ struct FilesStoreTests {
         #expect(store.describe(DaemonError.offline) == "Not connected to \(Sample.hello.hostname)")
     }
 
-    @Test("an agent's change to a tree reads its open previews again, all but images")
+    @Test("an agent's change to a tree reads its open previews again, all but those holding a file's bytes")
     func gitChangedRereadsPreviews() async throws {
         let store = FilesStore()
         let code = store.preview(tree: Sample.fileTree, path: "src/explorer.rs")
         let image = store.preview(tree: Sample.fileTree, path: "docs/logo.png")
+        let document = store.preview(tree: Sample.fileTree, path: "docs/spec.pdf")
+        _ = store.apply(.fsRead(FsRead(tree: Sample.fileTree, path: "docs/spec.pdf", kind: .binary, size: 1, mtime: 1, data: Data([0]))))
         _ = store.apply(.fsRead(Sample.fileRead("src/explorer.rs")))
         _ = store.apply(.fsRead(Sample.fileRead("docs/logo.png")))
         _ = store.apply(.gitChanged(GitChanged(tree: Sample.fileTree, rev: "r2")))
         // With no connection the read fails, which shows it was asked for.
         try await waitFor { code.notice != nil }
         #expect(image.notice == nil)
+        #expect(document.notice == nil)
     }
 
     @Test("only the most recently opened previews stay cached")
@@ -350,4 +353,151 @@ private func waitFor(_ done: @MainActor () -> Bool) async throws {
     #expect(sent.map(\.path) == ["/tmp/scratchpad/landing.html", "site/index.html", "site/app.js", "/tmp/big.html"])
     #expect(sent.map(\.agentId) == ["a1", nil, nil, "a1"])
     #expect(sent.allSatisfy { $0.tree == "/project" && $0.max == 2 << 20 })
+}
+
+@Test("a preview opened from a chat asks for a file's bytes, naming the chat only for a file outside its project")
+@MainActor func readChatPreview() async throws {
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .fsRead(let r):
+            let file = FsRead(tree: r.tree, path: r.path, kind: .binary, size: 4, mtime: 1, data: r.bytes == true ? Data("%PDF".utf8) : nil)
+            peer.send(ServerFrame(id: frame.id, .fsRead(file)))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    func read(_ path: String, agentId: String? = nil) async throws -> Data? {
+        let preview = files.preview(tree: "/project", path: path, agentId: agentId)
+        files.load(preview)
+        try await waitFor { preview.phase != .loading }
+        guard case .loaded(let read) = preview.phase else { return nil }
+        return read.data
+    }
+    #expect(try await read("out/report.pdf", agentId: "a1") == Data("%PDF".utf8))
+    #expect(try await read("/tmp/report.pdf", agentId: "a1") == Data("%PDF".utf8))
+    #expect(try await read("out/report.pdf") == nil)
+    let sent = server.received.compactMap { if case .fsRead(let r) = $0.message { r } else { nil } }
+    #expect(sent.map(\.path) == ["out/report.pdf", "/tmp/report.pdf", "out/report.pdf"])
+    #expect(sent.map(\.agentId) == [nil, "a1", nil])
+    #expect(sent.map(\.bytes) == [true, true, nil])
+}
+
+@Test("a file a chat names where none is opens as the only file in the project whose path ends in that name")
+@MainActor func readChatPreviewByName() async throws {
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .fsRead(let r) where r.path == "out/report.pdf":
+            peer.send(ServerFrame(id: frame.id, .fsRead(FsRead(tree: r.tree, path: r.path, kind: .binary, size: 4, mtime: 1, data: Data("%PDF".utf8)))))
+        case .fsRead(let r): peer.send(ServerFrame(id: frame.id, .fsRead(FsRead(tree: r.tree, path: r.path, kind: .unreadable, size: 0, mtime: 0))))
+        case .fsSearch(let s):
+            let found = ["report.pdf": ["out/report.pdf", "out/report.pdf.bak"], "data.csv": ["a/data.csv", "b/data.csv"]]
+            peer.send(ServerFrame(id: frame.id, .fsSearch(FsSearch(paths: found[s.query] ?? []))))
+        case .fsList: peer.send(ServerFrame(id: frame.id, .error(.init(message: "That isn't a folder"))))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    func open(_ path: String, agentId: String?) async throws -> FilePreview {
+        let preview = files.preview(tree: "/project", path: path, agentId: agentId)
+        files.load(preview)
+        try await waitFor { preview.phase != .loading }
+        return preview
+    }
+    let found = try await open("report.pdf", agentId: "a1")
+    #expect(found.path == "out/report.pdf")
+    guard case .loaded(let read) = found.phase else {
+        Issue.record("the named file didn't load")
+        return
+    }
+    #expect(read.data == Data("%PDF".utf8))
+    for (path, chat) in [("data.csv", "a1"), ("missing.md", "a1"), ("report.pdf", nil), ("report.pdf", "devbox/a1")] {
+        let preview = try await open(path, agentId: chat)
+        #expect(preview.path == path)
+        guard case .loaded(let read) = preview.phase else {
+            Issue.record("\(path) didn't settle")
+            continue
+        }
+        #expect(read.kind == .unreadable)
+    }
+    let searched = server.received.compactMap { if case .fsSearch(let s) = $0.message { s.query } else { nil } }
+    #expect(searched == ["report.pdf", "data.csv", "missing.md"])
+    let limits = server.received.compactMap { if case .fsSearch(let s) = $0.message { s.limit } else { nil } }
+    #expect(limits == [500, 500, 500])
+}
+
+@Test("a file a chat here links inside a folder that is no project is asked for again by its whole path, naming the chat")
+@MainActor func readChatPreviewOutsideAnyProject() async throws {
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .fsRead(let r) where r.agentId == "a1" && r.path == "/scratch/out/report.pdf":
+            peer.send(ServerFrame(id: frame.id, .fsRead(FsRead(tree: r.tree, path: r.path, kind: .binary, size: 4, mtime: 1, data: Data("%PDF".utf8)))))
+        case .fsRead: peer.send(ServerFrame(id: frame.id, .error(.init(message: "This folder isn't a project on your Mac", code: "not_a_tree"))))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    let preview = files.preview(tree: "/scratch", path: "out/report.pdf", agentId: "a1")
+    files.load(preview)
+    try await waitFor { preview.phase != .loading }
+    guard case .loaded(let read) = preview.phase else {
+        Issue.record("the linked file didn't load")
+        return
+    }
+    #expect(read.data == Data("%PDF".utf8))
+    let sent = server.received.compactMap { if case .fsRead(let r) = $0.message { r } else { nil } }
+    #expect(sent.map(\.path) == ["out/report.pdf", "/scratch/out/report.pdf"])
+    #expect(sent.map(\.agentId) == [nil, "a1"])
+}
+
+@Test("a file linked by a chat on another machine is asked for by its whole path, naming the chat, before its project here is read")
+@MainActor func readChatPreviewOnAnotherMachine() async throws {
+    let server = try await TestServer { peer, frame in
+        switch frame.message {
+        case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(Sample.hello)))
+        case .fsRead(let r) where r.agentId == "devbox/a1" && r.path == "/home/dev/app/out/report.pdf":
+            peer.send(ServerFrame(id: frame.id, .fsRead(FsRead(tree: r.tree, path: r.path, kind: .binary, size: 4, mtime: 1, data: Data("%PDF".utf8)))))
+        case .fsRead: peer.send(ServerFrame(id: frame.id, .error(.init(message: "That folder isn't a project here", code: "outside_tree"))))
+        default: break
+        }
+    }
+    defer { server.stop() }
+    let connection = DaemonConnection(config: .init(host: server.host, token: "t", clientId: "c"))
+    await connection.start()
+    defer { Task { await connection.stop() } }
+    for _ in 0..<200 where await !connection.isOnline { try await Task.sleep(for: .milliseconds(5)) }
+    let files = FilesStore(connection: connection)
+    func phase(_ path: String, agentId: String?) async throws -> FilePreview.Phase {
+        let preview = files.preview(tree: "/home/dev/app", path: path, agentId: agentId)
+        files.load(preview)
+        try await waitFor { preview.phase != .loading }
+        return preview.phase
+    }
+    guard case .loaded(let read) = try await phase("out/report.pdf", agentId: "devbox/a1") else {
+        Issue.record("the linked file didn't load")
+        return
+    }
+    #expect(read.data == Data("%PDF".utf8))
+    #expect(try await phase("out/missing.pdf", agentId: "devbox/a1") == .failed("That folder isn't a project here"))
+    #expect(try await phase("out/report.pdf", agentId: nil) == .failed("That folder isn't a project here"))
+    let sent = server.received.compactMap { if case .fsRead(let r) = $0.message { r } else { nil } }
+    #expect(sent.map(\.path) == ["/home/dev/app/out/report.pdf", "/home/dev/app/out/missing.pdf", "out/missing.pdf", "out/report.pdf"])
+    #expect(sent.map(\.agentId) == ["devbox/a1", "devbox/a1", nil, nil])
 }

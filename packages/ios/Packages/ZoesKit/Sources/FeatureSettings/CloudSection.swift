@@ -47,7 +47,7 @@ struct CloudSection: View {
             if !account.machines.isEmpty {
                 GroupCard(account.machines) { machine in
                     NavigationLink { CloudMachineView(app: app, account: account, hostId: machine.hostId) } label: {
-                        GroupRow(machine.name, leading: { MacTile() }, meta: { StatusLine(status: app.status(of: machine)) }, trailing: { RowChevron() })
+                        GroupRow(app.name(of: machine), leading: { MacTile() }, meta: { StatusLine(status: app.status(of: machine)) }, trailing: { RowChevron() })
                             .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)

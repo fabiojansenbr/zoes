@@ -40,6 +40,11 @@ public enum SettingsGallery {
                     ])
                     return AnyView(NavigationStack { SettingsView(app: app, pair: {}) })
                 },
+                GalleryScene("settings-machine-named\(suffix)", dark: dark) {
+                    let app = sampleApp()
+                    app.rename(app.hosts[0], to: "Work laptop")
+                    return AnyView(NavigationStack { MacSettingsView(app: app, host: app.hosts[0]) })
+                },
                 GalleryScene("settings-mac-offline\(suffix)", dark: dark) {
                     let app = sampleApp()
                     return AnyView(NavigationStack { MacSettingsView(app: app, host: app.hosts[1]) })

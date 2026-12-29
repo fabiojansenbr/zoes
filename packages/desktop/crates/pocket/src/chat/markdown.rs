@@ -215,7 +215,8 @@ pub(super) fn target(link: &str, cwd: &str, home: &str) -> Target {
             path = p;
         }
     }
-    let path = crate::util::untilde_in(path, home);
+    let path = percent_encoding::percent_decode_str(path).decode_utf8().unwrap_or(Cow::Borrowed(path));
+    let path = crate::util::untilde_in(&path, home);
     match hosts::split(cwd) {
         (Some(host), _) if path.starts_with('/') || hosts::on_windows(&path) => Target::File(hosts::place(host, &path)),
         _ => Target::File(crate::util::join(cwd, &path)),
@@ -490,6 +491,13 @@ mod tests {
         assert_eq!(target("/etc/hosts", "//box/r", "/home/u"), Target::File("//box/etc/hosts".into()));
         assert_eq!(target("src/a.rs", "//box/r", "/home/u"), Target::File("//box/r/src/a.rs".into()));
         assert_eq!(target("C:/notes/a.md", "//win/C:/r", "C:/Users/u"), Target::File("//win/C:/notes/a.md".into()));
+    }
+
+    #[test]
+    fn a_link_that_escapes_its_path_names_the_file_as_it_is_on_disk() {
+        assert_eq!(target("/out/Q3%20report.pdf", "//box/r", "/home/u"), Target::File("//box/out/Q3 report.pdf".into()));
+        assert_eq!(target("docs/50%25%20done.md", "/r", "/h"), Target::File("/r/docs/50% done.md".into()));
+        assert_eq!(target("docs/100%.md", "/r", "/h"), Target::File("/r/docs/100%.md".into()));
     }
 
     #[test]

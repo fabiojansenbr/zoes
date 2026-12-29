@@ -1,0 +1,16 @@
+# The page of a session whose machine slept before the app opened, then the session once its button wakes it.
+fixture sessions
+env FIXTURE_SANDBOX=paused
+env FIXTURE_SANDBOX_WAKE_MS=1500
+wait 3000
+hand-click #aside-tree:sandbox:held
+wait 1000
+shot asleep
+dark
+wait 300
+shot asleep-dark
+click #sandbox-wake
+wait 300
+shot waking
+wait 4000
+shot awake

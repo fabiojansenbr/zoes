@@ -43,6 +43,8 @@ pub enum Preview {
     Image(Option<Arc<Image>>),
     /// Played by a web page streaming from its path, so it has no size limit.
     Video,
+    /// Drawn by a web page from this file here: the PDF itself, or the copy made of a host's.
+    Pdf(PathBuf),
     Binary(u64),
     TooLarge(u64),
     Unreadable,
@@ -63,6 +65,9 @@ fn classify(path: &str, len: u64, remote: bool) -> Option<Preview> {
     if is_video(path) && !remote {
         return Some(Preview::Video);
     }
+    if draws_pdf(path) && !remote {
+        return Some(Preview::Pdf(path.into()));
+    }
     if len > if remote { MAX_BYTES.min(git::MAX_READ as u64) } else { MAX_BYTES } {
         return Some(Preview::TooLarge(len));
     }
@@ -82,6 +87,11 @@ fn is_video(path: &str) -> bool {
     matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "webm")
 }
 
+/// A PDF where pages open inside the app; elsewhere it is a binary file like any other.
+fn draws_pdf(path: &str) -> bool {
+    web::IN_APP && path.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case("pdf"))
+}
+
 pub(crate) fn image_format(path: &str) -> Option<ImageFormat> {
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     Some(match ext.as_str() {
@@ -96,8 +106,8 @@ pub(crate) fn image_format(path: &str) -> Option<ImageFormat> {
     })
 }
 
-/// What Explore can show for the file at `path`.
-pub fn preview(path: &str) -> Preview {
+/// What Explore can show for the file at `path`; a host's PDF is copied into `copies` for a page to draw.
+pub fn preview(path: &str, copies: &Path) -> Preview {
     let remote = hosts::split(path).0.is_some();
     let mut shown = None;
     match fs_for(path).read(Path::new(path), |len| {
@@ -106,6 +116,7 @@ pub fn preview(path: &str) -> Preview {
     }) {
         Ok(Some(bytes)) => match image_format(path).filter(|_| shown.is_some()) {
             Some(format) => Preview::Image(Some(Arc::new(Image::from_bytes(format, bytes)))),
+            None if draws_pdf(path) => crate::chat::files::keep(path, &bytes, copies).map_or(Preview::Unreadable, Preview::Pdf),
             None => decode(bytes),
         },
         Ok(None) => shown.unwrap_or(Preview::Unreadable),
@@ -114,9 +125,9 @@ pub fn preview(path: &str) -> Preview {
 }
 
 /// What a file shows as, `None` while it still has the stamp `known`, and its diff against HEAD when git reports it changed.
-pub fn load(path: &str, changed: bool, known: Option<Stamp>) -> (String, Option<Preview>, Option<Stamp>, Vec<Line>) {
+pub fn load(path: &str, changed: bool, known: Option<Stamp>, copies: &Path) -> (String, Option<Preview>, Option<Stamp>, Vec<Line>) {
     let stamp = fs_for(path).stamp(Path::new(path));
-    let preview = (stamp.is_none() || stamp != known).then(|| preview(path));
+    let preview = (stamp.is_none() || stamp != known).then(|| preview(path, copies));
     let dir = Path::new(path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     // Git reads at most `MAX_READ` of the file, so a larger one would diff as if emptied.
     let fits = stamp.is_none_or(|(len, _)| len <= git::MAX_READ as u64);
@@ -183,6 +194,8 @@ pub enum Body {
     Code,
     Image(Option<Arc<Image>>),
     Video,
+    /// A PDF drawn by a web page from this file.
+    Pdf(PathBuf),
     /// An HTML file drawn by a web page.
     Page,
     Note(String),
@@ -350,6 +363,7 @@ impl<V> PreviewState<V> {
             _ if f.file.as_deref().is_some_and(|p| self.dirty(p)) => Body::Code,
             Some(Preview::Image(bytes)) => Body::Image(bytes.clone()),
             Some(Preview::Video) => Body::Video,
+            Some(Preview::Pdf(at)) => Body::Pdf(at.clone()),
             Some(Preview::Binary(n)) => Body::Note(format!("Binary file · {}", size(*n as usize))),
             Some(Preview::TooLarge(n)) => Body::Note(format!("Too large to preview · {}", size(*n as usize))),
             Some(Preview::Unreadable) => Body::Note("This file can't be shown.".into()),
@@ -466,7 +480,7 @@ impl Previews {
     /// Parks the pages under a cover, `picture`-ing each as the cover begins. Returns the pictures to free.
     fn show_videos(&mut self, shown: &[(PaneId, String)], covered: bool, mut picture: impl FnMut(PaneId, &crate::browser::Surface)) -> Vec<Arc<RenderImage>> {
         // A pane flipped to source drops its page, which would otherwise stay drawn over the editor.
-        let shown: Vec<_> = shown.iter().filter(|(pane, _)| matches!(self.body(*pane), Body::Video | Body::Page)).cloned().collect();
+        let shown: Vec<_> = shown.iter().filter(|(pane, _)| matches!(self.body(*pane), Body::Video | Body::Pdf(_) | Body::Page)).cloned().collect();
         let began = covered && !self.videos.parked;
         let freed = self.videos.show(&shown, covered);
         if covered {
@@ -588,11 +602,11 @@ impl FileView {
         }))
     }
 
-    /// The pane's web page, playing its video or drawing its HTML, parked under menus and sheets.
-    fn page(model: &Entity<Previews>, pane: PaneId, path: &str, failed: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The pane's web page for `path`, opened on the file `at`: playing its video or drawing its HTML or PDF, parked under menus and sheets.
+    fn page(model: &Entity<Previews>, pane: PaneId, path: &str, at: &str, failed: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (wants, parked, shot) = model.update(cx, |m, _| (m.videos.wants(pane, path), m.videos.parked, m.videos.shot(pane).cloned()));
         if wants {
-            let (weak, path, parent) = (model.downgrade(), path.to_string(), web::Parent::of(&*window));
+            let (weak, path, at, parent) = (model.downgrade(), path.to_string(), at.to_string(), web::Parent::of(&*window));
             // Opening a page runs the platform's message loop, which polls the app's queued tasks, so it must not happen while render holds the app.
             cx.spawn(async move |this, cx| {
                 if !weak.read_with(cx, |m, _| m.videos.opening(pane, &path)).unwrap_or(false) {
@@ -606,7 +620,7 @@ impl FileView {
                     }
                 };
                 let page = match parent {
-                    Some(parent) => web::Page::new(&web::file_url(&path), &parent, None, false, sink)
+                    Some(parent) => web::Page::new(&web::file_url(&at), &parent, None, false, sink)
                         .map(|p| Rc::new(crate::browser::Surface::new(p)))
                         .map_err(|e| e.to_string()),
                     None => Err("the window has no handle".into()),
@@ -701,8 +715,9 @@ impl Render for FileView {
                         .object_fit(ObjectFit::Contain),
                 )
                 .into_any_element(),
-            Body::Video => Self::page(&model, pane, &path, "This video can't play", window, cx),
-            Body::Page => Self::page(&model, pane, &path, "This page can't show", window, cx),
+            Body::Video => Self::page(&model, pane, &path, &path, "This video can't play", window, cx),
+            Body::Pdf(at) => Self::page(&model, pane, &path, &at.to_string_lossy(), "This PDF can't show", window, cx),
+            Body::Page => Self::page(&model, pane, &path, &path, "This page can't show", window, cx),
             Body::Note(note) => empty(note).into_any_element(),
             Body::Blank => div().flex_1().into_any_element(),
         };
@@ -785,10 +800,15 @@ impl Desktop {
         .detach();
     }
 
+    /// Where a host's PDFs are copied for their pages to draw.
+    pub(crate) fn pdf_copies(&self) -> PathBuf {
+        self.store.home().join("host-files")
+    }
+
     pub fn load_file(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         let Some(path) = self.preview.read(cx).file(pane).map(str::to_string) else { return };
-        let changed = self.file_status(&path, cx).is_some();
-        let task = cx.background_executor().spawn(async move { load(&path, changed, None) });
+        let (changed, copies) = (self.file_status(&path, cx).is_some(), self.pdf_copies());
+        let task = cx.background_executor().spawn(async move { load(&path, changed, None, &copies) });
         cx.spawn(async move |this, cx| {
             let file = task.await;
             this.update(cx, |d, cx| {
@@ -908,6 +928,17 @@ mod tests {
     }
 
     #[test]
+    fn a_pdf_here_draws_at_any_size_and_one_on_a_host_is_read_to_be_copied() {
+        if !web::IN_APP {
+            return assert_eq!(classify("a/report.pdf", 1024, false), None);
+        }
+        assert_eq!(classify("a/Report.PDF", 4 << 30, false), Some(Preview::Pdf("a/Report.PDF".into())));
+        assert_eq!(classify("//devbox/out/report.pdf", 1024, true), None);
+        assert_eq!(classify("//devbox/out/report.pdf", 4 << 30, true), Some(Preview::TooLarge(4 << 30)));
+        assert_eq!(body_of("//devbox/out/report.pdf", Preview::Pdf("/copies/1f.pdf".into())), Body::Pdf("/copies/1f.pdf".into()));
+    }
+
+    #[test]
     fn previews_files_by_kind_and_size() {
         let dir = std::env::temp_dir().join(format!("pocket-preview-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -916,6 +947,7 @@ mod tests {
             std::fs::write(&p, bytes).unwrap();
             p.to_string_lossy().into_owned()
         };
+        let preview = |path: &str| preview(path, &dir.join("copies"));
         assert_eq!(preview(&file("a.rs", b"x\n")), Preview::Text("x\n".into()));
         assert_eq!(preview(&file("logo.PNG", b"\x89PNG\0")), Preview::Image(None));
         assert_eq!(preview(&file("big.txt", &vec![b'a'; 600 * 1024])), Preview::Text("a".repeat(600 * 1024).into()));
@@ -923,6 +955,9 @@ mod tests {
         std::fs::File::options().write(true).open(&huge).unwrap().set_len(MAX_BYTES + 1).unwrap();
         assert_eq!(preview(&huge), Preview::TooLarge(MAX_BYTES + 1));
         assert_eq!(preview(&file("clip.mp4", b"\0\0\0\x18ftyp")), Preview::Video);
+        let pdf = file("report.pdf", b"%PDF-1.7\n\0");
+        assert_eq!(preview(&pdf), if web::IN_APP { Preview::Pdf(pdf.into()) } else { Preview::Binary(10) });
+        assert!(!dir.join("copies").exists(), "a file here is drawn from where it is");
         assert_eq!(preview(&dir.join("missing.rs").to_string_lossy()), Preview::Unreadable);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -933,11 +968,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.rs").to_string_lossy().into_owned();
         std::fs::write(&path, "a\n").unwrap();
-        let (_, first, stamp, _) = load(&path, false, None);
+        let (_, first, stamp, _) = load(&path, false, None, &dir);
         assert_eq!((first, stamp.is_some()), (Some(text("a\n")), true));
-        assert_eq!(load(&path, false, stamp).1, None);
+        assert_eq!(load(&path, false, stamp, &dir).1, None);
         std::fs::write(&path, "ab\n").unwrap();
-        assert_eq!(load(&path, false, stamp).1, Some(text("ab\n")));
+        assert_eq!(load(&path, false, stamp, &dir).1, Some(text("ab\n")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -952,7 +987,7 @@ mod tests {
         git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a"]);
         let path = dir.join("a.log").to_string_lossy().into_owned();
         std::fs::write(&path, "a\n".repeat(git::MAX_READ / 2 + 1)).unwrap();
-        assert_eq!(load(&path, true, None).3, Vec::new());
+        assert_eq!(load(&path, true, None, &dir).3, Vec::new());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

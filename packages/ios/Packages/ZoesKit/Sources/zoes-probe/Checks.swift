@@ -250,6 +250,17 @@ extension Probe {
             guard !FileManager.default.fileExists(atPath: project + "/junk.txt") else { throw Failure("junk.txt is still there") }
             return "pulled (up to date), junk.txt discarded"
         }
+        await check("a status read cut by the phone waking leaves no error over the list (GitStore)", cap: Caps.git) {
+            let reads = changes.reads
+            async let cut: Void = store.refresh(project)
+            for _ in 0..<10_000 where !changes.loading { await Task.yield() }
+            guard changes.loading else { throw Failure("the read was over before it could be cut") }
+            await connection.foregrounded(after: .seconds(600))
+            await cut
+            try await until("the read after the reconnect") { changes.reads > reads && host.link == .online && !changes.loading }
+            if let error = changes.error { throw Failure("still says \"\(error)\"") }
+            return "reconnected, \(changes.files.count) changed files"
+        }
         store.hide(project)
     }
 

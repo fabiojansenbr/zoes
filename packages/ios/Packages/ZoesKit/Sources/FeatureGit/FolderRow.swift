@@ -1,4 +1,5 @@
 import DesignSystem
+import FileIcons
 import SwiftUI
 
 /// A folder of the tree view, as a file row draws: its chevron, folder icon and path; tapping it folds what it holds.
@@ -15,7 +16,7 @@ struct FolderRow: View, Equatable {
                 .foregroundStyle(Palette.text3.color)
                 .rotationEffect(.degrees(open ? 90 : 0))
                 .frame(width: 10)
-            FileTypeIcon(label, folder: true, size: 16)
+            MaterialIcon(label, folder: true, open: open)
             Text(label)
                 .font(Typography.body)
                 .foregroundStyle(Palette.text.color)

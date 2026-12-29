@@ -1,4 +1,5 @@
 import DesignSystem
+import FileIcons
 import SwiftUI
 import Wire
 
@@ -19,7 +20,7 @@ struct FlatFileRow: View, Equatable {
         let gone = status == .deleted
         let detail = GitText.detail(path, status: status, inTree: inTree)
         HStack(spacing: FlatRow.gap) {
-            FileTile(path, size: inTree ? 28 : FlatRow.tile).grayscale(gone ? 1 : 0).opacity(gone ? 0.6 : 1)
+            MaterialIcon(path, size: inTree ? 20 : GitMetrics.icon).frame(width: inTree ? 28 : nil).grayscale(gone ? 1 : 0).opacity(gone ? 0.6 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(GitText.split(path).name)
                     .font(TextStyle.headline.font)

@@ -41,7 +41,7 @@ struct CompareList: View {
                         }
                         .buttonStyle(RowPress())
                         .frame(height: rowHeight)
-                        .overlay(alignment: .top) { if f.path != compare.files.first?.path { RowSeparator(inset: FlatRow.textInset) } }
+                        .overlay(alignment: .top) { if f.path != compare.files.first?.path { RowSeparator(inset: GitMetrics.textInset) } }
                     }
                     if compare.nextCursor != nil {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, Space.l)
