@@ -48,6 +48,8 @@ struct Project {
     /// The user pinned it, or what it holds isn't known yet.
     held: bool,
     open: bool,
+    /// The user moved it to Quiet or back to Active, overriding the activity rule.
+    manual: Option<Stand>,
     /// Its sessions, when it has them and no rows to list them in.
     own: Option<Look>,
     rows: Vec<Row>,
@@ -117,10 +119,19 @@ impl Quiet {
         let mut wanted: Vec<(Key, Stand)> = Vec::new();
         self.total = 0;
         for p in projects {
-            let mut active = p.stays() || p.own.is_some_and(|look| look.stand(rule) == Stand::Listed);
-            for row in &p.rows {
-                let stand = row.look.stand(rule);
-                active |= !row.apart && stand == Stand::Listed;
+            let mut stands: Vec<Stand> = p.rows.iter().map(|r| r.look.stand(rule)).collect();
+            if p.manual == Some(Stand::Listed) {
+                stands.fill(Stand::Listed);
+            }
+            let mut active = match p.manual {
+                Some(Stand::Listed) => true,
+                Some(Stand::Quiet) => false,
+                None => p.stays() || p.own.is_some_and(|look| look.stand(rule) == Stand::Listed),
+            };
+            for (row, stand) in p.rows.iter().zip(stands.iter().copied()) {
+                if p.manual.is_none() {
+                    active |= !row.apart && stand == Stand::Listed;
+                }
                 wanted.push((Key::Tree(row.key.clone()), stand));
             }
             wanted.push((Key::Project(p.id.clone()), if active { Stand::Listed } else { Stand::Quiet }));
@@ -195,7 +206,14 @@ impl Desktop {
             .collect();
         let pinned = self.store.sections.is_pinned(&Pin::Project(id.clone()));
         let unknown = rows.is_empty() && own.is_none() && self.shown_checkouts(&id).any(|c| self.listed_trees(c).is_none());
-        Project { id, held: pinned || unknown, open: open.is_some(), own, rows }
+        let manual = if self.store.sections.project_active(&id) {
+            Some(Stand::Listed)
+        } else if self.store.sections.project_quiet(&id) {
+            Some(Stand::Quiet)
+        } else {
+            None
+        };
+        Project { id, held: pinned || unknown, open: open.is_some(), manual, own, rows }
     }
 
     fn quiet_look(&self, key: &str, open: bool, rank: Rank, cards: &[Card]) -> Look {
@@ -217,6 +235,29 @@ impl Desktop {
 
     pub(crate) fn settle_quiet(&self, cx: &mut Context<Self>) {
         self.sidebar.update(cx, |s, _| s.quiet.settle_now());
+    }
+
+    /// Whether `project` is in the Active list's Quiet shelf, by hand or by the activity rule.
+    pub(super) fn project_quiet(&self, project: &str, cx: &App) -> bool {
+        self.sidebar.read(cx).quiet.stand(&Key::Project(project.to_string())) == Stand::Quiet
+    }
+
+    /// Moves `project` to the Quiet shelf, or back to Active, by hand. The move is immediate and saved.
+    pub(super) fn move_project_quiet(&mut self, project: &str, quiet: bool, cx: &mut Context<Self>) {
+        self.store.sections.set_project_quiet(project, quiet);
+        if quiet {
+            // A pinned project stays above the shelf, so pinning it would fight the move.
+            self.store.sections.pinned.retain(|pin| *pin != Pin::Project(project.to_string()));
+        }
+        self.store.save();
+        self.sidebar.update(cx, |s, _| {
+            s.quiet.settle_now();
+            if quiet {
+                s.quiet.open.insert(Fold::Shelf);
+            }
+        });
+        self.sync_quiet(cx);
+        cx.notify();
     }
 
     pub(crate) fn toggle_active_sessions(&mut self, _: &crate::actions::ToggleActiveSessions, _: &mut Window, cx: &mut Context<Self>) {
@@ -253,7 +294,7 @@ mod tests {
 
     fn project(id: &str, rows: &[(&str, Look)]) -> Project {
         let rows = rows.iter().map(|(key, look)| Row { key: key.to_string(), look: *look, apart: false }).collect();
-        Project { id: id.into(), held: false, open: false, own: None, rows }
+        Project { id: id.into(), held: false, open: false, manual: None, own: None, rows }
     }
 
     fn shown() -> Quiet {
@@ -325,6 +366,17 @@ mod tests {
     }
 
     #[test]
+    fn a_manual_move_outranks_the_activity_rule_and_an_open_or_pinned_project() {
+        let mut q = shown();
+        let quiet = Project { manual: Some(Stand::Quiet), held: true, open: true, own: Some(FRESH), ..project("quiet", &[("a", WORKING)]) };
+        let active = Project { manual: Some(Stand::Listed), ..project("active", &[("b", OLD)]) };
+        q.observe(&[quiet, active], &RULE, Instant::now());
+        assert_eq!(q.stand(&Key::Project("quiet".into())), Stand::Quiet);
+        assert_eq!(q.stand(&Key::Project("active".into())), Stand::Listed);
+        assert_eq!(stands(&q, &["b"]), [Stand::Listed], "moving a stale project back shows its rows at once");
+    }
+
+    #[test]
     fn the_open_project_stays_unless_its_open_row_is_the_pinned_one() {
         let open = |apart| {
             let rows = vec![Row { key: "a".into(), look: Look { open: true, ..OLD }, apart }, Row { key: "b".into(), look: OLD, apart: false }];
@@ -387,7 +439,7 @@ mod tests {
 
     #[test]
     fn a_fold_opens_and_says_when_it_shuts() {
-        let (mut q, fold) = (Quiet::default(), Fold::Quiet("p".into()));
+        let (mut q, fold) = (Quiet::default(), Fold::Project("p".into()));
         assert!(!q.toggle(&fold) && q.is_open(&fold));
         assert!(q.toggle(&fold) && !q.is_open(&fold));
     }

@@ -104,6 +104,10 @@ pub struct Sections {
     pub quiet_after: QuietAfter,
     /// The trees kept active however long they go without moving, by key.
     pub kept: BTreeSet<String>,
+    /// Projects moved to Quiet by hand, whatever their sessions do.
+    pub quiet_projects: BTreeSet<String>,
+    /// Projects moved back to Active by hand, kept out of automatic Quiet until moved again.
+    pub active_projects: BTreeSet<String>,
     /// Tree row keys in dragged order, by project path.
     pub trees: BTreeMap<String, Vec<String>>,
     /// The trees a session moved to or from another machine went to, by key, at the row of their project they took.
@@ -215,6 +219,31 @@ impl Sections {
         }
     }
 
+    /// Moves `project` to Quiet or back to Active, by hand. The manual choice outranks the activity rule.
+    pub fn set_project_quiet(&mut self, project: &str, quiet: bool) {
+        self.quiet_projects.remove(project);
+        self.active_projects.remove(project);
+        if quiet {
+            self.quiet_projects.insert(project.to_string());
+        } else {
+            self.active_projects.insert(project.to_string());
+        }
+    }
+
+    /// Lets `project` follow the automatic rule again, as when it is pinned or removed.
+    pub fn clear_project_quiet(&mut self, project: &str) {
+        self.quiet_projects.remove(project);
+        self.active_projects.remove(project);
+    }
+
+    pub fn project_quiet(&self, project: &str) -> bool {
+        self.quiet_projects.contains(project)
+    }
+
+    pub fn project_active(&self, project: &str) -> bool {
+        self.active_projects.contains(project)
+    }
+
     /// Unpins and stops keeping `tree`, as when the worktree or Local is deleted.
     pub fn unpin_tree(&mut self, tree: &str) {
         self.kept.remove(tree);
@@ -243,6 +272,8 @@ impl Sections {
             }
         }
         self.pinned = pinned;
+        self.quiet_projects = std::mem::take(&mut self.quiet_projects).into_iter().map(|p| id_of(&p)).collect();
+        self.active_projects = std::mem::take(&mut self.active_projects).into_iter().map(|p| id_of(&p)).collect();
         let trees = std::mem::take(&mut self.trees);
         let (own, moved): (Vec<_>, Vec<_>) = trees.into_iter().partition(|(k, _)| id_of(k) == *k);
         self.trees = own.into_iter().collect();
@@ -257,6 +288,7 @@ impl Sections {
     pub fn forget(&mut self, project: &str) {
         self.members.remove(project);
         self.pinned.retain(|p| p.project() != project);
+        self.clear_project_quiet(project);
         self.trees.remove(project);
     }
 
@@ -379,6 +411,26 @@ mod tests {
     }
 
     #[test]
+    fn a_project_moved_by_hand_stays_quiet_or_active_until_it_is_moved_again() {
+        let mut s = Sections::default();
+        s.set_project_quiet("/a", true);
+        assert!(s.project_quiet("/a") && !s.project_active("/a"));
+        s.set_project_quiet("/a", false);
+        assert!(!s.project_quiet("/a") && s.project_active("/a"));
+        s.set_project_quiet("/b", true);
+        s.clear_project_quiet("/b");
+        assert!(!s.project_quiet("/b") && !s.project_active("/b"));
+    }
+
+    #[test]
+    fn forgetting_a_project_drops_its_manual_quiet_state() {
+        let mut s = Sections::default();
+        s.set_project_quiet("/a", true);
+        s.forget("/a");
+        assert!(!s.project_quiet("/a") && !s.project_active("/a"));
+    }
+
+    #[test]
     fn a_deleted_tree_is_no_longer_pinned_or_kept_active() {
         let mut s = Sections::default();
         s.toggle_kept("/wt");
@@ -427,6 +479,18 @@ mod tests {
         assert_eq!((s.group_of("/app"), s.group_of("//devbox/app"), s.group_of("/other")), (Some(work), None, Some(side)));
         assert_eq!(s.pinned, vec![Pin::Project("/app".into()), Pin::Tree { project: "//devbox/app".into(), tree: "//devbox/app-wt".into() }]);
         assert_eq!(s.trees.keys().collect::<Vec<_>>(), ["/app"]);
+    }
+
+    #[test]
+    fn manual_quiet_and_active_projects_follow_a_merge() {
+        let mut s = Sections::default();
+        s.set_project_quiet("//devbox/app", true);
+        s.rekey(canon);
+        assert!(s.project_quiet("/app"));
+        s.clear_project_quiet("/app");
+        s.set_project_quiet("//devbox/app", false);
+        s.rekey(canon);
+        assert!(!s.project_quiet("/app") && s.project_active("/app"));
     }
 
     #[test]

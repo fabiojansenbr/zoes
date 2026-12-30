@@ -1,5 +1,5 @@
 use super::fold::{self, Fold};
-use super::more::{QuietRows, ShelfFrame};
+use super::more::ShelfFrame;
 use super::rail::{Rail, bottom_bar};
 use super::reorder::{DragRow, List, Size};
 use super::row_details::Under;
@@ -44,7 +44,6 @@ pub(crate) struct ProjectFrame {
     pub(crate) section: Section,
     pub(crate) manual: bool,
     pub(crate) rows: Vec<TreeFrame>,
-    pub(crate) quiet: Option<QuietRows>,
 }
 
 #[derive(PartialEq)]
@@ -515,8 +514,7 @@ impl Sidebar {
             height,
             div()
                 .when(height > 0., |d| d.pb(px(bottom)))
-                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.))).children(out))
-                .children(self.more_rows(p, rf, cx)),
+                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.))).children(out)),
         );
         let block = div()
             .relative()
@@ -1040,7 +1038,7 @@ impl ProjectFrame {
     }
 
     fn open_height(&self) -> f32 {
-        rows_height(&self.rows) + self.quiet.as_ref().map_or(0., QuietRows::height)
+        rows_height(&self.rows)
     }
 }
 

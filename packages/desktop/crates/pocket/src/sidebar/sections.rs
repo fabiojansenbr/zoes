@@ -6,7 +6,7 @@ use crate::sidebar::aside::{
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
-use crate::sidebar::more::{QuietRows, ShelfFrame, Shelved};
+use crate::sidebar::more::{ShelfFrame, Shelved};
 use crate::sidebar::quiet::Stand;
 use crate::sidebar::recency::{Key, made_ms};
 use crate::sidebar::rename::rename_field;
@@ -561,16 +561,10 @@ impl Desktop {
         let frames = |rows: &[(String, TreeRow)]| rows.iter().map(|(c, row)| self.tree_frame(c, row, current.as_deref(), &setups, None, cx)).collect();
         let mut listed = if drawn || preview { self.listed_rows(p, cx) } else { vec![] };
         listed.retain(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key));
-        let quiet = if drawn && !shelved {
-            let rows: Vec<_> = listed.extract_if(.., |(_, r)| sidebar.quiet.stand(&Key::Tree(r.key.clone())) == Stand::Quiet).collect();
-            (!rows.is_empty()).then(|| {
-                let fold = Fold::Quiet(p.to_string());
-                let open = sidebar.quiet.is_open(&fold);
-                QuietRows { open, rows: if sidebar.closing.drawn(&fold, open) { frames(&rows) } else { vec![] } }
-            })
-        } else {
-            None
-        };
+        if drawn && !shelved {
+            // The Active list shows active sessions only; quiet ones wait in Quiet projects, not in a fold per project.
+            listed.retain(|(_, r)| sidebar.quiet.stand(&Key::Tree(r.key.clone())) != Stand::Quiet);
+        }
         ProjectFrame {
             ix,
             path: p.to_string(),
@@ -588,7 +582,6 @@ impl Desktop {
             section,
             manual: self.store.sections.sort == Sort::Manual,
             rows: frames(&listed),
-            quiet,
         }
     }
 

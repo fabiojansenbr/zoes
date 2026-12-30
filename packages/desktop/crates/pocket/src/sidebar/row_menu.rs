@@ -91,6 +91,7 @@ pub(crate) enum MenuAction {
     Keep(String),
     Pin(Pin),
     KeepActive(String),
+    ProjectQuiet { project: String, quiet: bool },
     Import(String),
     SetGroup { project: String, group: Option<u32> },
     NewGroup(Option<String>),
@@ -342,6 +343,11 @@ impl Desktop {
             }
             MenuAction::Keep(p) => return self.keep_project(&p, cx),
             MenuAction::Pin(pin) => {
+                if let Pin::Project(project) = &pin
+                    && !self.store.sections.is_pinned(&pin)
+                {
+                    self.store.sections.clear_project_quiet(project);
+                }
                 self.store.sections.toggle_pin(pin);
                 self.store.save();
                 self.settle_quiet(cx);
@@ -350,6 +356,13 @@ impl Desktop {
                 self.store.sections.toggle_kept(&tree);
                 self.store.save();
                 self.settle_quiet(cx);
+            }
+            MenuAction::ProjectQuiet { project, quiet } => {
+                let name = self.repo_name(&project);
+                self.move_project_quiet(&project, quiet, cx);
+                let text = if quiet { i18n::tf("{} moved to Quiet", &[&name]) } else { i18n::tf("{} moved to Active", &[&name]) };
+                self.tell(text, cx);
+                return;
             }
             MenuAction::Import(p) => return self.import_worktrees(&p, cx),
             MenuAction::SetGroup { project, group } => {
@@ -384,6 +397,15 @@ impl Desktop {
     fn pin_item(&self, pin: Pin) -> MenuItem {
         let label = if self.store.sections.is_pinned(&pin) { "Unpin" } else { "Pin to top" };
         row("aside-menu-pin", "pin", label, MenuAction::Pin(pin))
+    }
+
+    /// Moves a project to the Quiet shelf by hand, or back to Active; none while the sidebar lists every row.
+    fn quiet_project_item(&self, project: &str, cx: &App) -> Option<MenuItem> {
+        self.store.sections.active_only.then(|| {
+            let quiet = self.project_quiet(project, cx);
+            let (icon, label) = if quiet { ("sun", "Move to Active") } else { ("moon", "Move to Quiet") };
+            row("aside-menu-quiet", icon, label, MenuAction::ProjectQuiet { project: project.to_string(), quiet: !quiet })
+        })
     }
 
     /// Keeps `tree`'s row in the Active list, or lets it leave again; none while the sidebar lists every row.
@@ -445,6 +467,7 @@ impl Desktop {
                 let mut rows = vec![first];
                 if kept {
                     rows.push(self.pin_item(Pin::Project(p.clone())));
+                    rows.extend(self.quiet_project_item(&p, cx));
                 }
                 if kept && !self.store.origins.contains_key(&p) {
                     rows.push(row("aside-menu-same-project", "link", "Same project as…", MenuAction::SameProject(p.clone())));

@@ -17,7 +17,6 @@ pub(crate) enum Fold {
     Pinned,
     Scratch,
     Lane(store::sections::Lane),
-    Quiet(String),
     Shelf,
     Shelved(String),
 }

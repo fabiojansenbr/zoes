@@ -1,24 +1,8 @@
 use super::Sidebar;
-use super::aside::{AsideFrame, BOX_PAD, ProjectFrame, SidebarEvent, TreeFrame, rows_height};
+use super::aside::{AsideFrame, BOX_PAD, ProjectFrame, SidebarEvent, TreeFrame};
 use super::fold::{self, Fold};
-use crate::desktop::chrome::id;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
-
-const LINE_H: f32 = 28.;
-
-#[derive(PartialEq)]
-pub(crate) struct QuietRows {
-    pub(super) open: bool,
-    pub(super) rows: Vec<TreeFrame>,
-}
-
-impl QuietRows {
-    pub(super) fn height(&self) -> f32 {
-        LINE_H + if self.open { rows_height(&self.rows) } else { 0. }
-    }
-}
 
 #[derive(PartialEq)]
 pub(crate) enum Shelved {
@@ -36,30 +20,6 @@ pub(crate) struct ShelfFrame {
 }
 
 impl Sidebar {
-    pub(super) fn more_rows(&self, p: &ProjectFrame, rf: &AsideFrame, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(quiet) = &p.quiet else { return vec![] };
-        let path = p.path.as_str();
-        let fold = Fold::Quiet(path.to_string());
-        let line = div()
-            .id(id(format!("aside-more-quiet:{path}")))
-            .h(px(LINE_H))
-            .pl(px(16.))
-            .flex()
-            .items_center()
-            .whitespace_nowrap()
-            .text_size(px(ui::SIDEBAR_META_TEXT))
-            .text_color(if quiet.open { TEXT } else { TEXT_3 })
-            .cursor_pointer()
-            .hover(|s| s.text_color(TEXT))
-            .child(ui::mark_slot(div()).mr(px(7.)))
-            .child(i18n::t("Quiet"))
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleFold(fold.clone()))));
-        let rows: Vec<_> = quiet.rows.iter().map(|r| self.tree_row(r, None, "", rf, cx)).collect();
-        let rows = div().flex().flex_col().gap(px(1.)).when(!rows.is_empty(), |d| d.pt(px(1.))).children(rows);
-        let opened = fold::springing(id(format!("aside-more-fold-quiet:{path}")), quiet.open, rows_height(&quiet.rows), div().child(rows));
-        vec![line.into_any_element(), opened.into_any_element()]
-    }
-
     pub(super) fn shelf(&self, s: &ShelfFrame, rf: &AsideFrame, cx: &mut Context<Self>) -> AnyElement {
         let label = if s.by_project { "Quiet projects" } else { "Quiet" };
         let head = div()
